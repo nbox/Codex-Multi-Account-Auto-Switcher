@@ -1,0 +1,50 @@
+{
+  "name": "codex-multi-account-auto-switcher",
+  "version": "0.1.0",
+  "description": "Local multi-account routing and switching for Codex.",
+  "author": "Codex Switcher Contributors",
+  "private": true,
+  "type": "module",
+  "main": "dist/main/index.js",
+  "scripts": {
+    "build": "corepack pnpm run build:main && corepack pnpm run build:preload && corepack pnpm run build:renderer && corepack pnpm run build:recovery-cli",
+    "build:main": "tsc -p tsconfig.main.json",
+    "build:preload": "node scripts/build-preload.mjs",
+    "build:renderer": "vite build",
+    "build:recovery-cli": "node scripts/build-recovery-cli.mjs",
+    "dev:renderer": "vite",
+    "dist:mac": "corepack pnpm run build && electron-builder --config electron-builder.config.mjs --mac dmg --arm64 --x64 --publish never",
+    "dist:win": "corepack pnpm run build && electron-builder --config electron-builder.config.mjs --win nsis --x64 --publish never",
+    "pack:dir": "corepack pnpm run build && electron-builder --config electron-builder.config.mjs --dir --publish never",
+    "start": "electron .",
+    "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.preload.json && tsc -p tsconfig.renderer.json && tsc -p tsconfig.tools.json"
+  },
+  "dependencies": {
+    "@codex-switcher/auth": "workspace:*",
+    "@codex-switcher/codex-integration": "workspace:*",
+    "@codex-switcher/core": "workspace:*",
+    "@codex-switcher/diagnostics": "workspace:*",
+    "@codex-switcher/localization": "workspace:*",
+    "@codex-switcher/platform-node": "workspace:*",
+    "@codex-switcher/router": "workspace:*",
+    "@codex-switcher/shared-ipc": "workspace:*",
+    "@codex-switcher/storage": "workspace:*",
+    "i18next": "26.3.6",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "react-i18next": "17.0.11",
+    "undici": "7.28.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.1",
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "5.2.0",
+    "electron": "41.10.2",
+    "electron-builder": "26.6.0",
+    "electron-builder-squirrel-windows": "26.6.0",
+    "esbuild": "0.28.1",
+    "typescript": "5.9.3",
+    "vite": "7.3.6"
+  }
+}

@@ -1,0 +1,81 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+
+const projectRoot = path.resolve(import.meta.dirname, "../..");
+const releaseMetadata = JSON.parse(
+  await readFile(path.join(projectRoot, "release-metadata.json"), "utf8"),
+);
+
+if (releaseMetadata.distribution?.unsigned !== true) {
+  throw new Error("Desktop packaging requires unsigned distribution metadata");
+}
+if (releaseMetadata.distribution?.automaticUpdater !== false) {
+  throw new Error("Desktop packaging does not permit an automatic updater");
+}
+
+const { product, artifacts } = releaseMetadata;
+const macosArtifactName = artifacts.macosArm64Dmg.replace("arm64", "${arch}");
+if (
+  macosArtifactName.replace("${arch}", "arm64") !== artifacts.macosArm64Dmg ||
+  macosArtifactName.replace("${arch}", "x64") !== artifacts.macosX64Dmg
+) {
+  throw new Error("macOS artifact templates must differ only by architecture");
+}
+
+export default {
+  appId: product.applicationId,
+  productName: product.productName,
+  asar: true,
+  protocols: [
+    {
+      name: "Codex Switcher",
+      schemes: ["codex-switcher"],
+    },
+  ],
+  compression: "normal",
+  directories: {
+    output: "../../release",
+  },
+  files: ["dist/main/**/*", "dist/preload/**/*", "dist/renderer/**/*", "package.json"],
+  extraResources: [
+    {
+      from: "../../release-metadata.json",
+      to: "release-metadata.json",
+    },
+    {
+      from: "build/codex-routerctl",
+      to: "codex-routerctl",
+      filter: ["**/*"],
+    },
+  ],
+  mac: {
+    category: "public.app-category.developer-tools",
+    executableName: product.bundleName,
+    icon: "build/icon.icns",
+    hardenedRuntime: false,
+    identity: null,
+    target: [{ target: "dmg", arch: ["arm64", "x64"] }],
+    artifactName: macosArtifactName,
+  },
+  dmg: {
+    writeUpdateInfo: false,
+  },
+  win: {
+    executableName: product.executableName,
+    icon: "build/icon.ico",
+    target: [{ target: "nsis", arch: ["x64"] }],
+    artifactName: artifacts.windowsX64Installer,
+  },
+  nsis: {
+    oneClick: false,
+    allowToChangeInstallationDirectory: true,
+    perMachine: false,
+    differentialPackage: false,
+    packElevateHelper: false,
+    deleteAppDataOnUninstall: false,
+    createDesktopShortcut: true,
+    createStartMenuShortcut: true,
+    shortcutName: product.productName,
+  },
+  publish: null,
+};

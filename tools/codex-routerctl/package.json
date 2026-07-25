@@ -1,0 +1,22 @@
+{
+  "name": "codex-routerctl",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "codex-routerctl": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@codex-switcher/codex-integration": "workspace:*",
+    "@codex-switcher/diagnostics": "workspace:*",
+    "@codex-switcher/platform-node": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.1",
+    "typescript": "5.9.3"
+  }
+}

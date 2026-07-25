@@ -1,0 +1,394 @@
+import {
+  accountId,
+  AccountAlreadyExistsError,
+  createAsyncMutex,
+  DomainError,
+  EntityNotFoundError,
+  normalizeAccountEmail,
+  RevisionConflictError,
+  type AccountRepository,
+  type AccountId,
+  type AsyncMutex,
+  type ManualPinRepository,
+  type ManagedAccount,
+  type VersionedEntity,
+} from "@codex-switcher/core";
+import type { DatabaseSync, StatementResultingChanges } from "node:sqlite";
+
+import { getConnection, type MetadataDatabase } from "../database/metadata-database.js";
+
+type AccountRecord = VersionedEntity<ManagedAccount>;
+
+function asError(value: unknown, message: string): Error {
+  return value instanceof Error ? value : new Error(message, { cause: value });
+}
+
+function requiredString(row: Record<string, unknown>, key: string): string {
+  const value = row[key];
+  if (typeof value !== "string") throw new TypeError(`Account row has invalid ${key}`);
+  return value;
+}
+
+function optionalString(row: Record<string, unknown>, key: string): string | undefined {
+  const value = row[key];
+  if (value === null) return undefined;
+  if (typeof value !== "string") throw new TypeError(`Account row has invalid ${key}`);
+  return value;
+}
+
+function booleanInteger(row: Record<string, unknown>, key: string): boolean {
+  const value = row[key];
+  if (value !== 0 && value !== 1) throw new TypeError(`Account row has invalid ${key}`);
+  return value === 1;
+}
+
+function revisionNumber(row: Record<string, unknown>): number {
+  const revision = row["revision"];
+  if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) {
+    throw new TypeError("Account row has invalid revision");
+  }
+  return revision;
+}
+
+function isCanonicalTimestamp(value: string): boolean {
+  const milliseconds = Date.parse(value);
+  return Number.isFinite(milliseconds) && new Date(milliseconds).toISOString() === value;
+}
+
+function validateAccount(account: ManagedAccount): void {
+  if (
+    account.email.trim().length === 0 ||
+    account.normalizedEmail !== normalizeAccountEmail(account.email) ||
+    !isCanonicalTimestamp(account.createdAt) ||
+    !isCanonicalTimestamp(account.updatedAt) ||
+    account.createdAt > account.updatedAt ||
+    account.enabled !== (account.status !== "disabled")
+  ) {
+    throw new DomainError("INVALID_DOMAIN_VALUE", "Account metadata is invalid");
+  }
+  for (const value of [
+    account.displayName,
+    account.plan,
+    account.workspaceId,
+    account.workspaceName,
+    account.lastAuthenticatedAt,
+    account.lastSuccessfulRequestAt,
+  ]) {
+    if (value !== undefined && value.trim().length === 0) {
+      throw new DomainError("INVALID_DOMAIN_VALUE", "Optional account metadata must not be empty");
+    }
+  }
+  for (const timestamp of [account.lastAuthenticatedAt, account.lastSuccessfulRequestAt]) {
+    if (timestamp !== undefined && !isCanonicalTimestamp(timestamp)) {
+      throw new DomainError("INVALID_DOMAIN_VALUE", "Account timestamp is invalid");
+    }
+  }
+}
+
+function decodeAccount(row: Record<string, unknown>): AccountRecord {
+  const status = requiredString(row, "status");
+  if (
+    ![
+      "unknown",
+      "ready",
+      "refreshing",
+      "cooldown",
+      "quota-exhausted",
+      "reauth-required",
+      "disabled",
+      "error",
+    ].includes(status)
+  ) {
+    throw new TypeError("Account row has invalid status");
+  }
+  const displayName = optionalString(row, "display_name");
+  const plan = optionalString(row, "plan");
+  const workspaceId = optionalString(row, "workspace_id");
+  const workspaceName = optionalString(row, "workspace_name");
+  const lastAuthenticatedAt = optionalString(row, "last_authenticated_at");
+  const lastSuccessfulRequestAt = optionalString(row, "last_successful_request_at");
+  const entity: ManagedAccount = {
+    id: accountId(requiredString(row, "id")),
+    email: requiredString(row, "email"),
+    normalizedEmail: requiredString(row, "normalized_email"),
+    ...(displayName === undefined ? {} : { displayName }),
+    ...(plan === undefined ? {} : { plan }),
+    ...(workspaceId === undefined ? {} : { workspaceId }),
+    ...(workspaceName === undefined ? {} : { workspaceName }),
+    status: status as ManagedAccount["status"],
+    enabled: booleanInteger(row, "enabled"),
+    manuallyPinned: booleanInteger(row, "manually_pinned"),
+    createdAt: requiredString(row, "created_at"),
+    updatedAt: requiredString(row, "updated_at"),
+    ...(lastAuthenticatedAt === undefined ? {} : { lastAuthenticatedAt }),
+    ...(lastSuccessfulRequestAt === undefined ? {} : { lastSuccessfulRequestAt }),
+  };
+  validateAccount(entity);
+  return { entity, revision: revisionNumber(row) };
+}
+
+const ACCOUNT_COLUMNS = `
+  id, email, normalized_email, display_name, plan, workspace_id, workspace_name,
+  status, enabled, manually_pinned, created_at, updated_at,
+  last_authenticated_at, last_successful_request_at, revision
+`;
+
+function findByIdSync(connection: DatabaseSync, id: string): AccountRecord | null {
+  const row = connection.prepare(`SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE id = ?`).get(id);
+  return row === undefined ? null : decodeAccount(row);
+}
+
+function findByNormalizedEmailSync(
+  connection: DatabaseSync,
+  normalizedEmail: string,
+): AccountRecord | null {
+  const row = connection
+    .prepare(`SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE normalized_email = ?`)
+    .get(normalizedEmail);
+  return row === undefined ? null : decodeAccount(row);
+}
+
+function changedRows(result: StatementResultingChanges): number {
+  return typeof result.changes === "bigint" ? Number(result.changes) : result.changes;
+}
+
+function promiseFromSync<T>(operation: () => T): Promise<T> {
+  try {
+    return Promise.resolve(operation());
+  } catch (error) {
+    return Promise.reject(asError(error, "Account repository operation failed"));
+  }
+}
+
+export class SqliteAccountRepository implements AccountRepository, ManualPinRepository {
+  readonly #connection: DatabaseSync;
+
+  public constructor(
+    database: MetadataDatabase,
+    private readonly writeMutex: AsyncMutex = createAsyncMutex(),
+  ) {
+    this.#connection = getConnection(database);
+  }
+
+  public list(): Promise<readonly AccountRecord[]> {
+    return promiseFromSync(() =>
+      this.#connection
+        .prepare(`SELECT ${ACCOUNT_COLUMNS} FROM accounts ORDER BY created_at, id`)
+        .all()
+        .map(decodeAccount),
+    );
+  }
+
+  public findById(id: ManagedAccount["id"]): Promise<AccountRecord | null> {
+    return promiseFromSync(() => findByIdSync(this.#connection, id));
+  }
+
+  public findByNormalizedEmail(normalizedEmail: string): Promise<AccountRecord | null> {
+    return promiseFromSync(() =>
+      findByNormalizedEmailSync(this.#connection, normalizeAccountEmail(normalizedEmail)),
+    );
+  }
+
+  public getGlobalManualPin(): Promise<AccountId | null> {
+    return promiseFromSync(() => {
+      const rows = this.#connection
+        .prepare("SELECT id FROM accounts WHERE manually_pinned = 1 ORDER BY id LIMIT 2")
+        .all();
+      if (rows.length > 1) {
+        throw new DomainError("INVALID_DOMAIN_VALUE", "Multiple global account pins exist");
+      }
+      const value = rows[0]?.["id"];
+      return value === undefined ? null : accountId(requiredString({ id: value }, "id"));
+    });
+  }
+
+  public setGlobalManualPin(id: AccountId | null, updatedAt: string): Promise<void> {
+    return this.#write(() => {
+      if (!isCanonicalTimestamp(updatedAt)) {
+        throw new DomainError("INVALID_DOMAIN_VALUE", "Manual pin timestamp is invalid");
+      }
+      const target = id === null ? null : findByIdSync(this.#connection, accountId(id));
+      if (id !== null && target === null) throw new EntityNotFoundError("Account");
+      if (target?.entity.manuallyPinned === true) return;
+
+      if (id === null) {
+        this.#connection
+          .prepare(
+            `UPDATE accounts
+                SET manually_pinned = 0, updated_at = ?, revision = revision + 1
+              WHERE manually_pinned = 1`,
+          )
+          .run(updatedAt);
+        return;
+      }
+
+      this.#connection
+        .prepare(
+          `UPDATE accounts
+              SET manually_pinned = 0, updated_at = ?, revision = revision + 1
+            WHERE manually_pinned = 1 AND id <> ?`,
+        )
+        .run(updatedAt, id);
+      const result = this.#connection
+        .prepare(
+          `UPDATE accounts
+              SET manually_pinned = 1, updated_at = ?, revision = revision + 1
+            WHERE id = ? AND manually_pinned = 0`,
+        )
+        .run(updatedAt, id);
+      if (changedRows(result) !== 1) throw new EntityNotFoundError("Account");
+    });
+  }
+
+  public create(account: ManagedAccount): Promise<AccountRecord> {
+    return this.#write(() => {
+      validateAccount(account);
+      if (
+        findByIdSync(this.#connection, account.id) !== null ||
+        findByNormalizedEmailSync(this.#connection, account.normalizedEmail) !== null
+      ) {
+        throw new AccountAlreadyExistsError();
+      }
+      try {
+        this.#connection
+          .prepare(
+            `INSERT INTO accounts (
+              id, email, normalized_email, display_name, plan, workspace_id, workspace_name,
+              status, enabled, manually_pinned, created_at, updated_at,
+              last_authenticated_at, last_successful_request_at, revision
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+          )
+          .run(
+            account.id,
+            account.email,
+            account.normalizedEmail,
+            account.displayName ?? null,
+            account.plan ?? null,
+            account.workspaceId ?? null,
+            account.workspaceName ?? null,
+            account.status,
+            account.enabled ? 1 : 0,
+            account.manuallyPinned ? 1 : 0,
+            account.createdAt,
+            account.updatedAt,
+            account.lastAuthenticatedAt ?? null,
+            account.lastSuccessfulRequestAt ?? null,
+          );
+      } catch (error) {
+        if (
+          findByIdSync(this.#connection, account.id) !== null ||
+          findByNormalizedEmailSync(this.#connection, account.normalizedEmail) !== null
+        ) {
+          throw new AccountAlreadyExistsError();
+        }
+        throw asError(error, "Account insert failed");
+      }
+      return findByIdSync(this.#connection, account.id) ?? this.#missing();
+    });
+  }
+
+  public update(account: ManagedAccount, expectedRevision: number): Promise<AccountRecord> {
+    return this.#write(() => {
+      validateAccount(account);
+      this.#validateRevision(expectedRevision);
+      const current = findByIdSync(this.#connection, account.id);
+      if (current === null) throw new EntityNotFoundError("Account");
+      if (current.revision !== expectedRevision) {
+        throw new RevisionConflictError("Account", expectedRevision, current.revision);
+      }
+      if (current.entity.createdAt !== account.createdAt) {
+        throw new DomainError("INVALID_DOMAIN_VALUE", "Account creation time is immutable");
+      }
+      const duplicate = findByNormalizedEmailSync(this.#connection, account.normalizedEmail);
+      if (duplicate !== null && duplicate.entity.id !== account.id) {
+        throw new AccountAlreadyExistsError();
+      }
+
+      const result = this.#connection
+        .prepare(
+          `UPDATE accounts SET
+            email = ?, normalized_email = ?, display_name = ?, plan = ?,
+            workspace_id = ?, workspace_name = ?, status = ?, enabled = ?,
+            manually_pinned = ?, updated_at = ?, last_authenticated_at = ?,
+            last_successful_request_at = ?, revision = revision + 1
+           WHERE id = ? AND revision = ?`,
+        )
+        .run(
+          account.email,
+          account.normalizedEmail,
+          account.displayName ?? null,
+          account.plan ?? null,
+          account.workspaceId ?? null,
+          account.workspaceName ?? null,
+          account.status,
+          account.enabled ? 1 : 0,
+          account.manuallyPinned ? 1 : 0,
+          account.updatedAt,
+          account.lastAuthenticatedAt ?? null,
+          account.lastSuccessfulRequestAt ?? null,
+          account.id,
+          expectedRevision,
+        );
+      if (changedRows(result) !== 1) {
+        const latest = findByIdSync(this.#connection, account.id);
+        if (latest === null) throw new EntityNotFoundError("Account");
+        throw new RevisionConflictError("Account", expectedRevision, latest.revision);
+      }
+      return findByIdSync(this.#connection, account.id) ?? this.#missing();
+    });
+  }
+
+  public remove(id: ManagedAccount["id"], expectedRevision: number): Promise<boolean> {
+    return this.#write(() => {
+      this.#validateRevision(expectedRevision);
+      const current = findByIdSync(this.#connection, id);
+      if (current === null) return false;
+      if (current.revision !== expectedRevision) {
+        throw new RevisionConflictError("Account", expectedRevision, current.revision);
+      }
+      const result = this.#connection
+        .prepare("DELETE FROM accounts WHERE id = ? AND revision = ?")
+        .run(id, expectedRevision);
+      if (changedRows(result) !== 1) {
+        const latest = findByIdSync(this.#connection, id);
+        if (latest === null) return false;
+        throw new RevisionConflictError("Account", expectedRevision, latest.revision);
+      }
+      return true;
+    });
+  }
+
+  #write<T>(operation: () => T): Promise<T> {
+    return this.writeMutex.runExclusive(() => {
+      this.#connection.exec("BEGIN IMMEDIATE");
+      try {
+        const result = operation();
+        this.#connection.exec("COMMIT");
+        return result;
+      } catch (error) {
+        try {
+          this.#connection.exec("ROLLBACK");
+        } catch (rollbackError) {
+          throw new AggregateError(
+            [
+              asError(error, "Account transaction failed"),
+              asError(rollbackError, "Account transaction rollback failed"),
+            ],
+            "Account transaction and rollback both failed",
+          );
+        }
+        throw asError(error, "Account transaction failed");
+      }
+    });
+  }
+
+  #validateRevision(revision: number): void {
+    if (!Number.isSafeInteger(revision) || revision < 0) {
+      throw new DomainError("INVALID_DOMAIN_VALUE", "Expected revision must be non-negative");
+    }
+  }
+
+  #missing(): never {
+    throw new EntityNotFoundError("Account");
+  }
+}

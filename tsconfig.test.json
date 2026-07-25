@@ -1,0 +1,34 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "lib": ["ES2023", "DOM"],
+    "jsx": "react-jsx",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "noEmit": true,
+    "types": ["node", "vitest/globals"],
+    "paths": {
+      "@codex-switcher/auth": ["packages/auth/src/index.ts"],
+      "@codex-switcher/codex-integration": ["packages/codex-integration/src/index.ts"],
+      "@codex-switcher/core": ["packages/core/src/index.ts"],
+      "@codex-switcher/diagnostics": ["packages/diagnostics/src/index.ts"],
+      "@codex-switcher/platform-node": ["packages/platform-node/src/index.ts"],
+      "@codex-switcher/router": ["packages/router/src/index.ts"],
+      "@codex-switcher/shared-ipc": ["packages/shared-ipc/src/index.ts"],
+      "@codex-switcher/storage": ["packages/storage/src/index.ts"]
+    }
+  },
+  "include": [
+    "apps/**/*.d.ts",
+    "apps/**/*.test.ts",
+    "apps/**/*.test.tsx",
+    "packages/**/*.test.ts",
+    "packages/**/*.test.tsx",
+    "tests/**/*.ts",
+    "tools/**/*.test.ts",
+    "tests/**/*.spec.ts",
+    "playwright.config.ts",
+    "vitest.config.ts"
+  ]
+}

@@ -1,0 +1,587 @@
+import { app, BrowserWindow, crashReporter, dialog, ipcMain, shell } from "electron";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { createDesktopApplication } from "./bootstrap/application.js";
+import { createAccountRuntime } from "./accounts/account-runtime.js";
+import { createElectronIpcEndpoint } from "./bootstrap/ipc-endpoint.js";
+import { ShutdownCoordinator } from "./bootstrap/shutdown-coordinator.js";
+import { loadRuntimeConfig, type RuntimeConfig } from "./config/runtime-config.js";
+import { JsonLineLogSink, RedactedLogger } from "./diagnostics/redacted-logger.js";
+import {
+  BoundedLogStore,
+  CompositeLogSink,
+  ConsecutiveCoalescingLogSink,
+  RotatingJsonFileLogSink,
+} from "./diagnostics/bounded-log-store.js";
+import {
+  DevelopmentRoutingEventSink,
+  DevelopmentTrace,
+  DevelopmentTraceService,
+} from "./diagnostics/development-trace.js";
+import { DesktopLogActions } from "./diagnostics/ipc-log-service.js";
+import { DesktopDiagnosticPreviewActions } from "./diagnostics/ipc-diagnostic-preview-service.js";
+import { safeErrorMessage } from "./diagnostics/redaction.js";
+import { installDefaultDenyPermissionPolicy } from "./session-security.js";
+import { ElectronTrayService } from "./tray/electron-tray-service.js";
+import { isTrustedExternalUrl, shouldHideWindowOnClose } from "./window-policy.js";
+import {
+  CodexIntegrationService,
+  CodexSessionRetagService,
+  ConfigurationMutationLeaseManager,
+  HttpCodexRouterVerifier,
+  discoverCodexCli,
+  protocolFeaturesForMode,
+  resolveCodexBindingPaths,
+  resolveCodexHome,
+} from "@codex-switcher/codex-integration";
+import { resolveApplicationDataDirectory } from "@codex-switcher/platform-node";
+import { createLocalizationInstance } from "@codex-switcher/localization";
+import { IPC_API_VERSION, ipcChannels } from "@codex-switcher/shared-ipc";
+import { DesktopIntegrationActions } from "./integration/desktop-integration-actions.js";
+import {
+  CodexDesktopRestarter,
+  NodeCodexDesktopProcessRuntime,
+} from "./integration/codex-desktop-restarter.js";
+import { DesktopRouterRuntime } from "./router/desktop-router-runtime.js";
+import { openLocalRouterIdentity } from "./router/local-router-identity.js";
+import {
+  ElectronResetNotificationSink,
+  ResetNotificationService,
+} from "./notifications/reset-notification-service.js";
+import {
+  AccountSwitchNotificationService,
+  ElectronAccountSwitchNotificationSink,
+} from "./notifications/account-switch-notification-service.js";
+import { DesktopNotificationActions } from "./notifications/desktop-notification-actions.js";
+import { FileNotificationPreferencesStore } from "./notifications/notification-preferences-store.js";
+import { DesktopSystemPreferencesActions } from "./settings/desktop-system-preferences-actions.js";
+import { FileCompatibilityModeStore } from "./settings/compatibility-mode-store.js";
+import {
+  GitHubLatestReleaseClient,
+  ManualUpgradeActions,
+} from "./updates/manual-upgrade-actions.js";
+import { readManualUpgradeSource } from "./updates/release-source.js";
+import { FileLocalePreferenceStore } from "./localization/locale-preference-store.js";
+import { DesktopLocalizationService } from "./localization/desktop-localization-service.js";
+import { isTrustedDeepLink } from "./deep-link.js";
+import { startupErrorMessage } from "./startup-error-message.js";
+import { UsageChangeRoutingEventSink } from "./usage/usage-change-routing-event-sink.js";
+
+const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
+const fallbackLocalization = createLocalizationInstance("en");
+let activeLocalization: DesktopLocalizationService | undefined;
+const logStore = new BoundedLogStore();
+const logSinks = new CompositeLogSink([
+  new JsonLineLogSink((line) => process.stderr.write(line)),
+  logStore,
+]);
+const logger = new RedactedLogger(logSinks);
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+let openWindowFromDeepLink: (() => void) | undefined;
+let pendingDeepLink = false;
+
+function handleDeepLink(value: string): void {
+  if (!isTrustedDeepLink(value)) return;
+  if (openWindowFromDeepLink === undefined) {
+    pendingDeepLink = true;
+    return;
+  }
+  openWindowFromDeepLink();
+}
+
+if (!hasSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on("second-instance", (_event, commandLine) => {
+    const deepLink = commandLine.find((argument) => isTrustedDeepLink(argument));
+    if (deepLink !== undefined) handleDeepLink(deepLink);
+  });
+  app.on("open-url", (event, url) => {
+    event.preventDefault();
+    handleDeepLink(url);
+  });
+}
+
+crashReporter.start({ uploadToServer: false });
+process.on("uncaughtExceptionMonitor", (error) => {
+  logger.error("UNCAUGHT_EXCEPTION", "The main process encountered an uncaught exception", {
+    error,
+  });
+});
+process.on("exit", () => logger.flush());
+
+function createWindow(
+  config: RuntimeConfig,
+  shouldHideOnClose: () => boolean,
+  title: string,
+): BrowserWindow {
+  const window = new BrowserWindow({
+    width: 1120,
+    height: 760,
+    minWidth: 880,
+    minHeight: 600,
+    show: false,
+    backgroundColor: "#10131a",
+    title,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      devTools: config.devToolsEnabled,
+      preload: path.join(currentDirectory, "../preload/index.cjs"),
+    },
+  });
+
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (isTrustedExternalUrl(url, [])) {
+      void shell.openExternal(url);
+    }
+    return { action: "deny" };
+  });
+
+  window.webContents.on("will-navigate", (event, url) => {
+    if (url !== window.webContents.getURL()) {
+      event.preventDefault();
+    }
+  });
+  window.webContents.on("will-attach-webview", (event) => event.preventDefault());
+  window.webContents.on("render-process-gone", (_event, details) => {
+    logger.error("RENDER_PROCESS_GONE", "The renderer process exited unexpectedly", {
+      reason: details.reason,
+      exitCode: details.exitCode,
+    });
+  });
+  installDefaultDenyPermissionPolicy(window.webContents.session);
+
+  window.once("ready-to-show", () => {
+    window.show();
+  });
+
+  window.on("close", (event) => {
+    if (shouldHideOnClose()) {
+      event.preventDefault();
+      window.hide();
+    }
+  });
+
+  if (config.renderer.kind === "url") {
+    void window.loadURL(config.renderer.url);
+  } else {
+    void window.loadFile(path.join(currentDirectory, "../renderer/index.html"));
+  }
+
+  return window;
+}
+
+async function startDesktopApplication(): Promise<void> {
+  const runtimeConfig = loadRuntimeConfig({
+    environment: process.env,
+    isPackaged: app.isPackaged,
+  });
+  const applicationDataDirectory =
+    runtimeConfig.dataDirectoryOverride ??
+    resolveApplicationDataDirectory({
+      platform: process.platform,
+      homeDirectory: app.getPath("home"),
+      ...(process.platform === "win32" ? { roamingAppDataDirectory: app.getPath("appData") } : {}),
+    });
+  const localization = new DesktopLocalizationService(
+    new FileLocalePreferenceStore(
+      path.join(applicationDataDirectory, "locale-preferences.json"),
+      process.platform,
+    ),
+    app.getPreferredSystemLanguages(),
+    app.getSystemLocale(),
+  );
+  if (process.platform === "darwin" && !app.isPackaged) {
+    app.setName("Codex Switcher");
+    try {
+      app.dock?.setIcon(path.resolve(currentDirectory, "../../build/icon.png"));
+    } catch (error) {
+      logger.warn("MACOS_DOCK_ICON_UNAVAILABLE", "The development Dock icon could not be applied", {
+        error,
+      });
+    }
+  }
+  activeLocalization = localization;
+  let quitRequested = false;
+  let window: BrowserWindow | undefined;
+
+  const openWindow = () => {
+    if (!window || window.isDestroyed()) {
+      window = createWindow(
+        runtimeConfig,
+        () =>
+          shouldHideWindowOnClose({
+            closeToTray: runtimeConfig.closeToTray,
+            quitRequested,
+          }),
+        localization.t("common:brand.accessibleName"),
+      );
+      window.once("closed", () => {
+        window = undefined;
+      });
+      return;
+    }
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+  };
+  localization.subscribe(() => {
+    window?.setTitle(localization.t("common:brand.accessibleName"));
+  });
+
+  const requestQuit = () => {
+    quitRequested = true;
+    app.quit();
+  };
+
+  const compatibilityModeStore = new FileCompatibilityModeStore(
+    path.join(applicationDataDirectory, "compatibility-preferences.json"),
+    process.platform,
+  );
+  const activeCompatibilityMode = compatibilityModeStore.readMode();
+  const protocolFeatures = protocolFeaturesForMode(activeCompatibilityMode);
+  const accounts = await createAccountRuntime(app, protocolFeatures, applicationDataDirectory);
+  logSinks.add(
+    new ConsecutiveCoalescingLogSink(
+      new RotatingJsonFileLogSink(path.join(accounts.dataDirectory, "logs", "application.jsonl")),
+    ),
+  );
+  const developmentTrace = new DevelopmentTrace({
+    enabled: runtimeConfig.developmentTraceEnabled,
+    logger,
+    appVersion: app.getVersion(),
+    platform: process.platform,
+    architecture: process.arch,
+    locale: localization.snapshot.resolved,
+    compatibilityMode: activeCompatibilityMode,
+  });
+  openWindowFromDeepLink = () => {
+    developmentTrace.recordUserAction("deep-link-open");
+    openWindow();
+  };
+  const ipcEndpoint = createElectronIpcEndpoint(
+    ipcMain,
+    () => window?.webContents,
+    developmentTrace,
+  );
+  const releaseMetadataPath = app.isPackaged
+    ? path.join(process.resourcesPath, "release-metadata.json")
+    : path.resolve(currentDirectory, "../../../../release-metadata.json");
+  const manualUpgradeSource = await readManualUpgradeSource(releaseMetadataPath);
+  const identity = await openLocalRouterIdentity({
+    filePath: path.join(accounts.dataDirectory, "router", "identity.json"),
+    platform: process.platform,
+  });
+  const usageEvents = new UsageChangeRoutingEventSink(accounts.routerPorts.events, () => {
+    const target = window?.webContents;
+    if (target === undefined || target.isDestroyed()) return;
+    target.send(ipcChannels.usageChanged, { apiVersion: IPC_API_VERSION });
+  });
+  const router = new DesktopRouterRuntime({
+    host: runtimeConfig.router.host,
+    port: runtimeConfig.router.port,
+    localToken: identity.token,
+    selector: accounts.routerPorts.selector,
+    credentials: accounts.routerPorts.credentials,
+    events: new DevelopmentRoutingEventSink(usageEvents, developmentTrace),
+    responseAnchors: accounts.routerPorts.responseAnchors,
+    features: protocolFeatures,
+    protocolTrace: (event) => developmentTrace.recordRouterProtocolEvent(event),
+    onRequestBodyEvent: (event) => {
+      const details = {
+        transport: event.transport,
+        outcome: event.outcome,
+        ...(event.ingressBytes === undefined ? {} : { ingressBytes: event.ingressBytes }),
+        ...(event.forwardedBytes === undefined ? {} : { forwardedBytes: event.forwardedBytes }),
+        ...(event.storage === undefined ? {} : { storage: event.storage }),
+        ...(event.reasonCode === undefined ? {} : { reasonCode: event.reasonCode }),
+      };
+      if (event.outcome === "rejected") {
+        logger.warn("ROUTER_REQUEST_BODY_REJECTED", "Large request body was rejected", details);
+      } else {
+        logger.info(
+          "ROUTER_REQUEST_BODY_SPOOLED",
+          "Large request body used temporary storage",
+          details,
+        );
+      }
+    },
+  });
+  const notificationPreferences = new FileNotificationPreferencesStore(
+    path.join(accounts.dataDirectory, "notification-preferences.json"),
+    process.platform,
+  );
+  const quietMode = notificationPreferences.readQuietMode();
+  const resetNotifications = new ResetNotificationService({
+    source: accounts.resetNotificationSource,
+    sink: new ElectronResetNotificationSink(),
+    quietMode,
+    translate: (key, options) => localization.t(key, options),
+  });
+  const accountSwitchNotifications = new AccountSwitchNotificationService({
+    source: accounts.accountSwitchNotificationSource,
+    sink: new ElectronAccountSwitchNotificationSink(),
+    quietMode,
+    translate: (key) => localization.t(key),
+  });
+  const notificationActions = new DesktopNotificationActions(
+    resetNotifications,
+    accountSwitchNotifications,
+    notificationPreferences,
+  );
+  const homeDirectory = app.getPath("home");
+  const codexHome = resolveCodexHome({
+    platform: process.platform,
+    homeDirectory,
+    environment: process.env,
+  });
+  const bindingPaths = resolveCodexBindingPaths({
+    platform: process.platform,
+    configPath: codexHome.configPath,
+    applicationDataDirectory: accounts.dataDirectory,
+  });
+  const integrationLease = new ConfigurationMutationLeaseManager({
+    leasePath: bindingPaths.leasePath,
+    owner: "desktop",
+  });
+  const integration = new CodexIntegrationService({
+    paths: bindingPaths,
+    leaseManager: integrationLease,
+    routerVerifier: new HttpCodexRouterVerifier(),
+  });
+  const sessionRetag = new CodexSessionRetagService({
+    codexHome: codexHome.codexHome,
+    platform: process.platform,
+    leaseManager: integrationLease,
+  });
+  const discoverInstalledCodex = () =>
+    discoverCodexCli({
+      platform: process.platform,
+      environment: process.env,
+    });
+  const integrationActions = new DesktopIntegrationActions({
+    service: integration,
+    discover: discoverInstalledCodex,
+    router,
+    sessionRetag,
+    desktopRestarter: new CodexDesktopRestarter({
+      discover: discoverInstalledCodex,
+      platform: process.platform,
+      runtime: new NodeCodexDesktopProcessRuntime(process.platform),
+    }),
+  });
+  let lastIntegrationVerificationCode = "not-inspected";
+  const application = createDesktopApplication({
+    accountActions: accounts.actions,
+    accountRuntime: accounts.lifecycle,
+    routingActions: accounts.routingActions,
+    usageActions: accounts.usageActions,
+    resetNotifications,
+    accountSwitchNotifications,
+    notificationActions,
+    systemPreferencesActions: new DesktopSystemPreferencesActions(
+      {
+        isPackaged: app.isPackaged,
+        platform: process.platform,
+        get: () => app.getLoginItemSettings(),
+        set: (settings) => app.setLoginItemSettings(settings),
+      },
+      {
+        activeMode: activeCompatibilityMode,
+        store: compatibilityModeStore,
+      },
+      localization,
+    ),
+    manualUpgradeActions: new ManualUpgradeActions({
+      currentVersion: app.getVersion(),
+      source: manualUpgradeSource,
+      latestReleaseClient: new GitHubLatestReleaseClient(),
+      openExternal: (url) => shell.openExternal(url),
+    }),
+    logActions: new DesktopLogActions(logStore),
+    diagnosticPreviewActions: new DesktopDiagnosticPreviewActions({
+      appVersion: app.getVersion(),
+      platform: process.platform,
+      router,
+      integrationCode: () => lastIntegrationVerificationCode,
+      logs: logStore,
+      selectExportTarget: async () => {
+        const result = await dialog.showSaveDialog({
+          title: localization.t("main:dialogs.exportTitle"),
+          defaultPath: "codex-switcher-diagnostics.json",
+          filters: [{ name: localization.t("main:dialogs.jsonFiles"), extensions: ["json"] }],
+          properties: ["createDirectory", "showOverwriteConfirmation"],
+        });
+        return result.canceled ? null : result.filePath;
+      },
+      compatibility: { mode: activeCompatibilityMode, features: protocolFeatures },
+    }),
+    developmentTrace: new DevelopmentTraceService(ipcEndpoint, developmentTrace),
+    integrationActions,
+    router,
+    appVersion: app.getVersion(),
+    ipcEndpoint,
+    platform: process.platform,
+    createTrayService: (getStatus) =>
+      new ElectronTrayService({
+        getRouterState: () => getStatus().router.state,
+        getAccounts: async () => {
+          const [accountResponse, routingResponse] = await Promise.all([
+            accounts.actions.list(),
+            accounts.routingActions.status(),
+          ]);
+          return accountResponse.accounts.map((account) => ({
+            accountId: account.id,
+            label: account.displayName ?? account.email,
+            enabled: account.enabled,
+            selected: routingResponse.globalPinAccountId === account.id,
+          }));
+        },
+        selectAccount: async (accountId) => {
+          const startedAt = performance.now();
+          try {
+            await accounts.routingActions.setGlobalPin(accountId);
+            developmentTrace.recordUserAction(
+              "tray-select-account",
+              "success",
+              performance.now() - startedAt,
+            );
+          } catch (error) {
+            developmentTrace.recordUserAction(
+              "tray-select-account",
+              "error",
+              performance.now() - startedAt,
+            );
+            throw error;
+          }
+        },
+        selectAutomatic: async () => {
+          const startedAt = performance.now();
+          try {
+            await accounts.routingActions.clearGlobalPin();
+            developmentTrace.recordUserAction(
+              "tray-select-automatic",
+              "success",
+              performance.now() - startedAt,
+            );
+          } catch (error) {
+            developmentTrace.recordUserAction(
+              "tray-select-automatic",
+              "error",
+              performance.now() - startedAt,
+            );
+            throw error;
+          }
+        },
+        openWindow: () => {
+          developmentTrace.recordUserAction("tray-open-window");
+          openWindow();
+        },
+        requestQuit: () => {
+          developmentTrace.recordUserAction("tray-quit");
+          requestQuit();
+        },
+        translate: (key, options) => localization.t(key, options),
+        subscribeLanguageChange: (listener) => localization.subscribe(listener),
+      }),
+  });
+  await application.lifecycle.start();
+  try {
+    const reconciliation = await integrationActions.reconcileManagedBinding();
+    const integrationStatus = await integrationActions.status();
+    lastIntegrationVerificationCode = integrationStatus.code;
+    logger.info("INTEGRATION_BINDING_RECONCILED", "Managed Codex binding was inspected", {
+      compatibilityMode: activeCompatibilityMode,
+      reconciliation,
+      statusCode: integrationStatus.code,
+    });
+  } catch (error) {
+    lastIntegrationVerificationCode = "reconciliation-failed";
+    logger.error(
+      "INTEGRATION_BINDING_RECONCILIATION_FAILED",
+      "Managed Codex binding could not be reconciled",
+      { compatibilityMode: activeCompatibilityMode, error },
+    );
+  }
+  try {
+    const recoveryState = await sessionRetag.recoveryState();
+    logger.info("SESSION_HISTORY_RECOVERY_RECONCILED", "Session recovery state was inspected", {
+      repairRequired: recoveryState.repairRequired,
+      backupAvailable: recoveryState.backupAvailable,
+    });
+  } catch (error) {
+    logger.error(
+      "SESSION_HISTORY_RECOVERY_RECONCILIATION_FAILED",
+      "Session recovery state could not be inspected",
+      { error },
+    );
+  }
+  logger.info("APP_SERVICES_STARTED", "Application services started");
+  const shutdown = new ShutdownCoordinator({
+    stopServices: () => application.lifecycle.stop(),
+    exit: (code) => {
+      app.exit(code);
+    },
+    reportFailure: (error) => {
+      const message = safeErrorMessage(error, localization.t("main:dialogs.shutdownFallback"));
+      logger.error("APP_SHUTDOWN_FAILED", "Application shutdown failed", { error });
+      dialog.showErrorBox(localization.t("main:dialogs.shutdownTitle"), message);
+    },
+  });
+  openWindow();
+  if (app.isPackaged) {
+    app.setAsDefaultProtocolClient("codex-switcher");
+  } else {
+    app.setAsDefaultProtocolClient("codex-switcher", process.execPath, [
+      path.resolve(currentDirectory, "../.."),
+    ]);
+  }
+  if (process.platform === "win32") {
+    const startupDeepLink = process.argv.find((argument) => isTrustedDeepLink(argument));
+    if (startupDeepLink !== undefined) pendingDeepLink = true;
+  }
+  if (pendingDeepLink) {
+    pendingDeepLink = false;
+    openWindowFromDeepLink?.();
+  }
+
+  app.on("before-quit", (event) => {
+    quitRequested = true;
+    shutdown.handleBeforeQuit(event);
+  });
+  app.on("activate", openWindow);
+  app.on("child-process-gone", (_event, details) => {
+    logger.error("CHILD_PROCESS_GONE", "An Electron child process exited unexpectedly", {
+      type: details.type,
+      reason: details.reason,
+      exitCode: details.exitCode,
+      serviceName: details.serviceName,
+      name: details.name,
+    });
+  });
+}
+
+if (hasSingleInstanceLock) {
+  void app
+    .whenReady()
+    .then(startDesktopApplication)
+    .catch((error: unknown) => {
+      const localization = activeLocalization ?? fallbackLocalization;
+      const message = startupErrorMessage(
+        error,
+        (key) => localization.t(key),
+        localization.t("main:dialogs.startupFallback"),
+      );
+      logger.error("APP_STARTUP_FAILED", "Application startup failed", { error });
+      logger.flush();
+      dialog.showErrorBox(
+        activeLocalization?.t("main:dialogs.startupTitle") ??
+          fallbackLocalization.t("main:dialogs.startupTitle"),
+        message,
+      );
+      app.exit(1);
+    });
+}

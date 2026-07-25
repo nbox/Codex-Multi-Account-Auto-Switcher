@@ -1,0 +1,532 @@
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { atomicWriteFile } from "@codex-switcher/platform-node";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  CodexIntegrationError,
+  CodexIntegrationService,
+  HttpCodexRouterVerifier,
+  parseCodexBindingBackup,
+  parseCodexBindingState,
+  resolveCodexBindingPaths,
+  type CodexBindingPaths,
+  type CodexRouterVerifier,
+} from "./binding-transaction.js";
+import { CodexBackupRotation, type CodexBackupRotationStore } from "./backup-rotation.js";
+import { ConfigurationMutationLeaseManager } from "./mutation-lease.js";
+import { createBoundCodexConfig } from "../config/toml-binding.js";
+
+const CONNECTION = {
+  baseUrl: "http://127.0.0.1:43123/v1",
+  bearerToken: "local-router-client-value",
+} as const;
+
+const temporaryDirectories: string[] = [];
+
+interface Fixture {
+  readonly root: string;
+  readonly paths: CodexBindingPaths;
+}
+
+async function fixture(): Promise<Fixture> {
+  const root = await mkdtemp(join(tmpdir(), "codex-switcher-binding-transaction-"));
+  temporaryDirectories.push(root);
+  return {
+    root,
+    paths: {
+      configPath: join(root, "codex-home", "config.toml"),
+      statePath: join(root, "integration", "binding-state.json"),
+      backupPath: join(root, "integration", "config-backup.json"),
+      leasePath: join(root, "integration", "mutation.lock"),
+      backupDirectory: join(root, "integration", "backups"),
+    },
+  };
+}
+
+function service(
+  paths: CodexBindingPaths,
+  options: {
+    readonly healthy?: boolean;
+    readonly verifier?: CodexRouterVerifier;
+    readonly fileSystem?: ConstructorParameters<typeof CodexIntegrationService>[0]["fileSystem"];
+    readonly backupRotation?: CodexBackupRotationStore;
+  } = {},
+): CodexIntegrationService {
+  const verifier =
+    options.verifier ??
+    ({ verify: vi.fn().mockResolvedValue(options.healthy ?? true) } satisfies CodexRouterVerifier);
+  return new CodexIntegrationService({
+    paths,
+    leaseManager: new ConfigurationMutationLeaseManager({
+      leasePath: paths.leasePath,
+      owner: "desktop",
+      leaseTtlMs: 2_000,
+      waitTimeoutMs: 500,
+      pollIntervalMs: 10,
+    }),
+    routerVerifier: verifier,
+    ...(options.fileSystem === undefined ? {} : { fileSystem: options.fileSystem }),
+    ...(options.backupRotation === undefined ? {} : { backupRotation: options.backupRotation }),
+    now: () => 1_784_677_200_000,
+  });
+}
+
+async function exists(target: string): Promise<boolean> {
+  try {
+    await stat(target);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+afterEach(async () => {
+  await Promise.all(
+    temporaryDirectories.splice(0).map(async (directory) => {
+      await rm(directory, { recursive: true, force: true });
+    }),
+  );
+});
+
+describe("CodexIntegrationService transaction contract", () => {
+  it("verifies the router through the dedicated capability header only", async () => {
+    const request = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ object: "list", data: [] }), {
+        headers: { "content-type": "application/json" },
+        status: 200,
+      }),
+    );
+    try {
+      await expect(new HttpCodexRouterVerifier().verify(CONNECTION)).resolves.toBe(true);
+      const headers = new Headers(request.mock.calls[0]?.[1]?.headers);
+      expect(headers.get("x-codex-switcher-client-token")).toBe(CONNECTION.bearerToken);
+      expect(headers.has("authorization")).toBe(false);
+    } finally {
+      request.mockRestore();
+    }
+  });
+
+  it("resolves deterministic private integration artifacts on macOS and Windows", () => {
+    expect(
+      resolveCodexBindingPaths({
+        platform: "darwin",
+        configPath: "/Users/test/.codex/config.toml",
+        applicationDataDirectory: "/Users/test/Library/Application Support/Codex Switcher",
+      }),
+    ).toEqual({
+      configPath: "/Users/test/.codex/config.toml",
+      statePath:
+        "/Users/test/Library/Application Support/Codex Switcher/integration/binding-state.json",
+      backupPath:
+        "/Users/test/Library/Application Support/Codex Switcher/integration/config-backup.json",
+      leasePath:
+        "/Users/test/Library/Application Support/Codex Switcher/integration/configuration-mutation.lock",
+      backupDirectory: "/Users/test/Library/Application Support/Codex Switcher/integration/backups",
+    });
+    expect(
+      resolveCodexBindingPaths({
+        platform: "win32",
+        configPath: "C:\\Users\\test\\.codex\\config.toml",
+        applicationDataDirectory: "C:\\Users\\test\\AppData\\Roaming\\Codex Switcher",
+      }),
+    ).toMatchObject({
+      statePath:
+        "C:\\Users\\test\\AppData\\Roaming\\Codex Switcher\\integration\\binding-state.json",
+      leasePath:
+        "C:\\Users\\test\\AppData\\Roaming\\Codex Switcher\\integration\\configuration-mutation.lock",
+      backupDirectory: "C:\\Users\\test\\AppData\\Roaming\\Codex Switcher\\integration\\backups",
+    });
+    expect(() =>
+      resolveCodexBindingPaths({
+        platform: "darwin",
+        configPath: "relative.toml",
+        applicationDataDirectory: "/safe/data",
+      }),
+    ).toThrow("absolute");
+  });
+
+  it("writes private backup and state before config, then disconnects byte-for-byte", async () => {
+    const { paths } = await fixture();
+    const original = [
+      'model_provider = "custom"',
+      "disable_response_storage = true",
+      "",
+      "[mcp_servers.local]",
+      'command = "local-server"',
+      "",
+    ].join("\n");
+    await atomicWriteFile(paths.configPath, original);
+    const writes: string[] = [];
+    const integration = service(paths, {
+      fileSystem: {
+        writeFile: async (target, content, signal) => {
+          writes.push(target);
+          await atomicWriteFile(target, content, signal === undefined ? {} : { signal });
+        },
+      },
+    });
+
+    const connected = await integration.connect({ consent: true, connection: CONNECTION });
+    expect(connected).toMatchObject({
+      changed: true,
+      status: { code: "connected-and-healthy", restartRequired: true },
+    });
+    expect(writes.slice(0, 3)).toEqual([paths.backupPath, paths.statePath, paths.configPath]);
+
+    const bound = await readFile(paths.configPath, "utf8");
+    expect(bound).toContain('model_provider = "codex-switcher"');
+    expect(bound).toContain("disable_response_storage = true");
+    expect(bound).toContain("[mcp_servers.local]");
+    const stateRaw = await readFile(paths.statePath, "utf8");
+    const backupRaw = await readFile(paths.backupPath, "utf8");
+    expect(parseCodexBindingState(stateRaw)).not.toBeNull();
+    expect(parseCodexBindingBackup(backupRaw)).toMatchObject({ content: original, existed: true });
+    expect(stateRaw).not.toContain(CONNECTION.bearerToken);
+    if (process.platform !== "win32") {
+      expect((await stat(paths.statePath)).mode & 0o777).toBe(0o600);
+      expect((await stat(paths.backupPath)).mode & 0o777).toBe(0o600);
+      expect((await stat(paths.configPath)).mode & 0o777).toBe(0o600);
+    }
+
+    const disconnected = await integration.disconnect();
+    expect(disconnected).toMatchObject({
+      changed: true,
+      status: { code: "not-connected", restartRequired: true },
+    });
+    expect(await readFile(paths.configPath, "utf8")).toBe(original);
+    expect(await exists(paths.statePath)).toBe(false);
+    expect(await exists(paths.backupPath)).toBe(false);
+  });
+
+  it("removes a config that did not exist before connect", async () => {
+    const { paths } = await fixture();
+    const integration = service(paths);
+
+    await integration.connect({ consent: true, connection: CONNECTION });
+    expect(await exists(paths.configPath)).toBe(true);
+    const result = await integration.disconnect();
+
+    expect(await exists(paths.configPath)).toBe(false);
+    expect(result.status).toMatchObject({ code: "not-connected", configExists: false });
+  });
+
+  it("verifies the managed router and reports stopped or healthy without exposing its value", async () => {
+    const { paths } = await fixture();
+    const verify = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const integration = service(paths, { verifier: { verify } });
+    await integration.connect({ consent: true, connection: CONNECTION });
+
+    await expect(integration.inspect()).resolves.toMatchObject({
+      code: "connected-router-stopped",
+      router: "not-checked",
+    });
+    await expect(
+      integration.verify({ bearerToken: CONNECTION.bearerToken }),
+    ).resolves.toMatchObject({ code: "connected-router-stopped", router: "unreachable" });
+    expect(verify).toHaveBeenLastCalledWith(CONNECTION, undefined);
+    expect(JSON.stringify(await integration.inspect())).not.toContain(CONNECTION.bearerToken);
+  });
+
+  it("leaves every file untouched when router verification fails", async () => {
+    const { paths } = await fixture();
+    const original = 'model_provider = "openai"\n';
+    await atomicWriteFile(paths.configPath, original);
+
+    await expect(
+      service(paths, { healthy: false }).connect({ consent: true, connection: CONNECTION }),
+    ).rejects.toMatchObject({ code: "router-unavailable" });
+    expect(await readFile(paths.configPath, "utf8")).toBe(original);
+    expect(await exists(paths.statePath)).toBe(false);
+    expect(await exists(paths.backupPath)).toBe(false);
+  });
+
+  it("requires explicit consent before acquiring a mutation lease", async () => {
+    const { paths } = await fixture();
+    const integration = service(paths);
+    await expect(
+      integration.connect({ consent: false as never, connection: CONNECTION }),
+    ).rejects.toBeInstanceOf(CodexIntegrationError);
+    expect(await exists(paths.leasePath)).toBe(false);
+    expect(await exists(paths.configPath)).toBe(false);
+  });
+
+  it("rolls back backup and state exactly when config replacement fails", async () => {
+    const { paths } = await fixture();
+    const original = 'model_provider = "openai"\n';
+    await atomicWriteFile(paths.configPath, original);
+    let failConfigOnce = true;
+    const integration = service(paths, {
+      fileSystem: {
+        writeFile: async (target, content, signal) => {
+          if (target === paths.configPath && failConfigOnce) {
+            failConfigOnce = false;
+            throw Object.assign(new Error("busy"), { code: "EBUSY" });
+          }
+          await atomicWriteFile(target, content, signal === undefined ? {} : { signal });
+        },
+      },
+    });
+
+    await expect(integration.connect({ consent: true, connection: CONNECTION })).rejects.toThrow(
+      "busy",
+    );
+    expect(await readFile(paths.configPath, "utf8")).toBe(original);
+    expect(await exists(paths.statePath)).toBe(false);
+    expect(await exists(paths.backupPath)).toBe(false);
+  });
+
+  it("fails a plan/apply conflict closed and preserves both the external edit and prior artifacts", async () => {
+    const { paths } = await fixture();
+    const original = 'model_provider = "openai"\n';
+    const externallyEdited = `${original}model = "gpt-5.6"\n`;
+    await atomicWriteFile(paths.configPath, original);
+    let editInjected = false;
+    const integration = service(paths, {
+      fileSystem: {
+        writeFile: async (target, content, signal) => {
+          await atomicWriteFile(target, content, signal === undefined ? {} : { signal });
+          if (target === paths.statePath && !editInjected) {
+            editInjected = true;
+            await writeFile(paths.configPath, externallyEdited, "utf8");
+          }
+        },
+      },
+    });
+
+    await expect(
+      integration.connect({ consent: true, connection: CONNECTION }),
+    ).rejects.toMatchObject({ code: "configuration-conflict" });
+    expect(await readFile(paths.configPath, "utf8")).toBe(externallyEdited);
+    expect(await exists(paths.statePath)).toBe(false);
+    expect(await exists(paths.backupPath)).toBe(false);
+  });
+
+  it("preserves unrelated edits made while connected during disconnect", async () => {
+    const { paths } = await fixture();
+    const original = 'model_provider = "openai"\n[profiles.default]\nmodel = "gpt-5.4"\n';
+    await atomicWriteFile(paths.configPath, original);
+    const integration = service(paths);
+    await integration.connect({ consent: true, connection: CONNECTION });
+
+    const bound = await readFile(paths.configPath, "utf8");
+    await writeFile(
+      paths.configPath,
+      `${bound}\n[profiles.user-edit]\nmodel = "gpt-5.6"\n`,
+      "utf8",
+    );
+    await expect(integration.inspect()).resolves.toMatchObject({
+      code: "connected-router-stopped",
+      managed: true,
+      bound: true,
+    });
+    await integration.disconnect();
+
+    const restored = await readFile(paths.configPath, "utf8");
+    expect(restored).toContain('model_provider = "openai"');
+    expect(restored).toContain("[profiles.default]");
+    expect(restored).toContain("[profiles.user-edit]");
+    expect(restored).not.toContain("codex-switcher");
+  });
+
+  it("detects edits to the owned provider while ignoring unrelated Codex edits", async () => {
+    const { paths } = await fixture();
+    await atomicWriteFile(paths.configPath, 'model_provider = "openai"\n');
+    const integration = service(paths);
+    await integration.connect({ consent: true, connection: CONNECTION });
+
+    const bound = await readFile(paths.configPath, "utf8");
+    const unrelatedEdit = `${bound}\n[profiles.user-edit]\nmodel = "gpt-5.6"\n`;
+    await writeFile(paths.configPath, unrelatedEdit, "utf8");
+    await expect(integration.inspect()).resolves.toMatchObject({
+      code: "connected-router-stopped",
+    });
+
+    await writeFile(
+      paths.configPath,
+      unrelatedEdit.replace("requires_openai_auth = true", "requires_openai_auth = false"),
+      "utf8",
+    );
+    await expect(integration.inspect()).resolves.toMatchObject({
+      code: "configuration-drift",
+    });
+  });
+
+  it("repairs a full unmanaged bind without a backup while preserving unrelated tables", async () => {
+    const { paths } = await fixture();
+    const unmanaged = createBoundCodexConfig(
+      '[mcp_servers.local]\ncommand = "server"\n',
+      CONNECTION,
+    );
+    await atomicWriteFile(paths.configPath, unmanaged);
+    const integration = service(paths);
+
+    await expect(integration.inspect()).resolves.toMatchObject({
+      code: "bound-but-unmanaged",
+      bound: true,
+      managed: false,
+    });
+    const repaired = await integration.repair();
+    const restored = await readFile(paths.configPath, "utf8");
+
+    expect(repaired.status.code).toBe("not-connected");
+    expect(restored).toContain('model_provider = "openai"');
+    expect(restored).toContain("[mcp_servers.local]");
+    expect(restored).not.toContain("codex-switcher");
+  });
+
+  it("distinguishes half-orphan artifacts from a fully unmanaged bind", async () => {
+    const { paths } = await fixture();
+    await atomicWriteFile(paths.configPath, createBoundCodexConfig("", CONNECTION));
+    await atomicWriteFile(
+      paths.backupPath,
+      `${JSON.stringify({
+        version: 1,
+        configPath: paths.configPath,
+        existed: false,
+        content: "",
+        contentHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        createdAt: 1_784_677_200_000,
+      })}\n`,
+    );
+    const integration = service(paths);
+
+    await expect(integration.inspect()).resolves.toMatchObject({
+      code: "repair-required",
+      bound: true,
+      managed: false,
+    });
+  });
+
+  it("refuses to connect over an unmanaged bind without changing it", async () => {
+    const { paths } = await fixture();
+    const unmanaged = createBoundCodexConfig('[profiles.default]\nmodel = "gpt-5.4"\n', CONNECTION);
+    await atomicWriteFile(paths.configPath, unmanaged);
+    const verifier = { verify: vi.fn().mockResolvedValue(true) };
+    const integration = service(paths, { verifier });
+
+    await expect(
+      integration.connect({ consent: true, connection: CONNECTION }),
+    ).rejects.toMatchObject({ code: "repair-required" });
+    expect(await readFile(paths.configPath, "utf8")).toBe(unmanaged);
+    expect(await exists(paths.statePath)).toBe(false);
+    expect(await exists(paths.backupPath)).toBe(false);
+  });
+
+  it("preserves corrupt artifacts and reports repair-required instead of inventing state", async () => {
+    const { paths } = await fixture();
+    await atomicWriteFile(paths.configPath, createBoundCodexConfig("", CONNECTION));
+    await atomicWriteFile(paths.statePath, "{corrupt");
+    const integration = service(paths);
+
+    await expect(integration.inspect()).resolves.toMatchObject({ code: "repair-required" });
+    await expect(integration.repair()).rejects.toMatchObject({ code: "invalid-artifact" });
+    expect(await readFile(paths.statePath, "utf8")).toBe("{corrupt");
+  });
+
+  it("keeps the original backup across repeated idempotent connect calls", async () => {
+    const { paths } = await fixture();
+    const original = 'model_provider = "openai"\n';
+    await atomicWriteFile(paths.configPath, original);
+    const integration = service(paths);
+
+    await integration.connect({ consent: true, connection: CONNECTION });
+    const backupBefore = await readFile(paths.backupPath, "utf8");
+    const second = await integration.connect({ consent: true, connection: CONNECTION });
+
+    expect(second.changed).toBe(false);
+    expect(await readFile(paths.backupPath, "utf8")).toBe(backupBefore);
+    expect(parseCodexBindingBackup(backupBefore)?.content).toBe(original);
+  });
+
+  it("upgrades a legacy managed provider without replacing its original backup", async () => {
+    const { paths } = await fixture();
+    const original = 'model_provider = "openai"\n';
+    await atomicWriteFile(paths.configPath, original);
+    const integration = service(paths);
+    await integration.connect({ consent: true, connection: CONNECTION });
+    const backupBefore = await readFile(paths.backupPath, "utf8");
+    const current = await readFile(paths.configPath, "utf8");
+    const legacy = current
+      .replace('name = "openai"', 'name = "Codex Switcher"')
+      .replace("requires_openai_auth = true", "requires_openai_auth = false")
+      .replace(
+        [
+          "",
+          "[model_providers.codex-switcher.http_headers]",
+          'x-codex-switcher-client-token = "local-router-client-value"',
+        ].join("\n"),
+        '\nexperimental_bearer_token = "local-router-client-value"',
+      );
+    const state = JSON.parse(await readFile(paths.statePath, "utf8")) as Record<string, unknown>;
+    state["boundConfigHash"] = createHash("sha256").update(legacy).digest("hex");
+    await atomicWriteFile(paths.configPath, legacy);
+    await atomicWriteFile(paths.statePath, `${JSON.stringify(state)}\n`);
+
+    const upgraded = await integration.connect({ consent: true, connection: CONNECTION });
+    const config = await readFile(paths.configPath, "utf8");
+
+    expect(upgraded.changed).toBe(true);
+    expect(config).toContain("requires_openai_auth = true");
+    expect(config).toContain('x-codex-switcher-client-token = "local-router-client-value"');
+    expect(config).not.toContain("experimental_bearer_token");
+    expect(await readFile(paths.backupPath, "utf8")).toBe(backupBefore);
+    expect(parseCodexBindingBackup(backupBefore)?.content).toBe(original);
+  });
+
+  it("keeps a bounded timestamped backup history across connection cycles", async () => {
+    const { paths } = await fixture();
+    const backupDirectory = paths.backupDirectory ?? "";
+    let id = 0;
+    const integration = service(paths, {
+      backupRotation: new CodexBackupRotation({
+        directory: backupDirectory,
+        maxEntries: 3,
+        randomId: () => `cycle-${String(++id).padStart(4, "0")}`,
+      }),
+    });
+
+    for (let cycle = 1; cycle <= 5; cycle += 1) {
+      await atomicWriteFile(
+        paths.configPath,
+        `model_provider = "openai" # cycle ${String(cycle)}\n`,
+      );
+      await integration.connect({ consent: true, connection: CONNECTION });
+      await integration.disconnect();
+    }
+
+    const files = (await readdir(backupDirectory)).sort();
+    expect(files).toEqual([
+      "codex-config-1784677200000-cycle-0003.json",
+      "codex-config-1784677200000-cycle-0004.json",
+      "codex-config-1784677200000-cycle-0005.json",
+    ]);
+    await expect(readFile(join(backupDirectory, files[2] ?? ""), "utf8")).resolves.toContain(
+      "cycle 5",
+    );
+  });
+
+  it("rejects tampered backup content and mismatched artifact paths", async () => {
+    const { root, paths } = await fixture();
+    const integration = service(paths);
+    await integration.connect({ consent: true, connection: CONNECTION });
+
+    const raw = JSON.parse(await readFile(paths.backupPath, "utf8")) as Record<string, unknown>;
+    raw["content"] = "tampered";
+    await writeFile(paths.backupPath, `${JSON.stringify(raw)}\n`, "utf8");
+    await expect(integration.inspect()).resolves.toMatchObject({ code: "repair-required" });
+    await expect(integration.disconnect()).rejects.toMatchObject({ code: "invalid-artifact" });
+
+    expect(() =>
+      service({
+        ...paths,
+        statePath: join(root, "same.json"),
+        backupPath: join(root, "same.json"),
+      }),
+    ).toThrow("distinct");
+  });
+});

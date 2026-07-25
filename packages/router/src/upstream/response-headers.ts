@@ -1,0 +1,18 @@
+const SAFE_RESPONSE_HEADERS = new Set([
+  "cache-control",
+  "content-type",
+  "retry-after",
+  "x-request-id",
+]);
+
+const CODEX_QUOTA_HEADER =
+  /^x-codex-(?:(?:primary|secondary|additional)-(?:used-percent|window-minutes|reset-at|reset-after-seconds|remaining|limit|unit|comparability-key)|plan-type|active-limit|credits-has-credits|credits-unlimited|credits-balance)$/u;
+
+/**
+ * Accepts only response metadata required by the Codex transport and quota protocol.
+ * Arbitrary upstream headers remain private to the main process.
+ */
+export function isSafeUpstreamResponseHeader(name: string): boolean {
+  const normalized = name.trim().toLowerCase();
+  return SAFE_RESPONSE_HEADERS.has(normalized) || CODEX_QUOTA_HEADER.test(normalized);
+}

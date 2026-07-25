@@ -1,0 +1,19 @@
+{
+  "name": "codex-switcher-release-tools",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "codex-switcher-release": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@codex-switcher/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.1",
+    "typescript": "5.9.3"
+  }
+}

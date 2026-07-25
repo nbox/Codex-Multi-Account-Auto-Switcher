@@ -1,0 +1,726 @@
+import {
+  requestId as routingRequestId,
+  type AccountId,
+  type RoutingEvent,
+} from "@codex-switcher/core";
+
+import {
+  emitRouterProtocolTrace,
+  type RouterProtocolTraceSink,
+} from "../diagnostics/protocol-trace.js";
+import type { LoopbackWebSocketConnection } from "../server/loopback-websocket-server.js";
+import type {
+  AccountCredentialPort,
+  AccountSelectionPort,
+  ResponseAnchorOwnershipPort,
+  RoutingEventSink,
+  SelectedAccount,
+} from "../upstream/account-aware-responses.js";
+
+const MAX_PREWARM_BYTES = 4 * 1024 * 1024;
+const MAX_PREWARM_EVENTS = 128;
+const CLIENT_METADATA_HEADERS = new Set([
+  "x-codex-parent-thread-id",
+  "x-codex-turn-metadata",
+  "x-codex-window-id",
+  "x-openai-subagent",
+]);
+const RESPONSES_LITE_METADATA_KEY = "ws_request_header_x_openai_internal_codex_responses_lite";
+
+export interface AccountWebSocketUpstreamRequest {
+  readonly requestId: string;
+  readonly accountId: AccountId;
+  readonly providerAccountId: string;
+  readonly accessToken: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly signal: AbortSignal;
+}
+
+export type AccountWebSocketUpstreamMessage =
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "close"; readonly code: number | null }
+  | { readonly kind: "error"; readonly code: string };
+
+export interface AccountWebSocketUpstreamConnection {
+  sendText(payload: string): Promise<void>;
+  receive(): Promise<AccountWebSocketUpstreamMessage>;
+  close(): Promise<void>;
+}
+
+export interface AccountWebSocketUpstreamPort {
+  connect(request: AccountWebSocketUpstreamRequest): Promise<AccountWebSocketUpstreamConnection>;
+}
+
+export type NativeWebSocketPrewarmHandler = (
+  connection: LoopbackWebSocketConnection,
+  payload: string,
+  requestId: string,
+) => Promise<void>;
+
+interface ParsedPrewarm {
+  readonly body: Readonly<Record<string, unknown>>;
+  readonly model: string;
+  readonly sessionKey: string | undefined;
+  readonly responseAnchor: string | undefined;
+}
+
+class PrewarmFailure extends Error {
+  public constructor(public readonly code: string) {
+    super(code);
+    this.name = "PrewarmFailure";
+  }
+}
+
+function isRetryableBeforeVisible(error: unknown): boolean {
+  if (!(error instanceof PrewarmFailure)) return true;
+  return (
+    error.code === "upstream_closed_before_terminal" ||
+    error.code.startsWith("upstream_connect_") ||
+    error.code.startsWith("upstream_receive_") ||
+    error.code === "upstream_unavailable" ||
+    error.code === "upstream_websocket_error"
+  );
+}
+
+function appendEvent(
+  sink: RoutingEventSink | undefined,
+  now: () => Date,
+  input: {
+    readonly requestId: string;
+    readonly kind: RoutingEvent["kind"];
+    readonly accountId?: AccountId;
+    readonly reasonCode: string;
+  },
+): void {
+  if (sink === undefined) return;
+  try {
+    const result = sink.append({
+      requestId: routingRequestId(input.requestId),
+      kind: input.kind,
+      ...(input.accountId === undefined ? {} : { accountId: input.accountId }),
+      occurredAt: now().toISOString(),
+      reasonCode: input.reasonCode,
+    });
+    void Promise.resolve(result).catch(() => undefined);
+  } catch {
+    // Observability cannot replace a valid protocol result.
+  }
+}
+
+function boundedString(value: unknown, maximum: number): string | undefined {
+  return typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= maximum &&
+    value.trim() === value &&
+    !/[\u0000-\u001f\u007f]/u.test(value)
+    ? value
+    : undefined;
+}
+
+function parsePrewarm(payload: string): ParsedPrewarm {
+  if (Buffer.byteLength(payload, "utf8") > MAX_PREWARM_BYTES) {
+    throw new PrewarmFailure("prewarm_payload_too_large");
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(payload) as unknown;
+  } catch {
+    throw new PrewarmFailure("invalid_prewarm");
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new PrewarmFailure("invalid_prewarm");
+  }
+  const body = parsed as Record<string, unknown>;
+  if (body["type"] !== "response.create" || body["generate"] !== false) {
+    throw new PrewarmFailure("invalid_prewarm");
+  }
+  const model = boundedString(body["model"], 256);
+  if (model === undefined) throw new PrewarmFailure("invalid_model");
+  const sessionKey = boundedString(body["prompt_cache_key"], 256);
+  const responseAnchor =
+    body["previous_response_id"] === undefined || body["previous_response_id"] === null
+      ? undefined
+      : boundedString(body["previous_response_id"], 512);
+  if (
+    Object.hasOwn(body, "previous_response_id") &&
+    body["previous_response_id"] !== null &&
+    responseAnchor === undefined
+  ) {
+    throw new PrewarmFailure("invalid_response_anchor");
+  }
+  return { body, model, sessionKey, responseAnchor };
+}
+
+function accountTurnMetadata(value: unknown, accountId: AccountId): string | null {
+  const raw = boundedString(value, 8_192);
+  if (raw === undefined) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+    return JSON.stringify({ ...(parsed as Record<string, unknown>), installation_id: accountId });
+  } catch {
+    return null;
+  }
+}
+
+function preparedPayload(
+  prewarm: ParsedPrewarm,
+  accountId: AccountId,
+): {
+  readonly payload: string;
+  readonly metadataHeaders: Readonly<Record<string, string>>;
+} {
+  const metadata = prewarm.body["client_metadata"];
+  if (metadata === undefined) return { payload: JSON.stringify(prewarm.body), metadataHeaders: {} };
+  if (typeof metadata !== "object" || metadata === null || Array.isArray(metadata)) {
+    throw new PrewarmFailure("invalid_client_metadata");
+  }
+  const retained: Record<string, unknown> = {};
+  const metadataHeaders: Record<string, string> = {};
+  for (const [rawName, rawValue] of Object.entries(metadata)) {
+    const name = rawName.toLowerCase();
+    if (name === "x-codex-turn-metadata") {
+      const value = accountTurnMetadata(rawValue, accountId);
+      if (value !== null) {
+        retained[rawName] = value;
+        metadataHeaders[name] = value;
+      }
+      continue;
+    }
+    if (CLIENT_METADATA_HEADERS.has(name)) {
+      const value = boundedString(rawValue, 8_192);
+      if (value !== undefined) {
+        retained[rawName] = value;
+        metadataHeaders[name] = value;
+      }
+      continue;
+    }
+    if (name === RESPONSES_LITE_METADATA_KEY && (rawValue === true || rawValue === "true")) {
+      retained[rawName] = rawValue;
+      metadataHeaders["x-openai-internal-codex-responses-lite"] = "true";
+    }
+  }
+  return {
+    payload: JSON.stringify({ ...prewarm.body, client_metadata: retained }),
+    metadataHeaders,
+  };
+}
+
+function responseEvent(payload: string): {
+  readonly type: string;
+  readonly responseId: string | undefined;
+  readonly sequenceNumber: number | undefined;
+} {
+  if (Buffer.byteLength(payload, "utf8") > MAX_PREWARM_BYTES) {
+    throw new PrewarmFailure("upstream_event_too_large");
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(payload) as unknown;
+  } catch {
+    throw new PrewarmFailure("invalid_upstream_event");
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new PrewarmFailure("invalid_upstream_event");
+  }
+  const record = parsed as Record<string, unknown>;
+  const type = boundedString(record["type"], 128);
+  if (type === undefined) throw new PrewarmFailure("invalid_upstream_event");
+  const response =
+    typeof record["response"] === "object" &&
+    record["response"] !== null &&
+    !Array.isArray(record["response"])
+      ? (record["response"] as Record<string, unknown>)
+      : undefined;
+  return {
+    type,
+    responseId: boundedString(response?.["id"], 512),
+    sequenceNumber:
+      typeof record["sequence_number"] === "number" &&
+      Number.isSafeInteger(record["sequence_number"])
+        ? record["sequence_number"]
+        : undefined,
+  };
+}
+
+function errorPayload(code: string): string {
+  return JSON.stringify({
+    type: "error",
+    error: { code, message: "Request could not be completed" },
+  });
+}
+
+function isVerifiedPrewarmMetadata(headers: Readonly<Record<string, string>>): boolean {
+  const value = headers["x-codex-turn-metadata"];
+  if (value === undefined) return false;
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      !Array.isArray(parsed) &&
+      (parsed as Record<string, unknown>)["request_kind"] === "prewarm"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function rewriteResponseId(payload: string, responseId: string): string {
+  const parsed = JSON.parse(payload) as unknown;
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new PrewarmFailure("invalid_upstream_event");
+  }
+  const root = parsed as Record<string, unknown>;
+  if (
+    typeof root["response"] !== "object" ||
+    root["response"] === null ||
+    Array.isArray(root["response"])
+  ) {
+    throw new PrewarmFailure("invalid_upstream_event");
+  }
+  return JSON.stringify({
+    ...root,
+    response: { ...(root["response"] as Record<string, unknown>), id: responseId },
+  });
+}
+
+async function recoverCreatedOnlyPrewarm(input: {
+  readonly downstream: LoopbackWebSocketConnection;
+  readonly upstreamPort: AccountWebSocketUpstreamPort;
+  readonly upstreamRequest: AccountWebSocketUpstreamRequest;
+  readonly payload: string;
+  readonly responseId: string;
+  readonly trace?: RouterProtocolTraceSink;
+  readonly attempt: number;
+}): Promise<"response.completed" | "response.failed"> {
+  emitRouterProtocolTrace(input.trace, {
+    requestId: input.upstreamRequest.requestId,
+    transport: "native-prewarm",
+    requestKind: "prewarm",
+    phase: "replay",
+    attempt: input.attempt,
+    replay: true,
+  });
+  const upstream = await input.upstreamPort.connect(input.upstreamRequest);
+  try {
+    await upstream.sendText(input.payload);
+    let replayCreated = false;
+    for (let eventCount = 1; eventCount <= MAX_PREWARM_EVENTS; eventCount += 1) {
+      const message = await upstream.receive();
+      if (message.kind !== "text") {
+        throw new PrewarmFailure(
+          message.kind === "error" ? message.code : "upstream_closed_before_terminal",
+        );
+      }
+      const event = responseEvent(message.text);
+      emitRouterProtocolTrace(input.trace, {
+        requestId: input.upstreamRequest.requestId,
+        transport: "native-prewarm",
+        requestKind: "prewarm",
+        phase: "upstream-event",
+        attempt: input.attempt,
+        replay: true,
+        eventType: event.type,
+        ...(event.sequenceNumber === undefined ? {} : { sequenceNumber: event.sequenceNumber }),
+      });
+      if (event.type === "error") {
+        throw new PrewarmFailure("websocket-prewarm-upstream-error");
+      }
+      if (!replayCreated) {
+        if (event.type.startsWith("codex.")) continue;
+        if (
+          event.type !== "response.created" ||
+          event.sequenceNumber !== 0 ||
+          event.responseId === undefined
+        ) {
+          throw new PrewarmFailure("invalid_prewarm_replay");
+        }
+        replayCreated = true;
+        continue;
+      }
+      if (event.type.startsWith("codex.")) {
+        await input.downstream.sendText(message.text);
+        continue;
+      }
+      if (event.type !== "response.completed" && event.type !== "response.failed") {
+        throw new PrewarmFailure("invalid_prewarm_replay_progress");
+      }
+      if (event.sequenceNumber !== undefined && event.sequenceNumber <= 0) {
+        throw new PrewarmFailure("invalid_prewarm_replay_sequence");
+      }
+      await input.downstream.sendText(rewriteResponseId(message.text, input.responseId));
+      return event.type;
+    }
+    throw new PrewarmFailure("prewarm_event_limit");
+  } finally {
+    await upstream.close().catch(() => undefined);
+  }
+}
+
+async function closeWithFailure(
+  connection: LoopbackWebSocketConnection,
+  code: string,
+): Promise<void> {
+  if (connection.signal.aborted) return;
+  await connection.sendText(errorPayload(code)).catch(() => undefined);
+  await connection.close(1011, "upstream failure").catch(() => undefined);
+}
+
+/** Selected-account native exchange for Codex's no-generation WebSocket prewarm. */
+export function createAccountAwareWebSocketPrewarmHandler(options: {
+  readonly selector: AccountSelectionPort;
+  readonly credentials: AccountCredentialPort;
+  readonly upstream: AccountWebSocketUpstreamPort;
+  readonly responseAnchors?: ResponseAnchorOwnershipPort;
+  readonly events?: RoutingEventSink;
+  readonly protocolTrace?: RouterProtocolTraceSink;
+  readonly now?: () => Date;
+}): NativeWebSocketPrewarmHandler {
+  const now = options.now ?? (() => new Date());
+  return async (downstream, payload, requestId) => {
+    const trace = (
+      phase: Parameters<typeof emitRouterProtocolTrace>[1]["phase"],
+      details: Omit<
+        Parameters<typeof emitRouterProtocolTrace>[1],
+        "requestId" | "transport" | "requestKind" | "phase"
+      > = {},
+    ) =>
+      emitRouterProtocolTrace(options.protocolTrace, {
+        requestId,
+        transport: "native-prewarm",
+        requestKind: "prewarm",
+        phase,
+        ...details,
+      });
+    let prewarm: ParsedPrewarm;
+    try {
+      prewarm = parsePrewarm(payload);
+    } catch (error) {
+      trace("terminal", {
+        failureCode: error instanceof PrewarmFailure ? error.code : "invalid-prewarm",
+      });
+      await closeWithFailure(
+        downstream,
+        error instanceof PrewarmFailure ? error.code : "invalid_prewarm",
+      );
+      return;
+    }
+    const record = (kind: RoutingEvent["kind"], reasonCode: string, accountId?: AccountId) =>
+      appendEvent(options.events, now, {
+        requestId,
+        kind,
+        reasonCode,
+        ...(accountId === undefined ? {} : { accountId }),
+      });
+    trace("accepted");
+    record("request-accepted", "websocket-prewarm-accepted");
+
+    let requiredAccountId: AccountId | undefined;
+    if (prewarm.responseAnchor !== undefined) {
+      if (options.responseAnchors === undefined) {
+        trace("terminal", { failureCode: "anchor-owner-unknown" });
+        record("request-failed", "anchor-owner-unknown");
+        await closeWithFailure(downstream, "anchor_owner_unknown");
+        return;
+      }
+      try {
+        requiredAccountId =
+          (await options.responseAnchors.resolveOwner(prewarm.responseAnchor)) ?? undefined;
+      } catch {
+        trace("terminal", { failureCode: "anchor-owner-lookup-failed" });
+        record("request-failed", "anchor-owner-lookup-failed");
+        await closeWithFailure(downstream, "anchor_owner_lookup_failed");
+        return;
+      }
+      if (
+        requiredAccountId === undefined ||
+        (downstream.oneRunAccountId !== undefined &&
+          downstream.oneRunAccountId !== requiredAccountId)
+      ) {
+        trace("terminal", {
+          failureCode:
+            requiredAccountId === undefined ? "anchor-owner-unknown" : "anchor-account-mismatch",
+        });
+        record("request-failed", "anchor-account-mismatch", requiredAccountId);
+        await closeWithFailure(
+          downstream,
+          requiredAccountId === undefined ? "anchor_owner_unknown" : "anchor_account_mismatch",
+        );
+        return;
+      }
+    }
+
+    const attempted: AccountId[] = [];
+    const maxAttempts =
+      requiredAccountId === undefined && downstream.oneRunAccountId === undefined ? 2 : 1;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      let selected: SelectedAccount | null = null;
+      try {
+        selected = await options.selector.select({
+          requestId,
+          model: prewarm.model,
+          ...(prewarm.sessionKey === undefined ? {} : { sessionKey: prewarm.sessionKey }),
+          ...(downstream.oneRunAccountId === undefined
+            ? {}
+            : { oneRunAccountId: downstream.oneRunAccountId }),
+          ...(requiredAccountId === undefined ? {} : { requiredAccountId }),
+          ...(attempted.length === 0 ? {} : { excludeAccountIds: attempted }),
+          signal: downstream.signal,
+        });
+      } catch {
+        selected = null;
+      }
+      if (
+        selected === null ||
+        attempted.includes(selected.accountId) ||
+        (requiredAccountId !== undefined && selected.accountId !== requiredAccountId)
+      ) {
+        trace("terminal", {
+          attempt,
+          failureCode: "no-account-available",
+        });
+        record("request-failed", "no-account-available", requiredAccountId);
+        await closeWithFailure(downstream, "no_account_available");
+        return;
+      }
+      attempted.push(selected.accountId);
+      trace("account-selection", {
+        attempt,
+        fallback: attempt > 1,
+      });
+      record(
+        "account-selected",
+        attempt === 1 ? "websocket-prewarm-selected" : "websocket-prewarm-retry",
+        selected.accountId,
+      );
+
+      let credential: Awaited<ReturnType<AccountCredentialPort["get"]>>;
+      try {
+        credential = await options.credentials.get(selected.accountId);
+      } catch {
+        credential = null;
+      }
+      if (credential === null || credential.accessToken.length === 0) {
+        if (attempt < maxAttempts) continue;
+        trace("terminal", { attempt, failureCode: "reauth-required" });
+        record("request-failed", "reauth-required", selected.accountId);
+        await closeWithFailure(downstream, "reauth_required");
+        return;
+      }
+
+      const prepared = preparedPayload(prewarm, selected.accountId);
+      const upstreamRequest: AccountWebSocketUpstreamRequest = {
+        requestId,
+        accountId: selected.accountId,
+        providerAccountId: credential.providerAccountId,
+        accessToken: credential.accessToken,
+        headers: { ...downstream.upstreamHeaders, ...prepared.metadataHeaders },
+        signal: downstream.signal,
+      };
+      let upstream: AccountWebSocketUpstreamConnection | undefined;
+      let eventCount = 0;
+      let created = false;
+      let createdResponseId: string | undefined;
+      let createdSequenceNumber: number | undefined;
+      let responseProgressCount = 0;
+      let eventForwarded = false;
+      try {
+        trace("upstream-connect", {
+          attempt,
+          fallback: attempt > 1,
+        });
+        record("upstream-started", "websocket-prewarm-started", selected.accountId);
+        upstream = await options.upstream.connect(upstreamRequest);
+        trace("upstream-send", {
+          attempt,
+          fallback: attempt > 1,
+        });
+        await upstream.sendText(prepared.payload);
+        while (!downstream.signal.aborted) {
+          eventCount += 1;
+          if (eventCount > MAX_PREWARM_EVENTS) {
+            throw new PrewarmFailure("prewarm_event_limit");
+          }
+          const message = await upstream.receive();
+          if (message.kind !== "text") {
+            throw new PrewarmFailure(
+              message.kind === "error" ? message.code : "upstream_closed_before_terminal",
+            );
+          }
+          const event = responseEvent(message.text);
+          trace("upstream-event", {
+            attempt,
+            fallback: attempt > 1,
+            eventType: event.type,
+            ...(event.sequenceNumber === undefined ? {} : { sequenceNumber: event.sequenceNumber }),
+          });
+          if (event.type === "error") {
+            await downstream.sendText(message.text);
+            eventForwarded = true;
+            trace("terminal", {
+              attempt,
+              failureCode: "websocket-prewarm-upstream-error",
+            });
+            record("request-failed", "websocket-prewarm-upstream-error", selected.accountId);
+            await downstream.close(1011, "upstream error");
+            return;
+          }
+          if (event.type === "response.created") {
+            if (created || (event.sequenceNumber !== undefined && event.sequenceNumber !== 0)) {
+              throw new PrewarmFailure("invalid_prewarm_sequence");
+            }
+            if (event.responseId === undefined) {
+              throw new PrewarmFailure("invalid_prewarm_response_id");
+            }
+            created = true;
+            createdResponseId = event.responseId;
+            createdSequenceNumber = event.sequenceNumber;
+            responseProgressCount += 1;
+          } else if (!created && !event.type.startsWith("codex.")) {
+            throw new PrewarmFailure("missing_response_created");
+          } else if (event.type.startsWith("response.")) {
+            responseProgressCount += 1;
+            if (event.type !== "response.completed" && event.type !== "response.failed") {
+              throw new PrewarmFailure("invalid_prewarm_progress");
+            }
+          }
+          if (event.responseId !== undefined && options.responseAnchors !== undefined) {
+            await options.responseAnchors
+              .recordOwner({
+                responseId: event.responseId,
+                accountId: selected.accountId,
+                ...(prewarm.sessionKey === undefined ? {} : { sessionKey: prewarm.sessionKey }),
+              })
+              .catch(() => undefined);
+          }
+          await downstream.sendText(message.text);
+          eventForwarded = true;
+          if (event.type === "response.completed" || event.type === "response.failed") {
+            try {
+              options.selector.recordAccepted?.({
+                requestId,
+                accountId: selected.accountId,
+                ...(prewarm.sessionKey === undefined ? {} : { sessionKey: prewarm.sessionKey }),
+                ...(downstream.oneRunAccountId === undefined
+                  ? {}
+                  : { oneRunAccountId: downstream.oneRunAccountId }),
+                responseStatus: 200,
+              });
+            } catch {
+              // Affinity is an optimization and cannot replace a valid terminal event.
+            }
+            trace("terminal", {
+              attempt,
+              ...(event.type === "response.completed"
+                ? {}
+                : { failureCode: "websocket-prewarm-failed" }),
+            });
+            record(
+              event.type === "response.completed" ? "request-completed" : "request-failed",
+              event.type === "response.completed"
+                ? "websocket-prewarm-completed"
+                : "websocket-prewarm-failed",
+              selected.accountId,
+            );
+            return;
+          }
+        }
+        trace("terminal", { attempt, failureCode: "request-cancelled" });
+        record("request-cancelled", "request-cancelled", selected.accountId);
+        return;
+      } catch (error) {
+        if (downstream.signal.aborted) {
+          trace("terminal", { attempt, failureCode: "request-cancelled" });
+          record("request-cancelled", "request-cancelled", selected.accountId);
+          return;
+        }
+        if (!eventForwarded && attempt < maxAttempts && isRetryableBeforeVisible(error)) {
+          trace("fallback", {
+            attempt,
+            fallback: true,
+            failureCode: error instanceof PrewarmFailure ? error.code : "upstream-unavailable",
+          });
+          continue;
+        }
+        const recoverResponseId = createdResponseId;
+        const canRecoverCreatedOnly =
+          created &&
+          recoverResponseId !== undefined &&
+          createdSequenceNumber === 0 &&
+          responseProgressCount === 1 &&
+          isVerifiedPrewarmMetadata(prepared.metadataHeaders) &&
+          isRetryableBeforeVisible(error);
+        if (canRecoverCreatedOnly) {
+          try {
+            await upstream?.close().catch(() => undefined);
+            upstream = undefined;
+            record("upstream-started", "websocket-prewarm-replay-started", selected.accountId);
+            const terminal = await recoverCreatedOnlyPrewarm({
+              downstream,
+              upstreamPort: options.upstream,
+              upstreamRequest,
+              payload: prepared.payload,
+              responseId: recoverResponseId,
+              ...(options.protocolTrace === undefined ? {} : { trace: options.protocolTrace }),
+              attempt: attempt + 1,
+            });
+            try {
+              options.selector.recordAccepted?.({
+                requestId,
+                accountId: selected.accountId,
+                ...(prewarm.sessionKey === undefined ? {} : { sessionKey: prewarm.sessionKey }),
+                ...(downstream.oneRunAccountId === undefined
+                  ? {}
+                  : { oneRunAccountId: downstream.oneRunAccountId }),
+                responseStatus: 200,
+              });
+            } catch {
+              // Affinity is an optimization and cannot replace a valid terminal event.
+            }
+            trace("terminal", {
+              attempt: attempt + 1,
+              replay: true,
+              ...(terminal === "response.completed"
+                ? {}
+                : { failureCode: "websocket-prewarm-failed" }),
+            });
+            record(
+              terminal === "response.completed" ? "request-completed" : "request-failed",
+              terminal === "response.completed"
+                ? "websocket-prewarm-recovered"
+                : "websocket-prewarm-failed",
+              selected.accountId,
+            );
+            return;
+          } catch (replayError) {
+            const code =
+              replayError instanceof PrewarmFailure
+                ? replayError.code
+                : "websocket-prewarm-replay-failed";
+            trace("terminal", {
+              attempt: attempt + 1,
+              replay: true,
+              failureCode: code,
+            });
+            record("request-failed", code, selected.accountId);
+            await downstream.close(1011, "prewarm replay failed").catch(() => undefined);
+            return;
+          }
+        }
+        const code = error instanceof PrewarmFailure ? error.code : "upstream_unavailable";
+        trace("terminal", {
+          attempt,
+          fallback: attempt > 1,
+          failureCode: code,
+        });
+        record("request-failed", code, selected.accountId);
+        if (created) await downstream.close(1011, "upstream failure").catch(() => undefined);
+        else await closeWithFailure(downstream, code);
+        return;
+      } finally {
+        await upstream?.close().catch(() => undefined);
+      }
+    }
+  };
+}

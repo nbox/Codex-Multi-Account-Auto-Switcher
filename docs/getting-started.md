@@ -1,0 +1,106 @@
+# Getting started
+
+This guide starts after
+[Codex Multi-Account Auto-Switcher is installed](installation.md). Install Codex CLI separately and
+confirm that it can start normally before connecting it to the local router.
+
+## 1. Add accounts
+
+1. Start **Codex Multi-Account Auto-Switcher**.
+2. Open **Accounts**.
+3. Choose **Add account**.
+4. Complete authorization in the system browser.
+5. Return to the application and wait for **Account added**.
+6. Repeat for each ChatGPT/Codex account you own.
+
+The application opens only the expected authorization origin and receives the result through a
+temporary loopback callback. Credentials are encrypted locally and never sent to the renderer.
+Use **Test** to verify an account, **Refresh quota** to update its normalized capacity state, or
+**Re-authenticate** when the account requires a new login.
+
+## Language
+
+The UI uses the first supported language reported by the operating system. Choose **Settings →
+Language** to select a manual language or return to **System default**; the change applies to the
+window, tray, notifications, and later native dialogs immediately. Version 1 includes English,
+Russian, Simplified Chinese, Spanish, German, French, Brazilian Portuguese, Hindi, Japanese, and
+Korean. Documentation, machine-readable logs, recovery CLI output, and release notes remain in
+English for stable support and automation.
+
+## 2. Choose routing
+
+Open **Routing** and select one of these modes:
+
+- **Automatic routing** selects an eligible account for each new session. Disabled,
+  re-authentication-required, cooling-down, and quota-exhausted accounts are excluded. The
+  selected account remains preferred for that session.
+- **Manual pin** uses the selected account for new sessions. It fails hard if that account becomes
+  unavailable; there is no silent cross-account fallback.
+
+Before an unanchored request produces output, Automatic can make one retry on another eligible
+account after a rate-limit, network, timeout, or server failure. A continuation carrying an
+account-owned `previous_response_id` is not moved: the other account does not own that server
+context. The response-to-account owner is retained as secret-free local metadata across Switcher
+restarts; if the owner cannot be proven, the continuation fails before any upstream request.
+Changing the global mode also does not move an active response. Once output is visible, a tool may
+have had a side effect, or recovery is ambiguous, the request is not replayed elsewhere; start a
+new session to let Automatic choose a replacement safely.
+
+For a stale router-injected response anchor, the router can make one fresh replay only when it
+still has the complete request body and an exact bounded continuity proof, no output or tool
+effect has occurred, and the request contains no account-scoped file reference. Client-supplied
+anchors stay on their recorded owner. Missing or ambiguous proof fails locally instead of moving
+the request to another account.
+
+## 3. Connect Codex
+
+1. Open **Integration**.
+2. Confirm that **Codex CLI** is detected and **Router** is healthy.
+3. Select the consent checkbox.
+4. Choose **Connect Codex**.
+5. Wait for **Connected and healthy**.
+
+The application adds a managed local provider binding to the Codex configuration while preserving
+unrelated TOML settings. A recovery backup is kept in the application-data directory. The official
+Codex binary and operating-system shortcuts are never changed.
+
+Current Codex Desktop builds can temporarily hide chats that were indexed under the native model
+provider while the managed provider is active. The chat files are not deleted. Integration shows
+an aggregate read-only preview and can offer **Make existing chats visible and restart Codex**.
+This optional action is unchecked by default, runs only while Codex Desktop and CLI are fully
+closed, and creates a verified private backup before changing provider metadata.
+
+Without that migration, start a new Codex session after connecting. The application must remain
+running so its loopback router can serve requests. Closing the window keeps the service available
+in the tray; choose **Quit** from the tray when you want to stop it.
+
+## Daily use
+
+- **Dashboard** shows account, router, and quota state.
+- **Accounts** manages authorization, availability, and quota refresh.
+- **Routing** changes automatic/manual selection.
+- **Usage** shows bounded local routing-event aggregates. It does not store prompt or response
+  content.
+- **Diagnostics** shows redacted health information and can save a local diagnostic JSON file.
+- **Settings** controls launch at login, notifications, compatibility mode, and manual update
+  checks.
+
+## Compatibility mode
+
+Use **Settings → Protocol compatibility → Compatibility** when a newer Codex release has problems
+with WebSocket Responses or background quota checks. Restart the application after changing the
+mode. Compatibility mode keeps authenticated HTTP routing enabled.
+
+## Stop using the router
+
+Open **Integration** and choose **Disconnect / restore native**. When product-tagged chat metadata
+exists, the same action is labeled **Restore native configuration and chats** and reverses those
+tags before restoring the native configuration. Confirm that the status becomes **Not connected**
+before quitting or uninstalling the application.
+
+Switcher accounts and the account shown by Codex Desktop are separate sign-ins. Disconnecting does
+not copy a Switcher credential into Codex or change Codex `auth.json`; Codex resumes its existing
+native sign-in. If native messages or voice transcription fail after disconnecting, sign in again
+inside Codex and retry.
+
+If the UI cannot start, follow [Uninstall and recovery](uninstall-and-recovery.md).

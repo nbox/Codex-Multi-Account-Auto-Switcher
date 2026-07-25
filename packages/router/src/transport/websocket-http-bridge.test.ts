@@ -1,0 +1,359 @@
+import { accountId, type AccountId } from "@codex-switcher/core";
+import { describe, expect, it, vi } from "vitest";
+
+import type { LoopbackWebSocketConnection } from "../server/loopback-websocket-server.js";
+import type { RouterProtocolTraceEvent } from "../diagnostics/protocol-trace.js";
+import {
+  createAccountAwareResponsesHandler,
+  type AccountSelectionPort,
+  type AccountUpstreamPort,
+  type ResponseAnchorOwnershipPort,
+} from "../upstream/account-aware-responses.js";
+import { createWebSocketHttpBridge } from "./websocket-http-bridge.js";
+
+const ONE_RUN_ACCOUNT = accountId("11111111-1111-4111-8111-111111111111");
+const ALTERNATE_ACCOUNT = accountId("22222222-2222-4222-8222-222222222222");
+
+function connection(
+  controller = new AbortController(),
+  oneRunAccountId: AccountId | undefined = ONE_RUN_ACCOUNT,
+  upstreamHeaders: Readonly<Record<string, string>> = {},
+): {
+  readonly value: LoopbackWebSocketConnection;
+  readonly sent: string[];
+  readonly closed: Array<{
+    readonly code: number | undefined;
+    readonly reason: string | undefined;
+  }>;
+} {
+  const sent: string[] = [];
+  const closed: Array<{
+    readonly code: number | undefined;
+    readonly reason: string | undefined;
+  }> = [];
+  return {
+    sent,
+    closed,
+    value: {
+      id: "connection-1",
+      remoteAddress: "127.0.0.1",
+      signal: controller.signal,
+      oneRunAccountId,
+      upstreamHeaders,
+      sendText: (payload) => {
+        sent.push(payload);
+        return Promise.resolve();
+      },
+      close: (code, reason) => {
+        closed.push({ code, reason });
+        return Promise.resolve();
+      },
+    },
+  };
+}
+
+describe("createWebSocketHttpBridge", () => {
+  it("strips the WebSocket command envelope and forwards bounded SSE events", async () => {
+    const state = connection();
+    const traces: RouterProtocolTraceEvent[] = [];
+    const responses = vi.fn().mockResolvedValue({
+      status: 200,
+      body: (async function* () {
+        await Promise.resolve();
+        yield 'event: response.created\r\ndata: {"type":"response.created","sequence_number":0}\r\n\r\n';
+        yield 'data: {"type":"response.completed","sequence_number":1}\n\n';
+        yield "data: [DONE]\n\n";
+      })(),
+    });
+    const bridge = createWebSocketHttpBridge({
+      responses,
+      createRequestId: () => "request-1",
+      protocolTrace: (event) => traces.push(event),
+    });
+
+    await bridge(
+      state.value,
+      JSON.stringify({
+        type: "response.create",
+        model: "gpt-test",
+        prompt_cache_key: "session-1",
+      }),
+    );
+
+    expect(responses).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requestId: "request-1",
+        body: { model: "gpt-test", prompt_cache_key: "session-1", stream: true },
+        headers: {},
+        sessionKey: "session-1",
+        oneRunAccountId: ONE_RUN_ACCOUNT,
+        transport: "websocket-http",
+      }),
+    );
+    expect(state.sent.map((payload) => JSON.parse(payload) as unknown)).toEqual([
+      { type: "response.created", sequence_number: 0 },
+      { type: "response.completed", sequence_number: 1 },
+    ]);
+    expect(traces).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          requestId: "request-1",
+          transport: "websocket-http",
+          requestKind: "generation",
+          eventType: "response.created",
+          sequenceNumber: 0,
+          phase: "upstream-event",
+        }),
+        expect.objectContaining({
+          eventType: "response.completed",
+          sequenceNumber: 1,
+          phase: "upstream-event",
+        }),
+      ]),
+    );
+  });
+
+  it("normalizes native WebSocket metadata into an HTTP streaming request", async () => {
+    const state = connection(new AbortController(), ONE_RUN_ACCOUNT, {
+      originator: "codex_app",
+      session_id: "session-from-handshake",
+      version: "1.2.3",
+      "x-openai-client-os": "macos",
+    });
+    const responses = vi.fn().mockResolvedValue({
+      status: 200,
+      body: 'data: {"type":"response.completed"}\n\n',
+    });
+    const bridge = createWebSocketHttpBridge({ responses });
+
+    await bridge(
+      state.value,
+      JSON.stringify({
+        type: "response.create",
+        background: true,
+        client_metadata: {
+          "x-codex-parent-thread-id": "thread-1",
+          "x-codex-turn-metadata": '{"turn_id":"turn-1"}',
+          ws_request_header_x_openai_internal_codex_responses_lite: true,
+          authorization: "must-not-cross",
+          unknown_secret: "must-not-cross",
+        },
+        model: "gpt-test",
+        stream: false,
+      }),
+    );
+
+    expect(responses).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: { model: "gpt-test", stream: true },
+        headers: {
+          originator: "codex_app",
+          session_id: "session-from-handshake",
+          version: "1.2.3",
+          "x-codex-parent-thread-id": "thread-1",
+          "x-codex-turn-metadata": '{"turn_id":"turn-1"}',
+          "x-openai-client-os": "macos",
+          "x-openai-internal-codex-responses-lite": "true",
+        },
+      }),
+    );
+  });
+
+  it("returns typed local errors for unsupported messages and upstream failures", async () => {
+    const invalidState = connection();
+    const upstreamState = connection();
+    const bridge = createWebSocketHttpBridge({
+      responses: () => Promise.resolve({ status: 503 }),
+    });
+
+    await bridge(invalidState.value, JSON.stringify({ type: "response.cancel" }));
+    await bridge(
+      upstreamState.value,
+      JSON.stringify({ type: "response.create", model: "gpt-test" }),
+    );
+
+    expect(invalidState.sent).toHaveLength(1);
+    expect(invalidState.sent[0]).toContain("invalid_request");
+    expect(invalidState.closed).toEqual([{ code: 1011, reason: "request failed" }]);
+    expect(upstreamState.sent).toHaveLength(1);
+    expect(upstreamState.sent[0]).toContain("upstream_503");
+    expect(upstreamState.closed).toEqual([{ code: 1011, reason: "request failed" }]);
+  });
+
+  it("delegates generate-false prewarm to the native WebSocket path", async () => {
+    const state = connection();
+    const responses = vi.fn();
+    const nativePrewarm = vi.fn().mockResolvedValue(undefined);
+    const bridge = createWebSocketHttpBridge({
+      responses,
+      nativePrewarm,
+      createRequestId: () => "native-prewarm-request",
+    });
+    const payload = JSON.stringify({
+      type: "response.create",
+      generate: false,
+      model: "gpt-5.6-sol",
+    });
+
+    await bridge(state.value, payload);
+
+    expect(nativePrewarm).toHaveBeenCalledWith(state.value, payload, "native-prewarm-request");
+    expect(responses).not.toHaveBeenCalled();
+  });
+
+  it("exposes a bounded upstream error code without leaking its message", async () => {
+    const state = connection();
+    const bridge = createWebSocketHttpBridge({
+      responses: () =>
+        Promise.resolve({
+          status: 400,
+          body: JSON.stringify({
+            error: {
+              code: "Invalid Request Error",
+              message: "sensitive upstream detail",
+            },
+          }),
+        }),
+    });
+
+    await bridge(state.value, JSON.stringify({ type: "response.create", model: "gpt-test" }));
+
+    expect(state.sent).toEqual([
+      JSON.stringify({
+        type: "error",
+        error: {
+          code: "upstream_400_invalid_request_error",
+          message: "Request could not be completed",
+        },
+      }),
+    ]);
+    expect(state.sent[0]).not.toContain("sensitive upstream detail");
+  });
+
+  it("settles cancellation even when a hostile upstream read never resolves", async () => {
+    const controller = new AbortController();
+    const state = connection(controller);
+    const bridge = createWebSocketHttpBridge({
+      responses: () =>
+        Promise.resolve({
+          status: 200,
+          body: (async function* () {
+            await new Promise<never>(() => undefined);
+          })(),
+        }),
+    });
+    const pending = bridge(
+      state.value,
+      JSON.stringify({ type: "response.create", model: "gpt-test" }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    controller.abort();
+
+    await expect(
+      Promise.race([
+        pending,
+        new Promise<never>((_resolve, reject) => {
+          setTimeout(() => reject(new Error("bridge cancellation timed out")), 250);
+        }),
+      ]),
+    ).resolves.toBeUndefined();
+    expect(state.sent).toEqual([]);
+  });
+
+  it("fresh-replays verified HTTP continuity once during a WebSocket follow-up", async () => {
+    const owners = new Map<string, AccountId>();
+    const responseAnchors: ResponseAnchorOwnershipPort = {
+      resolveOwner: (responseId) => Promise.resolve(owners.get(responseId) ?? null),
+      recordOwner: ({ responseId, accountId: selectedAccountId }) => {
+        owners.set(responseId, selectedAccountId);
+        return Promise.resolve();
+      },
+    };
+    const selector: AccountSelectionPort = {
+      select: (input) =>
+        Promise.resolve(
+          input.excludeAccountIds?.includes(ONE_RUN_ACCOUNT) === true
+            ? { accountId: ALTERNATE_ACCOUNT, providerAccountId: "provider-2" }
+            : { accountId: ONE_RUN_ACCOUNT, providerAccountId: "provider-1" },
+        ),
+    };
+    const initialInput = [{ role: "user", content: "first" }];
+    const completedOutput = [{ role: "assistant", content: "answer" }];
+    const upstream = vi.fn<AccountUpstreamPort["send"]>();
+    upstream
+      .mockResolvedValueOnce({
+        status: 200,
+        body: (async function* () {
+          await Promise.resolve();
+          yield `data: ${JSON.stringify({
+            type: "response.completed",
+            response: { id: "resp_cross_transport", output: completedOutput },
+          })}\n\n`;
+        })(),
+      })
+      .mockResolvedValueOnce({
+        status: 429,
+        headers: { "retry-after": "0" },
+        body: "limited",
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        body: `data: ${JSON.stringify({ type: "response.completed" })}\n\n`,
+      });
+    const responses = createAccountAwareResponsesHandler({
+      selector,
+      credentials: {
+        get: (selectedAccountId) =>
+          Promise.resolve({
+            accessToken: "ephemeral-test-token",
+            providerAccountId: selectedAccountId === ONE_RUN_ACCOUNT ? "provider-1" : "provider-2",
+          }),
+      },
+      upstream: { send: upstream },
+      responseAnchors,
+    });
+
+    const first = await responses({
+      requestId: "11111111-1111-4111-8111-111111111112",
+      body: {
+        model: "gpt-test",
+        prompt_cache_key: "cross-transport-session",
+        input: initialInput,
+      },
+      headers: {},
+      sessionKey: "cross-transport-session",
+      signal: new AbortController().signal,
+    });
+    for await (const chunk of first.body as AsyncIterable<Uint8Array | string>) void chunk;
+
+    const state = connection(new AbortController(), undefined);
+    const bridge = createWebSocketHttpBridge({
+      responses,
+      createRequestId: () => "11111111-1111-4111-8111-111111111113",
+    });
+    const fullInput = [...initialInput, ...completedOutput, { role: "user", content: "continue" }];
+    await bridge(
+      state.value,
+      JSON.stringify({
+        type: "response.create",
+        model: "gpt-test",
+        prompt_cache_key: "cross-transport-session",
+        input: fullInput,
+      }),
+    );
+
+    expect(upstream.mock.calls[1]?.[0]).toMatchObject({
+      accountId: ONE_RUN_ACCOUNT,
+      body: {
+        input: [{ role: "user", content: "continue" }],
+        previous_response_id: "resp_cross_transport",
+      },
+    });
+    expect(upstream.mock.calls[2]?.[0]).toMatchObject({
+      accountId: ALTERNATE_ACCOUNT,
+      body: { input: fullInput },
+    });
+    expect(upstream.mock.calls[2]?.[0].body).not.toHaveProperty("previous_response_id");
+    expect(state.sent).toEqual([JSON.stringify({ type: "response.completed" })]);
+  });
+});

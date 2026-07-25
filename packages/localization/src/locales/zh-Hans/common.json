@@ -1,0 +1,68 @@
+{
+  "brand": {
+    "accessibleName": "Codex Multi-Account Auto-Switcher",
+    "name": "Codex Switcher",
+    "subtitle": "本地账户路由"
+  },
+  "navigation": {
+    "primary": "主导航",
+    "dashboard": "仪表板",
+    "accounts": "账户",
+    "routing": "路由",
+    "usage": "使用情况",
+    "integration": "Codex 集成",
+    "diagnostics": "诊断",
+    "settings": "设置"
+  },
+  "language": {
+    "label": "语言",
+    "description": "使用系统语言或选择应用语言。",
+    "system": "跟随系统"
+  },
+  "status": {
+    "online": "在线",
+    "offline": "离线",
+    "healthy": "正常",
+    "unavailable": "不可用",
+    "unknown": "未知",
+    "notChecked": "未检查",
+    "notConnected": "未连接",
+    "needsAttention": "需要处理",
+    "enabled": "已启用",
+    "disabled": "已禁用",
+    "active": "已启用",
+    "quiet": "免打扰",
+    "localOnly": "仅限本地",
+    "manual": "手动",
+    "notConfigured": "未配置",
+    "standard": "标准",
+    "compatibility": "兼容",
+    "detected": "已检测",
+    "needsReview": "需要检查",
+    "observed": "实测",
+    "estimated": "估算",
+    "saving": "正在保存…",
+    "loading": "正在加载…"
+  },
+  "actions": {
+    "addAccount": "添加账户",
+    "addFirstAccount": "添加第一个账户",
+    "copy": "复制",
+    "cancel": "取消",
+    "refreshQuota": "刷新额度",
+    "refreshingQuota": "正在刷新额度…",
+    "test": "测试",
+    "reauthenticate": "重新认证",
+    "disable": "禁用",
+    "enable": "启用",
+    "remove": "移除",
+    "check": "检查",
+    "releasePage": "发布页面",
+    "openIntegration": "打开集成",
+    "openDashboard": "打开仪表板",
+    "pinGlobally": "全局固定",
+    "pinned": "已固定",
+    "useAutomatic": "使用自动模式",
+    "useQuotaReset": "使用限额重置"
+  }
+}

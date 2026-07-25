@@ -1,0 +1,452 @@
+import {
+  accountId,
+  type AccountId,
+  type AccountRepository,
+  type AccountQuotaSnapshot,
+  type QuotaSnapshotRepository,
+  type ManagedAccount,
+  type VersionedEntity,
+} from "@codex-switcher/core";
+import type {
+  AccountAuthorizationResult,
+  AccountAuthorizationService,
+  OAuthCredentialVaultPort,
+  OAuthStoredCredential,
+  QuotaRefreshOutcome,
+  RefreshCoordinator,
+  RefreshOutcome,
+} from "@codex-switcher/auth";
+import { describe, expect, it, vi } from "vitest";
+
+import { DesktopAccountActions } from "./desktop-account-actions.js";
+
+const ID = accountId("00000000-0000-4000-8000-000000000021");
+const ID_B = accountId("00000000-0000-4000-8000-000000000022");
+const ID_C = accountId("00000000-0000-4000-8000-000000000023");
+const ACCOUNT: ManagedAccount = {
+  id: ID,
+  email: "user@example.com",
+  normalizedEmail: "user@example.com",
+  workspaceId: "workspace-a",
+  workspaceName: "Workspace",
+  status: "ready",
+  enabled: true,
+  manuallyPinned: false,
+  createdAt: "2026-07-22T00:00:00.000Z",
+  updatedAt: "2026-07-22T00:00:00.000Z",
+};
+const CREDENTIAL: OAuthStoredCredential = {
+  accessToken: "access-secret",
+  refreshToken: "refresh-secret",
+  expiresAt: "2026-07-22T01:00:00.000Z",
+  tokenVersion: 1,
+};
+
+class MemoryRepository implements AccountRepository {
+  record: VersionedEntity<ManagedAccount> = { entity: ACCOUNT, revision: 2 };
+  failRemove = false;
+
+  list(): Promise<readonly VersionedEntity<ManagedAccount>[]> {
+    return Promise.resolve([this.record]);
+  }
+
+  findById(id: AccountId): Promise<VersionedEntity<ManagedAccount> | null> {
+    return Promise.resolve(id === this.record.entity.id ? this.record : null);
+  }
+
+  findByNormalizedEmail(): Promise<VersionedEntity<ManagedAccount> | null> {
+    return Promise.resolve(null);
+  }
+
+  create(): Promise<VersionedEntity<ManagedAccount>> {
+    return Promise.reject(new Error("not used"));
+  }
+
+  update(
+    account: ManagedAccount,
+    expectedRevision: number,
+  ): Promise<VersionedEntity<ManagedAccount>> {
+    this.record = { entity: account, revision: expectedRevision + 1 };
+    return Promise.resolve(this.record);
+  }
+
+  remove(): Promise<boolean> {
+    if (this.failRemove) return Promise.reject(new Error("metadata remove failed"));
+    return Promise.resolve(true);
+  }
+}
+
+class MemoryVault implements OAuthCredentialVaultPort {
+  credential: OAuthStoredCredential | null = CREDENTIAL;
+  removed = false;
+  putCalls = 0;
+
+  get(): Promise<OAuthStoredCredential | null> {
+    return Promise.resolve(this.credential);
+  }
+
+  put(_id: AccountId, credential: OAuthStoredCredential): Promise<void> {
+    this.credential = credential;
+    this.putCalls += 1;
+    return Promise.resolve();
+  }
+
+  remove(): Promise<boolean> {
+    this.removed = true;
+    this.credential = null;
+    return Promise.resolve(true);
+  }
+}
+
+class MemoryQuotaSnapshots implements QuotaSnapshotRepository {
+  snapshot: AccountQuotaSnapshot | null = null;
+  latestForAccount(): Promise<AccountQuotaSnapshot | null> {
+    return Promise.resolve(this.snapshot);
+  }
+  save(snapshot: AccountQuotaSnapshot): Promise<void> {
+    this.snapshot = snapshot;
+    return Promise.resolve();
+  }
+}
+
+function result(status: RefreshOutcome["status"]): RefreshOutcome {
+  return status === "refreshed"
+    ? {
+        accountId: ID,
+        accessToken: "access-secret",
+        attempts: 1,
+        expiresAt: "2026-07-22T01:00:00.000Z",
+        refreshTokenRotated: false,
+        status,
+      }
+    : { accountId: ID, attempts: 1, reason: `${status}-reason`, status };
+}
+
+function quotaResult(status: QuotaRefreshOutcome["status"]): QuotaRefreshOutcome {
+  return status === "refreshed"
+    ? {
+        accountId: ID,
+        attempts: 1,
+        capturedAt: "2026-07-22T00:05:00.000Z",
+        rateLimited: false,
+        status,
+      }
+    : { accountId: ID, attempts: 1, reason: `${status}-reason`, status };
+}
+
+function setup(
+  refreshResult: RefreshOutcome = result("refreshed"),
+  bulkOptions: {
+    readonly delayMs?: number;
+    readonly sleep?: (delayMs: number) => Promise<void>;
+  } = {},
+) {
+  const repository = new MemoryRepository();
+  const vault = new MemoryVault();
+  const quotaSnapshots = new MemoryQuotaSnapshots();
+  const authorizationResult: AccountAuthorizationResult = {
+    account: repository.record,
+    browser: "opened",
+    kind: "created",
+  };
+  const startMock = vi.fn().mockResolvedValue({
+    flowId: "00000000-0000-4000-8000-000000000041",
+    authorizationUrl: "https://auth.example.test/authorize",
+    browser: "opened",
+    result: Promise.resolve(authorizationResult),
+  });
+  const cancelMock = vi.fn().mockReturnValue(true);
+  const authorization = {
+    authorize: vi.fn().mockResolvedValue(authorizationResult),
+    start: startMock,
+    cancel: cancelMock,
+  } as unknown as AccountAuthorizationService;
+  const authorizeMock = (authorization as unknown as { authorize: ReturnType<typeof vi.fn> })
+    .authorize;
+  const refreshMock = vi.fn<RefreshCoordinator["refresh"]>().mockResolvedValue(refreshResult);
+  const refresh: Pick<RefreshCoordinator, "refresh"> = { refresh: refreshMock };
+  const quotaRefreshMock = vi.fn().mockResolvedValue(quotaResult("refreshed"));
+  const quotaCancelMock = vi.fn().mockReturnValue(false);
+  const quotaRefresh = { refresh: quotaRefreshMock, cancel: quotaCancelMock };
+  const quotaResetMock = vi.fn().mockResolvedValue("reset" as const);
+  const copyTextMock = vi.fn();
+  const actions = new DesktopAccountActions({
+    authorization,
+    clock: { now: () => new Date("2026-07-22T00:05:00.000Z") },
+    refresh,
+    quotaRefresh,
+    quotaReset: { consume: quotaResetMock },
+    copyText: copyTextMock,
+    repository,
+    quotaSnapshots,
+    vault,
+    ...(bulkOptions.delayMs === undefined ? {} : { bulkQuotaRefreshDelayMs: bulkOptions.delayMs }),
+    ...(bulkOptions.sleep === undefined ? {} : { bulkQuotaRefreshSleep: bulkOptions.sleep }),
+  });
+  return {
+    actions,
+    authorization,
+    authorizeMock,
+    startMock,
+    cancelMock,
+    refresh,
+    refreshMock,
+    repository,
+    vault,
+    quotaSnapshots,
+    quotaRefreshMock,
+    quotaCancelMock,
+    quotaResetMock,
+    copyTextMock,
+  };
+}
+
+describe("DesktopAccountActions", () => {
+  it("projects metadata only and keeps credentials out of list/authorization DTOs", async () => {
+    const { actions, authorizeMock, quotaRefreshMock } = setup();
+    const list = await actions.list();
+    expect(list.accounts[0]).toMatchObject({ id: ID, email: ACCOUNT.email });
+    expect(JSON.stringify(list)).not.toMatch(/access-secret|refresh-secret|token/i);
+    const authorized = await actions.authorize();
+    expect(authorized.account.id).toBe(ID);
+    expect(JSON.stringify(authorized)).not.toMatch(/access-secret|refresh-secret|token/i);
+    expect(authorizeMock).toHaveBeenCalledWith({});
+    expect(quotaRefreshMock).toHaveBeenCalledWith(ID);
+  });
+
+  it("projects independent normalized quota windows without raw protocol data", async () => {
+    const { actions, quotaSnapshots } = setup();
+    quotaSnapshots.snapshot = {
+      accountId: ID,
+      windows: [
+        {
+          kind: "short",
+          usedPercent: 25,
+          remainingPercent: 75,
+          resetsAt: "2026-07-22T05:00:00.000Z",
+          observedAt: "2026-07-22T00:00:00.000Z",
+          source: "response-headers",
+          confidence: "exact",
+        },
+        {
+          kind: "weekly",
+          usedPercent: 50,
+          remainingPercent: 50,
+          resetsAt: "2026-07-29T00:00:00.000Z",
+          observedAt: "2026-07-22T00:00:00.000Z",
+          source: "response-headers",
+          confidence: "estimated",
+        },
+      ],
+      capturedAt: "2026-07-22T00:00:00.000Z",
+      staleAfter: "2026-07-22T00:10:00.000Z",
+    };
+    const account = (await actions.list()).accounts[0];
+    expect(account?.quota).toMatchObject({
+      assessment: "fresh",
+      availability: "available",
+      windows: [
+        { kind: "short", remainingPercent: 75 },
+        { kind: "weekly", remainingPercent: 50 },
+      ],
+    });
+    expect(JSON.stringify(account?.quota)).not.toMatch(/authorization|credential|rawHeaders/i);
+  });
+
+  it("updates enabled state and reports refresh results without exposing credentials", async () => {
+    const { actions, quotaCancelMock, refreshMock, repository } = setup(result("reauth-required"));
+    const disabled = await actions.setEnabled(ID, false);
+    expect(disabled.account).toMatchObject({ id: ID, enabled: false, status: "disabled" });
+    const test = await actions.test(ID);
+    expect(test.result).toBe("reauth-required");
+    expect(test.reason).toBe("reauth-required-reason");
+    expect(refreshMock).toHaveBeenCalledWith(ID);
+    expect(repository.record.entity.status).toBe("disabled");
+    expect(quotaCancelMock).toHaveBeenCalledWith(ID);
+  });
+
+  it("runs account and quota checks immediately after enabling an account", async () => {
+    const state = setup();
+    await state.actions.setEnabled(ID, false);
+    state.refreshMock.mockImplementation(() => {
+      state.repository.record = {
+        ...state.repository.record,
+        entity: { ...state.repository.record.entity, status: "ready" },
+      };
+      return Promise.resolve(result("refreshed"));
+    });
+
+    const enabled = await state.actions.setEnabled(ID, true);
+
+    expect(state.refreshMock).toHaveBeenLastCalledWith(ID);
+    expect(state.quotaRefreshMock).toHaveBeenLastCalledWith(ID);
+    expect(enabled.account).toMatchObject({ enabled: true, status: "ready" });
+  });
+
+  it("returns newly persisted quota after a manual refresh", async () => {
+    const state = setup();
+    state.quotaRefreshMock.mockImplementation(() => {
+      state.quotaSnapshots.snapshot = {
+        accountId: ID,
+        windows: [
+          {
+            kind: "short",
+            usedPercent: 80,
+            remainingPercent: 20,
+            resetsAt: "2026-07-22T05:00:00.000Z",
+            observedAt: "2026-07-22T00:05:00.000Z",
+            source: "response-headers",
+            confidence: "exact",
+          },
+        ],
+        capturedAt: "2026-07-22T00:05:00.000Z",
+        staleAfter: "2026-07-22T00:10:00.000Z",
+      };
+      return Promise.resolve(quotaResult("refreshed"));
+    });
+
+    await expect(state.actions.refreshQuota(ID)).resolves.toMatchObject({
+      result: "refreshed",
+      account: { quota: { windows: [{ remainingPercent: 20 }] } },
+    });
+  });
+
+  it("refreshes every enabled account sequentially, continues after failure, and coalesces batches", async () => {
+    const sleepMock = vi.fn().mockResolvedValue(undefined);
+    const state = setup(result("refreshed"), { delayMs: 300, sleep: sleepMock });
+    vi.spyOn(state.repository, "list").mockResolvedValue([
+      state.repository.record,
+      {
+        entity: {
+          ...ACCOUNT,
+          id: ID_B,
+          email: "second@example.com",
+          normalizedEmail: "second@example.com",
+        },
+        revision: 1,
+      },
+      {
+        entity: {
+          ...ACCOUNT,
+          id: ID_C,
+          email: "disabled@example.com",
+          normalizedEmail: "disabled@example.com",
+          enabled: false,
+          status: "disabled",
+        },
+        revision: 1,
+      },
+    ]);
+    state.quotaRefreshMock
+      .mockResolvedValueOnce(quotaResult("refreshed"))
+      .mockRejectedValueOnce(new Error("provider unavailable"));
+
+    const first = state.actions.refreshAllQuotas();
+    const coalesced = state.actions.refreshAllQuotas();
+
+    expect(coalesced).toBe(first);
+    await expect(first).resolves.toEqual({
+      apiVersion: 1,
+      total: 3,
+      eligible: 2,
+      refreshed: 1,
+      failed: 1,
+      skipped: 1,
+    });
+    expect(state.quotaRefreshMock).toHaveBeenNthCalledWith(1, ID);
+    expect(state.quotaRefreshMock).toHaveBeenNthCalledWith(2, ID_B);
+    expect(sleepMock).toHaveBeenCalledTimes(1);
+    expect(sleepMock).toHaveBeenCalledWith(300);
+  });
+
+  it("keeps a successful authorization when its initial quota probe fails", async () => {
+    const state = setup();
+    state.quotaRefreshMock.mockRejectedValueOnce(new Error("quota unavailable"));
+    await expect(state.actions.authorize()).resolves.toMatchObject({ account: { id: ID } });
+  });
+
+  it("exposes a cancellable authorization session without blocking the IPC call", async () => {
+    const state = setup();
+    const started = await state.actions.startAuthorization();
+    expect(started).toMatchObject({
+      flowId: "00000000-0000-4000-8000-000000000041",
+      authorizationUrl: "https://auth.example.test/authorize",
+    });
+    expect(state.startMock).toHaveBeenCalledWith({});
+    expect(state.actions.cancelAuthorization(started.flowId)).toMatchObject({
+      flowId: started.flowId,
+      cancelled: true,
+    });
+    expect(state.cancelMock).toHaveBeenCalledWith(started.flowId);
+  });
+
+  it("copies the pending authorization URL through the main-process clipboard", async () => {
+    const state = setup();
+    const started = await state.actions.startAuthorization();
+
+    expect(state.actions.copyAuthorizationUrl(started.flowId)).toMatchObject({
+      flowId: started.flowId,
+      copied: true,
+    });
+    expect(state.copyTextMock).toHaveBeenCalledWith("https://auth.example.test/authorize");
+  });
+
+  it("consumes an available quota reset credit and refreshes the snapshot", async () => {
+    const state = setup();
+    state.vault.credential = { ...CREDENTIAL, accountId: "provider-account" };
+    state.quotaSnapshots.snapshot = {
+      accountId: ID,
+      windows: [
+        {
+          kind: "weekly",
+          usedPercent: 80,
+          remainingPercent: 20,
+          observedAt: "2026-07-22T00:00:00.000Z",
+          source: "upstream",
+          confidence: "exact",
+        },
+      ],
+      resetCredits: {
+        availableCount: 1,
+        credits: [
+          {
+            id: "credit-1",
+            resetType: "codex-rate-limits",
+            status: "available",
+            grantedAt: "2026-07-22T00:00:00.000Z",
+          },
+        ],
+      },
+      capturedAt: "2026-07-22T00:00:00.000Z",
+      staleAfter: "2026-07-22T00:10:00.000Z",
+    };
+
+    await expect(state.actions.consumeQuotaReset(ID)).resolves.toMatchObject({
+      outcome: "reset",
+      account: { id: ID },
+    });
+    const resetCalls = state.quotaResetMock.mock.calls as unknown as unknown[][];
+    const resetInput = resetCalls.at(-1)?.[0];
+    expect(resetInput).toMatchObject({
+      providerAccountId: "provider-account",
+      creditId: "credit-1",
+    });
+    expect(typeof (resetInput as { idempotencyKey?: unknown } | undefined)?.idempotencyKey).toBe(
+      "string",
+    );
+    expect(state.quotaRefreshMock).toHaveBeenLastCalledWith(ID);
+  });
+
+  it("removes vault secret before metadata and restores it on metadata failure", async () => {
+    const successful = setup();
+    await expect(successful.actions.remove(ID)).resolves.toMatchObject({ removed: true });
+    expect(successful.vault.removed).toBe(true);
+
+    const failed = setup();
+    failed.repository.failRemove = true;
+    await expect(failed.actions.remove(ID)).rejects.toThrow("metadata remove failed");
+    expect(failed.vault.removed).toBe(true);
+    expect(failed.vault.credential).toEqual(CREDENTIAL);
+    expect(failed.vault.putCalls).toBe(1);
+  });
+});

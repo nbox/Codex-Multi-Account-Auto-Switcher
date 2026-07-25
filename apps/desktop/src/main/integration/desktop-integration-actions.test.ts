@@ -1,0 +1,410 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { DesktopIntegrationActions } from "./desktop-integration-actions.js";
+
+const status = {
+  code: "connected-router-stopped" as const,
+  managed: true,
+  configExists: true,
+  bound: true,
+  router: "not-checked" as const,
+  restartRequired: false,
+  paths: {
+    configPath: "/private/config.toml",
+    statePath: "/private/state.json",
+    backupPath: "/private/backup.json",
+    leasePath: "/private/lease.lock",
+  },
+};
+
+const emptyPreview = {
+  sourceProvider: "openai" as const,
+  targetProvider: "codex-switcher" as const,
+  jsonlFilesScanned: 0,
+  jsonlFilesMatched: 0,
+  jsonlRecordsMatched: 0,
+  sqliteDatabasesScanned: 0,
+  sqliteDatabasesMatched: 0,
+  sqliteRowsMatched: 0,
+  methods: [],
+};
+const historyStatus = {
+  forward: emptyPreview,
+  reverse: {
+    ...emptyPreview,
+    sourceProvider: "codex-switcher" as const,
+    targetProvider: "openai" as const,
+  },
+  repairRequired: false,
+  backupAvailable: false,
+};
+function sessionRetag() {
+  return {
+    status: vi.fn().mockResolvedValue(historyStatus),
+    apply: vi.fn().mockResolvedValue({ ...emptyPreview, changed: false }),
+    reverse: vi.fn().mockResolvedValue({ ...historyStatus.reverse, changed: false }),
+    restoreLatest: vi.fn().mockResolvedValue({ restored: true, backupId: "backup-id" }),
+  };
+}
+function restarter(restart = vi.fn().mockResolvedValue("restarted" as const)) {
+  return {
+    preflightStoppedAction: vi.fn().mockResolvedValue("ready" as const),
+    restart,
+    restartWithCodexStopped: vi.fn().mockImplementation(async (action: () => Promise<void>) => {
+      await action();
+      return "restarted" as const;
+    }),
+  };
+}
+
+describe("DesktopIntegrationActions", () => {
+  it("verifies against the current router and never returns paths", async () => {
+    const service = {
+      inspect: vi.fn().mockResolvedValue(status),
+      verify: vi
+        .fn()
+        .mockResolvedValue({ ...status, code: "connected-and-healthy", router: "healthy" }),
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      repair: vi.fn(),
+    };
+    const actions = new DesktopIntegrationActions({
+      service,
+      discover: () => ({
+        status: "found",
+        candidate: { path: "/bin/codex", source: "path", launchMode: "direct" },
+      }),
+      router: {
+        connection: () => ({ baseUrl: "http://127.0.0.1:1456/v1", bearerToken: "secret" }),
+      },
+      desktopRestarter: restarter(),
+      sessionRetag: sessionRetag(),
+    });
+
+    const result = await actions.status();
+    expect(result).toMatchObject({
+      code: "connected-and-healthy",
+      router: "healthy",
+      cli: "found",
+    });
+    expect(JSON.stringify(result)).not.toContain("/private");
+    expect(JSON.stringify(result)).not.toContain("secret");
+    expect(service.verify).toHaveBeenCalledWith({
+      baseUrl: "http://127.0.0.1:1456/v1",
+      bearerToken: "secret",
+    });
+  });
+
+  it("fails connect closed when the router is not running", async () => {
+    const service = {
+      inspect: vi
+        .fn()
+        .mockResolvedValue({ ...status, code: "not-connected", managed: false, bound: false }),
+      verify: vi.fn(),
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      repair: vi.fn(),
+    };
+    const result = await new DesktopIntegrationActions({
+      service,
+      discover: () => ({ status: "not-found", searchedPaths: [] }),
+      router: { connection: () => null },
+      desktopRestarter: restarter(vi.fn().mockResolvedValue("not-found")),
+      sessionRetag: sessionRetag(),
+    }).connect();
+    expect(result).toMatchObject({ changed: false, errorCode: "router-unavailable" });
+    expect(service.connect).not.toHaveBeenCalled();
+  });
+
+  it("preserves the restart requirement returned by a successful connection", async () => {
+    const connection = {
+      baseUrl: "http://127.0.0.1:1456/v1",
+      bearerToken: "secret",
+    };
+    const connectedStatus = {
+      ...status,
+      code: "connected-and-healthy" as const,
+      router: "healthy" as const,
+      restartRequired: true,
+    };
+    const service = {
+      inspect: vi.fn(),
+      verify: vi.fn(),
+      connect: vi.fn().mockResolvedValue({ changed: true, status: connectedStatus }),
+      disconnect: vi.fn(),
+      repair: vi.fn(),
+    };
+    const actions = new DesktopIntegrationActions({
+      service,
+      discover: () => ({
+        status: "found",
+        candidate: { path: "/bin/codex", source: "path", launchMode: "direct" },
+      }),
+      router: { connection: () => connection },
+      desktopRestarter: restarter(),
+      sessionRetag: sessionRetag(),
+    });
+
+    const result = await actions.connect();
+    expect(result).toMatchObject({
+      changed: true,
+      errorCode: null,
+      status: {
+        code: "connected-and-healthy",
+        router: "healthy",
+        restartRequired: true,
+      },
+    });
+    expect(service.connect).toHaveBeenCalledWith({ consent: true, connection });
+    expect(service.inspect).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain("/private");
+    expect(JSON.stringify(result)).not.toContain("secret");
+  });
+
+  it("does not change the Codex binding while an independent Codex process is active", async () => {
+    const service = {
+      inspect: vi
+        .fn()
+        .mockResolvedValue({ ...status, code: "not-connected", managed: false, bound: false }),
+      verify: vi.fn(),
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      repair: vi.fn(),
+    };
+    const desktopRestarter = restarter();
+    desktopRestarter.preflightStoppedAction.mockResolvedValue("codex-cli-running");
+    const actions = new DesktopIntegrationActions({
+      service,
+      discover: () => ({
+        status: "found",
+        candidate: { path: "/bin/codex", source: "path", launchMode: "direct" },
+      }),
+      router: {
+        connection: () => ({ baseUrl: "http://127.0.0.1:1456/v1", bearerToken: "secret" }),
+      },
+      desktopRestarter,
+      sessionRetag: sessionRetag(),
+    });
+
+    await expect(actions.connect()).resolves.toMatchObject({
+      changed: false,
+      errorCode: "codex-processes-running",
+      status: { code: "not-connected" },
+    });
+    expect(service.connect).not.toHaveBeenCalled();
+  });
+
+  it("reconciles only an existing managed binding with the active router profile", async () => {
+    const connection = {
+      baseUrl: "http://127.0.0.1:1456/v1",
+      bearerToken: "secret",
+      supportsWebSockets: false,
+    };
+    const service = {
+      inspect: vi.fn().mockResolvedValue(status),
+      verify: vi.fn(),
+      connect: vi.fn().mockResolvedValue({ changed: true, status }),
+      disconnect: vi.fn(),
+      repair: vi.fn(),
+    };
+    const actions = new DesktopIntegrationActions({
+      service,
+      discover: () => ({ status: "not-found", searchedPaths: [] }),
+      router: { connection: () => connection },
+      desktopRestarter: restarter(vi.fn().mockResolvedValue("not-found")),
+      sessionRetag: sessionRetag(),
+    });
+
+    await expect(actions.reconcileManagedBinding()).resolves.toBe("updated");
+    expect(service.connect).toHaveBeenCalledWith({ consent: true, connection });
+
+    service.inspect.mockResolvedValue({ ...status, managed: false });
+    await expect(actions.reconcileManagedBinding()).resolves.toBe("not-managed");
+    expect(service.connect).toHaveBeenCalledTimes(1);
+  });
+
+  it("projects only the bounded desktop restart outcome", async () => {
+    const restart = vi.fn().mockResolvedValue("restarted" as const);
+    const actions = new DesktopIntegrationActions({
+      service: {
+        inspect: vi.fn(),
+        verify: vi.fn(),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+        repair: vi.fn(),
+      },
+      discover: () => ({ status: "not-found", searchedPaths: [] }),
+      router: { connection: () => null },
+      desktopRestarter: restarter(restart),
+      sessionRetag: sessionRetag(),
+    });
+
+    await expect(actions.restartCodex(false)).resolves.toEqual({
+      apiVersion: 1,
+      outcome: "restarted",
+      historyOutcome: "not-requested",
+    });
+    expect(restart).toHaveBeenCalledOnce();
+  });
+
+  it("migrates chat metadata only inside the confirmed stopped-Codex window", async () => {
+    const retag = sessionRetag();
+    retag.apply.mockResolvedValue({
+      ...emptyPreview,
+      changed: true,
+      jsonlFilesUpdated: 1,
+      sqliteRowsUpdated: 0,
+      backupId: "backup-id",
+    });
+    const desktopRestarter = restarter();
+    const actions = new DesktopIntegrationActions({
+      service: {
+        inspect: vi.fn(),
+        verify: vi.fn(),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+        repair: vi.fn(),
+      },
+      discover: () => ({ status: "not-found", searchedPaths: [] }),
+      router: { connection: () => null },
+      desktopRestarter,
+      sessionRetag: retag,
+    });
+
+    await expect(actions.restartCodex(true)).resolves.toEqual({
+      apiVersion: 1,
+      outcome: "restarted",
+      historyOutcome: "migrated",
+    });
+    expect(desktopRestarter.restart).not.toHaveBeenCalled();
+    expect(desktopRestarter.restartWithCodexStopped).toHaveBeenCalledOnce();
+    expect(retag.apply).toHaveBeenCalledWith({ confirmed: true, codexClosed: true });
+  });
+
+  it("restores the journal-selected history backup only inside the stopped-Codex window", async () => {
+    const retag = sessionRetag();
+    const desktopRestarter = restarter();
+    const actions = new DesktopIntegrationActions({
+      service: {
+        inspect: vi.fn(),
+        verify: vi.fn(),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+        repair: vi.fn(),
+      },
+      discover: () => ({ status: "not-found", searchedPaths: [] }),
+      router: { connection: () => null },
+      desktopRestarter,
+      sessionRetag: retag,
+    });
+
+    await expect(actions.restoreSessionHistory()).resolves.toEqual({
+      apiVersion: 1,
+      outcome: "restarted",
+      historyOutcome: "restored",
+    });
+    expect(desktopRestarter.restart).not.toHaveBeenCalled();
+    expect(retag.restoreLatest).toHaveBeenCalledWith({
+      confirmed: true,
+      codexClosed: true,
+    });
+  });
+
+  it("reverses migrated chats and disconnects as one stopped-Codex workflow", async () => {
+    const disconnectedStatus = {
+      ...status,
+      code: "not-connected" as const,
+      managed: false,
+      bound: false,
+      restartRequired: true,
+    };
+    const service = {
+      inspect: vi.fn().mockResolvedValue(status),
+      verify: vi.fn(),
+      connect: vi.fn(),
+      disconnect: vi.fn().mockResolvedValue({ changed: true, status: disconnectedStatus }),
+      repair: vi.fn(),
+    };
+    const retag = sessionRetag();
+    retag.status.mockResolvedValue({
+      ...historyStatus,
+      reverse: {
+        ...historyStatus.reverse,
+        jsonlFilesScanned: 1,
+        jsonlFilesMatched: 1,
+        jsonlRecordsMatched: 1,
+      },
+    });
+    const order: string[] = [];
+    retag.reverse.mockImplementation(() => {
+      order.push("reverse");
+      return Promise.resolve({ ...historyStatus.reverse, changed: true });
+    });
+    service.disconnect.mockImplementation(() => {
+      order.push("disconnect");
+      return Promise.resolve({ changed: true, status: disconnectedStatus });
+    });
+    const actions = new DesktopIntegrationActions({
+      service,
+      discover: () => ({ status: "not-found", searchedPaths: [] }),
+      router: { connection: () => null },
+      desktopRestarter: restarter(),
+      sessionRetag: retag,
+    });
+
+    await expect(actions.disconnect(true)).resolves.toMatchObject({
+      changed: true,
+      errorCode: null,
+      status: { code: "not-connected", restartRequired: false },
+    });
+    expect(order).toEqual(["reverse", "disconnect"]);
+    expect(retag.reverse).toHaveBeenCalledWith({ confirmed: true, codexClosed: true });
+  });
+
+  it("restores the native binding even when another Codex process defers chat restoration", async () => {
+    const disconnectedStatus = {
+      ...status,
+      code: "not-connected" as const,
+      managed: false,
+      bound: false,
+      restartRequired: true,
+    };
+    const service = {
+      inspect: vi.fn().mockResolvedValue(status),
+      verify: vi.fn(),
+      connect: vi.fn(),
+      disconnect: vi.fn().mockResolvedValue({ changed: true, status: disconnectedStatus }),
+      repair: vi.fn(),
+    };
+    const retag = sessionRetag();
+    retag.status.mockResolvedValue({
+      ...historyStatus,
+      reverse: {
+        ...historyStatus.reverse,
+        jsonlFilesScanned: 1,
+        jsonlFilesMatched: 1,
+        jsonlRecordsMatched: 1,
+      },
+    });
+    const desktopRestarter = {
+      preflightStoppedAction: vi.fn().mockResolvedValue("ready" as const),
+      restart: vi.fn(),
+      restartWithCodexStopped: vi.fn().mockResolvedValue("codex-cli-running" as const),
+    };
+    const actions = new DesktopIntegrationActions({
+      service,
+      discover: () => ({ status: "not-found", searchedPaths: [] }),
+      router: { connection: () => null },
+      desktopRestarter,
+      sessionRetag: retag,
+    });
+
+    await expect(actions.disconnect(true)).resolves.toMatchObject({
+      changed: true,
+      errorCode: "history-processes-running",
+      status: { code: "not-connected", restartRequired: true },
+    });
+    expect(retag.reverse).not.toHaveBeenCalled();
+    expect(service.disconnect).toHaveBeenCalledOnce();
+  });
+});

@@ -1,0 +1,144 @@
+import { describe, expect, it } from "vitest";
+
+import { accountId, type AccountId } from "../domain/ids.js";
+import type { AccountQuotaSnapshot } from "../domain/quota.js";
+import { selectQuotaAwareAccount, type AutomaticQuotaCandidate } from "./quota-selector.js";
+
+const NOW = new Date("2026-07-22T12:00:00.000Z");
+const ACCOUNT_A = accountId("00000000-0000-4000-8000-000000000061");
+const ACCOUNT_B = accountId("00000000-0000-4000-8000-000000000062");
+const ACCOUNT_C = accountId("00000000-0000-4000-8000-000000000063");
+
+function snapshot(
+  account: AccountId,
+  remainingPercent: number,
+  staleAfter = "2026-07-22T13:00:00.000Z",
+): AccountQuotaSnapshot {
+  return {
+    accountId: account,
+    windows: [
+      {
+        kind: "short",
+        remainingPercent,
+        usedPercent: 100 - remainingPercent,
+        observedAt: "2026-07-22T11:59:00.000Z",
+        source: "upstream",
+        confidence: "exact",
+      },
+    ],
+    capturedAt: "2026-07-22T11:59:00.000Z",
+    staleAfter,
+  };
+}
+
+function candidate(
+  id: AccountId,
+  quota: AccountQuotaSnapshot | null,
+  status: "ready" | "refreshing" | "cooldown" = "ready",
+): AutomaticQuotaCandidate {
+  return {
+    account: { id, enabled: true, status },
+    snapshot: quota,
+  };
+}
+
+describe("selectQuotaAwareAccount", () => {
+  it("selects the account with the greatest known remaining quota", () => {
+    expect(
+      selectQuotaAwareAccount(
+        [
+          candidate(ACCOUNT_A, snapshot(ACCOUNT_A, 35)),
+          candidate(ACCOUNT_B, snapshot(ACCOUNT_B, 80)),
+        ],
+        NOW,
+      ),
+    ).toEqual({
+      kind: "selected",
+      accountId: ACCOUNT_B,
+      reason: "highest-available-quota",
+      remainingPercent: 80,
+      remainingAbsolute: null,
+      skipped: [],
+    });
+  });
+
+  it("allows a refreshing account but skips stale, unknown and exhausted snapshots", () => {
+    const result = selectQuotaAwareAccount(
+      [
+        candidate(ACCOUNT_A, snapshot(ACCOUNT_A, 50), "refreshing"),
+        candidate(ACCOUNT_B, snapshot(ACCOUNT_B, 90, "2026-07-22T11:59:30.000Z")),
+        candidate(ACCOUNT_C, null),
+      ],
+      NOW,
+    );
+    expect(result).toMatchObject({ kind: "selected", accountId: ACCOUNT_A });
+    expect(result.kind === "selected" ? result.skipped : []).toEqual([
+      { accountId: ACCOUNT_B, reason: "quota-stale" },
+      { accountId: ACCOUNT_C, reason: "quota-missing" },
+    ]);
+  });
+
+  it("fails closed with explicit reasons when no account is eligible", () => {
+    expect(
+      selectQuotaAwareAccount(
+        [
+          candidate(ACCOUNT_A, snapshot(ACCOUNT_A, 0)),
+          candidate(ACCOUNT_B, snapshot(ACCOUNT_B, 70), "cooldown"),
+        ],
+        NOW,
+      ),
+    ).toEqual({
+      kind: "unavailable",
+      reason: "pool-exhausted",
+      skipped: [
+        { accountId: ACCOUNT_A, reason: "quota-exhausted" },
+        { accountId: ACCOUNT_B, reason: "cooldown-active" },
+      ],
+    });
+  });
+
+  it("keeps an absolute quota from being compared to an incompatible metric", () => {
+    const base = snapshot(ACCOUNT_A, 20);
+    const absolute: AccountQuotaSnapshot = {
+      ...base,
+      windows: [
+        {
+          kind: "short",
+          absolute: { remaining: 10, capacity: 100, unit: "tokens", comparabilityKey: "model-a" },
+          observedAt: "2026-07-22T11:59:00.000Z",
+          source: "upstream",
+          confidence: "exact",
+        },
+      ],
+    };
+    expect(
+      selectQuotaAwareAccount(
+        [candidate(ACCOUNT_A, absolute), candidate(ACCOUNT_B, snapshot(ACCOUNT_B, 90))],
+        NOW,
+      ),
+    ).toMatchObject({ kind: "selected", accountId: ACCOUNT_B });
+  });
+
+  it("rejects duplicate or unbounded candidate sets", () => {
+    expect(() =>
+      selectQuotaAwareAccount(
+        [
+          candidate(ACCOUNT_A, snapshot(ACCOUNT_A, 50)),
+          candidate(ACCOUNT_A, snapshot(ACCOUNT_A, 50)),
+        ],
+        NOW,
+      ),
+    ).toThrow(TypeError);
+    expect(() =>
+      selectQuotaAwareAccount(
+        Array.from({ length: 1_025 }, (_, index) => {
+          const id = accountId(
+            `00000000-0000-4000-8000-${(100 + index).toString(16).padStart(12, "0")}`,
+          );
+          return candidate(id, snapshot(id, 50));
+        }),
+        NOW,
+      ),
+    ).toThrow(RangeError);
+  });
+});

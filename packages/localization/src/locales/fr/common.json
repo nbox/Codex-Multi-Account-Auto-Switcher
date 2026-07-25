@@ -1,0 +1,68 @@
+{
+  "brand": {
+    "accessibleName": "Codex Multi-Account Auto-Switcher",
+    "name": "Codex Switcher",
+    "subtitle": "Routage local des comptes"
+  },
+  "navigation": {
+    "primary": "Navigation principale",
+    "dashboard": "Tableau de bord",
+    "accounts": "Comptes",
+    "routing": "Routage",
+    "usage": "Utilisation",
+    "integration": "Intégration Codex",
+    "diagnostics": "Diagnostic",
+    "settings": "Réglages"
+  },
+  "language": {
+    "label": "Langue",
+    "description": "Utiliser la langue du système ou choisir celle de l’application.",
+    "system": "Langue du système"
+  },
+  "status": {
+    "online": "En ligne",
+    "offline": "Hors ligne",
+    "healthy": "Opérationnel",
+    "unavailable": "Indisponible",
+    "unknown": "Inconnu",
+    "notChecked": "Non vérifié",
+    "notConnected": "Non connecté",
+    "needsAttention": "À vérifier",
+    "enabled": "Activé",
+    "disabled": "Désactivé",
+    "active": "Actif",
+    "quiet": "Silencieux",
+    "localOnly": "Local uniquement",
+    "manual": "Manuel",
+    "notConfigured": "Non configuré",
+    "standard": "Standard",
+    "compatibility": "Compatibilité",
+    "detected": "Détecté",
+    "needsReview": "À vérifier",
+    "observed": "Observé",
+    "estimated": "Estimé",
+    "saving": "Enregistrement…",
+    "loading": "Chargement…"
+  },
+  "actions": {
+    "addAccount": "Ajouter un compte",
+    "addFirstAccount": "Ajouter le premier compte",
+    "copy": "Copier",
+    "cancel": "Annuler",
+    "refreshQuota": "Actualiser le quota",
+    "refreshingQuota": "Actualisation du quota…",
+    "test": "Tester",
+    "reauthenticate": "Se réauthentifier",
+    "disable": "Désactiver",
+    "enable": "Activer",
+    "remove": "Supprimer",
+    "check": "Vérifier",
+    "releasePage": "Page de la version",
+    "openIntegration": "Ouvrir l’intégration",
+    "openDashboard": "Ouvrir le tableau de bord",
+    "pinGlobally": "Épingler globalement",
+    "pinned": "Épinglé",
+    "useAutomatic": "Utiliser l’automatique",
+    "useQuotaReset": "Utiliser une réinitialisation"
+  }
+}

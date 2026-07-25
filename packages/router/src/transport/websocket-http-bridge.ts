@@ -1,0 +1,522 @@
+import { randomUUID } from "node:crypto";
+
+import {
+  isReplayableJsonBody,
+  materializeReplayableJsonBody,
+  type ReplayableJsonBody,
+} from "../body/replayable-json-body.js";
+import type {
+  ProxyBody,
+  RequestBodyEvent,
+  ResponsesProxyRequest,
+} from "../server/loopback-proxy-server.js";
+import type { LoopbackWebSocketConnection } from "../server/loopback-websocket-server.js";
+import type { NativeWebSocketPrewarmHandler } from "./account-aware-websocket-prewarm.js";
+import { prepareWebSocketCreateBody } from "./websocket-create-body.js";
+import {
+  emitRouterProtocolTrace,
+  type RouterProtocolTraceSink,
+} from "../diagnostics/protocol-trace.js";
+
+const DEFAULT_MAX_EVENT_BYTES = 4 * 1024 * 1024;
+const MAX_EVENT_BYTES = 16 * 1024 * 1024;
+
+export interface WebSocketHttpBridgeOptions {
+  readonly responses: (request: ResponsesProxyRequest) => Promise<{
+    readonly status: number;
+    readonly headers?: Readonly<Record<string, string>>;
+    readonly body?: ProxyBody;
+  }>;
+  readonly maxEventBytes?: number;
+  readonly createRequestId?: () => string;
+  readonly onRequestBodyEvent?: (event: RequestBodyEvent) => void;
+  readonly protocolTrace?: RouterProtocolTraceSink;
+  readonly nativePrewarm?: NativeWebSocketPrewarmHandler;
+}
+
+interface ParsedCreate {
+  readonly body: Record<string, unknown>;
+  readonly headers: Readonly<Record<string, string>>;
+}
+
+const CLIENT_METADATA_HEADERS = new Set([
+  "x-codex-parent-thread-id",
+  "x-codex-turn-metadata",
+  "x-codex-window-id",
+  "x-openai-subagent",
+]);
+const RESPONSES_LITE_METADATA_KEY = "ws_request_header_x_openai_internal_codex_responses_lite";
+
+function eventLimit(value: number | undefined): number {
+  const selected = value ?? DEFAULT_MAX_EVENT_BYTES;
+  if (!Number.isSafeInteger(selected) || selected < 1_024 || selected > MAX_EVENT_BYTES) {
+    throw new RangeError("WebSocket bridge event limit is invalid");
+  }
+  return selected;
+}
+
+function boundedHeaderValue(value: unknown): string | null {
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    value.length > 8_192 ||
+    !/^[\t\x20-\x7e]+$/u.test(value)
+  ) {
+    return null;
+  }
+  return value;
+}
+
+function clientMetadataHeaders(value: unknown): Readonly<Record<string, string>> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  const metadata = value as Record<string, unknown>;
+  const headers: Record<string, string> = {};
+  for (const [rawName, rawValue] of Object.entries(metadata)) {
+    const name = rawName.toLowerCase();
+    if (CLIENT_METADATA_HEADERS.has(name)) {
+      const value = boundedHeaderValue(rawValue);
+      if (value !== null) headers[name] = value;
+      continue;
+    }
+    if (name === RESPONSES_LITE_METADATA_KEY && (rawValue === true || rawValue === "true")) {
+      headers["x-openai-internal-codex-responses-lite"] = "true";
+    }
+  }
+  return headers;
+}
+
+function mergedHeaders(
+  connection: LoopbackWebSocketConnection,
+  metadata: Readonly<Record<string, string>>,
+): Readonly<Record<string, string>> {
+  return { ...connection.upstreamHeaders, ...metadata };
+}
+
+function parseCreate(payload: string): ParsedCreate | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(payload);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  const record = parsed as Record<string, unknown>;
+  if (record["type"] !== "response.create") return null;
+  return {
+    body: {
+      ...Object.fromEntries(
+        Object.entries(record).filter(
+          ([key]) => key !== "type" && key !== "client_metadata" && key !== "background",
+        ),
+      ),
+      stream: true,
+    },
+    headers: clientMetadataHeaders(record["client_metadata"]),
+  };
+}
+
+function isNativePrewarm(payload: string): boolean {
+  try {
+    const parsed = JSON.parse(payload) as unknown;
+    return (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      !Array.isArray(parsed) &&
+      (parsed as Record<string, unknown>)["type"] === "response.create" &&
+      (parsed as Record<string, unknown>)["generate"] === false
+    );
+  } catch {
+    return false;
+  }
+}
+
+function nextOrAborted<T>(
+  operation: () => Promise<IteratorResult<T>>,
+  signal: AbortSignal,
+): Promise<IteratorResult<T> | null> {
+  if (signal.aborted) return Promise.resolve(null);
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => signal.removeEventListener("abort", onAbort);
+    const finish = (result: IteratorResult<T> | null) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(result);
+    };
+    const onAbort = () => finish(null);
+    signal.addEventListener("abort", onAbort, { once: true });
+    operation().then(
+      (result) => finish(result),
+      (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(error instanceof Error ? error : new Error("Upstream stream read failed"));
+      },
+    );
+  });
+}
+
+async function* chunks(body: ProxyBody, signal: AbortSignal): AsyncGenerator<Uint8Array | string> {
+  if (typeof body === "string" || body instanceof Uint8Array) {
+    if (!signal.aborted) yield body;
+    return;
+  }
+  if (typeof (body as ReadableStream<Uint8Array>).getReader === "function") {
+    const reader = (body as ReadableStream<Uint8Array>).getReader();
+    try {
+      while (true) {
+        const next = await nextOrAborted(() => reader.read(), signal);
+        if (next === null || next.done || next.value === undefined) return;
+        yield next.value;
+      }
+    } finally {
+      if (signal.aborted) {
+        void reader.cancel().catch(() => undefined);
+        try {
+          reader.releaseLock();
+        } catch {
+          // A hostile source may keep its pending read; cancellation must still settle the bridge.
+        }
+      } else {
+        reader.releaseLock();
+      }
+    }
+  } else {
+    const iterator = (body as AsyncIterable<Uint8Array | string>)[Symbol.asyncIterator]();
+    try {
+      while (true) {
+        const next = await nextOrAborted(() => iterator.next(), signal);
+        if (next === null || next.done) return;
+        yield next.value;
+      }
+    } finally {
+      if (signal.aborted && iterator.return !== undefined) {
+        void Promise.resolve(iterator.return()).catch(() => undefined);
+      }
+    }
+  }
+}
+
+function dataPayload(block: string): string | null {
+  const values = block
+    .split("\n")
+    .filter((line) => line.startsWith("data:"))
+    .map((line) => line.slice("data:".length).trimStart());
+  if (values.length === 0) return null;
+  const payload = values.join("\n");
+  return payload === "[DONE]" ? null : payload;
+}
+
+async function forwardSse(
+  connection: LoopbackWebSocketConnection,
+  body: ProxyBody,
+  maxEventBytes: number,
+  requestId: string,
+  protocolTrace: RouterProtocolTraceSink | undefined,
+): Promise<void> {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for await (const chunk of chunks(body, connection.signal)) {
+    if (connection.signal.aborted) return;
+    buffer += typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true });
+    if (Buffer.byteLength(buffer, "utf8") > maxEventBytes * 2) {
+      throwInvalidUpstreamEvent(
+        protocolTrace,
+        requestId,
+        "Upstream event buffer exceeded its limit",
+      );
+    }
+    buffer = buffer.replaceAll("\r\n", "\n");
+    let boundary = buffer.indexOf("\n\n");
+    while (boundary >= 0) {
+      const block = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+      const payload = dataPayload(block);
+      if (payload !== null) {
+        if (Buffer.byteLength(payload, "utf8") > maxEventBytes) {
+          throwInvalidUpstreamEvent(protocolTrace, requestId, "Upstream event exceeded its limit");
+        }
+        const event = parseProtocolPayload(payload, protocolTrace, requestId);
+        emitProtocolEvent(protocolTrace, requestId, event);
+        await connection.sendText(payload);
+      }
+      boundary = buffer.indexOf("\n\n");
+    }
+  }
+  buffer += decoder.decode();
+  const finalPayload = dataPayload(buffer.replaceAll("\r\n", "\n"));
+  if (finalPayload !== null) {
+    if (Buffer.byteLength(finalPayload, "utf8") > maxEventBytes) {
+      throwInvalidUpstreamEvent(protocolTrace, requestId, "Upstream event exceeded its limit");
+    }
+    const event = parseProtocolPayload(finalPayload, protocolTrace, requestId);
+    emitProtocolEvent(protocolTrace, requestId, event);
+    await connection.sendText(finalPayload);
+  }
+}
+
+function throwInvalidUpstreamEvent(
+  sink: RouterProtocolTraceSink | undefined,
+  requestId: string,
+  message: string,
+): never {
+  emitRouterProtocolTrace(sink, {
+    requestId,
+    transport: "websocket-http",
+    requestKind: "generation",
+    phase: "terminal",
+    failureCode: "invalid-upstream-event",
+  });
+  throw new Error(message);
+}
+
+function parseProtocolPayload(
+  payload: string,
+  sink: RouterProtocolTraceSink | undefined,
+  requestId: string,
+): unknown {
+  try {
+    return JSON.parse(payload) as unknown;
+  } catch (error) {
+    emitRouterProtocolTrace(sink, {
+      requestId,
+      transport: "websocket-http",
+      requestKind: "generation",
+      phase: "terminal",
+      failureCode: "invalid-upstream-event",
+    });
+    throw error;
+  }
+}
+
+function emitProtocolEvent(
+  sink: RouterProtocolTraceSink | undefined,
+  requestId: string,
+  event: unknown,
+): void {
+  if (typeof event !== "object" || event === null || Array.isArray(event)) return;
+  const record = event as Record<string, unknown>;
+  const eventType =
+    typeof record["type"] === "string" &&
+    record["type"].length > 0 &&
+    record["type"].length <= 128 &&
+    !/[\u0000-\u001f\u007f]/u.test(record["type"])
+      ? record["type"]
+      : undefined;
+  const sequenceNumber =
+    typeof record["sequence_number"] === "number" && Number.isSafeInteger(record["sequence_number"])
+      ? record["sequence_number"]
+      : undefined;
+  if (eventType === undefined && sequenceNumber === undefined) return;
+  emitRouterProtocolTrace(sink, {
+    requestId,
+    transport: "websocket-http",
+    requestKind: "generation",
+    phase: "upstream-event",
+    ...(eventType === undefined ? {} : { eventType }),
+    ...(sequenceNumber === undefined ? {} : { sequenceNumber }),
+  });
+}
+
+function errorPayload(code: string): string {
+  return JSON.stringify({
+    type: "error",
+    error: { code, message: "Request could not be completed" },
+  });
+}
+
+async function sendTerminalError(
+  connection: LoopbackWebSocketConnection,
+  code: string,
+): Promise<void> {
+  if (connection.signal.aborted) return;
+  await connection.sendText(errorPayload(code)).catch(() => undefined);
+  await connection.close(1011, "request failed").catch(() => undefined);
+}
+
+function boundedErrorCode(body: ProxyBody | undefined): string | null {
+  if (body === undefined || (typeof body !== "string" && !(body instanceof Uint8Array))) {
+    return null;
+  }
+  const text = typeof body === "string" ? body : new TextDecoder().decode(body);
+  if (Buffer.byteLength(text, "utf8") > 64 * 1_024) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  const root = parsed as Record<string, unknown>;
+  const error =
+    typeof root["error"] === "object" && root["error"] !== null && !Array.isArray(root["error"])
+      ? (root["error"] as Record<string, unknown>)
+      : root;
+  const value = error["code"];
+  if (typeof value !== "string" || value.length === 0 || value.length > 128) return null;
+  const normalized = value
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9._-]+/gu, "_")
+    .replaceAll(/^_+|_+$/gu, "")
+    .slice(0, 64);
+  return normalized.length > 0 ? normalized : null;
+}
+
+/** Bridges the current downstream WebSocket protocol to the shared HTTP account pipeline. */
+export function createWebSocketHttpBridge(
+  options: WebSocketHttpBridgeOptions,
+): (
+  connection: LoopbackWebSocketConnection,
+  payload: string | ReplayableJsonBody,
+) => Promise<void> {
+  const maxEventBytes = eventLimit(options.maxEventBytes);
+  const createRequestId = options.createRequestId ?? randomUUID;
+  return async (connection, incomingPayload) => {
+    let payload: string;
+    if (typeof incomingPayload === "string") {
+      payload = incomingPayload;
+      if (isNativePrewarm(payload)) {
+        if (options.nativePrewarm === undefined) {
+          await sendTerminalError(connection, "native_prewarm_unavailable");
+          return;
+        }
+        await options.nativePrewarm(connection, payload, createRequestId());
+        return;
+      }
+    } else {
+      let prepared: ReplayableJsonBody | undefined;
+      try {
+        const converted = await prepareWebSocketCreateBody(incomingPayload);
+        prepared = converted.body;
+        emitBodyEvent(options.onRequestBodyEvent, {
+          transport: "websocket",
+          outcome: "spooled",
+          ingressBytes: incomingPayload.byteLength,
+          forwardedBytes: prepared.byteLength,
+          storage: prepared.storage,
+        });
+        const materialized = await materializeReplayableJsonBody(prepared);
+        const body = materialized ?? prepared;
+        const promptCacheKey = isReplayableJsonBody(body)
+          ? body.metadata.promptCacheKey
+          : body["prompt_cache_key"];
+        const sessionKey = typeof promptCacheKey === "string" ? promptCacheKey : undefined;
+        const requestId = createRequestId();
+        let response: Awaited<ReturnType<WebSocketHttpBridgeOptions["responses"]>>;
+        try {
+          response = await options.responses({
+            requestId,
+            body,
+            headers: mergedHeaders(connection, clientMetadataHeaders(converted.clientMetadata)),
+            transport: "websocket-http",
+            ...(sessionKey === undefined ? {} : { sessionKey }),
+            ...(connection.oneRunAccountId === undefined
+              ? {}
+              : { oneRunAccountId: connection.oneRunAccountId }),
+            signal: connection.signal,
+          });
+        } catch {
+          await sendTerminalError(connection, "upstream_unavailable");
+          return;
+        }
+        try {
+          await forwardProxyResponse(
+            connection,
+            response,
+            maxEventBytes,
+            requestId,
+            options.protocolTrace,
+          );
+        } catch {
+          await sendTerminalError(connection, "invalid_upstream_event");
+        }
+        return;
+      } catch {
+        emitBodyEvent(options.onRequestBodyEvent, {
+          transport: "websocket",
+          outcome: "rejected",
+          ingressBytes: incomingPayload.byteLength,
+          reasonCode: "invalid_request",
+        });
+        await sendTerminalError(connection, "invalid_request");
+        return;
+      } finally {
+        await prepared?.dispose();
+        await incomingPayload.dispose();
+      }
+    }
+    const parsed = parseCreate(payload);
+    if (parsed === null) {
+      await sendTerminalError(connection, "invalid_request");
+      return;
+    }
+    const sessionKey =
+      typeof parsed.body["prompt_cache_key"] === "string"
+        ? parsed.body["prompt_cache_key"]
+        : undefined;
+    const requestId = createRequestId();
+    let response: Awaited<ReturnType<WebSocketHttpBridgeOptions["responses"]>>;
+    try {
+      response = await options.responses({
+        requestId,
+        body: parsed.body,
+        headers: mergedHeaders(connection, parsed.headers),
+        transport: "websocket-http",
+        ...(sessionKey === undefined ? {} : { sessionKey }),
+        ...(connection.oneRunAccountId === undefined
+          ? {}
+          : { oneRunAccountId: connection.oneRunAccountId }),
+        signal: connection.signal,
+      });
+    } catch {
+      await sendTerminalError(connection, "upstream_unavailable");
+      return;
+    }
+    try {
+      await forwardProxyResponse(
+        connection,
+        response,
+        maxEventBytes,
+        requestId,
+        options.protocolTrace,
+      );
+    } catch {
+      await sendTerminalError(connection, "invalid_upstream_event");
+    }
+  };
+}
+
+function emitBodyEvent(
+  sink: ((event: RequestBodyEvent) => void) | undefined,
+  event: RequestBodyEvent,
+): void {
+  try {
+    sink?.(event);
+  } catch {
+    // Diagnostics must never affect request routing.
+  }
+}
+
+async function forwardProxyResponse(
+  connection: LoopbackWebSocketConnection,
+  response: {
+    readonly status: number;
+    readonly headers?: Readonly<Record<string, string>>;
+    readonly body?: ProxyBody;
+  },
+  maxEventBytes: number,
+  requestId: string,
+  protocolTrace: RouterProtocolTraceSink | undefined,
+): Promise<void> {
+  if (response.status < 200 || response.status >= 300 || response.body === undefined) {
+    const typedCode = boundedErrorCode(response.body);
+    await sendTerminalError(
+      connection,
+      `upstream_${String(response.status)}${typedCode === null ? "" : `_${typedCode}`}`,
+    );
+    return;
+  }
+  await forwardSse(connection, response.body, maxEventBytes, requestId, protocolTrace);
+}

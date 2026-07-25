@@ -1,0 +1,58 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+const projectRoot = path.resolve(import.meta.dirname, "../..");
+
+describe("desktop packaging configuration", () => {
+  it("defines separate unsigned macOS and Windows targets from canonical metadata", async () => {
+    const metadata = JSON.parse(
+      await readFile(path.join(projectRoot, "release-metadata.json"), "utf8"),
+    ) as Record<string, unknown>;
+    const source = await readFile(
+      path.join(projectRoot, "apps/desktop/electron-builder.config.mjs"),
+      "utf8",
+    );
+    const [macIcon, windowsIcon, recoveryBuildSource, desktopManifest] = await Promise.all([
+      readFile(path.join(projectRoot, "apps/desktop/build/icon.icns")),
+      readFile(path.join(projectRoot, "apps/desktop/build/icon.ico")),
+      readFile(path.join(projectRoot, "apps/desktop/scripts/build-recovery-cli.mjs"), "utf8"),
+      readFile(path.join(projectRoot, "apps/desktop/package.json"), "utf8").then(
+        (value) => JSON.parse(value) as { readonly scripts?: Record<string, string> },
+      ),
+    ]);
+
+    expect(metadata["mode"]).toBe("fixture");
+    expect(metadata["distribution"]).toEqual({
+      unsigned: true,
+      automaticUpdater: false,
+      publicReleaseEnabled: false,
+    });
+    expect(source).toContain('arch: ["arm64", "x64"]');
+    expect(source).toContain('target: "dmg"');
+    expect(source).toContain('target: "nsis"');
+    expect(source).toContain("executableName: product.bundleName");
+    expect(source).toContain("executableName: product.executableName");
+    expect(source).toContain('icon: "build/icon.icns"');
+    expect(source).toContain('icon: "build/icon.ico"');
+    expect(source).toContain("identity: null");
+    expect(source).toContain("writeUpdateInfo: false");
+    expect(source).toContain("differentialPackage: false");
+    expect(source).toContain("packElevateHelper: false");
+    expect(source).toContain("deleteAppDataOnUninstall: false");
+    expect(source).toContain('from: "build/codex-routerctl"');
+    expect(source).toContain('to: "codex-routerctl"');
+    expect(desktopManifest.scripts?.["build"]).toContain("build:recovery-cli");
+    expect(recoveryBuildSource).toContain('format: "esm"');
+    expect(recoveryBuildSource).toContain("bundle: true");
+    expect(recoveryBuildSource).toContain("ELECTRON_RUN_AS_NODE=1 exec");
+    expect(recoveryBuildSource).toContain('set "ELECTRON_RUN_AS_NODE=1"');
+    expect(recoveryBuildSource).toContain("codex-routerctl.mjs");
+    expect(source).not.toContain("afterPack");
+    expect(source).not.toContain("codesign");
+    expect(source).not.toContain("notarize");
+    expect(macIcon.subarray(0, 4).toString("ascii")).toBe("icns");
+    expect([...windowsIcon.subarray(0, 4)]).toEqual([0, 0, 1, 0]);
+  });
+});

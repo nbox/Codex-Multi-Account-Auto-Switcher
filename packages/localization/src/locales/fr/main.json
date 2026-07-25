@@ -1,0 +1,38 @@
+{
+  "tray": {
+    "open": "Ouvrir Codex Switcher",
+    "router": "Routeur : {{state}}",
+    "routingAccount": "Compte de routage",
+    "automatic": "Automatique",
+    "quit": "Quitter",
+    "routerState": {
+      "stopped": "Hors ligne",
+      "starting": "Démarrage…",
+      "running": "En cours",
+      "stopping": "Arrêt…",
+      "error": "Erreur"
+    }
+  },
+  "notifications": {
+    "accountSwitchedTitle": "Compte changé",
+    "accountSwitchedBody": "Codex a changé de compte en toute sécurité entre deux requêtes.",
+    "quotaResetTitle": "Réinitialisation prochaine du quota",
+    "quotaResetBody": "{{account}} : la {{window}} sera réinitialisée dans {{count}} min.",
+    "window": {
+      "short": "fenêtre courte",
+      "weekly": "fenêtre hebdomadaire",
+      "monthly": "fenêtre mensuelle",
+      "other": "fenêtre de quota"
+    }
+  },
+  "dialogs": {
+    "exportTitle": "Exporter le paquet de diagnostic",
+    "jsonFiles": "Fichiers JSON",
+    "shutdownTitle": "Codex Switcher ne s’est pas arrêté correctement",
+    "startupTitle": "Impossible de démarrer Codex Switcher",
+    "startupFallback": "Erreur de démarrage inconnue",
+    "databaseTooNew": "Cette version de l’application est antérieure au format des données locales. Installez la version actuelle ou une version plus récente de Codex Switcher. Vos données n’ont pas été modifiées ; ne supprimez pas le dossier des données de l’application.",
+    "shutdownFallback": "Erreur d’arrêt inconnue",
+    "trayIconError": "Impossible de créer l’icône de la barre des menus"
+  }
+}

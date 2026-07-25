@@ -1,0 +1,68 @@
+{
+  "brand": {
+    "accessibleName": "Codex Multi-Account Auto-Switcher",
+    "name": "Codex Switcher",
+    "subtitle": "Enrutamiento local de cuentas"
+  },
+  "navigation": {
+    "primary": "Navegación principal",
+    "dashboard": "Panel",
+    "accounts": "Cuentas",
+    "routing": "Enrutamiento",
+    "usage": "Uso",
+    "integration": "Integración con Codex",
+    "diagnostics": "Diagnóstico",
+    "settings": "Ajustes"
+  },
+  "language": {
+    "label": "Idioma",
+    "description": "Usar el idioma del sistema o elegir el idioma de la aplicación.",
+    "system": "Predeterminado del sistema"
+  },
+  "status": {
+    "online": "En línea",
+    "offline": "Sin conexión",
+    "healthy": "Correcto",
+    "unavailable": "No disponible",
+    "unknown": "Desconocido",
+    "notChecked": "Sin comprobar",
+    "notConnected": "Sin conectar",
+    "needsAttention": "Requiere atención",
+    "enabled": "Activado",
+    "disabled": "Desactivado",
+    "active": "Activo",
+    "quiet": "Silencio",
+    "localOnly": "Solo local",
+    "manual": "Manual",
+    "notConfigured": "Sin configurar",
+    "standard": "Estándar",
+    "compatibility": "Compatibilidad",
+    "detected": "Detectado",
+    "needsReview": "Requiere revisión",
+    "observed": "Observado",
+    "estimated": "Estimado",
+    "saving": "Guardando…",
+    "loading": "Cargando…"
+  },
+  "actions": {
+    "addAccount": "Añadir cuenta",
+    "addFirstAccount": "Añadir la primera cuenta",
+    "copy": "Copiar",
+    "cancel": "Cancelar",
+    "refreshQuota": "Actualizar cuota",
+    "refreshingQuota": "Actualizando cuota…",
+    "test": "Probar",
+    "reauthenticate": "Volver a autenticar",
+    "disable": "Desactivar",
+    "enable": "Activar",
+    "remove": "Eliminar",
+    "check": "Comprobar",
+    "releasePage": "Página de la versión",
+    "openIntegration": "Abrir integración",
+    "openDashboard": "Abrir panel",
+    "pinGlobally": "Fijar globalmente",
+    "pinned": "Fijada",
+    "useAutomatic": "Usar automático",
+    "useQuotaReset": "Usar reinicio de límite"
+  }
+}

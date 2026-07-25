@@ -1,0 +1,566 @@
+import {
+  accountId,
+  canTransitionAccountAvailability,
+  normalizeAccountEmail,
+  type AccountId,
+  type AccountRepository,
+  type Clock,
+  type ManagedAccount,
+  type VersionedEntity,
+} from "@codex-switcher/core";
+
+import { OAuthRefreshClientError, type OAuthRefreshClient } from "../oauth/refresh-client.js";
+import type { OAuthTokenCredential } from "../oauth/token-exchange.js";
+import type {
+  OAuthCredentialVaultPort,
+  OAuthStoredCredential,
+} from "../accounts/account-enrollment.js";
+
+const DEFAULT_MAX_CONCURRENT = 2;
+const DEFAULT_MAX_ATTEMPTS = 3;
+const DEFAULT_BASE_BACKOFF_MS = 1_000;
+const DEFAULT_MAX_BACKOFF_MS = 30_000;
+const DEFAULT_EXPIRY_SKEW_MS = 5 * 60_000;
+const DEFAULT_SHUTDOWN_GRACE_MS = 10_000;
+
+export type RefreshOutcome =
+  | {
+      readonly accountId: AccountId;
+      readonly status: "refreshed";
+      readonly accessToken: string;
+      readonly expiresAt: string;
+      readonly attempts: number;
+      readonly refreshTokenRotated: boolean;
+    }
+  | {
+      readonly accountId: AccountId;
+      readonly status:
+        | "account-not-found"
+        | "disabled"
+        | "missing-credential"
+        | "reauth-required"
+        | "retry-scheduled"
+        | "queue-full"
+        | "timed-out"
+        | "cancelled"
+        | "failed";
+      readonly attempts: number;
+      readonly reason: string;
+      readonly retryAt?: string;
+    };
+
+export type RefreshCoordinatorErrorCode =
+  "DISPOSED" | "INVALID_CONFIGURATION" | "ROLLBACK_REQUIRED";
+
+export class RefreshCoordinatorError extends Error {
+  public constructor(
+    public readonly code: RefreshCoordinatorErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "RefreshCoordinatorError";
+  }
+}
+
+export interface RefreshCoordinatorOptions {
+  readonly repository: AccountRepository;
+  readonly vault: OAuthCredentialVaultPort;
+  readonly client: OAuthRefreshClient;
+  readonly clock: Clock;
+  readonly maxConcurrent?: number;
+  readonly maxPending?: number;
+  readonly maxAttempts?: number;
+  readonly baseBackoffMs?: number;
+  readonly maxBackoffMs?: number;
+  readonly expirySkewMs?: number;
+  readonly refreshTimeoutMs?: number;
+  readonly shutdownGraceMs?: number;
+  readonly sleep?: (delayMs: number, signal: AbortSignal) => Promise<void>;
+  readonly jitter?: (maxExclusiveMs: number) => number;
+}
+
+interface RefreshTask {
+  readonly accountId: AccountId;
+  readonly controller: AbortController;
+  readonly promise: Promise<RefreshOutcome>;
+  resolve: (outcome: RefreshOutcome) => void;
+  reject: (error: unknown) => void;
+  state: "queued" | "running" | "done";
+}
+
+function defaultSleep(delayMs: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(new Error("Refresh cancelled"));
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, delayMs);
+    const onAbort = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      reject(new Error("Refresh cancelled"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function abortMessage(error: unknown): boolean {
+  return (
+    error instanceof Error && (error.name === "AbortError" || error.message === "Refresh cancelled")
+  );
+}
+
+function statusAfter(
+  current: ManagedAccount["status"],
+  target: ManagedAccount["status"],
+): ManagedAccount["status"] {
+  if (current === target || canTransitionAccountAvailability(current, target)) return target;
+  if (
+    canTransitionAccountAvailability(current, "refreshing") &&
+    canTransitionAccountAvailability("refreshing", target)
+  ) {
+    return target;
+  }
+  return current;
+}
+
+function expiresAt(clock: Clock, expiresInSeconds: number): string {
+  return new Date(clock.now().getTime() + expiresInSeconds * 1_000).toISOString();
+}
+
+function credentialWithRefresh(
+  credential: OAuthTokenCredential,
+  previous: OAuthStoredCredential,
+  nextExpiresAt: string,
+): OAuthStoredCredential {
+  return {
+    accessToken: credential.accessToken,
+    refreshToken: credential.refreshToken,
+    ...(credential.idToken === undefined
+      ? previous.idToken === undefined
+        ? {}
+        : { idToken: previous.idToken }
+      : { idToken: credential.idToken }),
+    expiresAt: nextExpiresAt,
+    ...(previous.accountId === undefined ? {} : { accountId: previous.accountId }),
+    ...(previous.workspaceId === undefined ? {} : { workspaceId: previous.workspaceId }),
+    tokenVersion: previous.tokenVersion + 1,
+  };
+}
+
+function withAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (signal === undefined) return promise;
+  if (signal.aborted) return Promise.reject(new Error("Refresh cancelled"));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      signal.removeEventListener("abort", onAbort);
+      reject(new Error("Refresh cancelled"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error instanceof Error ? error : new Error("Refresh operation failed"));
+      },
+    );
+  });
+}
+
+/** Main-process-owned refresh scheduler with bounded work and per-account single-flight. */
+export class RefreshCoordinator {
+  readonly #repository: AccountRepository;
+  readonly #vault: OAuthCredentialVaultPort;
+  readonly #client: OAuthRefreshClient;
+  readonly #clock: Clock;
+  readonly #maxConcurrent: number;
+  readonly #maxPending: number;
+  readonly #maxAttempts: number;
+  readonly #baseBackoffMs: number;
+  readonly #maxBackoffMs: number;
+  readonly #expirySkewMs: number;
+  readonly #refreshTimeoutMs: number;
+  readonly #shutdownGraceMs: number;
+  readonly #sleep: (delayMs: number, signal: AbortSignal) => Promise<void>;
+  readonly #jitter: (maxExclusiveMs: number) => number;
+  readonly #tasks = new Map<AccountId, RefreshTask>();
+  readonly #queue: RefreshTask[] = [];
+  readonly #active = new Set<AccountId>();
+  #timer: ReturnType<typeof setInterval> | undefined;
+  #cycleRunning = false;
+  #disposed = false;
+
+  public constructor(options: RefreshCoordinatorOptions) {
+    if (
+      !Number.isInteger(options.maxConcurrent ?? DEFAULT_MAX_CONCURRENT) ||
+      (options.maxConcurrent ?? DEFAULT_MAX_CONCURRENT) < 1
+    ) {
+      throw new RefreshCoordinatorError(
+        "INVALID_CONFIGURATION",
+        "maxConcurrent must be a positive integer",
+      );
+    }
+    this.#repository = options.repository;
+    this.#vault = options.vault;
+    this.#client = options.client;
+    this.#clock = options.clock;
+    this.#maxConcurrent = options.maxConcurrent ?? DEFAULT_MAX_CONCURRENT;
+    this.#maxPending = Math.max(0, Math.floor(options.maxPending ?? 32));
+    this.#maxAttempts = Math.max(1, Math.floor(options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS));
+    this.#baseBackoffMs = Math.max(0, Math.floor(options.baseBackoffMs ?? DEFAULT_BASE_BACKOFF_MS));
+    this.#maxBackoffMs = Math.max(
+      this.#baseBackoffMs,
+      Math.floor(options.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS),
+    );
+    this.#expirySkewMs = Math.max(0, Math.floor(options.expirySkewMs ?? DEFAULT_EXPIRY_SKEW_MS));
+    this.#refreshTimeoutMs = Math.max(1, Math.floor(options.refreshTimeoutMs ?? 30_000));
+    this.#shutdownGraceMs = Math.max(
+      0,
+      Math.floor(options.shutdownGraceMs ?? DEFAULT_SHUTDOWN_GRACE_MS),
+    );
+    this.#sleep = options.sleep ?? defaultSleep;
+    this.#jitter =
+      options.jitter ??
+      ((maxExclusiveMs) => (maxExclusiveMs <= 0 ? 0 : Math.floor(Math.random() * maxExclusiveMs)));
+  }
+
+  public refresh(id: AccountId, signal?: AbortSignal): Promise<RefreshOutcome> {
+    if (this.#disposed) {
+      return Promise.reject(
+        new RefreshCoordinatorError("DISPOSED", "Refresh coordinator is disposed"),
+      );
+    }
+    const existing = this.#tasks.get(id);
+    if (existing !== undefined) return withAbort(existing.promise, signal);
+    if (this.#tasks.size >= this.#maxConcurrent + this.#maxPending) {
+      return Promise.resolve({
+        accountId: id,
+        status: "queue-full",
+        attempts: 0,
+        reason: "refresh-queue-capacity",
+      });
+    }
+
+    let resolveTask!: (outcome: RefreshOutcome) => void;
+    let rejectTask!: (error: unknown) => void;
+    const promise = new Promise<RefreshOutcome>((resolve, reject) => {
+      resolveTask = resolve;
+      rejectTask = reject;
+    });
+    const task: RefreshTask = {
+      accountId: id,
+      controller: new AbortController(),
+      promise,
+      resolve: resolveTask,
+      reject: rejectTask,
+      state: "queued",
+    };
+    this.#tasks.set(id, task);
+    this.#queue.push(task);
+    this.#pump();
+    return withAbort(promise, signal);
+  }
+
+  public async refreshExpiring(signal?: AbortSignal): Promise<readonly Promise<RefreshOutcome>[]> {
+    const accounts = await this.#repository.list();
+    const now = this.#clock.now().getTime();
+    const jobs: Promise<RefreshOutcome>[] = [];
+    for (const versioned of accounts) {
+      if (!versioned.entity.enabled) continue;
+      const credential = await this.#vault.get(versioned.entity.id);
+      if (credential === null || credential.expiresAt === undefined) continue;
+      const expiry = Date.parse(credential.expiresAt);
+      if (!Number.isFinite(expiry) || expiry > now + this.#expirySkewMs) continue;
+      jobs.push(this.refresh(versioned.entity.id, signal));
+    }
+    return jobs;
+  }
+
+  public cancel(id: AccountId): boolean {
+    const task = this.#tasks.get(id);
+    if (task === undefined) return false;
+    task.controller.abort();
+    return true;
+  }
+
+  public get pendingCount(): number {
+    return this.#queue.length;
+  }
+  public get activeCount(): number {
+    return this.#active.size;
+  }
+
+  public start(intervalMs = 60_000): void {
+    if (this.#disposed || this.#timer !== undefined) return;
+    const safeInterval = Math.max(1_000, Math.floor(intervalMs));
+    this.#timer = setInterval(() => {
+      void this.#runScheduledCycle();
+    }, safeInterval);
+    if (
+      typeof this.#timer === "object" &&
+      "unref" in this.#timer &&
+      typeof this.#timer.unref === "function"
+    ) {
+      this.#timer.unref();
+    }
+    void this.#runScheduledCycle();
+  }
+
+  public stop(): void {
+    if (this.#timer === undefined) return;
+    clearInterval(this.#timer);
+    this.#timer = undefined;
+  }
+
+  public async dispose(): Promise<void> {
+    if (this.#disposed) return;
+    this.#disposed = true;
+    this.stop();
+    const activeTasks = [...this.#tasks.values()].filter((task) => task.state === "running");
+    for (const task of this.#tasks.values()) {
+      task.controller.abort();
+      if (task.state === "queued") {
+        task.state = "done";
+        task.resolve({
+          accountId: task.accountId,
+          status: "cancelled",
+          attempts: 0,
+          reason: "shutdown",
+        });
+        this.#tasks.delete(task.accountId);
+      }
+    }
+    this.#queue.length = 0;
+    const pending = activeTasks.map((task) => task.promise.catch(() => undefined));
+    await Promise.race([
+      Promise.all(pending),
+      new Promise<void>((resolve) => setTimeout(resolve, this.#shutdownGraceMs)),
+    ]);
+    for (const task of activeTasks) {
+      if (task.state !== "done") {
+        task.state = "done";
+        task.resolve({
+          accountId: task.accountId,
+          status: "cancelled",
+          attempts: 0,
+          reason: "shutdown-timeout",
+        });
+      }
+    }
+  }
+
+  async #runScheduledCycle(): Promise<void> {
+    if (this.#cycleRunning || this.#disposed) return;
+    this.#cycleRunning = true;
+    try {
+      const jobs = await this.refreshExpiring();
+      await Promise.allSettled(jobs);
+    } finally {
+      this.#cycleRunning = false;
+    }
+  }
+
+  #pump(): void {
+    while (!this.#disposed && this.#active.size < this.#maxConcurrent) {
+      const task = this.#queue.shift();
+      if (task === undefined) return;
+      task.state = "running";
+      this.#active.add(task.accountId);
+      void this.#run(task);
+    }
+  }
+
+  async #run(task: RefreshTask): Promise<void> {
+    try {
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      const timedOut = new Promise<RefreshOutcome>((resolve) => {
+        timeoutId = setTimeout(() => {
+          resolve({
+            accountId: task.accountId,
+            status: "timed-out",
+            attempts: 0,
+            reason: "refresh-timeout",
+          });
+          task.controller.abort();
+        }, this.#refreshTimeoutMs);
+      });
+      const execution = this.#refreshAccount(task.accountId, task.controller.signal);
+      const outcome = await Promise.race([execution, timedOut]);
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
+      void execution.catch(() => undefined);
+      task.resolve(outcome);
+    } catch (error) {
+      task.reject(error);
+    } finally {
+      task.state = "done";
+      this.#active.delete(task.accountId);
+      this.#tasks.delete(task.accountId);
+      this.#pump();
+    }
+  }
+
+  async #refreshAccount(id: AccountId, signal: AbortSignal): Promise<RefreshOutcome> {
+    const account = await this.#repository.findById(id);
+    if (account === null)
+      return {
+        accountId: id,
+        status: "account-not-found",
+        attempts: 0,
+        reason: "account-not-found",
+      };
+    if (!account.entity.enabled)
+      return { accountId: id, status: "disabled", attempts: 0, reason: "account-disabled" };
+    if (signal.aborted)
+      return { accountId: id, status: "cancelled", attempts: 0, reason: "cancelled" };
+
+    const previous = await this.#vault.get(id);
+    if (previous === null || previous.refreshToken.length === 0) {
+      await this.#setStatus(account, "reauth-required");
+      return {
+        accountId: id,
+        status: "missing-credential",
+        attempts: 0,
+        reason: "missing-refresh-token",
+      };
+    }
+
+    let attempts = 0;
+    while (attempts < this.#maxAttempts) {
+      attempts += 1;
+      if (signal.aborted)
+        return { accountId: id, status: "cancelled", attempts, reason: "cancelled" };
+      try {
+        const refreshed = await this.#client.refresh(previous.refreshToken, signal);
+        if (signal.aborted)
+          return { accountId: id, status: "cancelled", attempts, reason: "cancelled" };
+        const nextExpiresAt = expiresAt(this.#clock, refreshed.expiresInSeconds);
+        await this.#commit(account, previous, refreshed, nextExpiresAt, signal);
+        return {
+          accountId: id,
+          status: "refreshed",
+          accessToken: refreshed.accessToken,
+          expiresAt: nextExpiresAt,
+          attempts,
+          refreshTokenRotated: refreshed.refreshToken !== previous.refreshToken,
+        };
+      } catch (error) {
+        if (signal.aborted || abortMessage(error))
+          return { accountId: id, status: "cancelled", attempts, reason: "cancelled" };
+        if (error instanceof RefreshCoordinatorError) throw error;
+        if (error instanceof OAuthRefreshClientError && error.kind === "invalid-grant") {
+          await this.#setStatus(account, "reauth-required");
+          return {
+            accountId: id,
+            status: "reauth-required",
+            attempts,
+            reason: "invalid-refresh-token",
+          };
+        }
+        const retryable = error instanceof OAuthRefreshClientError && error.kind === "transient";
+        if (!retryable || attempts >= this.#maxAttempts) {
+          if (retryable) {
+            await this.#setStatus(account, "cooldown");
+            const retryAt = new Date(
+              this.#clock.now().getTime() + this.#backoffDelay(attempts),
+            ).toISOString();
+            return {
+              accountId: id,
+              status: "retry-scheduled",
+              attempts,
+              reason: "transient-refresh-failure",
+              retryAt,
+            };
+          }
+          await this.#setStatus(account, "error");
+          return {
+            accountId: id,
+            status: "failed",
+            attempts,
+            reason: "refresh-protocol-failure",
+          };
+        }
+        try {
+          await this.#sleep(this.#backoffDelay(attempts), signal);
+        } catch {
+          return { accountId: id, status: "cancelled", attempts, reason: "cancelled" };
+        }
+      }
+    }
+    return { accountId: id, status: "failed", attempts, reason: "refresh-attempt-limit" };
+  }
+
+  async #commit(
+    versioned: VersionedEntity<ManagedAccount>,
+    previous: OAuthStoredCredential,
+    refreshed: OAuthTokenCredential,
+    nextExpiresAt: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const id = versioned.entity.id;
+    if (signal.aborted) throw new Error("Refresh cancelled");
+    const replacement = credentialWithRefresh(refreshed, previous, nextExpiresAt);
+    await this.#vault.put(id, replacement);
+    try {
+      if (signal.aborted) throw new Error("Refresh cancelled");
+      const updated: ManagedAccount = {
+        ...versioned.entity,
+        status: statusAfter(versioned.entity.status, "ready"),
+        updatedAt: this.#clock.now().toISOString(),
+      };
+      await this.#repository.update(updated, versioned.revision);
+    } catch (error) {
+      try {
+        await this.#vault.put(id, previous);
+      } catch {
+        throw new RefreshCoordinatorError("ROLLBACK_REQUIRED", "Credential rollback is required");
+      }
+      throw error;
+    }
+  }
+
+  async #setStatus(
+    versioned: VersionedEntity<ManagedAccount>,
+    target: ManagedAccount["status"],
+  ): Promise<void> {
+    if (versioned.entity.status === target || versioned.entity.status === "disabled") return;
+    const updated = {
+      ...versioned.entity,
+      status: statusAfter(versioned.entity.status, target),
+      updatedAt: this.#clock.now().toISOString(),
+    };
+    if (updated.status === versioned.entity.status) return;
+    await this.#repository.update(updated, versioned.revision);
+  }
+
+  #backoffDelay(attempt: number): number {
+    const exponential = Math.min(
+      this.#maxBackoffMs,
+      this.#baseBackoffMs * 2 ** Math.max(0, attempt - 1),
+    );
+    return Math.min(
+      this.#maxBackoffMs,
+      exponential + this.#jitter(Math.max(0, Math.floor(exponential / 2))),
+    );
+  }
+}
+
+export function toAccountId(value: string): AccountId {
+  return accountId(value);
+}
+
+export function isExpiringCredential(
+  credential: OAuthStoredCredential,
+  clock: Clock,
+  skewMs = DEFAULT_EXPIRY_SKEW_MS,
+): boolean {
+  if (credential.expiresAt === undefined) return false;
+  const parsed = Date.parse(credential.expiresAt);
+  return Number.isFinite(parsed) && parsed <= clock.now().getTime() + Math.max(0, skewMs);
+}
+
+export function normalizeRefreshIdentity(email: string): string {
+  return normalizeAccountEmail(email);
+}

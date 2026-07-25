@@ -1,0 +1,68 @@
+{
+  "brand": {
+    "accessibleName": "Codex Multi-Account Auto-Switcher",
+    "name": "Codex Switcher",
+    "subtitle": "ローカルアカウントルーティング"
+  },
+  "navigation": {
+    "primary": "メインナビゲーション",
+    "dashboard": "ダッシュボード",
+    "accounts": "アカウント",
+    "routing": "ルーティング",
+    "usage": "使用状況",
+    "integration": "Codex 連携",
+    "diagnostics": "診断",
+    "settings": "設定"
+  },
+  "language": {
+    "label": "言語",
+    "description": "システム言語を使用するか、アプリの言語を選択します。",
+    "system": "システム設定"
+  },
+  "status": {
+    "online": "オンライン",
+    "offline": "オフライン",
+    "healthy": "正常",
+    "unavailable": "利用不可",
+    "unknown": "不明",
+    "notChecked": "未確認",
+    "notConnected": "未接続",
+    "needsAttention": "確認が必要",
+    "enabled": "有効",
+    "disabled": "無効",
+    "active": "有効",
+    "quiet": "通知オフ",
+    "localOnly": "ローカルのみ",
+    "manual": "手動",
+    "notConfigured": "未設定",
+    "standard": "標準",
+    "compatibility": "互換",
+    "detected": "検出済み",
+    "needsReview": "確認が必要",
+    "observed": "取得値",
+    "estimated": "推定値",
+    "saving": "保存中…",
+    "loading": "読み込み中…"
+  },
+  "actions": {
+    "addAccount": "アカウントを追加",
+    "addFirstAccount": "最初のアカウントを追加",
+    "copy": "コピー",
+    "cancel": "キャンセル",
+    "refreshQuota": "クォータを更新",
+    "refreshingQuota": "クォータを更新中…",
+    "test": "テスト",
+    "reauthenticate": "再認証",
+    "disable": "無効にする",
+    "enable": "有効にする",
+    "remove": "削除",
+    "check": "確認",
+    "releasePage": "リリースページ",
+    "openIntegration": "連携を開く",
+    "openDashboard": "ダッシュボードを開く",
+    "pinGlobally": "全体に固定",
+    "pinned": "固定済み",
+    "useAutomatic": "自動を使用",
+    "useQuotaReset": "制限リセットを使う"
+  }
+}

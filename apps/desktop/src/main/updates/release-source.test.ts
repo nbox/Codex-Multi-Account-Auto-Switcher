@@ -1,0 +1,40 @@
+import { mkdtemp, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+import { readManualUpgradeSource } from "./release-source.js";
+
+describe("manual-upgrade release source", () => {
+  it("keeps fixture metadata disabled", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "codex-switcher-release-source-"));
+    const filePath = path.join(directory, "metadata.json");
+    await writeFile(
+      filePath,
+      JSON.stringify({
+        mode: "fixture",
+        github: { owner: "fixture-owner", repository: "fixture-repository" },
+        distribution: { publicReleaseEnabled: false },
+      }),
+    );
+    await expect(readManualUpgradeSource(filePath)).resolves.toEqual({
+      enabled: false,
+      owner: "fixture-owner",
+      repository: "fixture-repository",
+    });
+  });
+
+  it("enables only validated production metadata", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "codex-switcher-release-source-"));
+    const filePath = path.join(directory, "metadata.json");
+    await writeFile(
+      filePath,
+      JSON.stringify({
+        mode: "production",
+        github: { owner: "product-owner", repository: "codex-switcher" },
+        distribution: { publicReleaseEnabled: true },
+      }),
+    );
+    await expect(readManualUpgradeSource(filePath)).resolves.toMatchObject({ enabled: true });
+  });
+});

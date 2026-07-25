@@ -1,0 +1,38 @@
+{
+  "tray": {
+    "open": "Codex Switcher を開く",
+    "router": "ルーター：{{state}}",
+    "routingAccount": "ルーティングアカウント",
+    "automatic": "自動",
+    "quit": "終了",
+    "routerState": {
+      "stopped": "オフライン",
+      "starting": "起動中…",
+      "running": "実行中",
+      "stopping": "停止中…",
+      "error": "エラー"
+    }
+  },
+  "notifications": {
+    "accountSwitchedTitle": "アカウントを切り替えました",
+    "accountSwitchedBody": "Codex はリクエスト間の安全な時点でアカウントを切り替えました。",
+    "quotaResetTitle": "まもなくクォータがリセットされます",
+    "quotaResetBody": "{{account}}：{{window}}は {{count}} 分後にリセットされます。",
+    "window": {
+      "short": "短期枠",
+      "weekly": "週間枠",
+      "monthly": "月間枠",
+      "other": "クォータ枠"
+    }
+  },
+  "dialogs": {
+    "exportTitle": "診断パッケージをエクスポート",
+    "jsonFiles": "JSON ファイル",
+    "shutdownTitle": "Codex Switcher を正常に終了できませんでした",
+    "startupTitle": "Codex Switcher を起動できません",
+    "startupFallback": "不明な起動エラー",
+    "databaseTooNew": "このアプリはローカルデータ形式より古いバージョンです。現在またはそれ以降の Codex Switcher をインストールしてください。データは変更されていません。アプリのデータフォルダを削除しないでください。",
+    "shutdownFallback": "不明な終了エラー",
+    "trayIconError": "トレイアイコンを作成できませんでした"
+  }
+}

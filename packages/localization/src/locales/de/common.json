@@ -1,0 +1,68 @@
+{
+  "brand": {
+    "accessibleName": "Codex Multi-Account Auto-Switcher",
+    "name": "Codex Switcher",
+    "subtitle": "Lokales Kontorouting"
+  },
+  "navigation": {
+    "primary": "Hauptnavigation",
+    "dashboard": "Übersicht",
+    "accounts": "Konten",
+    "routing": "Routing",
+    "usage": "Nutzung",
+    "integration": "Codex-Integration",
+    "diagnostics": "Diagnose",
+    "settings": "Einstellungen"
+  },
+  "language": {
+    "label": "Sprache",
+    "description": "Systemsprache verwenden oder die Anwendungssprache auswählen.",
+    "system": "Systemstandard"
+  },
+  "status": {
+    "online": "Online",
+    "offline": "Offline",
+    "healthy": "Fehlerfrei",
+    "unavailable": "Nicht verfügbar",
+    "unknown": "Unbekannt",
+    "notChecked": "Nicht geprüft",
+    "notConnected": "Nicht verbunden",
+    "needsAttention": "Prüfung erforderlich",
+    "enabled": "Aktiviert",
+    "disabled": "Deaktiviert",
+    "active": "Aktiv",
+    "quiet": "Stumm",
+    "localOnly": "Nur lokal",
+    "manual": "Manuell",
+    "notConfigured": "Nicht konfiguriert",
+    "standard": "Standard",
+    "compatibility": "Kompatibilität",
+    "detected": "Erkannt",
+    "needsReview": "Prüfung erforderlich",
+    "observed": "Erfasst",
+    "estimated": "Geschätzt",
+    "saving": "Wird gespeichert…",
+    "loading": "Wird geladen…"
+  },
+  "actions": {
+    "addAccount": "Konto hinzufügen",
+    "addFirstAccount": "Erstes Konto hinzufügen",
+    "copy": "Kopieren",
+    "cancel": "Abbrechen",
+    "refreshQuota": "Kontingent aktualisieren",
+    "refreshingQuota": "Kontingent wird aktualisiert…",
+    "test": "Testen",
+    "reauthenticate": "Erneut authentifizieren",
+    "disable": "Deaktivieren",
+    "enable": "Aktivieren",
+    "remove": "Entfernen",
+    "check": "Prüfen",
+    "releasePage": "Release-Seite",
+    "openIntegration": "Integration öffnen",
+    "openDashboard": "Übersicht öffnen",
+    "pinGlobally": "Global anheften",
+    "pinned": "Angeheftet",
+    "useAutomatic": "Automatik verwenden",
+    "useQuotaReset": "Limit zurücksetzen"
+  }
+}

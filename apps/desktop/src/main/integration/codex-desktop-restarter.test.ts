@@ -1,0 +1,343 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  CodexDesktopRestarter,
+  isProcessDescendantOf,
+  resolveCodexDesktopTarget,
+  type CodexDesktopProcessRuntime,
+} from "./codex-desktop-restarter.js";
+
+const MAC_CLI = "/Applications/ChatGPT.app/Contents/Resources/codex";
+const MAC_EXECUTABLE = "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT";
+const DISCOVERY = {
+  status: "found" as const,
+  candidate: {
+    path: MAC_CLI,
+    source: "desktop-bundle" as const,
+    launchMode: "direct" as const,
+  },
+};
+
+function setup(processStates: readonly (readonly number[])[]) {
+  let index = 0;
+  const listProcessIds = vi.fn().mockImplementation(() => {
+    const state = processStates[Math.min(index, processStates.length - 1)] ?? [];
+    index += 1;
+    return Promise.resolve(state);
+  });
+  const requestGracefulQuit = vi.fn().mockResolvedValue(true);
+  const isCurrentProcessDescendantOf = vi.fn().mockResolvedValue(false);
+  const launch = vi.fn().mockResolvedValue(undefined);
+  const runtime: CodexDesktopProcessRuntime = {
+    listProcessIds,
+    isCurrentProcessDescendantOf,
+    requestGracefulQuit,
+    launch,
+  };
+  const delay = vi.fn().mockResolvedValue(undefined);
+  const restarter = new CodexDesktopRestarter({
+    discover: () => DISCOVERY,
+    platform: "darwin",
+    runtime,
+    isFile: (candidate) => candidate === MAC_EXECUTABLE,
+    delay,
+    pollIntervalMs: 10,
+    quitTimeoutMs: 20,
+    launchTimeoutMs: 20,
+    settleDelayMs: 5,
+  });
+  return {
+    restarter,
+    listProcessIds,
+    isCurrentProcessDescendantOf,
+    requestGracefulQuit,
+    launch,
+    delay,
+  };
+}
+
+describe("Codex desktop restart", () => {
+  it("derives only a validated desktop application target", () => {
+    expect(
+      resolveCodexDesktopTarget(DISCOVERY, "darwin", {
+        isFile: (candidate) => candidate === MAC_EXECUTABLE,
+      }),
+    ).toEqual({
+      target: {
+        applicationPath: "/Applications/ChatGPT.app",
+        executablePath: MAC_EXECUTABLE,
+      },
+    });
+    expect(
+      resolveCodexDesktopTarget(
+        {
+          status: "found",
+          candidate: { path: "/usr/local/bin/codex", source: "path", launchMode: "direct" },
+        },
+        "darwin",
+        { isFile: () => true },
+      ),
+    ).toEqual({ error: "not-found" });
+    expect(
+      resolveCodexDesktopTarget(
+        {
+          status: "found",
+          candidate: {
+            path: "C:\\Users\\User\\AppData\\Local\\Programs\\ChatGPT\\resources\\codex.exe",
+            source: "desktop-bundle",
+            launchMode: "direct",
+          },
+        },
+        "win32",
+        {
+          isFile: (candidate) =>
+            candidate === "C:\\Users\\User\\AppData\\Local\\Programs\\ChatGPT\\ChatGPT.exe",
+        },
+      ),
+    ).toEqual({
+      target: {
+        applicationPath: "C:\\Users\\User\\AppData\\Local\\Programs\\ChatGPT",
+        executablePath: "C:\\Users\\User\\AppData\\Local\\Programs\\ChatGPT\\ChatGPT.exe",
+      },
+    });
+  });
+
+  it("waits for a graceful exit, settles, launches and confirms the new process", async () => {
+    const { restarter, requestGracefulQuit, launch, delay } = setup([[41], [41], [], [], [72]]);
+    await expect(restarter.restart()).resolves.toBe("restarted");
+    expect(requestGracefulQuit).toHaveBeenCalledWith([41]);
+    expect(delay).toHaveBeenNthCalledWith(1, 10);
+    expect(delay).toHaveBeenNthCalledWith(2, 5);
+    expect(delay).toHaveBeenNthCalledWith(3, 10);
+    expect(launch).toHaveBeenCalledWith("/Applications/ChatGPT.app");
+  });
+
+  it("starts the application directly when it is not running", async () => {
+    const { restarter, requestGracefulQuit, launch } = setup([[], [72]]);
+    await expect(restarter.restart()).resolves.toBe("started");
+    expect(requestGracefulQuit).not.toHaveBeenCalled();
+    expect(launch).toHaveBeenCalledOnce();
+  });
+
+  it("runs a transaction only after Codex exits and before it relaunches", async () => {
+    const { restarter, requestGracefulQuit, launch } = setup([[41], [], [], [72]]);
+    const order: string[] = [];
+    requestGracefulQuit.mockImplementation(() => {
+      order.push("quit");
+      return Promise.resolve(true);
+    });
+    launch.mockImplementation(() => {
+      order.push("launch");
+      return Promise.resolve();
+    });
+
+    await expect(
+      restarter.restartWithCodexStopped(() => {
+        order.push("transaction");
+        return Promise.resolve();
+      }),
+    ).resolves.toBe("restarted");
+    expect(order).toEqual(["quit", "transaction", "launch"]);
+  });
+
+  it("does not relaunch Codex after a stopped-state transaction failure", async () => {
+    const { restarter, launch } = setup([[41], []]);
+
+    await expect(
+      restarter.restartWithCodexStopped(() => Promise.reject(new Error("unsafe state"))),
+    ).resolves.toBe("stopped-action-failed");
+    expect(launch).not.toHaveBeenCalled();
+  });
+
+  it("refuses session mutations before closing Codex while an independent CLI process is active", async () => {
+    const state = setup([[]]);
+    state.listProcessIds.mockResolvedValue([]);
+    const runtimeWithCli: CodexDesktopProcessRuntime = {
+      listProcessIds: state.listProcessIds,
+      listAuxiliaryProcessIds: vi.fn().mockResolvedValue([81]),
+      listProcessParents: vi.fn().mockResolvedValue([{ processId: 81, parentProcessId: 1 }]),
+      isCurrentProcessDescendantOf: state.isCurrentProcessDescendantOf,
+      requestGracefulQuit: state.requestGracefulQuit,
+      launch: state.launch,
+    };
+    const restarter = new CodexDesktopRestarter({
+      discover: () => DISCOVERY,
+      platform: "darwin",
+      runtime: runtimeWithCli,
+      isFile: (candidate) => candidate === MAC_EXECUTABLE,
+      delay: () => Promise.resolve(),
+      pollIntervalMs: 10,
+    });
+    const action = vi.fn().mockResolvedValue(undefined);
+
+    await expect(restarter.restartWithCodexStopped(action)).resolves.toBe("codex-cli-running");
+    expect(action).not.toHaveBeenCalled();
+    expect(state.launch).not.toHaveBeenCalled();
+  });
+
+  it("does not close or relaunch the desktop app when preflight finds an independent CLI", async () => {
+    const state = setup([[41]]);
+    const action = vi.fn().mockResolvedValue(undefined);
+    const restarter = new CodexDesktopRestarter({
+      discover: () => DISCOVERY,
+      platform: "darwin",
+      runtime: {
+        listProcessIds: state.listProcessIds,
+        listAuxiliaryProcessIds: vi.fn().mockResolvedValue([81]),
+        listProcessParents: vi.fn().mockResolvedValue([{ processId: 81, parentProcessId: 1 }]),
+        isCurrentProcessDescendantOf: state.isCurrentProcessDescendantOf,
+        requestGracefulQuit: state.requestGracefulQuit,
+        launch: state.launch,
+      },
+      isFile: (candidate) => candidate === MAC_EXECUTABLE,
+      delay: () => Promise.resolve(),
+      pollIntervalMs: 10,
+      settleDelayMs: 0,
+    });
+
+    await expect(restarter.preflightStoppedAction()).resolves.toBe("codex-cli-running");
+    await expect(restarter.restartWithCodexStopped(action)).resolves.toBe("codex-cli-running");
+    expect(action).not.toHaveBeenCalled();
+    expect(state.requestGracefulQuit).not.toHaveBeenCalled();
+    expect(state.launch).not.toHaveBeenCalled();
+  });
+
+  it("waits for desktop-owned Codex CLI children but ignores them as external blockers", async () => {
+    const state = setup([[41], [], [], [72]]);
+    const listAuxiliaryProcessIds = vi
+      .fn()
+      .mockResolvedValueOnce([81])
+      .mockResolvedValueOnce([81])
+      .mockResolvedValueOnce([]);
+    const action = vi.fn().mockResolvedValue(undefined);
+    const restarter = new CodexDesktopRestarter({
+      discover: () => DISCOVERY,
+      platform: "darwin",
+      runtime: {
+        listProcessIds: state.listProcessIds,
+        listAuxiliaryProcessIds,
+        listProcessParents: vi.fn().mockResolvedValue([
+          { processId: 41, parentProcessId: 1 },
+          { processId: 81, parentProcessId: 41 },
+        ]),
+        isCurrentProcessDescendantOf: state.isCurrentProcessDescendantOf,
+        requestGracefulQuit: state.requestGracefulQuit,
+        launch: state.launch,
+      },
+      isFile: (candidate) => candidate === MAC_EXECUTABLE,
+      delay: () => Promise.resolve(),
+      pollIntervalMs: 10,
+      quitTimeoutMs: 20,
+      launchTimeoutMs: 20,
+      settleDelayMs: 0,
+    });
+
+    await expect(restarter.restartWithCodexStopped(action)).resolves.toBe("restarted");
+    expect(action).toHaveBeenCalledOnce();
+    expect(state.requestGracefulQuit).toHaveBeenCalledWith([41]);
+    expect(state.launch).toHaveBeenCalledWith("/Applications/ChatGPT.app");
+  });
+
+  it("does not require Codex CLI shutdown for a restart without session mutation", async () => {
+    const state = setup([[], [72]]);
+    const listAuxiliaryProcessIds = vi.fn().mockResolvedValue([81]);
+    const restarter = new CodexDesktopRestarter({
+      discover: () => DISCOVERY,
+      platform: "darwin",
+      runtime: {
+        listProcessIds: state.listProcessIds,
+        listAuxiliaryProcessIds,
+        listProcessParents: vi.fn().mockResolvedValue([]),
+        isCurrentProcessDescendantOf: state.isCurrentProcessDescendantOf,
+        requestGracefulQuit: state.requestGracefulQuit,
+        launch: state.launch,
+      },
+      isFile: (candidate) => candidate === MAC_EXECUTABLE,
+      delay: () => Promise.resolve(),
+      pollIntervalMs: 10,
+    });
+
+    await expect(restarter.restart()).resolves.toBe("started");
+    expect(listAuxiliaryProcessIds).not.toHaveBeenCalled();
+  });
+
+  it("does not launch while the original process remains alive", async () => {
+    const { restarter, launch } = setup([[41], [41], [41], [41]]);
+    await expect(restarter.restart()).resolves.toBe("quit-timeout");
+    expect(launch).not.toHaveBeenCalled();
+  });
+
+  it("refuses to close Codex when the Switcher process depends on it", async () => {
+    const { restarter, isCurrentProcessDescendantOf, requestGracefulQuit, launch } = setup([[41]]);
+    isCurrentProcessDescendantOf.mockResolvedValue(true);
+    await expect(restarter.restart()).resolves.toBe("switcher-dependent");
+    expect(isCurrentProcessDescendantOf).toHaveBeenCalledWith([41]);
+    expect(requestGracefulQuit).not.toHaveBeenCalled();
+    expect(launch).not.toHaveBeenCalled();
+  });
+
+  it("reports launch timeout and coalesces concurrent restart requests", async () => {
+    let releaseLaunch!: () => void;
+    const launchGate = new Promise<void>((resolve) => {
+      releaseLaunch = resolve;
+    });
+    const launch = vi.fn().mockReturnValue(launchGate);
+    const runtime: CodexDesktopProcessRuntime = {
+      listProcessIds: vi.fn().mockResolvedValue([]),
+      isCurrentProcessDescendantOf: vi.fn().mockResolvedValue(false),
+      requestGracefulQuit: vi.fn(),
+      launch,
+    };
+    const restarter = new CodexDesktopRestarter({
+      discover: () => DISCOVERY,
+      platform: "darwin",
+      runtime,
+      isFile: (candidate) => candidate === MAC_EXECUTABLE,
+      delay: () => Promise.resolve(),
+      pollIntervalMs: 10,
+      launchTimeoutMs: 20,
+    });
+    const first = restarter.restart();
+    const second = restarter.restart();
+    expect(first).toBe(second);
+    releaseLaunch();
+    await expect(first).resolves.toBe("launch-timeout");
+    expect(launch).toHaveBeenCalledOnce();
+  });
+
+  it("refuses to coalesce two distinct stopped-state transactions", async () => {
+    const state = setup([[], [72]]);
+    let releaseAction!: () => void;
+    let markStarted!: () => void;
+    const actionGate = new Promise<void>((resolve) => {
+      releaseAction = resolve;
+    });
+    const actionStarted = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const firstAction = vi.fn().mockImplementation(async () => {
+      markStarted();
+      await actionGate;
+    });
+    const secondAction = vi.fn().mockResolvedValue(undefined);
+
+    const first = state.restarter.restartWithCodexStopped(firstAction);
+    await actionStarted;
+    await expect(state.restarter.restartWithCodexStopped(secondAction)).resolves.toBe("busy");
+    expect(secondAction).not.toHaveBeenCalled();
+    releaseAction();
+    await expect(first).resolves.toBe("started");
+  });
+
+  it("recognizes direct, transitive and unrelated process ancestry", () => {
+    const processParents = [
+      { processId: 50, parentProcessId: 40 },
+      { processId: 40, parentProcessId: 30 },
+      { processId: 30, parentProcessId: 1 },
+      { processId: 70, parentProcessId: 1 },
+    ];
+    expect(isProcessDescendantOf(50, [40], processParents)).toBe(true);
+    expect(isProcessDescendantOf(50, [30], processParents)).toBe(true);
+    expect(isProcessDescendantOf(50, [70], processParents)).toBe(false);
+  });
+});

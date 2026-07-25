@@ -1,0 +1,68 @@
+{
+  "brand": {
+    "accessibleName": "Codex Multi-Account Auto-Switcher",
+    "name": "Codex Switcher",
+    "subtitle": "로컬 계정 라우팅"
+  },
+  "navigation": {
+    "primary": "기본 탐색",
+    "dashboard": "대시보드",
+    "accounts": "계정",
+    "routing": "라우팅",
+    "usage": "사용량",
+    "integration": "Codex 연동",
+    "diagnostics": "진단",
+    "settings": "설정"
+  },
+  "language": {
+    "label": "언어",
+    "description": "시스템 언어를 사용하거나 앱 언어를 선택합니다.",
+    "system": "시스템 기본값"
+  },
+  "status": {
+    "online": "온라인",
+    "offline": "오프라인",
+    "healthy": "정상",
+    "unavailable": "사용할 수 없음",
+    "unknown": "알 수 없음",
+    "notChecked": "확인하지 않음",
+    "notConnected": "연결되지 않음",
+    "needsAttention": "확인 필요",
+    "enabled": "사용",
+    "disabled": "사용 안 함",
+    "active": "활성",
+    "quiet": "알림 끔",
+    "localOnly": "로컬 전용",
+    "manual": "수동",
+    "notConfigured": "설정되지 않음",
+    "standard": "표준",
+    "compatibility": "호환",
+    "detected": "감지됨",
+    "needsReview": "검토 필요",
+    "observed": "관측값",
+    "estimated": "추정값",
+    "saving": "저장 중…",
+    "loading": "불러오는 중…"
+  },
+  "actions": {
+    "addAccount": "계정 추가",
+    "addFirstAccount": "첫 계정 추가",
+    "copy": "복사",
+    "cancel": "취소",
+    "refreshQuota": "할당량 새로 고침",
+    "refreshingQuota": "할당량 새로 고치는 중…",
+    "test": "테스트",
+    "reauthenticate": "다시 인증",
+    "disable": "사용 안 함",
+    "enable": "사용",
+    "remove": "삭제",
+    "check": "확인",
+    "releasePage": "릴리스 페이지",
+    "openIntegration": "연동 열기",
+    "openDashboard": "대시보드 열기",
+    "pinGlobally": "전체 고정",
+    "pinned": "고정됨",
+    "useAutomatic": "자동 사용",
+    "useQuotaReset": "한도 재설정 사용"
+  }
+}

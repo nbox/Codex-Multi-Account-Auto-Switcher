@@ -1,0 +1,145 @@
+import {
+  accountMutationResponseSchema,
+  authorizeAccountRequestSchema,
+  authorizeAccountResponseSchema,
+  authorizationStatusRequestSchema,
+  authorizationStatusResponseSchema,
+  cancelAuthorizationRequestSchema,
+  cancelAuthorizationResponseSchema,
+  copyAuthorizationUrlRequestSchema,
+  copyAuthorizationUrlResponseSchema,
+  consumeQuotaResetRequestSchema,
+  consumeQuotaResetResponseSchema,
+  ipcChannels,
+  listAccountsRequestSchema,
+  listAccountsResponseSchema,
+  removeAccountRequestSchema,
+  removeAccountResponseSchema,
+  refreshQuotaRequestSchema,
+  refreshQuotaResponseSchema,
+  refreshAllQuotasRequestSchema,
+  refreshAllQuotasResponseSchema,
+  startAuthorizationResponseSchema,
+  setAccountEnabledRequestSchema,
+  testAccountRequestSchema,
+  testAccountResponseSchema,
+  type AccountMutationResponse,
+  type AuthorizeAccountResponse,
+  type AuthorizationStatusResponse,
+  type CancelAuthorizationResponse,
+  type CopyAuthorizationUrlResponse,
+  type ConsumeQuotaResetResponse,
+  type ListAccountsResponse,
+  type RemoveAccountResponse,
+  type RefreshQuotaResponse,
+  type RefreshAllQuotasResponse,
+  type StartAuthorizationResponse,
+  type TestAccountResponse,
+} from "@codex-switcher/shared-ipc";
+
+import type { IpcEndpoint } from "../bootstrap/ipc-endpoint.js";
+import type { LifecycleService } from "../bootstrap/service-lifecycle.js";
+
+export interface AccountActions {
+  list(): Promise<ListAccountsResponse>;
+  authorize(targetAccountId?: string): Promise<AuthorizeAccountResponse>;
+  startAuthorization(targetAccountId?: string): Promise<StartAuthorizationResponse>;
+  authorizationStatus(flowId: string): AuthorizationStatusResponse;
+  cancelAuthorization(flowId: string): CancelAuthorizationResponse;
+  copyAuthorizationUrl(flowId: string): CopyAuthorizationUrlResponse;
+  setEnabled(accountId: string, enabled: boolean): Promise<AccountMutationResponse>;
+  test(accountId: string): Promise<TestAccountResponse>;
+  refreshQuota(accountId: string): Promise<RefreshQuotaResponse>;
+  refreshAllQuotas(): Promise<RefreshAllQuotasResponse>;
+  consumeQuotaReset(accountId: string): Promise<ConsumeQuotaResetResponse>;
+  remove(accountId: string): Promise<RemoveAccountResponse>;
+}
+
+export class IpcAccountsService implements LifecycleService {
+  readonly name = "ipc-accounts";
+
+  public constructor(
+    private readonly endpoint: IpcEndpoint,
+    private readonly actions: AccountActions,
+  ) {}
+
+  public start(): void {
+    this.endpoint.register(ipcChannels.listAccounts, async (request) => {
+      listAccountsRequestSchema.parse(request);
+      return listAccountsResponseSchema.parse(await this.actions.list());
+    });
+    this.endpoint.register(ipcChannels.authorizeAccount, async (request) => {
+      const parsed = authorizeAccountRequestSchema.parse(request);
+      return authorizeAccountResponseSchema.parse(
+        await this.actions.authorize(parsed.targetAccountId),
+      );
+    });
+    this.endpoint.register(ipcChannels.startAuthorization, async (request) => {
+      const parsed = authorizeAccountRequestSchema.parse(request);
+      return startAuthorizationResponseSchema.parse(
+        await this.actions.startAuthorization(parsed.targetAccountId),
+      );
+    });
+    this.endpoint.register(ipcChannels.getAuthorizationStatus, (request) => {
+      const parsed = authorizationStatusRequestSchema.parse(request);
+      return authorizationStatusResponseSchema.parse(
+        this.actions.authorizationStatus(parsed.flowId),
+      );
+    });
+    this.endpoint.register(ipcChannels.cancelAuthorization, (request) => {
+      const parsed = cancelAuthorizationRequestSchema.parse(request);
+      return cancelAuthorizationResponseSchema.parse(
+        this.actions.cancelAuthorization(parsed.flowId),
+      );
+    });
+    this.endpoint.register(ipcChannels.copyAuthorizationUrl, (request) => {
+      const parsed = copyAuthorizationUrlRequestSchema.parse(request);
+      return copyAuthorizationUrlResponseSchema.parse(
+        this.actions.copyAuthorizationUrl(parsed.flowId),
+      );
+    });
+    this.endpoint.register(ipcChannels.setAccountEnabled, async (request) => {
+      const parsed = setAccountEnabledRequestSchema.parse(request);
+      return accountMutationResponseSchema.parse(
+        await this.actions.setEnabled(parsed.accountId, parsed.enabled),
+      );
+    });
+    this.endpoint.register(ipcChannels.testAccount, async (request) => {
+      const parsed = testAccountRequestSchema.parse(request);
+      return testAccountResponseSchema.parse(await this.actions.test(parsed.accountId));
+    });
+    this.endpoint.register(ipcChannels.refreshQuota, async (request) => {
+      const parsed = refreshQuotaRequestSchema.parse(request);
+      return refreshQuotaResponseSchema.parse(await this.actions.refreshQuota(parsed.accountId));
+    });
+    this.endpoint.register(ipcChannels.refreshAllQuotas, async (request) => {
+      refreshAllQuotasRequestSchema.parse(request);
+      return refreshAllQuotasResponseSchema.parse(await this.actions.refreshAllQuotas());
+    });
+    this.endpoint.register(ipcChannels.consumeQuotaReset, async (request) => {
+      const parsed = consumeQuotaResetRequestSchema.parse(request);
+      return consumeQuotaResetResponseSchema.parse(
+        await this.actions.consumeQuotaReset(parsed.accountId),
+      );
+    });
+    this.endpoint.register(ipcChannels.removeAccount, async (request) => {
+      const parsed = removeAccountRequestSchema.parse(request);
+      return removeAccountResponseSchema.parse(await this.actions.remove(parsed.accountId));
+    });
+  }
+
+  public stop(): void {
+    this.endpoint.unregister(ipcChannels.removeAccount);
+    this.endpoint.unregister(ipcChannels.consumeQuotaReset);
+    this.endpoint.unregister(ipcChannels.refreshAllQuotas);
+    this.endpoint.unregister(ipcChannels.refreshQuota);
+    this.endpoint.unregister(ipcChannels.testAccount);
+    this.endpoint.unregister(ipcChannels.setAccountEnabled);
+    this.endpoint.unregister(ipcChannels.authorizeAccount);
+    this.endpoint.unregister(ipcChannels.cancelAuthorization);
+    this.endpoint.unregister(ipcChannels.getAuthorizationStatus);
+    this.endpoint.unregister(ipcChannels.copyAuthorizationUrl);
+    this.endpoint.unregister(ipcChannels.startAuthorization);
+    this.endpoint.unregister(ipcChannels.listAccounts);
+  }
+}

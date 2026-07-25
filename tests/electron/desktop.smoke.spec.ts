@@ -1,0 +1,107 @@
+import { access, mkdtemp, readFile, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
+
+const workspaceRoot = fileURLToPath(new URL("../../", import.meta.url));
+const desktopDirectory = path.join(workspaceRoot, "apps", "desktop");
+const electronPackageDirectory = path.join(desktopDirectory, "node_modules", "electron");
+
+async function resolveElectronExecutable(): Promise<string> {
+  const relativeExecutable = (
+    await readFile(path.join(electronPackageDirectory, "path.txt"), "utf8")
+  ).trim();
+  if (!relativeExecutable) throw new Error("Electron path.txt is empty");
+  return path.join(electronPackageDirectory, "dist", relativeExecutable);
+}
+
+test("opens the desktop shell, keeps the service alive when hidden, and shuts down cleanly", async () => {
+  let electronApplication: ElectronApplication | undefined;
+  let healthOrigin: string | undefined;
+  const userDataDirectory = await mkdtemp(path.join(os.tmpdir(), "codex-switcher-electron-smoke-"));
+  const packagedExecutable = process.env["PACKAGED_APP_PATH"];
+
+  try {
+    electronApplication = await electron.launch({
+      args:
+        packagedExecutable === undefined
+          ? [".", `--user-data-dir=${userDataDirectory}`]
+          : [`--user-data-dir=${userDataDirectory}`],
+      cwd: desktopDirectory,
+      env: {
+        ...process.env,
+        CODEX_SWITCHER_DATA_DIRECTORY: userDataDirectory,
+        CODEX_SWITCHER_ROUTER_PORT: "0",
+        DESKTOP_RENDERER_URL: "",
+      },
+      executablePath: packagedExecutable ?? (await resolveElectronExecutable()),
+    });
+
+    const page = await electronApplication.firstWindow();
+    await expect(access(path.join(userDataDirectory, "metadata.sqlite3"))).resolves.toBeUndefined();
+    await expect(page).toHaveTitle("Codex Multi-Account Auto-Switcher");
+    await expect(page.locator("#dashboard-quota-title")).toBeVisible();
+    await expect(page.locator(".dashboard-quota")).toBeVisible();
+    await page.locator('nav a[href="#/accounts"]').click();
+    await expect(page.locator("#accounts-list-title")).toBeVisible();
+    await expect(page.locator(".account-list, .accounts-empty")).toBeVisible();
+    await page.locator('nav a[href="#/routing"]').click();
+    await expect(page.locator("#routing-mode-title")).toBeVisible();
+    await expect(page.locator(".routing-accounts")).toBeVisible();
+    await expect(page.locator(".routing-mode-card")).toHaveCount(2);
+    await expect(page.evaluate(() => window.codexSwitcher.getRoutingStatus())).resolves.toEqual({
+      apiVersion: 1,
+      mode: "automatic",
+      globalPinAccountId: null,
+    });
+
+    const safeStorageRoundTrip = await electronApplication.evaluate(({ safeStorage }) => {
+      if (!safeStorage.isEncryptionAvailable()) return false;
+      const probe = "codex-switcher-safe-storage-probe";
+      return safeStorage.decryptString(safeStorage.encryptString(probe)) === probe;
+    });
+    expect(safeStorageRoundTrip).toBe(true);
+
+    const status = await page.evaluate(() => window.codexSwitcher.getAppStatus());
+    expect(status.router.state).toBe("running");
+    expect(status.router.host).toBe("127.0.0.1");
+    expect(status.router.port).not.toBeNull();
+    if (!status.router.port) throw new Error("Router did not expose its bound port");
+    healthOrigin = `http://${status.router.host}:${status.router.port}`;
+    const healthResponse = await fetch(`${healthOrigin}/health`);
+    expect(healthResponse.status).toBe(200);
+    await expect(healthResponse.json()).resolves.toEqual({ status: "ok" });
+
+    await electronApplication.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.close();
+    });
+    await expect
+      .poll(() =>
+        electronApplication?.evaluate(
+          ({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isVisible() ?? false,
+        ),
+      )
+      .toBe(false);
+    expect((await fetch(`${healthOrigin}/health`)).status).toBe(200);
+
+    await electronApplication.evaluate(({ app }) => {
+      app.emit("activate");
+    });
+    await expect
+      .poll(() =>
+        electronApplication?.evaluate(
+          ({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isVisible() ?? false,
+        ),
+      )
+      .toBe(true);
+
+    await electronApplication.close();
+    electronApplication = undefined;
+    await expect(fetch(`${healthOrigin}/health`)).rejects.toThrow();
+  } finally {
+    await electronApplication?.close();
+    await rm(userDataDirectory, { recursive: true, force: true });
+  }
+});

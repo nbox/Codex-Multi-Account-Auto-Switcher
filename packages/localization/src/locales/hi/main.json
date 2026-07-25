@@ -1,0 +1,38 @@
+{
+  "tray": {
+    "open": "Codex Switcher खोलें",
+    "router": "राउटर: {{state}}",
+    "routingAccount": "रूटिंग खाता",
+    "automatic": "स्वचालित",
+    "quit": "बाहर निकलें",
+    "routerState": {
+      "stopped": "ऑफ़लाइन",
+      "starting": "शुरू हो रहा है…",
+      "running": "चल रहा है",
+      "stopping": "रुक रहा है…",
+      "error": "त्रुटि"
+    }
+  },
+  "notifications": {
+    "accountSwitchedTitle": "खाता बदला गया",
+    "accountSwitchedBody": "Codex ने अनुरोधों के बीच सुरक्षित रूप से खाता बदला।",
+    "quotaResetTitle": "कोटा जल्द रीसेट होगा",
+    "quotaResetBody": "{{account}}: {{window}} {{count}} मिनट में रीसेट होगी।",
+    "window": {
+      "short": "छोटी अवधि",
+      "weekly": "साप्ताहिक अवधि",
+      "monthly": "मासिक अवधि",
+      "other": "कोटा अवधि"
+    }
+  },
+  "dialogs": {
+    "exportTitle": "निदान पैकेज निर्यात करें",
+    "jsonFiles": "JSON फ़ाइलें",
+    "shutdownTitle": "Codex Switcher सही ढंग से बंद नहीं हुआ",
+    "startupTitle": "Codex Switcher शुरू नहीं हो सका",
+    "startupFallback": "अज्ञात स्टार्टअप त्रुटि",
+    "databaseTooNew": "ऐप का यह संस्करण स्थानीय डेटा फ़ॉर्मैट से पुराना है। Codex Switcher का मौजूदा या नया संस्करण इंस्टॉल करें। आपका डेटा बदला नहीं गया है; ऐप का डेटा फ़ोल्डर न मिटाएँ।",
+    "shutdownFallback": "अज्ञात शटडाउन त्रुटि",
+    "trayIconError": "ट्रे आइकन नहीं बनाया जा सका"
+  }
+}

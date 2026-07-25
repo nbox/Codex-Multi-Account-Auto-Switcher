@@ -1,0 +1,679 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { accountId, type AccountId, type RoutingEvent } from "@codex-switcher/core";
+
+import {
+  createAccountAwareResponsesHandler,
+  type AccountCredentialPort,
+  type AccountSelectionPort,
+  type AccountUpstreamPort,
+  type ResponseAnchorOwnershipPort,
+  type ResponsesProxyRequest,
+} from "../index.js";
+
+const ACCOUNT_ID = accountId("00000000-0000-4000-8000-000000000093");
+const ACCOUNT_ID_B = accountId("00000000-0000-4000-8000-000000000095");
+const ACCESS_TOKEN = "access-token-must-stay-main";
+const PROVIDER_ACCOUNT_ID = "provider-account-1";
+const REQUEST_ID = "00000000-0000-4000-8000-000000000094";
+
+function request(overrides: Partial<ResponsesProxyRequest> = {}): ResponsesProxyRequest {
+  return {
+    requestId: REQUEST_ID,
+    body: { model: "gpt-5.6-sol", input: "hello" },
+    headers: { accept: "text/event-stream", "content-type": "application/json" },
+    signal: new AbortController().signal,
+    ...overrides,
+  };
+}
+
+function ports(): {
+  selector: AccountSelectionPort;
+  credentials: AccountCredentialPort;
+  upstream: AccountUpstreamPort;
+  selectorMock: ReturnType<typeof vi.fn<AccountSelectionPort["select"]>>;
+  credentialsMock: ReturnType<typeof vi.fn<AccountCredentialPort["get"]>>;
+  upstreamMock: ReturnType<typeof vi.fn<AccountUpstreamPort["send"]>>;
+} {
+  const selectorMock = vi.fn<AccountSelectionPort["select"]>().mockResolvedValue({
+    accountId: ACCOUNT_ID,
+    providerAccountId: PROVIDER_ACCOUNT_ID,
+  });
+  const credentialsMock = vi.fn<AccountCredentialPort["get"]>().mockResolvedValue({
+    accessToken: ACCESS_TOKEN,
+    providerAccountId: PROVIDER_ACCOUNT_ID,
+  });
+  const upstreamMock = vi.fn<AccountUpstreamPort["send"]>().mockResolvedValue({
+    status: 200,
+    headers: { "content-type": "text/event-stream" },
+    body: "data: ok\n\n",
+  });
+  return {
+    selector: { select: selectorMock },
+    credentials: { get: credentialsMock },
+    upstream: { send: upstreamMock },
+    selectorMock,
+    credentialsMock,
+    upstreamMock,
+  };
+}
+
+describe("account-aware response handler", () => {
+  it("injects the selected account credential only into the upstream port", async () => {
+    const state = ports();
+    const handler = createAccountAwareResponsesHandler(state);
+    const selectedInputs: Array<Parameters<AccountSelectionPort["select"]>[0]> = [];
+    state.selector = {
+      select: (input) => {
+        selectedInputs.push(input);
+        return Promise.resolve({ accountId: ACCOUNT_ID, providerAccountId: PROVIDER_ACCOUNT_ID });
+      },
+    };
+    const result = await handler(request());
+
+    expect(result).toMatchObject({ status: 200, body: "data: ok\n\n" });
+    expect(selectedInputs).toHaveLength(1);
+    expect(selectedInputs[0]).toMatchObject({ requestId: REQUEST_ID, model: "gpt-5.6-sol" });
+    expect(selectedInputs[0]?.signal).toBeInstanceOf(AbortSignal);
+    expect(state.upstreamMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accountId: ACCOUNT_ID,
+        providerAccountId: PROVIDER_ACCOUNT_ID,
+        accessToken: ACCESS_TOKEN,
+        model: "gpt-5.6-sol",
+      }),
+    );
+    expect(JSON.stringify(result)).not.toContain(ACCESS_TOKEN);
+  });
+
+  it("passes a one-run stable account ID only to selection, never upstream headers", async () => {
+    const state = ports();
+    const recordAccepted = vi.fn();
+    state.selector = { select: state.selectorMock, recordAccepted };
+    const handler = createAccountAwareResponsesHandler(state);
+    await handler(request({ oneRunAccountId: ACCOUNT_ID }));
+
+    expect(state.selectorMock).toHaveBeenCalledWith(
+      expect.objectContaining({ oneRunAccountId: ACCOUNT_ID }),
+    );
+    expect(state.upstreamMock).toHaveBeenCalledWith(
+      expect.not.objectContaining({ oneRunAccountId: ACCOUNT_ID }),
+    );
+    expect(recordAccepted).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accountId: ACCOUNT_ID,
+        oneRunAccountId: ACCOUNT_ID,
+        responseStatus: 200,
+      }),
+    );
+  });
+
+  it("returns stable typed outcomes for invalid model, no account, reauth and failures", async () => {
+    const state = ports();
+    const handler = createAccountAwareResponsesHandler(state);
+    const invalidModel = await handler(request({ body: {} }));
+    expect(invalidModel.status).toBe(400);
+    expect(invalidModel.body).toContain("invalid_model");
+    state.selectorMock.mockResolvedValueOnce(null);
+    const noAccount = await handler(request());
+    expect(noAccount.status).toBe(503);
+    expect(noAccount.body).toContain("no_account_available");
+    state.credentialsMock.mockResolvedValueOnce(null);
+    const reauth = await handler(request());
+    expect(reauth.status).toBe(401);
+    expect(reauth.body).toContain("reauth_required");
+    state.upstreamMock.mockRejectedValueOnce(new Error(ACCESS_TOKEN));
+    const upstreamFailure = await handler(request());
+    expect(upstreamFailure.status).toBe(502);
+    expect(JSON.stringify(upstreamFailure)).not.toContain(ACCESS_TOKEN);
+  });
+
+  it("records a bounded upstream error code without logging the response message", async () => {
+    const state = ports();
+    const secretMessage = "private upstream diagnostic must not enter routing events";
+    state.upstreamMock.mockResolvedValueOnce({
+      status: 400,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        error: {
+          code: "previous_response_not_found",
+          param: "previous_response_id",
+          message: secretMessage,
+        },
+      }),
+    });
+    const events: RoutingEvent[] = [];
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      events: { append: (event) => void events.push(event) },
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({ status: 400 });
+    expect(events.at(-1)).toMatchObject({
+      kind: "request-failed",
+      reasonCode: "upstream-400-previous_response_not_found",
+    });
+    expect(JSON.stringify(events)).not.toContain(secretMessage);
+    expect(JSON.stringify(events)).not.toContain("previous_response_id");
+  });
+
+  it("does not select or read credentials after cancellation", async () => {
+    const state = ports();
+    const controller = new AbortController();
+    controller.abort();
+    const handler = createAccountAwareResponsesHandler(state);
+    const cancelled = await handler(request({ signal: controller.signal }));
+    expect(cancelled.status).toBe(499);
+    expect(cancelled.body).toContain("request_cancelled");
+    expect(state.selectorMock).not.toHaveBeenCalled();
+    expect(state.credentialsMock).not.toHaveBeenCalled();
+  });
+
+  it("records affinity only after a successful upstream acceptance", async () => {
+    const state = ports();
+    const recordAccepted = vi.fn();
+    state.selector = { select: state.selectorMock, recordAccepted };
+    const handler = createAccountAwareResponsesHandler(state);
+    await handler(request({ sessionKey: "session-a" }));
+    expect(recordAccepted).toHaveBeenCalledWith({
+      requestId: REQUEST_ID,
+      accountId: ACCOUNT_ID,
+      sessionKey: "session-a",
+      responseStatus: 200,
+    });
+
+    state.upstreamMock.mockResolvedValueOnce({ status: 429, headers: {}, body: "limited" });
+    await handler(request({ sessionKey: "session-b" }));
+    expect(recordAccepted).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries one pre-visible rate limit on a different automatic account", async () => {
+    const state = ports();
+    state.selectorMock.mockImplementation((input) =>
+      Promise.resolve(
+        input.excludeAccountIds?.includes(ACCOUNT_ID) === true
+          ? { accountId: ACCOUNT_ID_B, providerAccountId: "provider-account-2" }
+          : { accountId: ACCOUNT_ID, providerAccountId: PROVIDER_ACCOUNT_ID },
+      ),
+    );
+    state.credentialsMock.mockImplementation((selectedAccountId) =>
+      Promise.resolve({
+        accessToken: ACCESS_TOKEN,
+        providerAccountId:
+          selectedAccountId === ACCOUNT_ID ? PROVIDER_ACCOUNT_ID : "provider-account-2",
+      }),
+    );
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 429,
+        headers: { "retry-after": "1" },
+        body: "limited",
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: "data: recovered\n\n",
+      });
+    const events: RoutingEvent[] = [];
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      events: {
+        append: (event) => {
+          events.push(event);
+        },
+      },
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({
+      status: 200,
+      body: "data: recovered\n\n",
+    });
+    expect(state.upstreamMock.mock.calls.map(([input]) => input.accountId)).toEqual([
+      ACCOUNT_ID,
+      ACCOUNT_ID_B,
+    ]);
+    expect(state.selectorMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ excludeAccountIds: [ACCOUNT_ID] }),
+    );
+    expect(
+      events.filter(({ kind }) => kind === "account-selected").map(({ accountId }) => accountId),
+    ).toEqual([ACCOUNT_ID, ACCOUNT_ID_B]);
+    expect(events.at(-1)?.kind).toBe("request-completed");
+  });
+
+  it("does not move an anchored continuation to another account", async () => {
+    const state = ports();
+    state.upstreamMock.mockResolvedValueOnce({ status: 429, headers: {}, body: "limited" });
+    const responseAnchors: ResponseAnchorOwnershipPort = {
+      resolveOwner: () => Promise.resolve(ACCOUNT_ID),
+      recordOwner: () => Promise.resolve(),
+    };
+    const handler = createAccountAwareResponsesHandler({ ...state, responseAnchors });
+
+    await expect(
+      handler(
+        request({
+          body: {
+            model: "gpt-5.6-sol",
+            input: "continue",
+            previous_response_id: "resp_owned_by_primary",
+          },
+        }),
+      ),
+    ).resolves.toMatchObject({ status: 429 });
+    expect(state.selectorMock).toHaveBeenCalledOnce();
+    expect(state.upstreamMock).toHaveBeenCalledOnce();
+  });
+
+  it("replays a complete client transcript once on the same owner when its anchor is stale", async () => {
+    const state = ports();
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 400,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          error: {
+            code: "previous_response_not_found",
+            param: "previous_response_id",
+          },
+        }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: "data: recovered\n\n",
+      });
+    const responseAnchors: ResponseAnchorOwnershipPort = {
+      resolveOwner: () => Promise.resolve(ACCOUNT_ID),
+      recordOwner: () => Promise.resolve(),
+    };
+    const handler = createAccountAwareResponsesHandler({ ...state, responseAnchors });
+    const completeInput = [
+      { role: "user", content: "first" },
+      { role: "assistant", content: "answer" },
+      { role: "user", content: "continue" },
+    ];
+
+    await expect(
+      handler(
+        request({
+          body: {
+            model: "gpt-5.6-sol",
+            input: completeInput,
+            previous_response_id: "resp_stale",
+          },
+        }),
+      ),
+    ).resolves.toMatchObject({ status: 200 });
+
+    expect(state.selectorMock).toHaveBeenCalledOnce();
+    expect(state.upstreamMock.mock.calls.map(([input]) => input.accountId)).toEqual([
+      ACCOUNT_ID,
+      ACCOUNT_ID,
+    ]);
+    expect(state.upstreamMock.mock.calls[0]?.[0].body).toMatchObject({
+      previous_response_id: "resp_stale",
+    });
+    expect(state.upstreamMock.mock.calls[1]?.[0].body).toEqual({
+      model: "gpt-5.6-sol",
+      input: completeInput,
+    });
+  });
+
+  it("fails closed for a stale client anchor when only an orphan tool output is available", async () => {
+    const state = ports();
+    state.upstreamMock.mockResolvedValueOnce({
+      status: 400,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        error: {
+          code: "codex_previous_response_stale",
+          parameter: "previous_response_id",
+        },
+      }),
+    });
+    const responseAnchors: ResponseAnchorOwnershipPort = {
+      resolveOwner: () => Promise.resolve(ACCOUNT_ID),
+      recordOwner: () => Promise.resolve(),
+    };
+    const handler = createAccountAwareResponsesHandler({ ...state, responseAnchors });
+
+    await expect(
+      handler(
+        request({
+          body: {
+            model: "gpt-5.6-sol",
+            input: [{ type: "function_call_output", call_id: "call_1", output: "done" }],
+            previous_response_id: "resp_stale",
+          },
+        }),
+      ),
+    ).resolves.toMatchObject({ status: 400 });
+    expect(state.selectorMock).toHaveBeenCalledOnce();
+    expect(state.upstreamMock).toHaveBeenCalledOnce();
+  });
+
+  it("injects verified continuity and fresh-replays it on an alternate account", async () => {
+    const state = ports();
+    const owners = new Map<string, AccountId>();
+    const responseAnchors: ResponseAnchorOwnershipPort = {
+      resolveOwner: (responseId) => Promise.resolve(owners.get(responseId) ?? null),
+      recordOwner: ({ responseId, accountId: selectedAccountId }) => {
+        owners.set(responseId, selectedAccountId);
+        return Promise.resolve();
+      },
+    };
+    state.selectorMock.mockImplementation((input) =>
+      Promise.resolve(
+        input.excludeAccountIds?.includes(ACCOUNT_ID) === true
+          ? { accountId: ACCOUNT_ID_B, providerAccountId: "provider-account-2" }
+          : { accountId: ACCOUNT_ID, providerAccountId: PROVIDER_ACCOUNT_ID },
+      ),
+    );
+    state.credentialsMock.mockImplementation((selectedAccountId) =>
+      Promise.resolve({
+        accessToken: ACCESS_TOKEN,
+        providerAccountId:
+          selectedAccountId === ACCOUNT_ID ? PROVIDER_ACCOUNT_ID : "provider-account-2",
+      }),
+    );
+    const initialInput = [{ role: "user", content: "first" }];
+    const completedOutput = [{ role: "assistant", content: "answer" }];
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: (async function* () {
+          await Promise.resolve();
+          yield 'data: {"type":"response.created","response":{"id":"resp_continuity"}}\n\n';
+          yield `data: ${JSON.stringify({
+            type: "response.completed",
+            response: { id: "resp_continuity", output: completedOutput },
+          })}\n\n`;
+        })(),
+      })
+      .mockResolvedValueOnce({
+        status: 429,
+        headers: { "retry-after": "0" },
+        body: "limited",
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: "data: recovered\n\n",
+      });
+    const events: RoutingEvent[] = [];
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      responseAnchors,
+      events: { append: (event) => void events.push(event) },
+    });
+
+    const first = await handler(
+      request({
+        sessionKey: "session-continuity",
+        body: { model: "gpt-5.6-sol", input: initialInput },
+      }),
+    );
+    for await (const chunk of first.body as AsyncIterable<Uint8Array | string>) void chunk;
+
+    const fullFollowUp = [...initialInput, ...completedOutput, { role: "user", content: "next" }];
+    await expect(
+      handler(
+        request({
+          sessionKey: "session-continuity",
+          body: { model: "gpt-5.6-sol", input: fullFollowUp },
+        }),
+      ),
+    ).resolves.toMatchObject({ status: 200 });
+
+    expect(state.upstreamMock.mock.calls[1]?.[0]).toMatchObject({
+      accountId: ACCOUNT_ID,
+      body: {
+        model: "gpt-5.6-sol",
+        input: [{ role: "user", content: "next" }],
+        previous_response_id: "resp_continuity",
+      },
+    });
+    expect(state.upstreamMock.mock.calls[2]?.[0]).toMatchObject({
+      accountId: ACCOUNT_ID_B,
+      body: { model: "gpt-5.6-sol", input: fullFollowUp },
+    });
+    expect(state.upstreamMock.mock.calls[2]?.[0].body).not.toHaveProperty("previous_response_id");
+    expect(
+      events
+        .filter(({ kind }) => kind === "account-selected")
+        .slice(-2)
+        .map(({ reasonCode }) => reasonCode),
+    ).toEqual(["continuity-anchor-injected", "pre-visible-failover"]);
+  });
+
+  it("records ownership and continuity from a non-streamed response object", async () => {
+    const state = ports();
+    const owners = new Map<string, AccountId>();
+    const responseAnchors: ResponseAnchorOwnershipPort = {
+      resolveOwner: (responseId) => Promise.resolve(owners.get(responseId) ?? null),
+      recordOwner: ({ responseId, accountId: selectedAccountId }) => {
+        owners.set(responseId, selectedAccountId);
+        return Promise.resolve();
+      },
+    };
+    const initialInput = [{ role: "user", content: "first" }];
+    const completedOutput = [{ role: "assistant", content: "answer" }];
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          object: "response",
+          id: "resp_json",
+          status: "completed",
+          output: completedOutput,
+        }),
+      })
+      .mockResolvedValueOnce({ status: 200, headers: {}, body: "continued" });
+    const handler = createAccountAwareResponsesHandler({ ...state, responseAnchors });
+
+    await handler(
+      request({
+        sessionKey: "session-json",
+        body: { model: "gpt-5.6-sol", input: initialInput },
+      }),
+    );
+    await handler(
+      request({
+        sessionKey: "session-json",
+        body: {
+          model: "gpt-5.6-sol",
+          input: [...initialInput, ...completedOutput, { role: "user", content: "continue" }],
+        },
+      }),
+    );
+
+    expect(owners.get("resp_json")).toBe(ACCOUNT_ID);
+    expect(state.upstreamMock.mock.calls[1]?.[0].body).toEqual({
+      model: "gpt-5.6-sol",
+      input: [{ role: "user", content: "continue" }],
+      previous_response_id: "resp_json",
+    });
+  });
+
+  it("does not establish fresh-replay continuity for account-scoped files", async () => {
+    const state = ports();
+    const owners = new Map<string, AccountId>();
+    const responseAnchors: ResponseAnchorOwnershipPort = {
+      resolveOwner: (responseId) => Promise.resolve(owners.get(responseId) ?? null),
+      recordOwner: ({ responseId, accountId: selectedAccountId }) => {
+        owners.set(responseId, selectedAccountId);
+        return Promise.resolve();
+      },
+    };
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: (async function* () {
+          await Promise.resolve();
+          yield 'data: {"type":"response.completed","response":{"id":"resp_file","output":[{"role":"assistant","content":"done"}]}}\n\n';
+        })(),
+      })
+      .mockResolvedValueOnce({ status: 200, headers: {}, body: "next" });
+    const handler = createAccountAwareResponsesHandler({ ...state, responseAnchors });
+    const initialInput = [
+      { role: "user", content: [{ type: "input_file", file_id: "file_account_scoped" }] },
+    ];
+    const first = await handler(
+      request({
+        sessionKey: "session-file",
+        body: { model: "gpt-5.6-sol", input: initialInput },
+      }),
+    );
+    for await (const chunk of first.body as AsyncIterable<Uint8Array | string>) void chunk;
+
+    await handler(
+      request({
+        sessionKey: "session-file",
+        body: {
+          model: "gpt-5.6-sol",
+          input: [
+            ...initialInput,
+            { role: "assistant", content: "done" },
+            { role: "user", content: "next" },
+          ],
+        },
+      }),
+    );
+
+    expect(state.upstreamMock.mock.calls[1]?.[0].body).not.toHaveProperty("previous_response_id");
+    expect(state.selectorMock.mock.calls[1]?.[0]).not.toHaveProperty("requiredAccountId");
+  });
+
+  it("fails closed before selection when an explicit response owner is unknown", async () => {
+    const state = ports();
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      responseAnchors: {
+        resolveOwner: () => Promise.resolve(null),
+        recordOwner: () => Promise.resolve(),
+      },
+    });
+
+    await expect(
+      handler(
+        request({
+          body: { model: "gpt-5.6-sol", previous_response_id: "resp_unknown" },
+        }),
+      ),
+    ).resolves.toMatchObject({ status: 409 });
+    expect(state.selectorMock).not.toHaveBeenCalled();
+    expect(state.upstreamMock).not.toHaveBeenCalled();
+  });
+
+  it("records a secret-free terminal lifecycle for a completed request", async () => {
+    const state = ports();
+    const events: RoutingEvent[] = [];
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      events: {
+        append: (event) => {
+          events.push(event);
+        },
+      },
+      now: () => new Date("2026-07-23T10:00:00.000Z"),
+    });
+
+    const result = await handler(request({ requestId: REQUEST_ID }));
+
+    expect(result.status).toBe(200);
+    expect(events.map(({ kind }) => kind)).toEqual([
+      "request-accepted",
+      "account-selected",
+      "upstream-started",
+      "request-completed",
+    ]);
+    expect(events.at(-1)).toMatchObject({
+      requestId: REQUEST_ID,
+      accountId: ACCOUNT_ID,
+      reasonCode: "success",
+      occurredAt: "2026-07-23T10:00:00.000Z",
+    });
+    expect(JSON.stringify(events)).not.toContain(ACCESS_TOKEN);
+  });
+
+  it("records streamed completion only after the response body is consumed", async () => {
+    const state = ports();
+    state.upstreamMock.mockResolvedValueOnce({
+      status: 200,
+      body: (async function* () {
+        await Promise.resolve();
+        yield "data: ok\n\n";
+      })(),
+    });
+    const events: RoutingEvent[] = [];
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      events: {
+        append: (event) => {
+          events.push(event);
+        },
+      },
+    });
+
+    const result = await handler(request({ requestId: REQUEST_ID }));
+    expect(events.map(({ kind }) => kind)).not.toContain("request-completed");
+    const chunks: string[] = [];
+    for await (const chunk of result.body as AsyncIterable<Uint8Array | string>) {
+      chunks.push(String(chunk));
+    }
+
+    expect(chunks).toEqual(["data: ok\n\n"]);
+    expect(events.map(({ kind }) => kind)).toContain("request-completed");
+  });
+
+  it("persists a streamed response owner before an anchored follow-up can select", async () => {
+    const state = ports();
+    const owners = new Map<string, AccountId>();
+    const recordOwner = vi.fn<ResponseAnchorOwnershipPort["recordOwner"]>(
+      ({ responseId, accountId: selectedAccountId }) => {
+        owners.set(responseId, selectedAccountId);
+        return Promise.resolve();
+      },
+    );
+    const responseAnchors: ResponseAnchorOwnershipPort = {
+      resolveOwner: (responseId) => Promise.resolve(owners.get(responseId) ?? null),
+      recordOwner,
+    };
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 200,
+        body: (async function* () {
+          await Promise.resolve();
+          yield 'event: response.created\ndata: {"type":"response.created","response":{"id":"resp_saved"}}\n\n';
+          yield 'data: {"type":"response.completed","response":{"id":"resp_saved"}}\n\n';
+        })(),
+      })
+      .mockResolvedValueOnce({ status: 200, headers: {}, body: "continued" });
+    const handler = createAccountAwareResponsesHandler({ ...state, responseAnchors });
+
+    const first = await handler(request({ sessionKey: "session-a" }));
+    for await (const chunk of first.body as AsyncIterable<Uint8Array | string>) {
+      // Consume the response so ownership is durable before the follow-up.
+      void chunk;
+    }
+    expect(recordOwner).toHaveBeenCalledOnce();
+    await expect(
+      handler(
+        request({
+          sessionKey: "session-a",
+          body: {
+            model: "gpt-5.6-sol",
+            previous_response_id: "resp_saved",
+          },
+        }),
+      ),
+    ).resolves.toMatchObject({ status: 200 });
+    expect(state.selectorMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ requiredAccountId: ACCOUNT_ID }),
+    );
+  });
+});

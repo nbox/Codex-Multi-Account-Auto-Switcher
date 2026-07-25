@@ -1,0 +1,152 @@
+# Development diagnostics
+
+Development builds record a compact, secret-redacted trace for manual smoke testing. Packaged
+releases do not record UI actions or renderer performance. They retain only the existing local
+operational and error log needed for recovery; no diagnostic data is uploaded.
+
+## Trace contents
+
+The development trace records:
+
+- one start and end entry with application version, operating system, architecture, locale, and
+  compatibility mode;
+- one entry for each semantic mutating action, including the IPC channel, result, and duration;
+- one periodic aggregate for read-only IPC calls, with call count, error count, total duration,
+  and maximum duration per channel;
+- one terminal summary per routed Codex request, including outcome, reason code, duration, event
+  count, whether an account was selected, transport, safe request category, attempt and
+  fallback/replay counts, bounded upstream outcome, and grouped protocol event types/sequences;
+- one shutdown summary with the same protocol progress for any request that never reached a
+  terminal routing state;
+- one payload-free entry when a large HTTP or WebSocket request uses private temporary storage, or
+  when its 512 MiB envelope/storage bound rejects it; the entry contains only transport, byte
+  counts, storage class, and a bounded reason code;
+- periodic aggregate React Profiler samples with commit counts and durations;
+- existing process, renderer, integration, startup, and shutdown errors.
+
+Prompts, model responses, request bodies, headers, tokens, credentials, email addresses, account
+identifiers, chat identifiers, and upstream response identifiers are not part of the trace.
+
+Only consecutive entries with the same level, event code, message, and redacted details are
+coalesced. The first entry is written immediately. When the sequence changes or the application
+shuts down, `LOG_REPEAT_SUMMARY` records the total occurrence count and time span. Changed entries,
+semantic actions, request terminal states, and errors remain distinct.
+
+## Enable or disable
+
+Tracing is enabled by default when Electron runs unpackaged. The normal manual-testing command
+builds the workspace, launches Electron independently of the invoking terminal, waits for the
+router health check, and then returns. It also builds the profiling React renderer required for
+`DEV_RENDER_SUMMARY`:
+
+```sh
+corepack pnpm dev
+```
+
+Quit an existing development instance from the tray before rebuilding. If the router is already
+healthy, the launcher reports that Switcher is running and does not replace that process.
+
+When the build is already current, this starts it without rebuilding. Use it only when the current
+renderer was already produced by `pnpm dev`; a preceding production build intentionally omits the
+React profiler:
+
+```sh
+corepack pnpm dev:start
+```
+
+Use foreground mode only when live terminal output is required:
+
+```sh
+corepack pnpm build
+corepack pnpm dev:foreground
+```
+
+Disable it for a development run when required:
+
+```sh
+CODEX_SWITCHER_DEV_TRACE=0 corepack pnpm dev
+```
+
+Packaged applications always disable the development trace, regardless of environment variables.
+
+The independent mode is required when testing **Restart Codex** from a task running inside Codex.
+A foreground Switcher launched by Codex would otherwise be part of the process tree being closed.
+Switcher detects this condition and refuses the restart before changing any process state.
+
+If the refusal is shown, quit the foreground Switcher, run `corepack pnpm dev` from a normal
+Terminal window, and retry. Do not suspend the foreground command with `Ctrl+Z`: that also suspends
+the router and leaves a connected Codex client without its local endpoint.
+
+The log is stored at:
+
+- macOS: `~/Library/Application Support/Codex Multi-Account Auto-Switcher/logs/application.jsonl`
+- Windows: `%APPDATA%\Codex Multi-Account Auto-Switcher\logs\application.jsonl`
+
+The active file rotates at 2 MiB and retains one `.previous` file.
+
+## Manual smoke session
+
+Use a clean happy-path session for the release-readiness report:
+
+1. Start the unpackaged application and confirm Dashboard, tray, and navigation load.
+2. Add the intended test accounts; test each account and refresh quota.
+3. Disable and re-enable one account.
+4. Exercise Automatic routing, a healthy manual pin, and return to Automatic.
+5. Connect the Codex integration and run a real short Codex request through the router.
+6. With Automatic routing enabled, use an unanchored request to verify that a pre-visible
+   retryable failure selects at most one alternate account; do not manufacture a failure inside a
+   task containing valuable state.
+7. Exercise notification quiet mode, language selection, and diagnostics preview/export.
+8. Return to the original settings when the test requires it.
+9. Quit from the tray. Closing only the window does not complete the trace session.
+
+Run deliberate failure and recovery scenarios in a separate session. Router failures are reported
+for review even when they were intentional.
+
+## Analyze
+
+On the same machine, the default log path is detected automatically:
+
+```sh
+corepack pnpm dev:trace:analyze
+```
+
+Pass one or both rotated files explicitly when the session crosses a rotation:
+
+```sh
+corepack pnpm dev:trace:analyze -- \
+  "/path/to/application.jsonl.previous" \
+  "/path/to/application.jsonl"
+```
+
+Machine-readable output is available with `--json`.
+
+## Development recovery commands
+
+The normal source-checkout recovery entry points rebuild the bundled CLI before running it:
+
+```sh
+corepack pnpm recovery:status
+corepack pnpm recovery:doctor
+corepack pnpm recovery:disconnect
+corepack pnpm recovery:history:status
+corepack pnpm recovery:history:preview
+corepack pnpm recovery:history:apply
+corepack pnpm recovery:history:reverse
+corepack pnpm recovery:history:restore
+```
+
+Quit Codex Desktop and every standalone Codex CLI process before any `history:apply`,
+`history:reverse`, or `history:restore` command. Preview and status are read-only. If a write was
+interrupted, `history:restore` follows the durable journal to the exact backup and refuses to
+substitute another one. Do not hand-edit Codex session JSONL or SQLite files.
+
+`PASS` requires a closed session, at least one semantic action, one completed router request, one
+renderer profile interval, no failed action, no incomplete router request, no operational error,
+and no performance finding. `REVIEW` identifies coverage gaps, intentionally failed router
+scenarios, frequent polling, read failures, or a development render over 50 ms. A render over 200
+ms is a failure. React StrictMode intentionally performs extra development work, so profiler
+counts are diagnostic signals rather than production benchmarks.
+
+The report is evidence for release readiness, not a substitute for checking visible behavior,
+authorization in the system browser, tray behavior, or target-platform smoke tests.

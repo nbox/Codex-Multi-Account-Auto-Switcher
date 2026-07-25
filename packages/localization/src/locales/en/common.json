@@ -1,0 +1,68 @@
+{
+  "brand": {
+    "accessibleName": "Codex Multi-Account Auto-Switcher",
+    "name": "Codex Switcher",
+    "subtitle": "Local account routing"
+  },
+  "navigation": {
+    "primary": "Primary navigation",
+    "dashboard": "Dashboard",
+    "accounts": "Accounts",
+    "routing": "Routing",
+    "usage": "Usage",
+    "integration": "Codex integration",
+    "diagnostics": "Diagnostics",
+    "settings": "Settings"
+  },
+  "language": {
+    "label": "Language",
+    "description": "Use the system language or choose the application language.",
+    "system": "System default"
+  },
+  "status": {
+    "online": "Online",
+    "offline": "Offline",
+    "healthy": "Healthy",
+    "unavailable": "Unavailable",
+    "unknown": "Unknown",
+    "notChecked": "Not checked",
+    "notConnected": "Not connected",
+    "needsAttention": "Needs attention",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "active": "Active",
+    "quiet": "Quiet",
+    "localOnly": "Local only",
+    "manual": "Manual",
+    "notConfigured": "Not configured",
+    "standard": "Standard",
+    "compatibility": "Compatibility",
+    "detected": "Detected",
+    "needsReview": "Needs review",
+    "observed": "Observed",
+    "estimated": "Estimated",
+    "saving": "Saving…",
+    "loading": "Loading…"
+  },
+  "actions": {
+    "addAccount": "Add account",
+    "addFirstAccount": "Add your first account",
+    "copy": "Copy",
+    "cancel": "Cancel",
+    "refreshQuota": "Refresh quota",
+    "refreshingQuota": "Refreshing quota…",
+    "test": "Test",
+    "reauthenticate": "Re-authenticate",
+    "disable": "Disable",
+    "enable": "Enable",
+    "remove": "Remove",
+    "check": "Check",
+    "releasePage": "Release page",
+    "openIntegration": "Open integration",
+    "openDashboard": "Open dashboard",
+    "pinGlobally": "Pin globally",
+    "pinned": "Pinned",
+    "useAutomatic": "Use automatic",
+    "useQuotaReset": "Use reset credit"
+  }
+}

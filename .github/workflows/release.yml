@@ -1,0 +1,704 @@
+name: Release (dry-run until public enablement)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Local planner mode; publication is disabled until P11-T14"
+        required: true
+        default: plan
+        type: choice
+        options:
+          - plan
+          - recover-release
+          - sync-cask
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-publication
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Validate and plan release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      should_build: ${{ steps.release-plan.outputs.should_build }}
+      should_publish: ${{ steps.release-plan.outputs.should_publish }}
+      version: ${{ steps.release-plan.outputs.version }}
+      tag: ${{ steps.release-plan.outputs.tag }}
+      reason: ${{ steps.release-plan.outputs.reason }}
+      workflow_mode: ${{ steps.release-plan.outputs.workflow_mode }}
+      github_repository: ${{ steps.release-plan.outputs.github_repository }}
+      tap_repository: ${{ steps.release-plan.outputs.tap_repository }}
+      tap_branch: ${{ steps.release-plan.outputs.tap_branch }}
+      cask_slug: ${{ steps.release-plan.outputs.cask_slug }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.4.0
+        with:
+          node-version: 22.20.0
+          package-manager-cache: false
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install from frozen lockfile
+        run: corepack pnpm install --frozen-lockfile
+
+      - name: Build release planner
+        run: corepack pnpm --filter codex-switcher-release-tools build
+
+      - name: Read current and previous desktop versions
+        id: versions
+        shell: bash
+        run: |
+          current_version="$(node -p "require('./apps/desktop/package.json').version")"
+          echo "current=$current_version" >> "$GITHUB_OUTPUT"
+
+          before_commit="${{ github.event.before }}"
+          if [[ "${{ github.event_name }}" == "push" ]] &&
+             [[ "$before_commit" != "0000000000000000000000000000000000000000" ]] &&
+             git cat-file -e "$before_commit:apps/desktop/package.json" 2>/dev/null; then
+            git show "$before_commit:apps/desktop/package.json" > "$RUNNER_TEMP/desktop-package-before.json"
+            before_version="$(node -p "require(process.argv[1]).version" "$RUNNER_TEMP/desktop-package-before.json")"
+            echo "available=true" >> "$GITHUB_OUTPUT"
+            echo "before=$before_version" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Plan release with fail-closed publication gate
+        id: release-plan
+        shell: bash
+        run: |
+          args=(
+            plan
+            --version "${{ steps.versions.outputs.current }}"
+            --workflow-mode "${{ github.event_name == 'push' && 'normal' || inputs.mode }}"
+            --github-output "$GITHUB_OUTPUT"
+            --plan-file "$RUNNER_TEMP/release-plan.json"
+          )
+          if [[ "${{ steps.versions.outputs.available }}" == "true" ]]; then
+            args+=(--before-version "${{ steps.versions.outputs.before }}")
+          fi
+          node tools/release/dist/cli.js "${args[@]}"
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Confirm unchanged pushes stop before packaging
+        if: steps.release-plan.outputs.should_build != 'true'
+        run: echo "No desktop version change; packaging and publication remain skipped."
+
+  verify:
+    name: Verify workspace
+    if: needs.plan.outputs.should_build == 'true'
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ needs.plan.outputs.workflow_mode == 'recover-release' && needs.plan.outputs.tag || github.sha }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.4.0
+        with:
+          node-version: 22.20.0
+          package-manager-cache: false
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install from frozen lockfile
+        run: corepack pnpm install --frozen-lockfile
+
+      - name: Run complete verification suite
+        run: |
+          corepack pnpm lint
+          corepack pnpm typecheck
+          corepack pnpm test
+          corepack pnpm build
+          corepack pnpm format:check
+
+  package-macos:
+    name: Package unsigned macOS DMGs
+    if: needs.plan.outputs.should_build == 'true'
+    needs:
+      - plan
+      - verify
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ needs.plan.outputs.workflow_mode == 'recover-release' && needs.plan.outputs.tag || github.sha }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.4.0
+        with:
+          node-version: 22.20.0
+          package-manager-cache: false
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install from frozen lockfile
+        run: corepack pnpm install --frozen-lockfile
+
+      - name: Build arm64 and x64 DMGs
+        run: corepack pnpm --dir apps/desktop dist:mac
+
+      - name: Inspect unsigned application bundles and DMGs
+        shell: bash
+        run: |
+          set -euo pipefail
+          arm_app="release/mac-arm64/Codex Multi-Account Auto-Switcher.app"
+          x64_app="release/mac/Codex Multi-Account Auto-Switcher.app"
+          for app_bundle in "$arm_app" "$x64_app"; do
+            details="$(codesign -dv --verbose=4 "$app_bundle" 2>&1 || true)"
+            if grep -q '^Authority=' <<< "$details"; then
+              echo "A certificate authority is present in $app_bundle" >&2
+              exit 1
+            fi
+            team_identifier="$(sed -n 's/^TeamIdentifier=//p' <<< "$details")"
+            if [[ -n "$team_identifier" && "$team_identifier" != "not set" ]]; then
+              echo "A signing team is present in $app_bundle" >&2
+              exit 1
+            fi
+            if codesign --verify --deep --strict "$app_bundle"; then
+              echo "A distributable code signature is unexpectedly present in $app_bundle" >&2
+              exit 1
+            fi
+          done
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$arm_app/Contents/Info.plist" |
+            grep -Fx "com.codexswitcher.desktop"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$x64_app/Contents/Info.plist" |
+            grep -Fx "com.codexswitcher.desktop"
+          for app_bundle in "$arm_app" "$x64_app"; do
+            cli_directory="$app_bundle/Contents/Resources/codex-routerctl"
+            test -x "$cli_directory/codex-routerctl"
+            test -s "$cli_directory/codex-routerctl.mjs"
+            grep -F "ELECTRON_RUN_AS_NODE=1" "$cli_directory/codex-routerctl"
+          done
+          if [[ "$(uname -m)" == "arm64" ]]; then
+            cli_app="$arm_app"
+          else
+            cli_app="$x64_app"
+          fi
+          "$cli_app/Contents/Resources/codex-routerctl/codex-routerctl" status |
+            node -e "let data='';process.stdin.on('data',chunk=>data+=chunk).on('end',()=>{const value=JSON.parse(data);if(typeof value.code!=='string')process.exit(1)})"
+          hdiutil verify "release/codex-multi-account-auto-switcher-${{ needs.plan.outputs.version }}-macos-arm64.dmg"
+          hdiutil verify "release/codex-multi-account-auto-switcher-${{ needs.plan.outputs.version }}-macos-x64.dmg"
+
+      - name: Upload macOS release assets
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: macos-release-assets
+          if-no-files-found: error
+          path: |
+            release/codex-multi-account-auto-switcher-${{ needs.plan.outputs.version }}-macos-arm64.dmg
+            release/codex-multi-account-auto-switcher-${{ needs.plan.outputs.version }}-macos-x64.dmg
+
+  package-windows:
+    name: Package unsigned Windows installer
+    if: needs.plan.outputs.should_build == 'true'
+    needs:
+      - plan
+      - verify
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ needs.plan.outputs.workflow_mode == 'recover-release' && needs.plan.outputs.tag || github.sha }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.4.0
+        with:
+          node-version: 22.20.0
+          package-manager-cache: false
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install from frozen lockfile
+        run: corepack pnpm install --frozen-lockfile
+
+      - name: Build Windows x64 NSIS installer
+        run: corepack pnpm --dir apps/desktop dist:win
+
+      - name: Build release inspection tools
+        run: corepack pnpm --filter codex-switcher-release-tools build
+
+      - name: Inspect unsigned PE files
+        shell: pwsh
+        run: |
+          node tools/release/dist/cli.js inspect-pe `
+            --file "release/codex-multi-account-auto-switcher-${{ needs.plan.outputs.version }}-windows-x64-setup.exe"
+          node tools/release/dist/cli.js inspect-pe `
+            --file "release/win-unpacked/codex-multi-account-auto-switcher.exe" `
+            --require-amd64
+          $cliDirectory = "release/win-unpacked/resources/codex-routerctl"
+          if (-not (Test-Path "$cliDirectory/codex-routerctl.cmd" -PathType Leaf)) {
+            throw "Packaged Windows recovery launcher is missing"
+          }
+          if (-not (Test-Path "$cliDirectory/codex-routerctl.mjs" -PathType Leaf)) {
+            throw "Packaged Windows recovery bundle is missing"
+          }
+          if (-not (Select-String -SimpleMatch 'set "ELECTRON_RUN_AS_NODE=1"' "$cliDirectory/codex-routerctl.cmd")) {
+            throw "Packaged Windows recovery launcher does not use the bundled Electron runtime"
+          }
+          $status = & "$cliDirectory/codex-routerctl.cmd" status | ConvertFrom-Json
+          if (-not ($status.code -is [string])) {
+            throw "Packaged Windows recovery CLI returned an invalid status"
+          }
+
+      - name: Upload Windows release asset
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: windows-release-assets
+          if-no-files-found: error
+          path: release/codex-multi-account-auto-switcher-${{ needs.plan.outputs.version }}-windows-x64-setup.exe
+
+      - name: Upload Windows inspection executable
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: windows-inspection
+          if-no-files-found: error
+          path: release/win-unpacked/codex-multi-account-auto-switcher.exe
+
+  stage:
+    name: Verify, checksum, and prepare release
+    if: needs.plan.outputs.should_build == 'true'
+    needs:
+      - plan
+      - package-macos
+      - package-windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ needs.plan.outputs.workflow_mode == 'recover-release' && needs.plan.outputs.tag || github.sha }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.4.0
+        with:
+          node-version: 22.20.0
+          package-manager-cache: false
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install from frozen lockfile
+        run: corepack pnpm install --frozen-lockfile
+
+      - name: Download macOS release assets
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: macos-release-assets
+          path: release/input
+
+      - name: Download Windows release asset
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: windows-release-assets
+          path: release/input
+
+      - name: Download Windows inspection executable
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: windows-inspection
+          path: release/inspection
+
+      - name: Stage the exact public asset set
+        run: |
+          corepack pnpm --filter codex-switcher-release-tools build
+          node tools/release/dist/cli.js stage-assets \
+            --version "${{ needs.plan.outputs.version }}" \
+            --input release/input \
+            --output "release/staged/${{ needs.plan.outputs.version }}" \
+            --windows-app release/inspection/codex-multi-account-auto-switcher.exe
+
+      - name: Render and validate release notes and Homebrew Cask
+        run: |
+          node tools/release/dist/cli.js prepare-release \
+            --version "${{ needs.plan.outputs.version }}" \
+            --staged "release/staged/${{ needs.plan.outputs.version }}" \
+            --output "release/prepared/${{ needs.plan.outputs.version }}"
+
+      - name: Upload validated dry-run release package
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-dry-run-${{ needs.plan.outputs.version }}
+          if-no-files-found: error
+          path: |
+            release/staged/${{ needs.plan.outputs.version }}
+            release/prepared/${{ needs.plan.outputs.version }}
+
+  remote-preflight:
+    name: Preflight enabled publication state
+    if: needs.plan.outputs.should_publish == 'true'
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      publication_action: ${{ steps.publication-state.outputs.publication_action }}
+    steps:
+      - name: Check out repository and tags
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.4.0
+        with:
+          node-version: 22.20.0
+          package-manager-cache: false
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install from frozen lockfile
+        run: corepack pnpm install --frozen-lockfile
+
+      - name: Build release planner
+        run: corepack pnpm --filter codex-switcher-release-tools build
+
+      - name: Verify canonical source repository
+        shell: bash
+        run: |
+          if [[ "${{ needs.plan.outputs.github_repository }}" != "$GITHUB_REPOSITORY" ]]; then
+            echo "Canonical release metadata does not match the workflow repository." >&2
+            exit 1
+          fi
+
+      - name: Read GitHub tag and Release state
+        id: publication-state
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${{ needs.plan.outputs.tag }}"
+          version="${{ needs.plan.outputs.version }}"
+          releases_file="$RUNNER_TEMP/releases.json"
+          gh api --paginate --slurp \
+            "repos/${{ needs.plan.outputs.github_repository }}/releases?per_page=100" \
+            > "$releases_file"
+
+          tag_exists=false
+          tag_commit_matches=false
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            tag_exists=true
+            tag_version="$(git show "$tag:apps/desktop/package.json" |
+              node -e "let data='';process.stdin.on('data',chunk=>data+=chunk).on('end',()=>process.stdout.write(JSON.parse(data).version))")"
+            if [[ "$tag_version" == "$version" ]]; then
+              tag_commit_matches=true
+            fi
+          fi
+
+          node tools/release/dist/cli.js plan-publication \
+            --version "$version" \
+            --mode "${{ needs.plan.outputs.workflow_mode }}" \
+            --releases-file "$releases_file" \
+            --tag-exists "$tag_exists" \
+            --tag-commit-matches "$tag_commit_matches" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Preflight narrowly scoped Homebrew tap access
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          test -n "$GH_TOKEN"
+          can_push="$(gh api "repos/${{ needs.plan.outputs.tap_repository }}" --jq .permissions.push)"
+          test "$can_push" = "true"
+          gh api \
+            "repos/${{ needs.plan.outputs.tap_repository }}/branches/${{ needs.plan.outputs.tap_branch }}" \
+            > /dev/null
+
+  create-or-recover-draft:
+    name: Create or reconcile draft Release
+    if: needs.plan.outputs.should_publish == 'true' && needs.plan.outputs.workflow_mode != 'sync-cask'
+    needs:
+      - plan
+      - stage
+      - remote-preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Check out immutable source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ needs.plan.outputs.workflow_mode == 'recover-release' && needs.plan.outputs.tag || github.sha }}
+
+      - name: Download validated release package
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-dry-run-${{ needs.plan.outputs.version }}
+          path: release
+
+      - name: Create immutable tag and draft, or reconcile the verified draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${{ needs.plan.outputs.tag }}"
+          version="${{ needs.plan.outputs.version }}"
+          action="${{ needs.remote-preflight.outputs.publication_action }}"
+          commit="$(git rev-parse HEAD)"
+          staged="release/staged/$version"
+          prepared="release/prepared/$version"
+          title="$(node -p "require('./release-metadata.json').product.productName + ' ' + '$version'")"
+
+          if [[ "$action" == "create-tag-and-draft" ]]; then
+            git tag "$tag" "$commit"
+            gh auth setup-git
+            git push origin "refs/tags/$tag"
+            gh release create "$tag" "$staged"/* \
+              --draft \
+              --repo "${{ needs.plan.outputs.github_repository }}" \
+              --title "$title" \
+              --notes-file "$prepared/release-notes.md" \
+              --verify-tag
+          elif [[ "$action" == "create-draft-from-tag" ]]; then
+            gh release create "$tag" "$staged"/* \
+              --draft \
+              --repo "${{ needs.plan.outputs.github_repository }}" \
+              --title "$title" \
+              --notes-file "$prepared/release-notes.md" \
+              --verify-tag
+          elif [[ "$action" == "reconcile-draft" ]]; then
+            gh release upload "$tag" "$staged"/* \
+              --clobber \
+              --repo "${{ needs.plan.outputs.github_repository }}"
+            gh release edit "$tag" \
+              --repo "${{ needs.plan.outputs.github_repository }}" \
+              --title "$title" \
+              --notes-file "$prepared/release-notes.md"
+          else
+            echo "Unexpected publication action: $action" >&2
+            exit 1
+          fi
+
+  update-cask:
+    name: Update Homebrew Cask from verified draft
+    if: needs.plan.outputs.should_publish == 'true' && needs.plan.outputs.workflow_mode != 'sync-cask'
+    needs:
+      - plan
+      - create-or-recover-draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out application source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          path: source
+          persist-credentials: false
+          ref: ${{ needs.plan.outputs.workflow_mode == 'recover-release' && needs.plan.outputs.tag || github.sha }}
+
+      - name: Check out Homebrew tap
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          persist-credentials: false
+          repository: ${{ needs.plan.outputs.tap_repository }}
+          ref: ${{ needs.plan.outputs.tap_branch }}
+          path: tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+
+      - name: Download validated release package
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-dry-run-${{ needs.plan.outputs.version }}
+          path: source/release
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.4.0
+        with:
+          node-version: 22.20.0
+          package-manager-cache: false
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install release tools
+        working-directory: source
+        run: |
+          corepack pnpm install --frozen-lockfile
+          corepack pnpm --filter codex-switcher-release-tools build
+
+      - name: Plan exact Cask update
+        id: cask
+        working-directory: source
+        run: |
+          node tools/release/dist/cli.js plan-cask-update \
+            --version "${{ needs.plan.outputs.version }}" \
+            --candidate "release/prepared/${{ needs.plan.outputs.version }}/Casks/${{ needs.plan.outputs.cask_slug }}.rb" \
+            --current "../tap/Casks/${{ needs.plan.outputs.cask_slug }}.rb" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Commit and push exact Cask
+        if: steps.cask.outputs.cask_action != 'unchanged'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p tap/Casks
+          cp \
+            "source/release/prepared/${{ needs.plan.outputs.version }}/Casks/${{ needs.plan.outputs.cask_slug }}.rb" \
+            "tap/Casks/${{ needs.plan.outputs.cask_slug }}.rb"
+          git -C tap config user.name "github-actions[bot]"
+          git -C tap config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C tap add "Casks/${{ needs.plan.outputs.cask_slug }}.rb"
+          git -C tap commit -m "Update ${{ needs.plan.outputs.cask_slug }} to ${{ needs.plan.outputs.version }}"
+          gh auth setup-git
+          git -C tap push origin "HEAD:${{ needs.plan.outputs.tap_branch }}"
+
+  publish-release:
+    name: Publish completed draft Release
+    if: needs.plan.outputs.should_publish == 'true' && needs.plan.outputs.workflow_mode != 'sync-cask'
+    needs:
+      - plan
+      - update-cask
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Verify and publish the existing draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          is_draft="$(gh release view "${{ needs.plan.outputs.tag }}" \
+            --repo "${{ needs.plan.outputs.github_repository }}" \
+            --json isDraft \
+            --jq .isDraft)"
+          test "$is_draft" = "true"
+          gh release edit "${{ needs.plan.outputs.tag }}" \
+            --repo "${{ needs.plan.outputs.github_repository }}" \
+            --draft=false
+
+  sync-cask:
+    name: Synchronize Cask from a verified published Release
+    if: needs.plan.outputs.should_publish == 'true' && needs.plan.outputs.workflow_mode == 'sync-cask'
+    needs:
+      - plan
+      - remote-preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out application source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          path: source
+          persist-credentials: false
+          ref: ${{ needs.plan.outputs.tag }}
+
+      - name: Check out Homebrew tap
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          persist-credentials: false
+          repository: ${{ needs.plan.outputs.tap_repository }}
+          ref: ${{ needs.plan.outputs.tap_branch }}
+          path: tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.4.0
+        with:
+          node-version: 22.20.0
+          package-manager-cache: false
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install release tools
+        working-directory: source
+        run: |
+          corepack pnpm install --frozen-lockfile
+          corepack pnpm --filter codex-switcher-release-tools build
+
+      - name: Download exact published assets
+        shell: bash
+        working-directory: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "release/staged/${{ needs.plan.outputs.version }}"
+          gh release download "${{ needs.plan.outputs.tag }}" \
+            --repo "${{ needs.plan.outputs.github_repository }}" \
+            --dir "release/staged/${{ needs.plan.outputs.version }}"
+
+      - name: Verify published checksums and render Cask
+        working-directory: source
+        run: |
+          node tools/release/dist/cli.js prepare-release \
+            --version "${{ needs.plan.outputs.version }}" \
+            --staged "release/staged/${{ needs.plan.outputs.version }}" \
+            --output "release/prepared/${{ needs.plan.outputs.version }}"
+
+      - name: Plan exact Cask synchronization
+        id: cask
+        working-directory: source
+        run: |
+          node tools/release/dist/cli.js plan-cask-update \
+            --version "${{ needs.plan.outputs.version }}" \
+            --candidate "release/prepared/${{ needs.plan.outputs.version }}/Casks/${{ needs.plan.outputs.cask_slug }}.rb" \
+            --current "../tap/Casks/${{ needs.plan.outputs.cask_slug }}.rb" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Commit and push exact Cask
+        if: steps.cask.outputs.cask_action != 'unchanged'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p tap/Casks
+          cp \
+            "source/release/prepared/${{ needs.plan.outputs.version }}/Casks/${{ needs.plan.outputs.cask_slug }}.rb" \
+            "tap/Casks/${{ needs.plan.outputs.cask_slug }}.rb"
+          git -C tap config user.name "github-actions[bot]"
+          git -C tap config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C tap add "Casks/${{ needs.plan.outputs.cask_slug }}.rb"
+          git -C tap commit -m "Sync ${{ needs.plan.outputs.cask_slug }} ${{ needs.plan.outputs.version }}"
+          gh auth setup-git
+          git -C tap push origin "HEAD:${{ needs.plan.outputs.tap_branch }}"

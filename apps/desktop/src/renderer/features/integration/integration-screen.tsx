@@ -1,0 +1,570 @@
+import { useEffect, useState } from "react";
+
+import type {
+  IntegrationMutationResponse,
+  IntegrationStatusResponse,
+  RestartCodexResponse,
+  SessionHistoryStatusResponse,
+} from "@codex-switcher/shared-ipc";
+import type { TranslationKey } from "@codex-switcher/localization";
+import { useAppLocalization } from "../../localization.js";
+
+function actionError(
+  errorCode: IntegrationMutationResponse["errorCode"],
+  translate: (key: TranslationKey) => string,
+): string {
+  switch (errorCode) {
+    case "consent-required":
+      return translate("renderer:integration.error.consent-required");
+    case "router-unavailable":
+      return translate("renderer:integration.error.router-unavailable");
+    case "configuration-conflict":
+      return translate("renderer:integration.error.configuration-conflict");
+    case "invalid-artifact":
+      return translate("renderer:integration.error.invalid-artifact");
+    case "repair-required":
+      return translate("renderer:integration.error.repair-required");
+    case "invalid-paths":
+      return translate("renderer:integration.error.invalid-paths");
+    case "codex-processes-running":
+      return translate("renderer:integration.error.codex-processes-running");
+    case "history-processes-running":
+      return translate("renderer:integration.error.history-processes-running");
+    case "unknown":
+      return translate("renderer:integration.error.unknown");
+    case null:
+      return "";
+  }
+}
+
+function statusTone(code: IntegrationStatusResponse["code"]): "ready" | "warning" | "idle" {
+  if (code === "connected-and-healthy") return "ready";
+  if (
+    code === "configuration-drift" ||
+    code === "bound-but-unmanaged" ||
+    code === "repair-required"
+  ) {
+    return "warning";
+  }
+  return "idle";
+}
+
+export function isInitialConnectDisabled(
+  consent: boolean,
+  busy: boolean,
+  historyLoading: boolean,
+): boolean {
+  return !consent || busy || historyLoading;
+}
+
+function restartOutcomeMessage(
+  outcome: RestartCodexResponse["outcome"],
+  translate: (key: TranslationKey) => string,
+): { readonly kind: "success" | "error"; readonly message: string } {
+  switch (outcome) {
+    case "restarted":
+      return { kind: "success", message: translate("renderer:integration.restartSucceeded") };
+    case "started":
+      return { kind: "success", message: translate("renderer:integration.startSucceeded") };
+    case "switcher-dependent":
+      return { kind: "error", message: translate("renderer:integration.restartDependent") };
+    case "not-found":
+    case "ambiguous":
+    case "unsupported":
+      return { kind: "error", message: translate("renderer:integration.restartUnavailable") };
+    case "process-check-failed":
+      return { kind: "error", message: translate("renderer:integration.restartCheckFailed") };
+    case "busy":
+      return { kind: "error", message: translate("renderer:integration.restartBusy") };
+    case "quit-failed":
+    case "quit-timeout":
+      return { kind: "error", message: translate("renderer:integration.restartQuitFailed") };
+    case "codex-cli-running":
+      return { kind: "error", message: translate("renderer:integration.restartCliRunning") };
+    case "stopped-action-failed":
+      return {
+        kind: "error",
+        message: translate("renderer:integration.restartStoppedActionFailed"),
+      };
+    case "launch-failed":
+    case "launch-timeout":
+      return { kind: "error", message: translate("renderer:integration.restartLaunchFailed") };
+  }
+}
+
+export interface IntegrationPanelProps {
+  readonly status: IntegrationStatusResponse;
+  readonly history: SessionHistoryStatusResponse | null;
+  readonly historyLoading: boolean;
+  readonly historyError: string | null;
+  readonly pending: string | null;
+  readonly error: string | null;
+  readonly message: string | null;
+  readonly onConnect: () => void;
+  readonly onDisconnect: () => void;
+  readonly onRepair: (strategy: "restore-native" | "reconnect") => void;
+  readonly onRestoreHistory: () => void;
+  readonly onRestartCodex: (migrateChats: boolean) => void;
+}
+
+export function IntegrationPanel({
+  status,
+  history,
+  historyLoading,
+  historyError,
+  pending,
+  error,
+  message,
+  onConnect,
+  onDisconnect,
+  onRepair,
+  onRestoreHistory,
+  onRestartCodex,
+}: IntegrationPanelProps) {
+  const { t } = useAppLocalization();
+  const [consent, setConsent] = useState(false);
+  const [migrateChats, setMigrateChats] = useState(false);
+  const canDisconnect = status.managed || status.bound;
+  const connected =
+    status.managed &&
+    status.bound &&
+    (status.code === "connected-and-healthy" || status.code === "connected-router-stopped");
+  const canConnect = status.code === "not-connected";
+  const needsRepair =
+    status.code === "configuration-drift" ||
+    status.code === "bound-but-unmanaged" ||
+    status.code === "repair-required";
+  const tone = statusTone(status.code);
+  const nativeHistoryFound =
+    history !== null && history.forward.jsonlRecordsMatched + history.forward.sqliteRowsMatched > 0;
+  const migratedHistoryFound =
+    history !== null && history.reverse.jsonlRecordsMatched + history.reverse.sqliteRowsMatched > 0;
+  const effectiveMigrateChats =
+    migrateChats && nativeHistoryFound && history?.repairRequired !== true;
+  const historyActionBusy = pending !== null || historyLoading;
+
+  return (
+    <section className="integration-panel" aria-labelledby="integration-title">
+      <div className="integration-summary">
+        <article className="integration-summary-card">
+          <span>{t("renderer:integration.bindingStatus")}</span>
+          <strong className={`status-value status-value--${tone}`}>
+            {t(`renderer:integration.status.${status.code}`)}
+          </strong>
+          <small>{t(`renderer:integration.detail.${status.code}`)}</small>
+        </article>
+        <article className="integration-summary-card">
+          <span>{t("renderer:integration.cli")}</span>
+          <strong>
+            {status.cli === "found" ? t("common:status.detected") : t("common:status.needsReview")}
+          </strong>
+          <small>
+            {status.cli === "found"
+              ? t("renderer:integration.candidateAvailable")
+              : t(`renderer:integration.cliState.${status.cli}`)}
+          </small>
+        </article>
+        <article className="integration-summary-card">
+          <span>{t("renderer:integration.router")}</span>
+          <strong>
+            {status.router === "healthy"
+              ? t("common:status.healthy")
+              : t("common:status.unavailable")}
+          </strong>
+          <small>
+            {status.router === "healthy"
+              ? t("renderer:integration.loopbackPassed")
+              : t("renderer:integration.noRemote")}
+          </small>
+        </article>
+      </div>
+
+      {error === null ? null : (
+        <div className="notice notice--error" role="alert">
+          {error}
+        </div>
+      )}
+      {message === null ? null : (
+        <div className="notice notice--success" role="status">
+          {message}
+        </div>
+      )}
+
+      <div className="integration-actions">
+        <div>
+          <p className="section-kicker">{t("renderer:integration.reversible")}</p>
+          <h2 id="integration-title">
+            {t(connected ? "renderer:integration.connectedTitle" : "renderer:integration.title")}
+          </h2>
+          <p>
+            {t(
+              connected
+                ? "renderer:integration.connectedDescription"
+                : "renderer:integration.description",
+            )}
+          </p>
+        </div>
+        {connected && status.restartRequired ? (
+          <div className="integration-restart" role="note">
+            <strong>{t("renderer:integration.restartTitle")}</strong>
+            <span>{t("renderer:integration.restartRequiredDescription")}</span>
+            <span className="integration-restart__warning">
+              {t("renderer:integration.restartWarning")}
+            </span>
+            {nativeHistoryFound && history?.repairRequired !== true ? (
+              <label className="integration-consent integration-history__choice">
+                <input
+                  checked={effectiveMigrateChats}
+                  disabled={historyActionBusy}
+                  onChange={(event) => setMigrateChats(event.target.checked)}
+                  type="checkbox"
+                />
+                <span>{t("renderer:integration.migrateOption")}</span>
+              </label>
+            ) : null}
+            <button
+              className="button button--primary integration-restart__button"
+              disabled={historyActionBusy}
+              onClick={() => onRestartCodex(effectiveMigrateChats)}
+              type="button"
+            >
+              {pending === "restart-codex"
+                ? t("renderer:integration.restartingCodex")
+                : t(
+                    effectiveMigrateChats
+                      ? "renderer:integration.migrateAndRestart"
+                      : "renderer:integration.restartCodex",
+                  )}
+            </button>
+          </div>
+        ) : connected ? null : (
+          <label className="integration-consent">
+            <input
+              aria-describedby={historyLoading ? "integration-history-loading" : undefined}
+              checked={consent}
+              disabled={pending !== null || historyLoading}
+              onChange={(event) => setConsent(event.target.checked)}
+              type="checkbox"
+            />
+            <span>{t("renderer:integration.consent")}</span>
+          </label>
+        )}
+        {historyLoading || historyError !== null ? (
+          <div
+            aria-busy={historyLoading}
+            className={`integration-history${historyError === null ? "" : " integration-history--warning"}`}
+            role={historyError === null ? "status" : "alert"}
+          >
+            <strong>{t("renderer:integration.historyTitle")}</strong>
+            {historyLoading ? (
+              <span className="integration-history__loading" id="integration-history-loading">
+                <span aria-hidden="true" className="integration-history__spinner" />
+                <span>{t("renderer:integration.historyLoading")}</span>
+              </span>
+            ) : (
+              <span>{historyError}</span>
+            )}
+          </div>
+        ) : history !== null && (connected || history.repairRequired || migratedHistoryFound) ? (
+          <div
+            className={`integration-history${history.repairRequired ? " integration-history--warning" : ""}`}
+            role="status"
+          >
+            <strong>{t("renderer:integration.historyTitle")}</strong>
+            <span>
+              {history.repairRequired
+                ? t("renderer:integration.historyRepairRequired")
+                : !connected && migratedHistoryFound
+                  ? t("renderer:integration.historyMigratedFound", {
+                      files: history.reverse.jsonlFilesMatched,
+                      rows: history.reverse.sqliteRowsMatched,
+                    })
+                  : nativeHistoryFound
+                    ? t("renderer:integration.historyNativeFound", {
+                        files: history.forward.jsonlFilesMatched,
+                        rows: history.forward.sqliteRowsMatched,
+                      })
+                    : migratedHistoryFound
+                      ? t("renderer:integration.historyMigratedFound", {
+                          files: history.reverse.jsonlFilesMatched,
+                          rows: history.reverse.sqliteRowsMatched,
+                        })
+                      : t("renderer:integration.historyUpToDate")}
+            </span>
+            {history.backupAvailable ? (
+              <small>{t("renderer:integration.historyBackupAvailable")}</small>
+            ) : null}
+            {history.repairRequired && history.backupAvailable ? (
+              <button
+                className="button integration-history__action"
+                disabled={historyActionBusy}
+                onClick={onRestoreHistory}
+                type="button"
+              >
+                {pending === "restore-history"
+                  ? t("renderer:integration.restoringHistory")
+                  : t("renderer:integration.restoreHistory")}
+              </button>
+            ) : null}
+            {connected &&
+            !status.restartRequired &&
+            nativeHistoryFound &&
+            !history.repairRequired ? (
+              <button
+                className="button integration-history__action"
+                disabled={historyActionBusy}
+                onClick={() => onRestartCodex(true)}
+                type="button"
+              >
+                {pending === "restart-codex"
+                  ? t("renderer:integration.restartingCodex")
+                  : t("renderer:integration.migrateHistory")}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {connected ? (
+          <div className="integration-native-auth" role="note">
+            <strong>{t("renderer:integration.nativeAccountTitle")}</strong>
+            <span>{t("renderer:integration.nativeAccountDescription")}</span>
+            <span>{t("renderer:integration.nativeAccountRestoreWarning")}</span>
+          </div>
+        ) : null}
+        <div className="integration-action-row">
+          {canConnect ? (
+            <button
+              aria-describedby={historyLoading ? "integration-history-loading" : undefined}
+              className="button button--primary"
+              disabled={isInitialConnectDisabled(consent, pending !== null, historyLoading)}
+              onClick={onConnect}
+              type="button"
+            >
+              {pending === "connect"
+                ? t("renderer:integration.connecting")
+                : t("renderer:integration.connect")}
+            </button>
+          ) : null}
+          {connected || migratedHistoryFound || (needsRepair && canDisconnect) ? (
+            <button
+              className="button"
+              disabled={historyActionBusy || (!connected && !migratedHistoryFound && !consent)}
+              onClick={onDisconnect}
+              type="button"
+            >
+              {pending === "disconnect"
+                ? t("renderer:integration.restoring")
+                : t(
+                    migratedHistoryFound && !connected
+                      ? "renderer:integration.restoreChats"
+                      : migratedHistoryFound
+                        ? "renderer:integration.restoreChatsDisconnect"
+                        : "renderer:integration.disconnect",
+                  )}
+            </button>
+          ) : null}
+          {needsRepair ? (
+            <button
+              className="button button--danger"
+              disabled={!consent || historyActionBusy}
+              onClick={() => onRepair("restore-native")}
+              type="button"
+            >
+              {pending === "repair"
+                ? t("renderer:integration.repairing")
+                : t("renderer:integration.repair")}
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="integration-safety" role="note">
+        <strong>{t("renderer:integration.safetyTitle")}</strong>
+        <span>{t("renderer:integration.safetyDescription")}</span>
+        <span>{t("renderer:integration.historyVisibility")}</span>
+      </div>
+    </section>
+  );
+}
+
+export function IntegrationScreen() {
+  const { t } = useAppLocalization();
+  const [status, setStatus] = useState<IntegrationStatusResponse | null>(null);
+  const [history, setHistory] = useState<SessionHistoryStatusResponse | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [pending, setPending] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void window.codexSwitcher
+      .getIntegrationStatus()
+      .then((nextStatus) => {
+        if (active) setStatus(nextStatus);
+      })
+      .catch(() => {
+        if (active) setError(t("renderer:integration.loadError"));
+      });
+    void window.codexSwitcher
+      .getSessionHistoryStatus()
+      .then((nextHistory) => {
+        if (active) {
+          setHistory(nextHistory);
+          setHistoryError(null);
+        }
+      })
+      .catch(() => {
+        if (active) setHistoryError(t("renderer:integration.historyLoadError"));
+      })
+      .finally(() => {
+        if (active) setHistoryLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [t]);
+
+  const refreshHistory = async (): Promise<SessionHistoryStatusResponse | null> => {
+    setHistoryLoading(true);
+    setHistoryError(null);
+    try {
+      const nextHistory = await window.codexSwitcher.getSessionHistoryStatus();
+      setHistory(nextHistory);
+      return nextHistory;
+    } catch {
+      setHistoryError(t("renderer:integration.historyLoadError"));
+      return null;
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  const mutate = async (
+    key: string,
+    operation: () => Promise<IntegrationMutationResponse>,
+    successMessage: string,
+  ) => {
+    setPending(key);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await operation();
+      setStatus(result.status);
+      const failure = actionError(result.errorCode, t);
+      if (failure.length > 0) setError(failure);
+      else setMessage(successMessage);
+      void refreshHistory();
+    } catch {
+      setError(t("renderer:integration.loadError"));
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const restartCodex = async (migrateChats: boolean) => {
+    setPending("restart-codex");
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await window.codexSwitcher.restartCodex(migrateChats);
+      const outcome = restartOutcomeMessage(result.outcome, t);
+      if (outcome.kind === "success") {
+        setStatus((current) =>
+          current === null ? current : { ...current, restartRequired: false },
+        );
+        setMessage(
+          result.historyOutcome === "migrated"
+            ? t("renderer:integration.migrationSucceeded")
+            : result.historyOutcome === "unchanged"
+              ? t("renderer:integration.migrationUnchanged")
+              : outcome.message,
+        );
+        void refreshHistory();
+      } else {
+        void refreshHistory();
+        setError(
+          result.historyOutcome === "failed" || result.historyOutcome === "repair-required"
+            ? t("renderer:integration.migrationFailed")
+            : outcome.message,
+        );
+      }
+    } catch {
+      setError(t("renderer:integration.restartCheckFailed"));
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const restoreHistory = async () => {
+    setPending("restore-history");
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await window.codexSwitcher.restoreSessionHistory();
+      const outcome = restartOutcomeMessage(result.outcome, t);
+      void refreshHistory();
+      if (outcome.kind === "success" && result.historyOutcome === "restored") {
+        setStatus((current) =>
+          current === null ? current : { ...current, restartRequired: false },
+        );
+        setMessage(t("renderer:integration.historyRestored"));
+      } else if (result.historyOutcome === "no-backup") {
+        setError(t("renderer:integration.historyBackupUnavailable"));
+      } else {
+        setError(
+          result.historyOutcome === "failed" || result.historyOutcome === "repair-required"
+            ? t("renderer:integration.historyRestoreFailed")
+            : outcome.message,
+        );
+      }
+    } catch {
+      setError(t("renderer:integration.historyRestoreFailed"));
+    } finally {
+      setPending(null);
+    }
+  };
+
+  if (status === null) {
+    return (
+      <section className="integration-panel integration-panel--loading">
+        {error ?? t("renderer:integration.loading")}
+      </section>
+    );
+  }
+
+  return (
+    <IntegrationPanel
+      error={error}
+      history={history}
+      historyError={historyError}
+      historyLoading={historyLoading}
+      message={message}
+      onConnect={() =>
+        void mutate(
+          "connect",
+          () => window.codexSwitcher.connectIntegration(true),
+          t("renderer:integration.connected"),
+        )
+      }
+      onDisconnect={() =>
+        void mutate(
+          "disconnect",
+          () => window.codexSwitcher.disconnectIntegration(),
+          t("renderer:integration.restored"),
+        )
+      }
+      onRepair={(strategy) =>
+        void mutate(
+          "repair",
+          () => window.codexSwitcher.repairIntegration(strategy),
+          t("renderer:integration.repaired"),
+        )
+      }
+      onRestoreHistory={() => void restoreHistory()}
+      onRestartCodex={(migrateChats) => void restartCodex(migrateChats)}
+      pending={pending}
+      status={status}
+    />
+  );
+}

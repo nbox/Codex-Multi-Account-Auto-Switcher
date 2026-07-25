@@ -1,0 +1,112 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  classifyHttpFailure,
+  classifyTransportFailure,
+  evaluateHttpFailover,
+} from "./failure-policy.js";
+
+describe("HTTP failure policy", () => {
+  it("classifies statuses without inspecting body or exception text", () => {
+    expect(classifyHttpFailure(200)).toBeNull();
+    expect(classifyHttpFailure(401)).toMatchObject({ kind: "authentication" });
+    expect(classifyHttpFailure(429, 3_000)).toEqual({
+      kind: "rate-limit",
+      status: 429,
+      retryAfterMs: 3_000,
+    });
+    expect(classifyHttpFailure(503)).toMatchObject({ kind: "server" });
+    expect(classifyHttpFailure(700)).toEqual({ kind: "unknown", status: null, retryAfterMs: null });
+    expect(classifyTransportFailure("connection")).toMatchObject({ kind: "network" });
+  });
+
+  it("retries a bounded pre-visible 429 on the next account", () => {
+    expect(
+      evaluateHttpFailover({
+        failure: classifyHttpFailure(429, 2_000)!,
+        lifecycle: "upstream-pending",
+        replayBarriers: [],
+        attemptsUsed: 1,
+        maxAttempts: 2,
+        hasAlternateAccount: true,
+      }),
+    ).toEqual({
+      action: "retry-next-account",
+      reason: "pre-visible-retryable-failure",
+      cooldownMs: 2_000,
+      markRateLimited: true,
+      recordCircuitFailure: false,
+    });
+  });
+
+  it("fails closed for visible output, cancellation and non-retryable authentication", () => {
+    expect(
+      evaluateHttpFailover({
+        failure: classifyTransportFailure("connection"),
+        lifecycle: "streaming-visible",
+        replayBarriers: ["visible-output"],
+        attemptsUsed: 1,
+        maxAttempts: 2,
+        hasAlternateAccount: true,
+      }),
+    ).toMatchObject({ action: "stop", reason: "replay-blocked" });
+    expect(
+      evaluateHttpFailover({
+        failure: classifyTransportFailure("cancelled"),
+        lifecycle: "upstream-pending",
+        replayBarriers: [],
+        attemptsUsed: 1,
+        maxAttempts: 2,
+        hasAlternateAccount: true,
+      }),
+    ).toMatchObject({ action: "stop", reason: "request-cancelled" });
+    expect(
+      evaluateHttpFailover({
+        failure: classifyHttpFailure(401)!,
+        lifecycle: "upstream-pending",
+        replayBarriers: [],
+        attemptsUsed: 1,
+        maxAttempts: 2,
+        hasAlternateAccount: true,
+      }),
+    ).toMatchObject({ action: "stop", reason: "failure-not-retryable" });
+  });
+
+  it("allows authentication replay only with explicit independently verified proof", () => {
+    expect(
+      evaluateHttpFailover({
+        failure: classifyHttpFailure(401)!,
+        lifecycle: "upstream-pending",
+        replayBarriers: [],
+        attemptsUsed: 1,
+        maxAttempts: 2,
+        hasAlternateAccount: true,
+        allowAuthenticationReplay: true,
+      }),
+    ).toMatchObject({ action: "retry-next-account" });
+  });
+
+  it("stops when the finite budget or alternate pool is exhausted", () => {
+    const failure = classifyHttpFailure(503)!;
+    expect(
+      evaluateHttpFailover({
+        failure,
+        lifecycle: "upstream-pending",
+        replayBarriers: [],
+        attemptsUsed: 2,
+        maxAttempts: 2,
+        hasAlternateAccount: true,
+      }),
+    ).toMatchObject({ action: "stop", reason: "attempt-budget-exhausted" });
+    expect(
+      evaluateHttpFailover({
+        failure,
+        lifecycle: "upstream-pending",
+        replayBarriers: [],
+        attemptsUsed: 1,
+        maxAttempts: 2,
+        hasAlternateAccount: false,
+      }),
+    ).toMatchObject({ action: "stop", reason: "no-alternate-account" });
+  });
+});

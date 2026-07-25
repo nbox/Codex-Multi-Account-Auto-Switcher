@@ -1,0 +1,82 @@
+import { access, readFile, readdir } from "node:fs/promises";
+import path from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+const root = path.resolve(import.meta.dirname, "../..");
+const publicFiles = [
+  "README.md",
+  "SECURITY.md",
+  "PRIVACY.md",
+  "CONTRIBUTING.md",
+  "CODE_OF_CONDUCT.md",
+  "CHANGELOG.md",
+  "docs/installation.md",
+  "docs/getting-started.md",
+  "docs/updates.md",
+  "docs/uninstall-and-recovery.md",
+  "docs/release-notes-template.md",
+] as const;
+
+async function contents(): Promise<Record<(typeof publicFiles)[number], string>> {
+  const entries = await Promise.all(
+    publicFiles.map(async (file) => [file, await readFile(path.join(root, file), "utf8")] as const),
+  );
+  return Object.fromEntries(entries) as Record<(typeof publicFiles)[number], string>;
+}
+
+describe("public repository entry", () => {
+  it("NEW-14 publishes exactly one canonical README and every required English guide", async () => {
+    const rootEntries = await readdir(root);
+    expect(rootEntries.filter((entry) => entry.toLowerCase() === "readme.md")).toEqual([
+      "README.md",
+    ]);
+    await Promise.all(publicFiles.map((file) => access(path.join(root, file))));
+  });
+
+  it("REL-B01 keeps download, Homebrew, first-use, unsigned, and non-affiliation guidance visible", async () => {
+    const readme = (await contents())["README.md"];
+    const orderedMarkers = [
+      "[Latest Release]",
+      "## Download and install",
+      "### Homebrew",
+      "## First use",
+      "## Supported platforms",
+      "## Non-affiliation",
+    ];
+    let previous = -1;
+    for (const marker of orderedMarkers) {
+      const next = readme.indexOf(marker);
+      expect(next, `${marker} must appear in README.md`).toBeGreaterThan(previous);
+      previous = next;
+    }
+    expect(readme).toContain("brew install --cask codex-multi-account-auto-switcher");
+    expect(readme).toContain("macos-arm64.dmg");
+    expect(readme).toContain("macos-x64.dmg");
+    expect(readme).toContain("windows-x64-setup.exe");
+    expect(readme).toMatch(/unsigned and unnotarized/i);
+    expect(readme).toMatch(/Gatekeeper/);
+    expect(readme).toMatch(/SmartScreen/);
+    expect(readme).toMatch(/not affiliated with,\s+endorsed by,\s+or supported by\s+OpenAI/i);
+  });
+
+  it("NEW-14 documents the implemented privacy, security, update, and recovery boundaries", async () => {
+    const files = await contents();
+    expect(files["PRIVACY.md"]).toMatch(/no analytics service,\s*telemetry endpoint/i);
+    expect(files["PRIVACY.md"]).toContain("auth.openai.com");
+    expect(files["PRIVACY.md"]).toContain("chatgpt.com");
+    expect(files["SECURITY.md"]).toMatch(/private security report/i);
+    expect(files["SECURITY.md"]).toMatch(/renderer IPC/i);
+    expect(files["docs/updates.md"]).toMatch(
+      /never downloads or installs an update automatically/i,
+    );
+    expect(files["docs/uninstall-and-recovery.md"]).toContain("codex-routerctl doctor");
+    expect(files["docs/uninstall-and-recovery.md"]).toContain("codex-routerctl disconnect");
+    expect(files["docs/getting-started.md"]).toContain("Disconnect / restore native");
+  });
+
+  it("excludes fixture identities and unrelated-project disclosures", async () => {
+    const combined = Object.values(await contents()).join("\n");
+    expect(combined).not.toMatch(/fixture-owner|fixture-repository|fixture-homebrew-tap/i);
+  });
+});

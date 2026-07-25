@@ -1,0 +1,708 @@
+import { z } from "zod";
+import { localeMetadata, supportedLocales } from "@codex-switcher/localization";
+
+export const IPC_API_VERSION = 1 as const;
+
+export const ipcChannels = {
+  getAppStatus: "codex-switcher:app-status:get",
+  listAccounts: "codex-switcher:accounts:list",
+  authorizeAccount: "codex-switcher:accounts:authorize",
+  startAuthorization: "codex-switcher:accounts:authorization:start",
+  getAuthorizationStatus: "codex-switcher:accounts:authorization:status",
+  cancelAuthorization: "codex-switcher:accounts:authorization:cancel",
+  copyAuthorizationUrl: "codex-switcher:accounts:authorization:copy-url",
+  setAccountEnabled: "codex-switcher:accounts:set-enabled",
+  testAccount: "codex-switcher:accounts:test",
+  refreshQuota: "codex-switcher:accounts:refresh-quota",
+  refreshAllQuotas: "codex-switcher:accounts:refresh-all-quotas",
+  consumeQuotaReset: "codex-switcher:accounts:consume-quota-reset",
+  removeAccount: "codex-switcher:accounts:remove",
+  getRoutingStatus: "codex-switcher:routing:status",
+  setGlobalPin: "codex-switcher:routing:set-global-pin",
+  clearGlobalPin: "codex-switcher:routing:clear-global-pin",
+  getIntegrationStatus: "codex-switcher:integration:status",
+  connectIntegration: "codex-switcher:integration:connect",
+  disconnectIntegration: "codex-switcher:integration:disconnect",
+  repairIntegration: "codex-switcher:integration:repair",
+  getSessionHistoryStatus: "codex-switcher:integration:session-history:status",
+  restoreSessionHistory: "codex-switcher:integration:session-history:restore",
+  restartCodex: "codex-switcher:integration:restart-codex",
+  getUsageSummary: "codex-switcher:usage:summary",
+  usageChanged: "codex-switcher:usage:changed",
+  getNotificationPreferences: "codex-switcher:notifications:preferences:get",
+  setNotificationQuietMode: "codex-switcher:notifications:quiet-mode:set",
+  getSystemPreferences: "codex-switcher:system-preferences:get",
+  setLaunchAtLogin: "codex-switcher:system-preferences:launch-at-login:set",
+  setCompatibilityMode: "codex-switcher:system-preferences:compatibility-mode:set",
+  setLanguagePreference: "codex-switcher:system-preferences:language:set",
+  getManualUpgradeStatus: "codex-switcher:manual-upgrade:status:get",
+  checkManualUpgrade: "codex-switcher:manual-upgrade:check",
+  openManualUpgradePage: "codex-switcher:manual-upgrade:open",
+  searchLogs: "codex-switcher:diagnostics:logs:search",
+  getDiagnosticPreview: "codex-switcher:diagnostics:preview:get",
+  exportDiagnosticBundle: "codex-switcher:diagnostics:bundle:export",
+  recordRendererTrace: "codex-switcher:diagnostics:renderer-trace:record",
+} as const;
+
+export const appStatusRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+  })
+  .strict();
+
+export const routerStatusSchema = z
+  .object({
+    state: z.enum(["stopped", "starting", "running", "stopping", "error"]),
+    host: z.enum(["127.0.0.1", "::1"]),
+    port: z.number().int().min(1).max(65_535).nullable(),
+    errorCode: z.string().min(1).nullable(),
+  })
+  .strict();
+
+export const appStatusResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    appVersion: z.string().min(1),
+    platform: z.enum(["darwin", "win32", "unsupported"]),
+    router: routerStatusSchema,
+    closeToTray: z.boolean(),
+  })
+  .strict();
+
+const accountIdSchema = z.string().uuid();
+const timestampSchema = z.string().datetime({ offset: true });
+
+export const quotaWindowDtoSchema = z
+  .object({
+    kind: z.enum(["short", "weekly", "monthly", "other"]),
+    limitId: z.string().min(1).max(1_024).nullable().optional(),
+    limitName: z.string().min(1).max(1_024).nullable().optional(),
+    state: z.enum(["available", "exhausted", "unknown", "contradictory"]),
+    usedPercent: z.number().min(0).max(100).nullable(),
+    remainingPercent: z.number().min(0).max(100).nullable(),
+    absolute: z
+      .object({
+        remaining: z.number().nonnegative(),
+        capacity: z.number().nonnegative().optional(),
+        unit: z.string().min(1),
+      })
+      .nullable(),
+    resetsAt: timestampSchema.nullable(),
+    durationSeconds: z.number().nonnegative().nullable(),
+    observedAt: timestampSchema,
+    source: z.enum(["upstream", "response-headers", "derived"]),
+    confidence: z.enum(["exact", "estimated", "unknown"]),
+  })
+  .strict();
+
+export const quotaSummaryDtoSchema = z
+  .object({
+    capturedAt: timestampSchema,
+    staleAfter: timestampSchema,
+    assessment: z.enum(["contradictory", "fresh", "low-confidence", "missing", "stale"]),
+    availability: z.enum(["available", "contradictory", "exhausted", "unknown"]),
+    windows: z.array(quotaWindowDtoSchema).max(256),
+    resetCredits: z
+      .object({
+        availableCount: z.number().int().nonnegative(),
+        nextExpiresAt: timestampSchema.nullable(),
+      })
+      .strict()
+      .nullable()
+      .optional(),
+  })
+  .strict();
+
+export const accountDtoSchema = z
+  .object({
+    id: accountIdSchema,
+    email: z.string().email(),
+    displayName: z.string().min(1).optional(),
+    plan: z.string().min(1).optional(),
+    workspaceId: z.string().min(1).optional(),
+    workspaceName: z.string().min(1).optional(),
+    status: z.enum([
+      "unknown",
+      "ready",
+      "refreshing",
+      "cooldown",
+      "quota-exhausted",
+      "reauth-required",
+      "disabled",
+      "error",
+    ]),
+    enabled: z.boolean(),
+    createdAt: timestampSchema,
+    updatedAt: timestampSchema,
+    lastAuthenticatedAt: timestampSchema.optional(),
+    lastSuccessfulRequestAt: timestampSchema.optional(),
+    quota: quotaSummaryDtoSchema.optional(),
+  })
+  .strict();
+
+export const listAccountsRequestSchema = appStatusRequestSchema;
+export const listAccountsResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    accounts: z.array(accountDtoSchema).max(1_024),
+  })
+  .strict();
+
+export const authorizeAccountRequestSchema = z
+  .object({ apiVersion: z.literal(IPC_API_VERSION), targetAccountId: accountIdSchema.optional() })
+  .strict();
+export const authorizeAccountResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    account: accountDtoSchema,
+    kind: z.enum(["created", "updated"]),
+    browser: z.enum(["opened", "manual-required"]),
+  })
+  .strict();
+const authorizationFlowIdSchema = z.string().uuid();
+export const startAuthorizationResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    flowId: authorizationFlowIdSchema,
+    authorizationUrl: z.string().url().max(4_096),
+    browser: z.enum(["opened", "manual-required"]),
+  })
+  .strict();
+export const authorizationStatusRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    flowId: authorizationFlowIdSchema,
+  })
+  .strict();
+export const authorizationStatusResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    flowId: authorizationFlowIdSchema,
+    state: z.enum(["pending", "completed", "failed", "cancelled"]),
+    result: authorizeAccountResponseSchema.optional(),
+    errorCode: z
+      .enum(["AUTHORIZATION_CANCELLED", "AUTHORIZATION_FAILED", "AUTHORIZATION_SERVICE_DISPOSED"])
+      .optional(),
+  })
+  .strict();
+export const cancelAuthorizationRequestSchema = authorizationStatusRequestSchema;
+export const cancelAuthorizationResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    flowId: authorizationFlowIdSchema,
+    cancelled: z.boolean(),
+  })
+  .strict();
+export const copyAuthorizationUrlRequestSchema = authorizationStatusRequestSchema;
+export const copyAuthorizationUrlResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    flowId: authorizationFlowIdSchema,
+    copied: z.literal(true),
+  })
+  .strict();
+
+export const setAccountEnabledRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    accountId: accountIdSchema,
+    enabled: z.boolean(),
+  })
+  .strict();
+export const accountMutationResponseSchema = z
+  .object({ apiVersion: z.literal(IPC_API_VERSION), account: accountDtoSchema })
+  .strict();
+
+export const testAccountRequestSchema = z
+  .object({ apiVersion: z.literal(IPC_API_VERSION), accountId: accountIdSchema })
+  .strict();
+export const testAccountResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    account: accountDtoSchema,
+    result: z.enum([
+      "refreshed",
+      "reauth-required",
+      "retry-scheduled",
+      "missing-credential",
+      "cancelled",
+      "failed",
+    ]),
+    reason: z.string().min(1).optional(),
+  })
+  .strict();
+
+export const refreshQuotaRequestSchema = z
+  .object({ apiVersion: z.literal(IPC_API_VERSION), accountId: accountIdSchema })
+  .strict();
+export const refreshQuotaResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    account: accountDtoSchema,
+    result: z.enum([
+      "refreshed",
+      "reauth-required",
+      "retry-scheduled",
+      "missing-credential",
+      "cancelled",
+      "disabled",
+      "queue-full",
+      "timed-out",
+      "failed",
+    ]),
+    reason: z.string().min(1).optional(),
+  })
+  .strict();
+export const refreshAllQuotasRequestSchema = appStatusRequestSchema;
+export const refreshAllQuotasResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    total: z.number().int().nonnegative().max(1_024),
+    eligible: z.number().int().nonnegative().max(1_024),
+    refreshed: z.number().int().nonnegative().max(1_024),
+    failed: z.number().int().nonnegative().max(1_024),
+    skipped: z.number().int().nonnegative().max(1_024),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (
+      value.eligible + value.skipped !== value.total ||
+      value.refreshed + value.failed !== value.eligible
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Bulk quota refresh counts are inconsistent",
+      });
+    }
+  });
+export const consumeQuotaResetRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    accountId: accountIdSchema,
+    confirmed: z.literal(true),
+  })
+  .strict();
+export const consumeQuotaResetResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    account: accountDtoSchema,
+    outcome: z.enum(["reset", "already-redeemed", "nothing-to-reset", "no-credit"]),
+  })
+  .strict();
+
+export const removeAccountRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    accountId: accountIdSchema,
+    confirmed: z.literal(true),
+  })
+  .strict();
+export const removeAccountResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    accountId: accountIdSchema,
+    removed: z.boolean(),
+  })
+  .strict();
+
+const routingSelectionModeSchema = z.enum(["automatic", "manual"]);
+export const routingStatusRequestSchema = appStatusRequestSchema;
+export const routingStatusResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    mode: routingSelectionModeSchema,
+    globalPinAccountId: accountIdSchema.nullable(),
+  })
+  .strict();
+export const setGlobalPinRequestSchema = z
+  .object({ apiVersion: z.literal(IPC_API_VERSION), accountId: accountIdSchema })
+  .strict();
+export const clearGlobalPinRequestSchema = appStatusRequestSchema;
+
+const integrationStatusCodeSchema = z.enum([
+  "not-connected",
+  "connected-and-healthy",
+  "connected-router-stopped",
+  "configuration-drift",
+  "bound-but-unmanaged",
+  "repair-required",
+]);
+const integrationRouterSchema = z.enum(["healthy", "not-checked", "unreachable"]);
+const integrationCliSchema = z.enum([
+  "found",
+  "ambiguous",
+  "invalid-override",
+  "not-found",
+  "not-checked",
+]);
+export const integrationStatusResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    code: integrationStatusCodeSchema,
+    managed: z.boolean(),
+    configExists: z.boolean(),
+    bound: z.boolean(),
+    router: integrationRouterSchema,
+    cli: integrationCliSchema,
+    restartRequired: z.boolean(),
+  })
+  .strict();
+export const integrationStatusRequestSchema = appStatusRequestSchema;
+export const connectIntegrationRequestSchema = z
+  .object({ apiVersion: z.literal(IPC_API_VERSION), consent: z.literal(true) })
+  .strict();
+export const disconnectIntegrationRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    restoreChats: z.literal(true),
+  })
+  .strict();
+export const repairIntegrationRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    strategy: z.enum(["restore-native", "reconnect"]),
+    consent: z.literal(true).optional(),
+  })
+  .strict();
+export const sessionRetagPreviewSchema = z
+  .object({
+    sourceProvider: z.enum(["openai", "codex-switcher"]),
+    targetProvider: z.enum(["openai", "codex-switcher"]),
+    jsonlFilesScanned: z.number().int().nonnegative(),
+    jsonlFilesMatched: z.number().int().nonnegative(),
+    jsonlRecordsMatched: z.number().int().nonnegative(),
+    sqliteDatabasesScanned: z.number().int().nonnegative(),
+    sqliteDatabasesMatched: z.number().int().nonnegative(),
+    sqliteRowsMatched: z.number().int().nonnegative(),
+    methods: z.array(z.enum(["jsonl", "sqlite"])).max(2),
+  })
+  .strict();
+export const sessionHistoryStatusRequestSchema = appStatusRequestSchema;
+export const sessionHistoryStatusResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    forward: sessionRetagPreviewSchema,
+    reverse: sessionRetagPreviewSchema,
+    repairRequired: z.boolean(),
+    backupAvailable: z.boolean(),
+  })
+  .strict();
+export const restoreSessionHistoryRequestSchema = appStatusRequestSchema;
+export const restartCodexRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    migrateChats: z.boolean(),
+  })
+  .strict();
+export const restartCodexResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    outcome: z.enum([
+      "restarted",
+      "started",
+      "switcher-dependent",
+      "not-found",
+      "ambiguous",
+      "unsupported",
+      "process-check-failed",
+      "quit-failed",
+      "quit-timeout",
+      "codex-cli-running",
+      "busy",
+      "stopped-action-failed",
+      "launch-failed",
+      "launch-timeout",
+    ]),
+    historyOutcome: z.enum([
+      "not-requested",
+      "migrated",
+      "restored",
+      "no-backup",
+      "unchanged",
+      "failed",
+      "repair-required",
+    ]),
+  })
+  .strict();
+export const integrationMutationResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    changed: z.boolean(),
+    status: integrationStatusResponseSchema,
+    errorCode: z
+      .enum([
+        "consent-required",
+        "router-unavailable",
+        "configuration-conflict",
+        "invalid-artifact",
+        "repair-required",
+        "invalid-paths",
+        "codex-processes-running",
+        "history-processes-running",
+        "unknown",
+      ])
+      .nullable(),
+  })
+  .strict();
+
+export type AppStatusRequest = z.infer<typeof appStatusRequestSchema>;
+export type AppStatusResponse = z.infer<typeof appStatusResponseSchema>;
+export type RouterStatus = z.infer<typeof routerStatusSchema>;
+export type QuotaWindowDto = z.infer<typeof quotaWindowDtoSchema>;
+export type QuotaSummaryDto = z.infer<typeof quotaSummaryDtoSchema>;
+export type AccountDto = z.infer<typeof accountDtoSchema>;
+export type ListAccountsResponse = z.infer<typeof listAccountsResponseSchema>;
+export type AuthorizeAccountResponse = z.infer<typeof authorizeAccountResponseSchema>;
+export type StartAuthorizationResponse = z.infer<typeof startAuthorizationResponseSchema>;
+export type AuthorizationStatusResponse = z.infer<typeof authorizationStatusResponseSchema>;
+export type CancelAuthorizationResponse = z.infer<typeof cancelAuthorizationResponseSchema>;
+export type CopyAuthorizationUrlResponse = z.infer<typeof copyAuthorizationUrlResponseSchema>;
+export type AccountMutationResponse = z.infer<typeof accountMutationResponseSchema>;
+export type TestAccountResponse = z.infer<typeof testAccountResponseSchema>;
+export type RefreshQuotaResponse = z.infer<typeof refreshQuotaResponseSchema>;
+export type RefreshAllQuotasResponse = z.infer<typeof refreshAllQuotasResponseSchema>;
+export type ConsumeQuotaResetResponse = z.infer<typeof consumeQuotaResetResponseSchema>;
+export type RemoveAccountResponse = z.infer<typeof removeAccountResponseSchema>;
+export type RoutingStatusResponse = z.infer<typeof routingStatusResponseSchema>;
+
+const usageAccountSummarySchema = z
+  .object({
+    accountId: accountIdSchema,
+    requestCount: z.number().int().nonnegative(),
+    completedCount: z.number().int().nonnegative(),
+    failedCount: z.number().int().nonnegative(),
+  })
+  .strict();
+const usageTimelinePointSchema = z
+  .object({
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u),
+    requestCount: z.number().int().nonnegative(),
+    completedCount: z.number().int().nonnegative(),
+    failedCount: z.number().int().nonnegative(),
+    switchedRequestCount: z.number().int().nonnegative(),
+  })
+  .strict();
+export const usageSummaryRequestSchema = appStatusRequestSchema;
+export const usageChangedEventSchema = appStatusRequestSchema;
+export const usageSummaryResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    observedEventCount: z.number().int().nonnegative(),
+    requestCount: z.number().int().nonnegative(),
+    completedCount: z.number().int().nonnegative(),
+    failedCount: z.number().int().nonnegative(),
+    switchedRequestCount: z.number().int().nonnegative(),
+    accounts: z.array(usageAccountSummarySchema).max(1_024),
+    timeline: z.array(usageTimelinePointSchema).max(366),
+  })
+  .strict();
+
+export type IntegrationStatusResponse = z.infer<typeof integrationStatusResponseSchema>;
+export type IntegrationMutationResponse = z.infer<typeof integrationMutationResponseSchema>;
+export type SessionHistoryStatusResponse = z.infer<typeof sessionHistoryStatusResponseSchema>;
+export type RestartCodexResponse = z.infer<typeof restartCodexResponseSchema>;
+export type UsageSummaryResponse = z.infer<typeof usageSummaryResponseSchema>;
+export type UsageChangedEvent = z.infer<typeof usageChangedEventSchema>;
+export const notificationPreferencesRequestSchema = appStatusRequestSchema;
+export const notificationPreferencesResponseSchema = z
+  .object({ apiVersion: z.literal(IPC_API_VERSION), quietMode: z.boolean() })
+  .strict();
+export const setNotificationQuietModeRequestSchema = z
+  .object({ apiVersion: z.literal(IPC_API_VERSION), quietMode: z.boolean() })
+  .strict();
+export type NotificationPreferencesResponse = z.infer<typeof notificationPreferencesResponseSchema>;
+export const systemPreferencesRequestSchema = appStatusRequestSchema;
+export const compatibilityModeSchema = z.enum(["standard", "compatibility"]);
+export const localeSchema = z.enum(supportedLocales);
+export const localePreferenceSchema = z.union([z.literal("system"), localeSchema]);
+export const systemPreferencesResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    launchAtLogin: z
+      .object({
+        supported: z.boolean(),
+        enabled: z.boolean(),
+      })
+      .strict(),
+    compatibility: z
+      .object({
+        activeMode: compatibilityModeSchema,
+        selectedMode: compatibilityModeSchema,
+        restartRequired: z.boolean(),
+        activeFeatures: z
+          .object({
+            quotaProbes: z.boolean(),
+            webSocketResponses: z.boolean(),
+          })
+          .strict(),
+      })
+      .strict(),
+    locale: z
+      .object({
+        preference: localePreferenceSchema,
+        resolved: localeSchema,
+        formatLocale: z.string().min(1).max(128),
+        supported: z
+          .array(
+            z
+              .object({
+                locale: localeSchema,
+                label: z.string().min(1).max(128),
+                direction: z.enum(["ltr", "rtl"]),
+              })
+              .strict(),
+          )
+          .length(localeMetadata.length),
+      })
+      .strict(),
+  })
+  .strict();
+export const setLaunchAtLoginRequestSchema = z
+  .object({ apiVersion: z.literal(IPC_API_VERSION), enabled: z.boolean() })
+  .strict();
+export const setCompatibilityModeRequestSchema = z
+  .object({ apiVersion: z.literal(IPC_API_VERSION), mode: compatibilityModeSchema })
+  .strict();
+export const setLanguagePreferenceRequestSchema = z
+  .object({ apiVersion: z.literal(IPC_API_VERSION), preference: localePreferenceSchema })
+  .strict();
+export type SystemPreferencesResponse = z.infer<typeof systemPreferencesResponseSchema>;
+export const manualUpgradeRequestSchema = appStatusRequestSchema;
+export const manualUpgradeStatusResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    supported: z.boolean(),
+    currentVersion: z.string().min(1).max(128),
+    latestVersion: z.string().min(1).max(128).nullable(),
+    updateAvailable: z.boolean(),
+    checkedAt: timestampSchema.nullable(),
+  })
+  .strict();
+export const openManualUpgradePageResponseSchema = z
+  .object({ apiVersion: z.literal(IPC_API_VERSION), opened: z.literal(true) })
+  .strict();
+export type ManualUpgradeStatusResponse = z.infer<typeof manualUpgradeStatusResponseSchema>;
+export type OpenManualUpgradePageResponse = z.infer<typeof openManualUpgradePageResponseSchema>;
+const logLevelSchema = z.enum(["debug", "info", "warn", "error"]);
+export const searchLogsRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    query: z.string().max(256),
+    levels: z.array(logLevelSchema).max(4).optional(),
+    limit: z.number().int().min(1).max(200),
+  })
+  .strict();
+export const searchLogsResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    entries: z
+      .array(
+        z
+          .object({
+            timestamp: timestampSchema,
+            level: logLevelSchema,
+            eventCode: z.string().min(1).max(128),
+            message: z.string().min(1).max(1_024),
+            repeatCount: z.number().int().min(2).max(1_000_000).optional(),
+          })
+          .strict(),
+      )
+      .max(200),
+  })
+  .strict();
+export type SearchLogsResponse = z.infer<typeof searchLogsResponseSchema>;
+const rendererTraceSampleSchema = z
+  .object({
+    id: z.string().min(1).max(128),
+    phase: z.enum(["mount", "update", "nested-update"]),
+    commits: z.number().int().min(1).max(10_000),
+    mounts: z.number().int().nonnegative().max(10_000),
+    updates: z.number().int().nonnegative().max(10_000),
+    totalActualDurationMs: z.number().finite().min(0).max(60_000),
+    maxActualDurationMs: z.number().finite().min(0).max(60_000),
+    totalBaseDurationMs: z.number().finite().min(0).max(60_000),
+  })
+  .strict();
+export const recordRendererTraceRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    samples: z.array(rendererTraceSampleSchema).max(64),
+  })
+  .strict();
+export const recordRendererTraceResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    accepted: z.boolean(),
+  })
+  .strict();
+export type RendererTraceSample = z.infer<typeof rendererTraceSampleSchema>;
+export type RecordRendererTraceResponse = z.infer<typeof recordRendererTraceResponseSchema>;
+export const diagnosticPreviewRequestSchema = appStatusRequestSchema;
+export const diagnosticPreviewResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    generatedAt: timestampSchema,
+    byteLength: z
+      .number()
+      .int()
+      .nonnegative()
+      .max(256 * 1024),
+    json: z.string().max(256 * 1024),
+  })
+  .strict();
+export type DiagnosticPreviewResponse = z.infer<typeof diagnosticPreviewResponseSchema>;
+export const exportDiagnosticBundleRequestSchema = appStatusRequestSchema;
+export const exportDiagnosticBundleResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    result: z.enum(["saved", "cancelled"]),
+  })
+  .strict();
+export type ExportDiagnosticBundleResponse = z.infer<typeof exportDiagnosticBundleResponseSchema>;
+
+export interface RendererApi {
+  getAppStatus(): Promise<AppStatusResponse>;
+  listAccounts(): Promise<ListAccountsResponse>;
+  authorizeAccount(targetAccountId?: string): Promise<AuthorizeAccountResponse>;
+  startAuthorization(targetAccountId?: string): Promise<StartAuthorizationResponse>;
+  getAuthorizationStatus(flowId: string): Promise<AuthorizationStatusResponse>;
+  cancelAuthorization(flowId: string): Promise<CancelAuthorizationResponse>;
+  copyAuthorizationUrl(flowId: string): Promise<CopyAuthorizationUrlResponse>;
+  setAccountEnabled(accountId: string, enabled: boolean): Promise<AccountMutationResponse>;
+  testAccount(accountId: string): Promise<TestAccountResponse>;
+  refreshQuota(accountId: string): Promise<RefreshQuotaResponse>;
+  refreshAllQuotas(): Promise<RefreshAllQuotasResponse>;
+  consumeQuotaReset(accountId: string): Promise<ConsumeQuotaResetResponse>;
+  removeAccount(accountId: string): Promise<RemoveAccountResponse>;
+  getRoutingStatus(): Promise<RoutingStatusResponse>;
+  setGlobalPin(accountId: string): Promise<RoutingStatusResponse>;
+  clearGlobalPin(): Promise<RoutingStatusResponse>;
+  getIntegrationStatus(): Promise<IntegrationStatusResponse>;
+  connectIntegration(consent: true): Promise<IntegrationMutationResponse>;
+  disconnectIntegration(): Promise<IntegrationMutationResponse>;
+  repairIntegration(strategy: "restore-native" | "reconnect"): Promise<IntegrationMutationResponse>;
+  getSessionHistoryStatus(): Promise<SessionHistoryStatusResponse>;
+  restoreSessionHistory(): Promise<RestartCodexResponse>;
+  restartCodex(migrateChats: boolean): Promise<RestartCodexResponse>;
+  getUsageSummary(): Promise<UsageSummaryResponse>;
+  onUsageChanged(listener: () => void): () => void;
+  getNotificationPreferences(): Promise<NotificationPreferencesResponse>;
+  setNotificationQuietMode(enabled: boolean): Promise<NotificationPreferencesResponse>;
+  getSystemPreferences(): Promise<SystemPreferencesResponse>;
+  setLaunchAtLogin(enabled: boolean): Promise<SystemPreferencesResponse>;
+  setCompatibilityMode(
+    mode: z.infer<typeof compatibilityModeSchema>,
+  ): Promise<SystemPreferencesResponse>;
+  setLanguagePreference(
+    preference: z.infer<typeof localePreferenceSchema>,
+  ): Promise<SystemPreferencesResponse>;
+  getManualUpgradeStatus(): Promise<ManualUpgradeStatusResponse>;
+  checkManualUpgrade(): Promise<ManualUpgradeStatusResponse>;
+  openManualUpgradePage(): Promise<OpenManualUpgradePageResponse>;
+  searchLogs(query: string): Promise<SearchLogsResponse>;
+  recordRendererTrace(
+    samples: readonly RendererTraceSample[],
+  ): Promise<RecordRendererTraceResponse>;
+  getDiagnosticPreview(): Promise<DiagnosticPreviewResponse>;
+  exportDiagnosticBundle(): Promise<ExportDiagnosticBundleResponse>;
+}

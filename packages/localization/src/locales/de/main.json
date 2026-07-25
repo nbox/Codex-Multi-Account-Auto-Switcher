@@ -1,0 +1,38 @@
+{
+  "tray": {
+    "open": "Codex Switcher öffnen",
+    "router": "Router: {{state}}",
+    "routingAccount": "Routing-Konto",
+    "automatic": "Automatisch",
+    "quit": "Beenden",
+    "routerState": {
+      "stopped": "Offline",
+      "starting": "Wird gestartet…",
+      "running": "Läuft",
+      "stopping": "Wird beendet…",
+      "error": "Fehler"
+    }
+  },
+  "notifications": {
+    "accountSwitchedTitle": "Konto gewechselt",
+    "accountSwitchedBody": "Codex hat das Konto sicher zwischen zwei Anfragen gewechselt.",
+    "quotaResetTitle": "Kontingent wird bald zurückgesetzt",
+    "quotaResetBody": "{{account}}: Das {{window}} wird in {{count}} Min. zurückgesetzt.",
+    "window": {
+      "short": "Kurzzeitfenster",
+      "weekly": "Wochenfenster",
+      "monthly": "Monatsfenster",
+      "other": "Kontingentfenster"
+    }
+  },
+  "dialogs": {
+    "exportTitle": "Diagnosepaket exportieren",
+    "jsonFiles": "JSON-Dateien",
+    "shutdownTitle": "Codex Switcher wurde nicht ordnungsgemäß beendet",
+    "startupTitle": "Codex Switcher kann nicht gestartet werden",
+    "startupFallback": "Unbekannter Startfehler",
+    "databaseTooNew": "Diese App-Version ist älter als das lokale Datenformat. Installieren Sie die aktuelle oder eine neuere Version von Codex Switcher. Ihre Daten wurden nicht verändert; löschen Sie den App-Datenordner nicht.",
+    "shutdownFallback": "Unbekannter Fehler beim Beenden",
+    "trayIconError": "Das Taskleistensymbol konnte nicht erstellt werden"
+  }
+}

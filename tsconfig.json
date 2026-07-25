@@ -1,0 +1,17 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/core/tsconfig.json" },
+    { "path": "./packages/auth/tsconfig.json" },
+    { "path": "./packages/platform-node/tsconfig.json" },
+    { "path": "./packages/shared-ipc/tsconfig.json" },
+    { "path": "./packages/storage/tsconfig.json" },
+    { "path": "./packages/router/tsconfig.json" },
+    { "path": "./packages/codex-integration/tsconfig.json" },
+    { "path": "./packages/diagnostics/tsconfig.json" },
+    { "path": "./apps/desktop/tsconfig.main.json" },
+    { "path": "./apps/desktop/tsconfig.preload.json" },
+    { "path": "./apps/desktop/tsconfig.renderer.json" },
+    { "path": "./apps/desktop/tsconfig.tools.json" }
+  ]
+}

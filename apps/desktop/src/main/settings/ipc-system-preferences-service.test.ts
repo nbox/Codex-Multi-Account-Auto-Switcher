@@ -1,0 +1,134 @@
+import { IPC_API_VERSION, ipcChannels } from "@codex-switcher/shared-ipc";
+import { localeMetadata } from "@codex-switcher/localization";
+import { describe, expect, it, vi } from "vitest";
+
+import type { IpcEndpoint } from "../bootstrap/ipc-endpoint.js";
+import {
+  IpcSystemPreferencesService,
+  type SystemPreferencesActions,
+} from "./ipc-system-preferences-service.js";
+
+class Endpoint implements IpcEndpoint {
+  readonly handlers = new Map<string, (request: unknown) => unknown>();
+
+  register(channel: string, handler: (request: unknown) => unknown): void {
+    this.handlers.set(channel, handler);
+  }
+
+  unregister(channel: string): void {
+    this.handlers.delete(channel);
+  }
+}
+
+describe("IpcSystemPreferencesService", () => {
+  it("validates get/set requests and unregisters all handlers", async () => {
+    const endpoint = new Endpoint();
+    const standardCompatibility = {
+      activeMode: "standard" as const,
+      selectedMode: "standard" as const,
+      restartRequired: false,
+      activeFeatures: { quotaProbes: true, webSocketResponses: true },
+    };
+    const englishLocale = {
+      preference: "system" as const,
+      resolved: "en" as const,
+      formatLocale: "en-US",
+      supported: [...localeMetadata],
+    };
+    const setLaunchAtLogin = vi.fn().mockReturnValue({
+      apiVersion: IPC_API_VERSION,
+      launchAtLogin: { supported: true, enabled: true },
+      compatibility: standardCompatibility,
+      locale: englishLocale,
+    });
+    const setCompatibilityMode = vi.fn().mockResolvedValue({
+      apiVersion: IPC_API_VERSION,
+      launchAtLogin: { supported: true, enabled: false },
+      compatibility: {
+        ...standardCompatibility,
+        selectedMode: "compatibility",
+        restartRequired: true,
+      },
+      locale: englishLocale,
+    });
+    const setLanguagePreference = vi.fn().mockResolvedValue({
+      apiVersion: IPC_API_VERSION,
+      launchAtLogin: { supported: true, enabled: false },
+      compatibility: standardCompatibility,
+      locale: {
+        ...englishLocale,
+        preference: "fr",
+        resolved: "fr",
+        formatLocale: "fr",
+      },
+    });
+    const actions: SystemPreferencesActions = {
+      get: vi.fn().mockReturnValue({
+        apiVersion: IPC_API_VERSION,
+        launchAtLogin: { supported: true, enabled: false },
+        compatibility: standardCompatibility,
+        locale: englishLocale,
+      }),
+      setLaunchAtLogin,
+      setCompatibilityMode,
+      setLanguagePreference,
+    };
+    const service = new IpcSystemPreferencesService(endpoint, actions);
+    service.start();
+
+    expect(endpoint.handlers.get(ipcChannels.getSystemPreferences)?.({ apiVersion: 1 })).toEqual({
+      apiVersion: 1,
+      launchAtLogin: { supported: true, enabled: false },
+      compatibility: standardCompatibility,
+      locale: englishLocale,
+    });
+    expect(
+      endpoint.handlers.get(ipcChannels.setLaunchAtLogin)?.({
+        apiVersion: 1,
+        enabled: true,
+      }),
+    ).toEqual({
+      apiVersion: 1,
+      launchAtLogin: { supported: true, enabled: true },
+      compatibility: standardCompatibility,
+      locale: englishLocale,
+    });
+    expect(setLaunchAtLogin).toHaveBeenCalledWith(true);
+    expect(() =>
+      endpoint.handlers.get(ipcChannels.setLaunchAtLogin)?.({ apiVersion: 1 }),
+    ).toThrow();
+    await expect(
+      endpoint.handlers.get(ipcChannels.setCompatibilityMode)?.({
+        apiVersion: 1,
+        mode: "compatibility",
+      }),
+    ).resolves.toMatchObject({
+      compatibility: { selectedMode: "compatibility", restartRequired: true },
+    });
+    expect(setCompatibilityMode).toHaveBeenCalledWith("compatibility");
+    await expect(
+      endpoint.handlers.get(ipcChannels.setLanguagePreference)?.({
+        apiVersion: 1,
+        preference: "fr",
+      }),
+    ).resolves.toMatchObject({
+      locale: { preference: "fr", resolved: "fr", formatLocale: "fr" },
+    });
+    expect(setLanguagePreference).toHaveBeenCalledWith("fr");
+    await expect(
+      endpoint.handlers.get(ipcChannels.setLanguagePreference)?.({
+        apiVersion: 1,
+        preference: "ar",
+      }),
+    ).rejects.toThrow();
+    await expect(
+      endpoint.handlers.get(ipcChannels.setCompatibilityMode)?.({
+        apiVersion: 1,
+        mode: "future",
+      }),
+    ).rejects.toThrow();
+
+    service.stop();
+    expect(endpoint.handlers.size).toBe(0);
+  });
+});

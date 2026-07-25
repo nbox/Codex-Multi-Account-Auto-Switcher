@@ -1,0 +1,38 @@
+{
+  "tray": {
+    "open": "Открыть Codex Switcher",
+    "router": "Маршрутизатор: {{state}}",
+    "routingAccount": "Аккаунт маршрутизации",
+    "automatic": "Автоматически",
+    "quit": "Выйти",
+    "routerState": {
+      "stopped": "Не в сети",
+      "starting": "Запуск…",
+      "running": "Работает",
+      "stopping": "Остановка…",
+      "error": "Ошибка"
+    }
+  },
+  "notifications": {
+    "accountSwitchedTitle": "Аккаунт переключён",
+    "accountSwitchedBody": "Codex безопасно переключил аккаунт между запросами.",
+    "quotaResetTitle": "Скоро обновится лимит",
+    "quotaResetBody": "{{account}}: {{window}} обновится через {{count}} мин.",
+    "window": {
+      "short": "короткий лимит",
+      "weekly": "недельный лимит",
+      "monthly": "месячный лимит",
+      "other": "дополнительный лимит"
+    }
+  },
+  "dialogs": {
+    "exportTitle": "Экспортировать пакет диагностики",
+    "jsonFiles": "Файлы JSON",
+    "shutdownTitle": "Не удалось корректно завершить Codex Switcher",
+    "startupTitle": "Не удалось запустить Codex Switcher",
+    "startupFallback": "Неизвестная ошибка запуска",
+    "databaseTooNew": "Эта сборка приложения старее формата локальных данных. Установите актуальную или более новую версию Codex Switcher. Данные не были изменены; не удаляйте папку с данными приложения.",
+    "shutdownFallback": "Неизвестная ошибка завершения",
+    "trayIconError": "Не удалось создать значок в строке меню"
+  }
+}

@@ -1,0 +1,199 @@
+export {
+  createAsyncMutex,
+  MutexAcquisitionAbortedError,
+  MutexClosedError,
+  type AsyncMutex,
+} from "./concurrency/async-mutex.js";
+export {
+  accountAvailabilityStates,
+  normalizeAccountEmail,
+  type AccountAvailability,
+  type ManagedAccount,
+} from "./domain/account.js";
+export {
+  accountId,
+  requestId,
+  runtimeSessionId,
+  type AccountId,
+  type RequestId,
+  type RuntimeSessionId,
+} from "./domain/ids.js";
+export {
+  areAbsoluteQuotasComparable,
+  validateQuotaResetCredits,
+  validateQuotaWindow,
+  type AbsoluteQuota,
+  type AccountQuotaSnapshot,
+  type QuotaConfidence,
+  type QuotaResetCredit,
+  type QuotaResetCredits,
+  type QuotaResetCreditStatus,
+  type QuotaResetType,
+  type QuotaSource,
+  type QuotaWindow,
+  type QuotaWindowKind,
+} from "./domain/quota.js";
+export {
+  parseRetryAfterBodyMs,
+  parseRetryAfterHeaderMs,
+  type HeaderReader,
+} from "./quota/retry-after.js";
+export {
+  applySecondaryQuotaConstraint,
+  type SecondaryConstraintReason,
+  type SecondaryConstraintResult,
+} from "./quota/secondary-constraint.js";
+export {
+  planQuotaCapacity,
+  presentQuotaWindow,
+  type QuotaCapacityAvailability,
+  type QuotaCapacityPlan,
+  type QuotaCapacityReason,
+  type QuotaWindowPresentation,
+  type QuotaWindowPresentationState,
+} from "./quota/capacity-plan.js";
+export {
+  assessQuotaSnapshot,
+  type AssessQuotaSnapshotOptions,
+  type QuotaSnapshotAssessment,
+  type QuotaSnapshotAssessmentState,
+} from "./quota/snapshot-assessment.js";
+export {
+  QuotaResetScheduler,
+  type QuotaResetEvent,
+  type QuotaResetScheduleEntry,
+  type QuotaResetScheduleInput,
+  type QuotaResetScheduleResult,
+  type QuotaResetScheduleSkip,
+  type QuotaResetScheduleSkipReason,
+  type QuotaResetSchedulerOptions,
+} from "./quota/reset-scheduler.js";
+export {
+  DEFAULT_HEALTH_SCORE_CONFIG,
+  HealthScoreTracker,
+  type AccountHealthScore,
+  type HealthScoreConfig,
+  type HealthScoreEvent,
+  type HealthScoreReason,
+} from "./health/health-score.js";
+export {
+  replayBarrierKinds,
+  type ReplayBarrier,
+  type RoutingDecision,
+  type RoutingEvent,
+  type RoutingStrategy,
+  type RuntimeSession,
+} from "./domain/routing.js";
+export {
+  selectManualAccount,
+  type ManualAccountPin,
+  type ManualAccountPins,
+  type ManualAccountSelection,
+  type ManualPinScope,
+  type ManualPinUnavailableReason,
+  type ManualSelectionCandidate,
+} from "./routing/selector.js";
+export {
+  selectQuotaAwareAccount,
+  type AutomaticAccountSelection,
+  type AutomaticQuotaCandidate,
+  type AutomaticSelectionSkip,
+  type AutomaticSelectionSkipReason,
+} from "./routing/quota-selector.js";
+export {
+  selectActiveFirstAccount,
+  selectRoundRobinAccount,
+  type StrategySelection,
+} from "./routing/strategy-selector.js";
+export {
+  AccountCircuitBreaker,
+  DEFAULT_CIRCUIT_BREAKER_CONFIG,
+  type CircuitAttemptDecision,
+  type CircuitBreakerConfig,
+  type CircuitFailureReason,
+  type CircuitOpenReason,
+  type CircuitSnapshot,
+  type CircuitState,
+  type RecordCircuitFailureOptions,
+} from "./routing/circuit-breaker.js";
+export {
+  buildStreamFailoverCandidateOrder,
+  capStreamFailoverMax,
+  computeOutboundRequestAttemptBudget,
+  MAX_STREAM_FAILOVER_CANDIDATES,
+  MAX_STREAM_FAILOVERS,
+  MAX_TOTAL_OUTBOUND_REQUEST_ATTEMPTS,
+} from "./routing/attempt-budget.js";
+export {
+  classifyHttpFailure,
+  classifyTransportFailure,
+  evaluateHttpFailover,
+  type HttpFailure,
+  type HttpFailureKind,
+  type HttpFailoverDecision,
+} from "./routing/failure-policy.js";
+export {
+  evaluateReplaySafety,
+  observeReplay,
+  resolveContinuityOwner,
+  type ContinuityOwnerResult,
+  type ContinuityOwnerSource,
+  type ReplayObservation,
+  type ReplaySafetyDecision,
+  type ReplaySafetyState,
+} from "./routing/replay-safety.js";
+export {
+  classifyWebSocketApplicationFailure,
+  classifyWebSocketClose,
+  classifyWebSocketTransportFailure,
+  classifyWebSocketUpgradeFailure,
+  evaluateWebSocketFallback,
+  type WebSocketFailure,
+  type WebSocketFailureKind,
+  type WebSocketFallbackDecision,
+} from "./routing/websocket-failure-policy.js";
+export {
+  createPoolExhaustedResult,
+  PoolExhaustedError,
+  type PoolExhaustedResult,
+  type PoolResetHint,
+  type PoolSkip,
+} from "./routing/pool-exhausted.js";
+export {
+  AccountAlreadyExistsError,
+  DomainError,
+  EntityNotFoundError,
+  InvalidStateTransitionError,
+  RevisionConflictError,
+  type DomainErrorCode,
+} from "./errors/domain-error.js";
+export {
+  type AccountRepository,
+  type ManualPinRepository,
+  type MetadataStore,
+  type MetadataTransaction,
+  type QuotaSnapshotRepository,
+  type RoutingHistoryRepository,
+  type RuntimeSessionRepository,
+  type VersionedEntity,
+} from "./ports/repositories.js";
+export {
+  canTransitionAccountAvailability,
+  transitionAccountAvailability,
+} from "./state/account-availability.js";
+export {
+  addReplayBarrier,
+  canTransitionRequestLifecycle,
+  isAutomaticReplayEligible,
+  requestLifecycleStates,
+  transitionRequestLifecycle,
+  type RequestLifecycle,
+} from "./state/request-lifecycle.js";
+export type { Clock } from "./time/clock.js";
+export {
+  createAbortableSleep,
+  OperationAbortedError,
+  type SleepTimer,
+} from "./time/abortable-sleep.js";
+export { CODEX_SWITCHER_ONE_RUN_HEADER } from "./routing/one-run-pin.js";
+export { compareSemVer, isSemVerAtLeast, parsePlainSemVer, type SemVer } from "./version/semver.js";

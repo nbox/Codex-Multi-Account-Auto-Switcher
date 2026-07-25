@@ -1,0 +1,54 @@
+# Security policy
+
+## Supported versions
+
+Security fixes target the latest stable release. Older releases may receive a fix at maintainer
+discretion, but users should upgrade after reviewing the release notes and checksums.
+
+## Reporting a vulnerability
+
+Do not open a public issue containing a vulnerability, access token, refresh token, authorization
+code, account identifier, diagnostic export, private prompt, response, or local file path.
+
+Use the repository's [private security report](../../security/advisories/new) when it is available.
+If private reporting is unavailable, open a minimal public issue asking for a private maintainer
+contact. Include no technical details or sensitive data in that issue.
+
+A useful private report contains:
+
+- affected version and operating system;
+- impact and the security boundary that failed;
+- minimal reproduction steps using non-sensitive test data;
+- whether credentials, Codex configuration, local files, or release artifacts may be exposed;
+- any safe workaround already tested.
+
+There is no guaranteed response SLA. Maintainers will validate the report, limit disclosure while
+a fix is prepared, publish remediation instructions when appropriate, and credit the reporter if
+requested and safe.
+
+## Security design
+
+- OAuth credentials are encrypted at rest with operating-system secure storage.
+- Decrypted credentials remain in the desktop main process and never cross renderer IPC.
+- OAuth callbacks and the Codex router bind only to loopback.
+- Router access requires a per-installation bearer value stored with private permissions.
+- The application preserves unrelated Codex configuration and keeps reversible binding backups.
+- Routing never replays a request on another account after visible output, possible side effects,
+  or ambiguous recovery state.
+- Logs and diagnostic exports redact credential-like values and do not include prompts or
+  responses.
+- Telemetry, automatic crash uploads, automatic updates, signing, and notarization are not used in
+  version 1.
+
+## Unsigned releases
+
+Release artifacts are unsigned and unnotarized. This is a known distribution limitation, not a
+security guarantee. Verify `SHA256SUMS.txt` from the same GitHub Release before installing. The
+Homebrew Cask removes quarantine only from the installed application; it does not create or alter a
+signature.
+
+## Out of scope
+
+Reports about upstream Codex, ChatGPT, OpenAI services, GitHub, Homebrew, Electron, or the operating
+system should be sent to the responsible project unless this application introduces or amplifies
+the issue.

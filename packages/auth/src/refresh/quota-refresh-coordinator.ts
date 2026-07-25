@@ -1,0 +1,511 @@
+import {
+  canTransitionAccountAvailability,
+  planQuotaCapacity,
+  QuotaResetScheduler,
+  type AccountId,
+  type AccountQuotaSnapshot,
+  type AccountRepository,
+  type Clock,
+  type ManagedAccount,
+  type QuotaResetScheduleInput,
+  type QuotaSnapshotRepository,
+} from "@codex-switcher/core";
+
+import type { OAuthCredentialVaultPort } from "../accounts/account-enrollment.js";
+
+const DEFAULT_MAX_CONCURRENT = 2;
+const DEFAULT_MAX_PENDING = 32;
+const DEFAULT_MAX_ATTEMPTS = 3;
+const DEFAULT_BASE_BACKOFF_MS = 1_000;
+const DEFAULT_MAX_BACKOFF_MS = 30_000;
+const DEFAULT_TIMEOUT_MS = 15_000;
+const DEFAULT_INTERVAL_MS = 5 * 60_000;
+const DEFAULT_SHUTDOWN_GRACE_MS = 10_000;
+
+export type QuotaRefreshProbeFailureKind =
+  "auth" | "cancelled" | "entitlement" | "network" | "no-data" | "protocol" | "server" | "timeout";
+
+export class QuotaRefreshProbeError extends Error {
+  public constructor(
+    public readonly kind: QuotaRefreshProbeFailureKind,
+    message: string,
+  ) {
+    super(message);
+    this.name = "QuotaRefreshProbeError";
+  }
+}
+
+export interface QuotaRefreshProbe {
+  probe(input: {
+    readonly accountId: AccountId;
+    readonly providerAccountId: string;
+    readonly accessToken: string;
+    readonly signal: AbortSignal;
+  }): Promise<{ readonly snapshot: AccountQuotaSnapshot; readonly httpStatus: number }>;
+}
+
+export type QuotaRefreshOutcome =
+  | {
+      readonly accountId: AccountId;
+      readonly status: "refreshed";
+      readonly attempts: number;
+      readonly capturedAt: string;
+      readonly rateLimited: boolean;
+    }
+  | {
+      readonly accountId: AccountId;
+      readonly status:
+        | "account-not-found"
+        | "cancelled"
+        | "disabled"
+        | "failed"
+        | "missing-credential"
+        | "queue-full"
+        | "reauth-required"
+        | "retry-scheduled"
+        | "timed-out";
+      readonly attempts: number;
+      readonly reason: string;
+      readonly retryAt?: string;
+    };
+
+export interface QuotaResetSchedulePort {
+  schedule(input: QuotaResetScheduleInput): unknown;
+  cancel(accountId?: AccountId): number;
+  dispose(): void;
+}
+
+export interface QuotaRefreshCoordinatorOptions {
+  readonly repository: AccountRepository;
+  readonly quotaSnapshots: QuotaSnapshotRepository;
+  readonly vault: OAuthCredentialVaultPort;
+  readonly probe: QuotaRefreshProbe;
+  readonly clock: Clock;
+  readonly resetScheduler?: QuotaResetSchedulePort;
+  readonly maxConcurrent?: number;
+  readonly maxPending?: number;
+  readonly maxAttempts?: number;
+  readonly baseBackoffMs?: number;
+  readonly maxBackoffMs?: number;
+  readonly timeoutMs?: number;
+  readonly shutdownGraceMs?: number;
+  readonly sleep?: (delayMs: number, signal: AbortSignal) => Promise<void>;
+  readonly jitter?: (maxExclusiveMs: number) => number;
+}
+
+interface QuotaRefreshTask {
+  readonly accountId: AccountId;
+  readonly controller: AbortController;
+  readonly promise: Promise<QuotaRefreshOutcome>;
+  resolve: (outcome: QuotaRefreshOutcome) => void;
+  reject: (error: unknown) => void;
+  state: "done" | "queued" | "running";
+}
+
+function defaultSleep(delayMs: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(new Error("Quota refresh cancelled"));
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, delayMs);
+    const onAbort = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      reject(new Error("Quota refresh cancelled"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function withAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (signal === undefined) return promise;
+  if (signal.aborted) return Promise.reject(new Error("Quota refresh cancelled"));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(new Error("Quota refresh cancelled"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error instanceof Error ? error : new Error("Quota refresh failed"));
+      },
+    );
+  });
+}
+
+function statusAfter(
+  current: ManagedAccount["status"],
+  target: ManagedAccount["status"],
+): ManagedAccount["status"] {
+  if (current === target || canTransitionAccountAvailability(current, target)) return target;
+  if (
+    canTransitionAccountAvailability(current, "refreshing") &&
+    canTransitionAccountAvailability("refreshing", target)
+  ) {
+    return target;
+  }
+  return current;
+}
+
+function isRetryable(kind: QuotaRefreshProbeFailureKind): boolean {
+  return kind === "network" || kind === "server" || kind === "timeout";
+}
+
+function boundedInteger(
+  value: number | undefined,
+  fallback: number,
+  minimum: number,
+  name: string,
+): number {
+  const selected = value ?? fallback;
+  if (!Number.isSafeInteger(selected) || selected < minimum) {
+    throw new RangeError(`${name} must be an integer greater than or equal to ${minimum}`);
+  }
+  return selected;
+}
+
+/** Main-process quota refresh orchestration with bounded work and no secret-bearing results. */
+export class QuotaRefreshCoordinator {
+  readonly #repository: AccountRepository;
+  readonly #quotaSnapshots: QuotaSnapshotRepository;
+  readonly #vault: OAuthCredentialVaultPort;
+  readonly #probe: QuotaRefreshProbe;
+  readonly #clock: Clock;
+  readonly #resetScheduler: QuotaResetSchedulePort;
+  readonly #maxConcurrent: number;
+  readonly #maxPending: number;
+  readonly #maxAttempts: number;
+  readonly #baseBackoffMs: number;
+  readonly #maxBackoffMs: number;
+  readonly #timeoutMs: number;
+  readonly #shutdownGraceMs: number;
+  readonly #sleep: (delayMs: number, signal: AbortSignal) => Promise<void>;
+  readonly #jitter: (maxExclusiveMs: number) => number;
+  readonly #tasks = new Map<AccountId, QuotaRefreshTask>();
+  readonly #queue: QuotaRefreshTask[] = [];
+  readonly #active = new Set<AccountId>();
+  #timer: ReturnType<typeof setInterval> | undefined;
+  #cycleRunning = false;
+  #disposed = false;
+
+  public constructor(options: QuotaRefreshCoordinatorOptions) {
+    const maxConcurrent = options.maxConcurrent ?? DEFAULT_MAX_CONCURRENT;
+    if (!Number.isSafeInteger(maxConcurrent) || maxConcurrent < 1) {
+      throw new RangeError("maxConcurrent must be a positive integer");
+    }
+    this.#repository = options.repository;
+    this.#quotaSnapshots = options.quotaSnapshots;
+    this.#vault = options.vault;
+    this.#probe = options.probe;
+    this.#clock = options.clock;
+    this.#resetScheduler =
+      options.resetScheduler ?? new QuotaResetScheduler({ clock: options.clock });
+    this.#maxConcurrent = maxConcurrent;
+    this.#maxPending = boundedInteger(options.maxPending, DEFAULT_MAX_PENDING, 0, "maxPending");
+    this.#maxAttempts = boundedInteger(options.maxAttempts, DEFAULT_MAX_ATTEMPTS, 1, "maxAttempts");
+    this.#baseBackoffMs = boundedInteger(
+      options.baseBackoffMs,
+      DEFAULT_BASE_BACKOFF_MS,
+      0,
+      "baseBackoffMs",
+    );
+    this.#maxBackoffMs = boundedInteger(
+      options.maxBackoffMs,
+      DEFAULT_MAX_BACKOFF_MS,
+      this.#baseBackoffMs,
+      "maxBackoffMs",
+    );
+    this.#timeoutMs = boundedInteger(options.timeoutMs, DEFAULT_TIMEOUT_MS, 1, "timeoutMs");
+    this.#shutdownGraceMs = boundedInteger(
+      options.shutdownGraceMs,
+      DEFAULT_SHUTDOWN_GRACE_MS,
+      0,
+      "shutdownGraceMs",
+    );
+    this.#sleep = options.sleep ?? defaultSleep;
+    this.#jitter = options.jitter ?? ((maximum) => Math.floor(Math.random() * maximum));
+  }
+
+  public refresh(accountId: AccountId, signal?: AbortSignal): Promise<QuotaRefreshOutcome> {
+    if (this.#disposed) return Promise.reject(new Error("Quota refresh coordinator is disposed"));
+    const existing = this.#tasks.get(accountId);
+    if (existing !== undefined) return withAbort(existing.promise, signal);
+    if (this.#tasks.size >= this.#maxConcurrent + this.#maxPending) {
+      return Promise.resolve({
+        accountId,
+        status: "queue-full",
+        attempts: 0,
+        reason: "quota-refresh-queue-capacity",
+      });
+    }
+    let resolveTask!: (outcome: QuotaRefreshOutcome) => void;
+    let rejectTask!: (error: unknown) => void;
+    const promise = new Promise<QuotaRefreshOutcome>((resolve, reject) => {
+      resolveTask = resolve;
+      rejectTask = reject;
+    });
+    const task: QuotaRefreshTask = {
+      accountId,
+      controller: new AbortController(),
+      promise,
+      resolve: resolveTask,
+      reject: rejectTask,
+      state: "queued",
+    };
+    this.#tasks.set(accountId, task);
+    this.#queue.push(task);
+    this.#pump();
+    return withAbort(promise, signal);
+  }
+
+  public async refreshAll(signal?: AbortSignal): Promise<readonly Promise<QuotaRefreshOutcome>[]> {
+    const accounts = await this.#repository.list();
+    return accounts
+      .filter((account) => account.entity.enabled)
+      .map((account) => this.refresh(account.entity.id, signal));
+  }
+
+  public start(intervalMs = DEFAULT_INTERVAL_MS): void {
+    if (this.#disposed || this.#timer !== undefined) return;
+    const interval = boundedInteger(intervalMs, DEFAULT_INTERVAL_MS, 30_000, "intervalMs");
+    this.#timer = setInterval(() => void this.#runCycle(), interval);
+    if (typeof this.#timer === "object" && "unref" in this.#timer) this.#timer.unref();
+    void this.#runCycle();
+  }
+
+  public stop(): void {
+    if (this.#timer === undefined) return;
+    clearInterval(this.#timer);
+    this.#timer = undefined;
+  }
+
+  public cancel(accountId: AccountId): boolean {
+    this.#resetScheduler.cancel(accountId);
+    const task = this.#tasks.get(accountId);
+    if (task === undefined) return false;
+    task.controller.abort();
+    return true;
+  }
+
+  public async dispose(): Promise<void> {
+    if (this.#disposed) return;
+    this.#disposed = true;
+    this.stop();
+    this.#resetScheduler.dispose();
+    const running = [...this.#tasks.values()].filter((task) => task.state === "running");
+    for (const task of this.#tasks.values()) {
+      task.controller.abort();
+      if (task.state === "queued") {
+        task.state = "done";
+        task.resolve({
+          accountId: task.accountId,
+          status: "cancelled",
+          attempts: 0,
+          reason: "shutdown",
+        });
+        this.#tasks.delete(task.accountId);
+      }
+    }
+    this.#queue.length = 0;
+    await Promise.race([
+      Promise.allSettled(running.map((task) => task.promise)),
+      new Promise<void>((resolve) => setTimeout(resolve, this.#shutdownGraceMs)),
+    ]);
+    for (const task of running) {
+      if (task.state === "done") continue;
+      task.state = "done";
+      task.resolve({
+        accountId: task.accountId,
+        status: "cancelled",
+        attempts: 0,
+        reason: "shutdown-timeout",
+      });
+      this.#active.delete(task.accountId);
+      this.#tasks.delete(task.accountId);
+    }
+  }
+
+  public get pendingCount(): number {
+    return this.#queue.length;
+  }
+
+  public get activeCount(): number {
+    return this.#active.size;
+  }
+
+  async #runCycle(): Promise<void> {
+    if (this.#cycleRunning || this.#disposed) return;
+    this.#cycleRunning = true;
+    try {
+      const jobs = await this.refreshAll();
+      await Promise.allSettled(jobs);
+    } finally {
+      this.#cycleRunning = false;
+    }
+  }
+
+  #pump(): void {
+    while (!this.#disposed && this.#active.size < this.#maxConcurrent) {
+      const task = this.#queue.shift();
+      if (task === undefined) return;
+      task.state = "running";
+      this.#active.add(task.accountId);
+      void this.#run(task);
+    }
+  }
+
+  async #run(task: QuotaRefreshTask): Promise<void> {
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const execution = this.#refreshAccount(task.accountId, task.controller.signal);
+      const timedOut = new Promise<QuotaRefreshOutcome>((resolve) => {
+        timeout = setTimeout(() => {
+          resolve({
+            accountId: task.accountId,
+            status: "timed-out",
+            attempts: 0,
+            reason: "quota-refresh-timeout",
+          });
+          task.controller.abort();
+        }, this.#timeoutMs);
+      });
+      const outcome = await Promise.race([execution, timedOut]);
+      void execution.catch(() => undefined);
+      task.resolve(outcome);
+    } catch (error) {
+      task.reject(error);
+    } finally {
+      if (timeout !== undefined) clearTimeout(timeout);
+      task.state = "done";
+      this.#active.delete(task.accountId);
+      this.#tasks.delete(task.accountId);
+      this.#pump();
+    }
+  }
+
+  async #refreshAccount(accountId: AccountId, signal: AbortSignal): Promise<QuotaRefreshOutcome> {
+    const account = await this.#repository.findById(accountId);
+    if (account === null) {
+      return { accountId, status: "account-not-found", attempts: 0, reason: "account-not-found" };
+    }
+    if (!account.entity.enabled) {
+      return { accountId, status: "disabled", attempts: 0, reason: "account-disabled" };
+    }
+    if (signal.aborted) {
+      return { accountId, status: "cancelled", attempts: 0, reason: "cancelled" };
+    }
+    const credential = await this.#vault.get(accountId);
+    if (signal.aborted) {
+      return { accountId, status: "cancelled", attempts: 0, reason: "cancelled" };
+    }
+    if (
+      credential === null ||
+      credential.accessToken.length === 0 ||
+      credential.accountId === undefined ||
+      credential.accountId.trim().length === 0
+    ) {
+      await this.#updateStatus(accountId, "reauth-required");
+      return {
+        accountId,
+        status: "missing-credential",
+        attempts: 0,
+        reason: "missing-quota-probe-credential",
+      };
+    }
+
+    let attempts = 0;
+    while (attempts < this.#maxAttempts) {
+      attempts += 1;
+      if (signal.aborted) {
+        return { accountId, status: "cancelled", attempts, reason: "cancelled" };
+      }
+      try {
+        const result = await this.#probe.probe({
+          accountId,
+          providerAccountId: credential.accountId,
+          accessToken: credential.accessToken,
+          signal,
+        });
+        if (signal.aborted) {
+          return { accountId, status: "cancelled", attempts, reason: "cancelled" };
+        }
+        await this.#quotaSnapshots.save(result.snapshot);
+        const plan = planQuotaCapacity(result.snapshot);
+        const rateLimited = result.httpStatus === 429;
+        const status = rateLimited
+          ? "cooldown"
+          : plan.availability === "exhausted"
+            ? "quota-exhausted"
+            : "ready";
+        await this.#updateStatus(accountId, status);
+        this.#resetScheduler.schedule({
+          accountId,
+          snapshot: result.snapshot,
+          onReset: () => {
+            void this.refresh(accountId).catch(() => undefined);
+          },
+        });
+        return {
+          accountId,
+          status: "refreshed",
+          attempts,
+          capturedAt: result.snapshot.capturedAt,
+          rateLimited,
+        };
+      } catch (error) {
+        if (signal.aborted) {
+          return { accountId, status: "cancelled", attempts, reason: "cancelled" };
+        }
+        const kind = error instanceof QuotaRefreshProbeError ? error.kind : "protocol";
+        if (kind === "auth") {
+          await this.#updateStatus(accountId, "reauth-required");
+          return { accountId, status: "reauth-required", attempts, reason: "probe-auth-failure" };
+        }
+        if (kind === "cancelled") {
+          return { accountId, status: "cancelled", attempts, reason: "cancelled" };
+        }
+        if (!isRetryable(kind)) {
+          await this.#updateStatus(accountId, "error");
+          return { accountId, status: "failed", attempts, reason: `probe-${kind}` };
+        }
+        const delayMs = this.#backoff(attempts);
+        if (attempts >= this.#maxAttempts) {
+          await this.#updateStatus(accountId, "cooldown");
+          return {
+            accountId,
+            status: "retry-scheduled",
+            attempts,
+            reason: `probe-${kind}`,
+            retryAt: new Date(this.#clock.now().getTime() + delayMs).toISOString(),
+          };
+        }
+        try {
+          await this.#sleep(delayMs, signal);
+        } catch {
+          return { accountId, status: "cancelled", attempts, reason: "cancelled" };
+        }
+      }
+    }
+    return { accountId, status: "failed", attempts, reason: "attempt-limit" };
+  }
+
+  async #updateStatus(accountId: AccountId, target: ManagedAccount["status"]): Promise<void> {
+    const account = await this.#repository.findById(accountId);
+    if (account === null) return;
+    const status = statusAfter(account.entity.status, target);
+    if (status === account.entity.status) return;
+    await this.#repository.update(
+      { ...account.entity, status, updatedAt: this.#clock.now().toISOString() },
+      account.revision,
+    );
+  }
+
+  #backoff(attempt: number): number {
+    const base = Math.min(this.#maxBackoffMs, this.#baseBackoffMs * 2 ** Math.max(0, attempt - 1));
+    return Math.min(this.#maxBackoffMs, base + this.#jitter(Math.max(1, Math.floor(base / 2))));
+  }
+}

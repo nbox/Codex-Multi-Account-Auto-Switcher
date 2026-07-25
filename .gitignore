@@ -1,1 +1,15 @@
 temp/
+node_modules/
+dist/
+out/
+/release/
+/apps/desktop/build/codex-routerctl/
+coverage/
+test-results/
+playwright-report/
+*.log
+*.tsbuildinfo
+.DS_Store
+.env
+.env.*
+!.env.example

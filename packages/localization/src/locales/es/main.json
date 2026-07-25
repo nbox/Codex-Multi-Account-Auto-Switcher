@@ -1,0 +1,38 @@
+{
+  "tray": {
+    "open": "Abrir Codex Switcher",
+    "router": "Enrutador: {{state}}",
+    "routingAccount": "Cuenta de enrutamiento",
+    "automatic": "Automático",
+    "quit": "Salir",
+    "routerState": {
+      "stopped": "Sin conexión",
+      "starting": "Iniciando…",
+      "running": "En ejecución",
+      "stopping": "Deteniendo…",
+      "error": "Error"
+    }
+  },
+  "notifications": {
+    "accountSwitchedTitle": "Cuenta cambiada",
+    "accountSwitchedBody": "Codex cambió de cuenta de forma segura entre solicitudes.",
+    "quotaResetTitle": "La cuota se restablecerá pronto",
+    "quotaResetBody": "{{account}}: {{window}} se restablecerá en {{count}} min.",
+    "window": {
+      "short": "la ventana corta",
+      "weekly": "la ventana semanal",
+      "monthly": "la ventana mensual",
+      "other": "la ventana de cuota"
+    }
+  },
+  "dialogs": {
+    "exportTitle": "Exportar paquete de diagnóstico",
+    "jsonFiles": "Archivos JSON",
+    "shutdownTitle": "Codex Switcher no se cerró correctamente",
+    "startupTitle": "No se puede iniciar Codex Switcher",
+    "startupFallback": "Error de inicio desconocido",
+    "databaseTooNew": "Esta versión de la aplicación es anterior al formato de los datos locales. Instala la versión actual o una más reciente de Codex Switcher. Tus datos no se han modificado; no elimines la carpeta de datos de la aplicación.",
+    "shutdownFallback": "Error de cierre desconocido",
+    "trayIconError": "No se pudo crear el icono de la bandeja"
+  }
+}

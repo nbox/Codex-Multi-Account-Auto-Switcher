@@ -1,0 +1,279 @@
+import {
+  accountId,
+  createAsyncMutex,
+  normalizeAccountEmail,
+  type AccountId,
+  type AccountRepository,
+  type AsyncMutex,
+  type Clock,
+  type ManagedAccount,
+  type VersionedEntity,
+} from "@codex-switcher/core";
+import { randomUUID } from "node:crypto";
+
+import type { OAuthIdentity } from "../identity/identity-extractor.js";
+import type { OAuthTokenCredential } from "../oauth/token-exchange.js";
+
+export interface OAuthStoredCredential {
+  readonly accessToken: string;
+  readonly refreshToken: string;
+  readonly idToken?: string;
+  readonly expiresAt: string;
+  readonly accountId?: string;
+  readonly workspaceId?: string;
+  readonly tokenVersion: number;
+}
+
+export interface OAuthCredentialVaultPort {
+  get(accountId: AccountId): Promise<OAuthStoredCredential | null>;
+  put(accountId: AccountId, credential: OAuthStoredCredential): Promise<void>;
+  remove(accountId: AccountId): Promise<boolean>;
+}
+
+export type AccountEnrollmentErrorCode =
+  | "DUPLICATE_IDENTITY_AMBIGUOUS"
+  | "IDENTITY_CONFLICT"
+  | "IDENTITY_INSUFFICIENT"
+  | "ROLLBACK_REQUIRED"
+  | "TARGET_ACCOUNT_NOT_FOUND";
+
+export class AccountEnrollmentError extends Error {
+  public constructor(
+    public readonly code: AccountEnrollmentErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "AccountEnrollmentError";
+  }
+}
+
+export interface EnrollOAuthAccountInput {
+  readonly credential: OAuthTokenCredential;
+  readonly identity: OAuthIdentity;
+  readonly targetAccountId?: AccountId;
+}
+
+export interface AccountEnrollmentResult {
+  readonly account: VersionedEntity<ManagedAccount>;
+  readonly kind: "created" | "updated";
+}
+
+export interface AccountEnrollmentServiceOptions {
+  readonly accountIdFactory?: () => string;
+  readonly clock: Clock;
+  readonly mutex?: AsyncMutex;
+  readonly repository: AccountRepository;
+  readonly vault: OAuthCredentialVaultPort;
+}
+
+function workspaceEvidence(identity: OAuthIdentity): readonly string[] {
+  return [identity.workspace?.id, identity.providerAccountId].filter(
+    (value): value is string => value !== undefined,
+  );
+}
+
+function hasSufficientIdentity(identity: OAuthIdentity): boolean {
+  return (
+    identity.email !== undefined &&
+    identity.normalizedEmail !== undefined &&
+    identity.confidence !== "unknown" &&
+    identity.confidence !== "low"
+  );
+}
+
+function existingMatchesIdentity(account: ManagedAccount, identity: OAuthIdentity): boolean {
+  if (account.normalizedEmail !== identity.normalizedEmail) return false;
+  return (
+    account.workspaceId !== undefined && workspaceEvidence(identity).includes(account.workspaceId)
+  );
+}
+
+export class AccountEnrollmentService {
+  readonly #accountIdFactory: () => string;
+  readonly #clock: Clock;
+  readonly #mutex: AsyncMutex;
+  readonly #repository: AccountRepository;
+  readonly #vault: OAuthCredentialVaultPort;
+  #disposed = false;
+
+  public constructor(options: AccountEnrollmentServiceOptions) {
+    this.#accountIdFactory = options.accountIdFactory ?? randomUUID;
+    this.#clock = options.clock;
+    this.#mutex = options.mutex ?? createAsyncMutex();
+    this.#repository = options.repository;
+    this.#vault = options.vault;
+  }
+
+  public enroll(
+    input: EnrollOAuthAccountInput,
+    signal?: AbortSignal,
+  ): Promise<AccountEnrollmentResult> {
+    if (this.#disposed) return Promise.reject(new Error("Account enrollment service is disposed"));
+    return this.#mutex.runExclusive(() => this.#enrollLocked(input), signal);
+  }
+
+  public async dispose(): Promise<void> {
+    if (this.#disposed) return;
+    this.#disposed = true;
+    this.#mutex.close();
+    await this.#mutex.waitForIdle();
+  }
+
+  async #enrollLocked(input: EnrollOAuthAccountInput): Promise<AccountEnrollmentResult> {
+    if (!hasSufficientIdentity(input.identity)) {
+      throw new AccountEnrollmentError(
+        "IDENTITY_INSUFFICIENT",
+        "OAuth identity is insufficient for account enrollment",
+      );
+    }
+    const normalizedEmail = normalizeAccountEmail(input.identity.email ?? "");
+    if (normalizedEmail !== input.identity.normalizedEmail) {
+      throw new AccountEnrollmentError(
+        "IDENTITY_CONFLICT",
+        "OAuth identity fields are inconsistent",
+      );
+    }
+
+    const byEmail = await this.#repository.findByNormalizedEmail(normalizedEmail);
+    if (input.targetAccountId !== undefined) {
+      const target = await this.#repository.findById(input.targetAccountId);
+      if (target === null) {
+        throw new AccountEnrollmentError(
+          "TARGET_ACCOUNT_NOT_FOUND",
+          "Target account was not found",
+        );
+      }
+      if (byEmail !== null && byEmail.entity.id !== target.entity.id) {
+        throw new AccountEnrollmentError(
+          "IDENTITY_CONFLICT",
+          "OAuth identity belongs to another local account",
+        );
+      }
+      return this.#updateExisting(target, input);
+    }
+
+    if (byEmail !== null) {
+      if (!existingMatchesIdentity(byEmail.entity, input.identity)) {
+        throw new AccountEnrollmentError(
+          "DUPLICATE_IDENTITY_AMBIGUOUS",
+          "A local account has the same normalized email but different identity evidence",
+        );
+      }
+      return this.#updateExisting(byEmail, input);
+    }
+    return this.#createNew(input);
+  }
+
+  async #createNew(input: EnrollOAuthAccountInput): Promise<AccountEnrollmentResult> {
+    const now = this.#now();
+    const id = accountId(this.#accountIdFactory());
+    const account = this.#accountFromIdentity(id, input.identity, now);
+    const storedCredential = this.#storedCredential(input, null, now);
+    await this.#vault.put(id, storedCredential);
+    try {
+      return { account: await this.#repository.create(account), kind: "created" };
+    } catch (error) {
+      try {
+        await this.#vault.remove(id);
+      } catch {
+        throw new AccountEnrollmentError(
+          "ROLLBACK_REQUIRED",
+          "Account creation failed and credential rollback did not complete",
+        );
+      }
+      throw error;
+    }
+  }
+
+  async #updateExisting(
+    existing: VersionedEntity<ManagedAccount>,
+    input: EnrollOAuthAccountInput,
+  ): Promise<AccountEnrollmentResult> {
+    const now = this.#now();
+    const previousCredential = await this.#vault.get(existing.entity.id);
+    const storedCredential = this.#storedCredential(input, previousCredential, now);
+    const plan = input.identity.plan ?? input.identity.workspace?.plan;
+    const account: ManagedAccount = {
+      ...existing.entity,
+      ...(input.identity.displayName === undefined
+        ? {}
+        : { displayName: input.identity.displayName }),
+      email: input.identity.email ?? existing.entity.email,
+      normalizedEmail: input.identity.normalizedEmail ?? existing.entity.normalizedEmail,
+      ...(input.identity.workspace?.name === undefined
+        ? {}
+        : { workspaceName: input.identity.workspace.name }),
+      ...(plan === undefined ? {} : { plan }),
+      ...(input.identity.workspace?.id === undefined
+        ? {}
+        : { workspaceId: input.identity.workspace.id }),
+      lastAuthenticatedAt: now,
+      status: existing.entity.enabled ? "unknown" : "disabled",
+      updatedAt: now,
+    };
+    await this.#vault.put(existing.entity.id, storedCredential);
+    try {
+      return {
+        account: await this.#repository.update(account, existing.revision),
+        kind: "updated",
+      };
+    } catch (error) {
+      try {
+        if (previousCredential === null) await this.#vault.remove(existing.entity.id);
+        else await this.#vault.put(existing.entity.id, previousCredential);
+      } catch {
+        throw new AccountEnrollmentError(
+          "ROLLBACK_REQUIRED",
+          "Account update failed and credential rollback did not complete",
+        );
+      }
+      throw error;
+    }
+  }
+
+  #accountFromIdentity(id: AccountId, identity: OAuthIdentity, now: string): ManagedAccount {
+    const plan = identity.plan ?? identity.workspace?.plan;
+    return {
+      id,
+      ...(identity.displayName === undefined ? {} : { displayName: identity.displayName }),
+      email: identity.email ?? "",
+      normalizedEmail: identity.normalizedEmail ?? "",
+      ...(plan === undefined ? {} : { plan }),
+      ...(identity.workspace?.id === undefined ? {} : { workspaceId: identity.workspace.id }),
+      ...(identity.workspace?.name === undefined ? {} : { workspaceName: identity.workspace.name }),
+      status: "unknown",
+      enabled: true,
+      manuallyPinned: false,
+      createdAt: now,
+      updatedAt: now,
+      lastAuthenticatedAt: now,
+    };
+  }
+
+  #storedCredential(
+    input: EnrollOAuthAccountInput,
+    previous: OAuthStoredCredential | null,
+    now: string,
+  ): OAuthStoredCredential {
+    const expiresAt = new Date(
+      Date.parse(now) + input.credential.expiresInSeconds * 1_000,
+    ).toISOString();
+    return {
+      accessToken: input.credential.accessToken,
+      refreshToken: input.credential.refreshToken,
+      ...(input.credential.idToken === undefined ? {} : { idToken: input.credential.idToken }),
+      expiresAt,
+      ...(input.identity.providerAccountId === undefined
+        ? {}
+        : { accountId: input.identity.providerAccountId }),
+      ...(input.identity.workspace?.id === undefined
+        ? {}
+        : { workspaceId: input.identity.workspace.id }),
+      tokenVersion: (previous?.tokenVersion ?? 0) + 1,
+    };
+  }
+
+  #now(): string {
+    return this.#clock.now().toISOString();
+  }
+}

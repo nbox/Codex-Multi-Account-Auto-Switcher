@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "mode": "fixture",
+  "github": {
+    "owner": "fixture-owner",
+    "repository": "fixture-repository",
+    "defaultBranch": "main"
+  },
+  "homebrew": {
+    "tapOwner": "fixture-owner",
+    "tapRepository": "fixture-homebrew-tap",
+    "tapBranch": "main",
+    "caskSlug": "codex-multi-account-auto-switcher"
+  },
+  "product": {
+    "productName": "Codex Multi-Account Auto-Switcher",
+    "applicationId": "com.codexswitcher.desktop",
+    "bundleName": "Codex Multi-Account Auto-Switcher",
+    "executableName": "codex-multi-account-auto-switcher"
+  },
+  "version": {
+    "manifestPath": "apps/desktop/package.json",
+    "tagPrefix": "v"
+  },
+  "artifacts": {
+    "macosArm64Dmg": "codex-multi-account-auto-switcher-${version}-macos-arm64.dmg",
+    "macosX64Dmg": "codex-multi-account-auto-switcher-${version}-macos-x64.dmg",
+    "windowsX64Installer": "codex-multi-account-auto-switcher-${version}-windows-x64-setup.exe",
+    "checksums": "SHA256SUMS.txt"
+  },
+  "releaseNotes": {
+    "templatePath": "docs/release-notes-template.md",
+    "documentationPath": "docs/getting-started.md"
+  },
+  "distribution": {
+    "unsigned": true,
+    "automaticUpdater": false,
+    "publicReleaseEnabled": false
+  }
+}

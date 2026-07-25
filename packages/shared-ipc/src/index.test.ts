@@ -1,0 +1,477 @@
+import { describe, expect, it } from "vitest";
+import { localeMetadata } from "@codex-switcher/localization";
+
+import {
+  accountDtoSchema,
+  appStatusRequestSchema,
+  appStatusResponseSchema,
+  authorizeAccountRequestSchema,
+  listAccountsResponseSchema,
+  IPC_API_VERSION,
+  integrationMutationResponseSchema,
+  integrationStatusResponseSchema,
+  ipcChannels,
+  restartCodexResponseSchema,
+  notificationPreferencesResponseSchema,
+  manualUpgradeStatusResponseSchema,
+  exportDiagnosticBundleResponseSchema,
+  quotaSummaryDtoSchema,
+  refreshAllQuotasResponseSchema,
+  refreshQuotaResponseSchema,
+  recordRendererTraceRequestSchema,
+  removeAccountRequestSchema,
+  routingStatusResponseSchema,
+  setGlobalPinRequestSchema,
+  testAccountResponseSchema,
+  setNotificationQuietModeRequestSchema,
+  setCompatibilityModeRequestSchema,
+  setLanguagePreferenceRequestSchema,
+  setLaunchAtLoginRequestSchema,
+  systemPreferencesResponseSchema,
+  usageSummaryResponseSchema,
+  usageChangedEventSchema,
+} from "./index.js";
+
+describe("shared IPC contract", () => {
+  it("uses a stable namespaced channel and versioned request", () => {
+    expect(ipcChannels.getAppStatus).toBe("codex-switcher:app-status:get");
+    expect(appStatusRequestSchema.parse({ apiVersion: IPC_API_VERSION })).toEqual({
+      apiVersion: 1,
+    });
+  });
+
+  it("accepts a secret-free public status", () => {
+    const status = appStatusResponseSchema.parse({
+      apiVersion: 1,
+      appVersion: "0.1.0",
+      platform: "darwin",
+      router: {
+        state: "stopped",
+        host: "127.0.0.1",
+        port: null,
+        errorCode: null,
+      },
+      closeToTray: true,
+    });
+
+    expect(status.router.state).toBe("stopped");
+  });
+
+  it("rejects unknown fields at every IPC boundary", () => {
+    expect(() => appStatusRequestSchema.parse({ apiVersion: 1, channel: "arbitrary" })).toThrow();
+    expect(() =>
+      appStatusResponseSchema.parse({
+        apiVersion: 1,
+        appVersion: "0.1.0",
+        platform: "darwin",
+        router: {
+          state: "running",
+          host: "127.0.0.1",
+          port: 4_242,
+          errorCode: null,
+          accessToken: "must-not-cross-ipc",
+        },
+        closeToTray: true,
+      }),
+    ).toThrow();
+  });
+
+  it("defines secret-free account operations with strict confirmation", () => {
+    expect(ipcChannels.listAccounts).toBe("codex-switcher:accounts:list");
+    expect(ipcChannels.authorizeAccount).toBe("codex-switcher:accounts:authorize");
+    expect(ipcChannels.removeAccount).toBe("codex-switcher:accounts:remove");
+    expect(ipcChannels.refreshQuota).toBe("codex-switcher:accounts:refresh-quota");
+    expect(ipcChannels.refreshAllQuotas).toBe("codex-switcher:accounts:refresh-all-quotas");
+
+    const account = accountDtoSchema.parse({
+      id: "00000000-0000-4000-8000-000000000021",
+      email: "user@example.com",
+      status: "unknown",
+      enabled: true,
+      createdAt: "2026-07-22T00:00:00.000Z",
+      updatedAt: "2026-07-22T00:00:00.000Z",
+    });
+    expect(JSON.stringify(account)).not.toMatch(/token|secret|credential/i);
+    expect(
+      listAccountsResponseSchema.parse({ apiVersion: 1, accounts: [account] }).accounts,
+    ).toHaveLength(1);
+    expect(
+      authorizeAccountRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        targetAccountId: account.id,
+      }).targetAccountId,
+    ).toBe(account.id);
+    expect(
+      removeAccountRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        accountId: account.id,
+        confirmed: true,
+      }).confirmed,
+    ).toBe(true);
+    expect(() =>
+      removeAccountRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        accountId: account.id,
+        confirmed: false,
+      }),
+    ).toThrow();
+    expect(() =>
+      testAccountResponseSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        account,
+        result: "refreshed",
+        accessToken: "must-not-cross-ipc",
+      }),
+    ).toThrow();
+    expect(
+      refreshQuotaResponseSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        account,
+        result: "refreshed",
+      }).result,
+    ).toBe("refreshed");
+    expect(
+      refreshAllQuotasResponseSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        total: 3,
+        eligible: 2,
+        refreshed: 1,
+        failed: 1,
+        skipped: 1,
+      }),
+    ).toMatchObject({ refreshed: 1, failed: 1 });
+    expect(() =>
+      refreshAllQuotasResponseSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        total: 3,
+        eligible: 2,
+        refreshed: 2,
+        failed: 1,
+        skipped: 1,
+      }),
+    ).toThrow("Bulk quota refresh counts are inconsistent");
+  });
+
+  it("accepts normalized quota windows and rejects raw protocol data", () => {
+    const quota = quotaSummaryDtoSchema.parse({
+      capturedAt: "2026-07-22T00:00:00.000Z",
+      staleAfter: "2026-07-22T00:10:00.000Z",
+      assessment: "fresh",
+      availability: "available",
+      windows: [
+        {
+          kind: "short",
+          state: "available",
+          usedPercent: 20,
+          remainingPercent: 80,
+          absolute: { remaining: 800, capacity: 1000, unit: "requests" },
+          resetsAt: "2026-07-22T05:00:00.000Z",
+          durationSeconds: 18_000,
+          observedAt: "2026-07-22T00:00:00.000Z",
+          source: "response-headers",
+          confidence: "exact",
+        },
+      ],
+    });
+    expect(quota.windows[0]).toMatchObject({ kind: "short", remainingPercent: 80 });
+    expect(JSON.stringify(quota)).not.toMatch(/authorization|credential|rawHeaders/i);
+    expect(() =>
+      quotaSummaryDtoSchema.parse({
+        ...quota,
+        rawHeaders: { authorization: "must-not-cross-ipc" },
+      }),
+    ).toThrow();
+  });
+
+  it("defines strict secret-free routing status and manual pin requests", () => {
+    const accountId = "00000000-0000-4000-8000-000000000081";
+    expect(
+      routingStatusResponseSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        mode: "manual",
+        globalPinAccountId: accountId,
+      }),
+    ).toEqual({ apiVersion: 1, mode: "manual", globalPinAccountId: accountId });
+    expect(
+      setGlobalPinRequestSchema.parse({ apiVersion: IPC_API_VERSION, accountId }).accountId,
+    ).toBe(accountId);
+    expect(() =>
+      routingStatusResponseSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        mode: "automatic",
+        globalPinAccountId: null,
+        accessToken: "must-not-cross-ipc",
+      }),
+    ).toThrow();
+  });
+
+  it("defines a strict integration status and consented mutation boundary", () => {
+    const status = integrationStatusResponseSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      code: "configuration-drift",
+      managed: true,
+      configExists: true,
+      bound: true,
+      router: "unreachable",
+      cli: "found",
+      restartRequired: true,
+    });
+    expect(status.code).toBe("configuration-drift");
+    expect(
+      integrationMutationResponseSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        changed: false,
+        status,
+        errorCode: "configuration-conflict",
+      }).status,
+    ).toEqual(status);
+    expect(
+      integrationMutationResponseSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        changed: true,
+        status,
+        errorCode: "history-processes-running",
+      }).errorCode,
+    ).toBe("history-processes-running");
+    expect(
+      integrationMutationResponseSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        changed: false,
+        status,
+        errorCode: "codex-processes-running",
+      }).errorCode,
+    ).toBe("codex-processes-running");
+    expect(() =>
+      integrationStatusResponseSchema.parse({ ...status, bearerToken: "must-not-cross-ipc" }),
+    ).toThrow();
+    expect(ipcChannels.restartCodex).toBe("codex-switcher:integration:restart-codex");
+    expect(ipcChannels.restoreSessionHistory).toBe(
+      "codex-switcher:integration:session-history:restore",
+    );
+    expect(
+      restartCodexResponseSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        outcome: "restarted",
+        historyOutcome: "not-requested",
+      }),
+    ).toEqual({ apiVersion: 1, outcome: "restarted", historyOutcome: "not-requested" });
+    expect(
+      restartCodexResponseSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        outcome: "switcher-dependent",
+        historyOutcome: "not-requested",
+      }),
+    ).toEqual({
+      apiVersion: 1,
+      outcome: "switcher-dependent",
+      historyOutcome: "not-requested",
+    });
+    expect(
+      restartCodexResponseSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        outcome: "restarted",
+        historyOutcome: "restored",
+      }),
+    ).toEqual({
+      apiVersion: 1,
+      outcome: "restarted",
+      historyOutcome: "restored",
+    });
+    expect(() =>
+      restartCodexResponseSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        outcome: "restarted",
+        historyOutcome: "not-requested",
+        executablePath: "/private/application",
+      }),
+    ).toThrow();
+  });
+
+  it("defines a bounded secret-free usage summary", () => {
+    const accountId = "00000000-0000-4000-8000-000000000081";
+    const summary = usageSummaryResponseSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      observedEventCount: 4,
+      requestCount: 2,
+      completedCount: 1,
+      failedCount: 1,
+      switchedRequestCount: 1,
+      accounts: [{ accountId, requestCount: 2, completedCount: 1, failedCount: 1 }],
+      timeline: [
+        {
+          date: "2026-07-23",
+          requestCount: 2,
+          completedCount: 1,
+          failedCount: 1,
+          switchedRequestCount: 1,
+        },
+      ],
+    });
+    expect(summary.requestCount).toBe(2);
+    expect(JSON.stringify(summary)).not.toMatch(/token|credential|authorization/iu);
+    expect(() =>
+      usageSummaryResponseSchema.parse({ ...summary, accessToken: "must-not-cross-ipc" }),
+    ).toThrow();
+  });
+
+  it("defines a payload-free usage invalidation event", () => {
+    expect(usageChangedEventSchema.parse({ apiVersion: IPC_API_VERSION })).toEqual({
+      apiVersion: IPC_API_VERSION,
+    });
+    expect(() =>
+      usageChangedEventSchema.parse({ apiVersion: IPC_API_VERSION, accountId: "must-not-cross" }),
+    ).toThrow();
+  });
+
+  it("defines strict system preferences without filesystem paths or credentials", () => {
+    expect(ipcChannels.getSystemPreferences).toBe("codex-switcher:system-preferences:get");
+    const compatibility = {
+      activeMode: "standard" as const,
+      selectedMode: "compatibility" as const,
+      restartRequired: true,
+      activeFeatures: { quotaProbes: true, webSocketResponses: true },
+    };
+    const locale = {
+      preference: "system" as const,
+      resolved: "en" as const,
+      formatLocale: "en-US",
+      supported: [...localeMetadata],
+    };
+    expect(
+      systemPreferencesResponseSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        launchAtLogin: { supported: true, enabled: false },
+        compatibility,
+        locale,
+      }),
+    ).toEqual({
+      apiVersion: 1,
+      launchAtLogin: { supported: true, enabled: false },
+      compatibility,
+      locale,
+    });
+    expect(
+      setLaunchAtLoginRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        enabled: true,
+      }).enabled,
+    ).toBe(true);
+    expect(
+      setCompatibilityModeRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        mode: "compatibility",
+      }).mode,
+    ).toBe("compatibility");
+    expect(
+      setLanguagePreferenceRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        preference: "fr",
+      }).preference,
+    ).toBe("fr");
+    expect(() =>
+      setLanguagePreferenceRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        preference: "ar",
+      }),
+    ).toThrow();
+    expect(() =>
+      setCompatibilityModeRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        mode: "future",
+      }),
+    ).toThrow();
+    expect(() =>
+      systemPreferencesResponseSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        launchAtLogin: { supported: true, enabled: true, executablePath: "/secret" },
+        compatibility,
+      }),
+    ).toThrow();
+  });
+
+  it("defines a manual-only upgrade boundary without an installer payload", () => {
+    const response = manualUpgradeStatusResponseSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      supported: true,
+      currentVersion: "1.0.0",
+      latestVersion: "1.1.0",
+      updateAvailable: true,
+      checkedAt: "2026-07-23T10:00:00.000Z",
+    });
+    expect(response.updateAvailable).toBe(true);
+    expect(JSON.stringify(response)).not.toMatch(/download|installer|token|credential/i);
+    expect(() =>
+      manualUpgradeStatusResponseSchema.parse({
+        ...response,
+        installerUrl: "https://example.invalid/setup.exe",
+      }),
+    ).toThrow();
+  });
+
+  it("keeps diagnostic export consent in the main process without exposing a target path", () => {
+    expect(exportDiagnosticBundleResponseSchema.parse({ apiVersion: 1, result: "saved" })).toEqual({
+      apiVersion: 1,
+      result: "saved",
+    });
+    expect(() =>
+      exportDiagnosticBundleResponseSchema.parse({
+        apiVersion: 1,
+        result: "saved",
+        target: "/private/diagnostics.json",
+      }),
+    ).toThrow();
+  });
+
+  it("accepts only bounded aggregate renderer profiler samples", () => {
+    expect(
+      recordRendererTraceRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        samples: [
+          {
+            id: "app",
+            phase: "update",
+            commits: 3,
+            mounts: 0,
+            updates: 3,
+            totalActualDurationMs: 12.5,
+            maxActualDurationMs: 7,
+            totalBaseDurationMs: 15,
+          },
+        ],
+      }).samples,
+    ).toHaveLength(1);
+    expect(() =>
+      recordRendererTraceRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        samples: [
+          {
+            id: "app",
+            phase: "update",
+            commits: 1,
+            mounts: 0,
+            updates: 1,
+            totalActualDurationMs: 1,
+            maxActualDurationMs: 1,
+            totalBaseDurationMs: 1,
+            componentProps: { accessToken: "must-not-cross-ipc" },
+          },
+        ],
+      }),
+    ).toThrow();
+  });
+
+  it("defines a strict quiet-mode notification preference boundary", () => {
+    const preferences = notificationPreferencesResponseSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      quietMode: true,
+    });
+    expect(preferences.quietMode).toBe(true);
+    expect(() =>
+      setNotificationQuietModeRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        quietMode: true,
+        accessToken: "must-not-cross-ipc",
+      }),
+    ).toThrow();
+  });
+});

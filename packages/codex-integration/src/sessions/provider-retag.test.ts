@@ -1,0 +1,475 @@
+import {
+  mkdtemp,
+  mkdir,
+  open,
+  readFile,
+  readdir,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import type { ConfigurationMutationLeaseManager } from "../binding/mutation-lease.js";
+import {
+  CodexSessionRetagError,
+  CodexSessionRetagService,
+  type CodexSessionProvider,
+  type CodexSessionSqliteAdapter,
+} from "./provider-retag.js";
+
+const roots: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(
+    roots
+      .splice(0)
+      .map((root) =>
+        import("node:fs/promises").then(({ rm }) => rm(root, { recursive: true, force: true })),
+      ),
+  );
+});
+
+async function fixtureRoot(): Promise<string> {
+  const root = await mkdtemp(path.join(os.tmpdir(), "codex-session-retag-"));
+  roots.push(root);
+  return path.join(root, ".codex");
+}
+
+function leaseManager(): Pick<ConfigurationMutationLeaseManager, "acquire"> {
+  return {
+    acquire: () =>
+      Promise.resolve({
+        metadata: {},
+        assertOwned: () => Promise.resolve(),
+        release: () => Promise.resolve(),
+      } as never),
+  };
+}
+
+class MemorySqliteAdapter implements CodexSessionSqliteAdapter {
+  readonly providers = new Map<string, CodexSessionProvider[]>();
+  countCalls = 0;
+  failUpdate = false;
+  integrity = true;
+
+  public countProviderRows(databasePath: string, provider: CodexSessionProvider): Promise<number> {
+    this.countCalls += 1;
+    return Promise.resolve(
+      (this.providers.get(databasePath) ?? []).filter((value) => value === provider).length,
+    );
+  }
+
+  public updateProviderRows(
+    databasePath: string,
+    sourceProvider: CodexSessionProvider,
+    targetProvider: CodexSessionProvider,
+  ): Promise<number> {
+    if (this.failUpdate) return Promise.reject(new Error("injected SQLite failure"));
+    const providers = this.providers.get(databasePath) ?? [];
+    let changes = 0;
+    this.providers.set(
+      databasePath,
+      providers.map((provider) => {
+        if (provider !== sourceProvider) return provider;
+        changes += 1;
+        return targetProvider;
+      }),
+    );
+    return Promise.resolve(changes);
+  }
+
+  public integrityCheck(): Promise<boolean> {
+    return Promise.resolve(this.integrity);
+  }
+}
+
+async function writeSession(
+  codexHome: string,
+  records: readonly Record<string, unknown>[],
+): Promise<string> {
+  const sessionPath = path.join(codexHome, "sessions", "2026", "session.jsonl");
+  await mkdir(path.dirname(sessionPath), { recursive: true });
+  await writeFile(
+    sessionPath,
+    records.map((record) => `${JSON.stringify(record)}\n`).join(""),
+    "utf8",
+  );
+  return sessionPath;
+}
+
+function service(
+  codexHome: string,
+  sqlite?: CodexSessionSqliteAdapter,
+  identity: {
+    readonly now?: () => Date;
+    readonly randomId?: () => string;
+    readonly statusCacheTtlMs?: number;
+  } = {},
+): CodexSessionRetagService {
+  return new CodexSessionRetagService({
+    codexHome,
+    platform: process.platform,
+    leaseManager: leaseManager(),
+    ...(sqlite === undefined ? {} : { sqlite }),
+    now: identity.now ?? (() => new Date("2026-07-24T06:00:00.000Z")),
+    randomId: identity.randomId ?? (() => "00000000-0000-4000-8000-000000000111"),
+    ...(identity.statusCacheTtlMs === undefined
+      ? {}
+      : { statusCacheTtlMs: identity.statusCacheTtlMs }),
+  });
+}
+
+describe("CodexSessionRetagService", () => {
+  it("previews JSONL and SQLite counts without creating a backup or journal", async () => {
+    const codexHome = await fixtureRoot();
+    await writeSession(codexHome, [
+      { type: "session_meta", payload: { id: "thread-1", model_provider: "openai" } },
+      { type: "turn_context", payload: { model_provider: "openai" } },
+    ]);
+    const databasePath = path.join(codexHome, "state_5.sqlite");
+    await writeFile(databasePath, "fixture");
+    const sqlite = new MemorySqliteAdapter();
+    sqlite.providers.set(databasePath, ["openai", "codex-switcher"]);
+
+    const preview = await service(codexHome, sqlite).preview("openai", "codex-switcher");
+
+    expect(preview).toMatchObject({
+      jsonlFilesScanned: 1,
+      jsonlFilesMatched: 1,
+      jsonlRecordsMatched: 1,
+      sqliteDatabasesScanned: 1,
+      sqliteDatabasesMatched: 1,
+      sqliteRowsMatched: 1,
+      methods: ["jsonl", "sqlite"],
+    });
+    await expect(
+      stat(path.join(codexHome, "backups", "codex-switcher", "provider-retag")),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("streams session files larger than the former whole-file memory bound", async () => {
+    const codexHome = await fixtureRoot();
+    const sessionPath = path.join(codexHome, "sessions", "2026", "large-session.jsonl");
+    await mkdir(path.dirname(sessionPath), { recursive: true });
+    const handle = await open(sessionPath, "w");
+    const padding = Buffer.alloc(33 * 1024 * 1024, 0x78);
+    try {
+      await handle.write(Buffer.from('{"model_provider":"openai","padding":"'));
+      await handle.write(padding);
+      await handle.write(Buffer.from('"}\n{"padding":"'));
+      await handle.write(padding);
+      await handle.write(Buffer.from('"}\n'));
+    } finally {
+      await handle.close();
+    }
+    expect((await stat(sessionPath)).size).toBeGreaterThan(64 * 1024 * 1024);
+
+    await expect(service(codexHome).preview("openai", "codex-switcher")).resolves.toMatchObject({
+      jsonlFilesScanned: 1,
+      jsonlFilesMatched: 1,
+      jsonlRecordsMatched: 1,
+    });
+  });
+
+  it("coalesces concurrent aggregate status scans", async () => {
+    const codexHome = await fixtureRoot();
+    await writeSession(codexHome, [
+      { type: "session_meta", payload: { model_provider: "openai" } },
+    ]);
+    const databasePath = path.join(codexHome, "state_5.sqlite");
+    await writeFile(databasePath, "fixture");
+    const sqlite = new MemorySqliteAdapter();
+    sqlite.providers.set(databasePath, ["openai", "codex-switcher"]);
+    const retag = service(codexHome, sqlite);
+
+    const [first, second] = await Promise.all([retag.status(), retag.status()]);
+
+    expect(first).toEqual(second);
+    expect(sqlite.countCalls).toBe(2);
+  });
+
+  it("caches sequential status scans briefly and invalidates the cache after a mutation", async () => {
+    const codexHome = await fixtureRoot();
+    await writeSession(codexHome, [
+      { type: "session_meta", payload: { model_provider: "openai" } },
+    ]);
+    const databasePath = path.join(codexHome, "state_5.sqlite");
+    await writeFile(databasePath, "fixture");
+    const sqlite = new MemorySqliteAdapter();
+    sqlite.providers.set(databasePath, ["openai", "codex-switcher"]);
+    let currentTimeMs = Date.parse("2026-07-24T06:00:00.000Z");
+    const retag = service(codexHome, sqlite, {
+      now: () => new Date(currentTimeMs),
+      statusCacheTtlMs: 30_000,
+    });
+
+    await retag.status();
+    await retag.status();
+    expect(sqlite.countCalls).toBe(2);
+
+    currentTimeMs += 30_001;
+    await retag.status();
+    expect(sqlite.countCalls).toBe(4);
+
+    await retag.apply({ confirmed: true, codexClosed: true });
+    const mutationCount = sqlite.countCalls;
+    await retag.status();
+    expect(sqlite.countCalls).toBe(mutationCount + 2);
+  });
+
+  it("applies and reverses provider tags with a private verified backup", async () => {
+    const codexHome = await fixtureRoot();
+    const sessionPath = await writeSession(codexHome, [
+      { type: "session_meta", payload: { id: "thread-1", model_provider: "openai" } },
+      { model_provider: "codex-switcher", id: "thread-2" },
+    ]);
+    await writeFile(path.join(codexHome, "session_index.jsonl"), '{"id":"thread-1"}\n');
+    const databasePath = path.join(codexHome, "state_5.sqlite");
+    await writeFile(databasePath, "fixture");
+    const sqlite = new MemorySqliteAdapter();
+    sqlite.providers.set(databasePath, ["openai", "codex-switcher"]);
+    const retag = service(codexHome, sqlite);
+
+    const applied = await retag.apply({ confirmed: true, codexClosed: true });
+    expect(applied).toMatchObject({
+      changed: true,
+      jsonlFilesUpdated: 1,
+      sqliteRowsUpdated: 1,
+    });
+    expect(await readFile(sessionPath, "utf8")).not.toContain('"model_provider":"openai"');
+    expect(sqlite.providers.get(databasePath)).toEqual(["codex-switcher", "codex-switcher"]);
+
+    const backupRoot = path.join(codexHome, "backups", "codex-switcher", "provider-retag");
+    const backupDirectories = (await readdir(backupRoot)).filter(
+      (name) => name !== "active-transaction.json",
+    );
+    expect(backupDirectories).toHaveLength(1);
+    const backupDirectory = path.join(backupRoot, backupDirectories[0]!);
+    expect(
+      JSON.parse(await readFile(path.join(backupDirectory, "manifest.json"), "utf8")),
+    ).toMatchObject({
+      state: "complete",
+      sourceProvider: "openai",
+      targetProvider: "codex-switcher",
+    });
+    if (process.platform !== "win32") {
+      expect((await stat(backupDirectory)).mode & 0o777).toBe(0o700);
+      expect((await stat(path.join(backupDirectory, "manifest.json"))).mode & 0o777).toBe(0o600);
+    }
+
+    await writeFile(
+      sessionPath,
+      `${await readFile(sessionPath, "utf8")}${JSON.stringify({
+        type: "session_meta",
+        payload: { id: "thread-new", model_provider: "codex-switcher" },
+      })}\n`,
+    );
+    sqlite.providers.set(databasePath, [
+      ...(sqlite.providers.get(databasePath) ?? []),
+      "codex-switcher",
+    ]);
+    const reversed = await retag.reverse({ confirmed: true, codexClosed: true });
+    expect(reversed.changed).toBe(true);
+    expect(await readFile(sessionPath, "utf8")).not.toContain('"model_provider":"codex-switcher"');
+    expect(sqlite.providers.get(databasePath)).toEqual(["openai", "openai", "openai"]);
+  });
+
+  it("rolls every changed JSONL file back when a later SQLite write fails", async () => {
+    const codexHome = await fixtureRoot();
+    const sessionPath = await writeSession(codexHome, [
+      { type: "session_meta", payload: { id: "thread-1", model_provider: "openai" } },
+    ]);
+    const original = await readFile(sessionPath);
+    const databasePath = path.join(codexHome, "state_5.sqlite");
+    await writeFile(databasePath, "fixture");
+    const sqlite = new MemorySqliteAdapter();
+    sqlite.providers.set(databasePath, ["openai"]);
+    sqlite.failUpdate = true;
+    const retag = service(codexHome, sqlite);
+
+    await expect(retag.apply({ confirmed: true, codexClosed: true })).rejects.toMatchObject({
+      code: "operation-failed",
+    });
+    expect(await readFile(sessionPath)).toEqual(original);
+    await expect(
+      stat(
+        path.join(
+          codexHome,
+          "backups",
+          "codex-switcher",
+          "provider-retag",
+          "active-transaction.json",
+        ),
+      ),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("restores the latest checksum-verified backup without account credentials", async () => {
+    const codexHome = await fixtureRoot();
+    const sessionPath = await writeSession(codexHome, [
+      { model_provider: "openai", id: "thread-1" },
+    ]);
+    const original = await readFile(sessionPath);
+    const retag = service(codexHome);
+    await retag.apply({ confirmed: true, codexClosed: true });
+    await writeFile(sessionPath, '{"model_provider":"corrupt"}\n');
+
+    await expect(
+      retag.restoreLatest({ confirmed: true, codexClosed: true }),
+    ).resolves.toMatchObject({ restored: true });
+    expect(await readFile(sessionPath)).toEqual(original);
+  });
+
+  it("restores the exact backup referenced by an interrupted transaction", async () => {
+    const codexHome = await fixtureRoot();
+    const sessionPath = await writeSession(codexHome, [
+      { type: "session_meta", payload: { id: "thread-1", model_provider: "openai" } },
+    ]);
+    const original = await readFile(sessionPath);
+    const first = service(codexHome);
+    const firstResult = await first.apply({ confirmed: true, codexClosed: true });
+    const second = service(codexHome, undefined, {
+      now: () => new Date("2026-07-24T07:00:00.000Z"),
+      randomId: () => "00000000-0000-4000-8000-000000000222",
+    });
+    await second.reverse({ confirmed: true, codexClosed: true });
+    await writeFile(sessionPath, '{"model_provider":"corrupt"}\n');
+    const journalPath = path.join(
+      codexHome,
+      "backups",
+      "codex-switcher",
+      "provider-retag",
+      "active-transaction.json",
+    );
+    await writeFile(
+      journalPath,
+      `${JSON.stringify({
+        schemaVersion: 1,
+        kind: "codex-switcher-session-retag-transaction",
+        backupId: firstResult.backupId,
+        sourceProvider: "openai",
+        targetProvider: "codex-switcher",
+        stage: "rollback-required",
+      })}\n`,
+    );
+
+    await expect(
+      second.restoreLatest({ confirmed: true, codexClosed: true }),
+    ).resolves.toMatchObject({ restored: true, backupId: firstResult.backupId });
+    expect(await readFile(sessionPath)).toEqual(original);
+  });
+
+  it("reports an invalid interrupted journal and refuses to guess a backup", async () => {
+    const codexHome = await fixtureRoot();
+    await writeSession(codexHome, [{ model_provider: "openai", id: "thread-1" }]);
+    const retag = service(codexHome);
+    await retag.apply({ confirmed: true, codexClosed: true });
+    const journalPath = path.join(
+      codexHome,
+      "backups",
+      "codex-switcher",
+      "provider-retag",
+      "active-transaction.json",
+    );
+    await writeFile(journalPath, '{"invalid":true}\n');
+
+    await expect(retag.status()).resolves.toMatchObject({ repairRequired: true });
+    await expect(retag.restoreLatest({ confirmed: true, codexClosed: true })).rejects.toMatchObject(
+      { code: "repair-required" },
+    );
+  });
+
+  it("updates a real Codex SQLite thread store transactionally", async () => {
+    const codexHome = await fixtureRoot();
+    await mkdir(codexHome, { recursive: true });
+    const databasePath = path.join(codexHome, "state_5.sqlite");
+    const { DatabaseSync } = await import("node:sqlite");
+    const database = new DatabaseSync(databasePath);
+    database.exec(
+      "CREATE TABLE threads (id TEXT PRIMARY KEY, model_provider TEXT NOT NULL);" +
+        "INSERT INTO threads VALUES ('thread-1', 'openai');" +
+        "INSERT INTO threads VALUES ('thread-2', 'codex-switcher');",
+    );
+    database.close();
+
+    const retag = service(codexHome);
+    const applied = await retag.apply({ confirmed: true, codexClosed: true });
+
+    expect(applied.sqliteRowsUpdated).toBe(1);
+    const verified = new DatabaseSync(databasePath, { readOnly: true });
+    const rows = verified.prepare("SELECT model_provider FROM threads ORDER BY id").all();
+    const integrity = verified.prepare("PRAGMA integrity_check").get() as {
+      readonly integrity_check: string;
+    };
+    verified.close();
+    expect(rows.map((row) => row["model_provider"])).toEqual(["codex-switcher", "codex-switcher"]);
+    expect(integrity.integrity_check).toBe("ok");
+  });
+
+  it("restores real SQLite bytes when post-write integrity verification fails", async () => {
+    const codexHome = await fixtureRoot();
+    await mkdir(codexHome, { recursive: true });
+    const databasePath = path.join(codexHome, "state_5.sqlite");
+    const { DatabaseSync } = await import("node:sqlite");
+    const database = new DatabaseSync(databasePath);
+    database.exec(
+      "CREATE TABLE threads (id TEXT PRIMARY KEY, model_provider TEXT NOT NULL);" +
+        "INSERT INTO threads VALUES ('thread-1', 'openai');",
+    );
+    database.close();
+    const sqlite: CodexSessionSqliteAdapter = {
+      countProviderRows(target, provider) {
+        const opened = new DatabaseSync(target, { readOnly: true });
+        try {
+          const row = opened
+            .prepare("SELECT COUNT(*) AS count FROM threads WHERE model_provider = ?")
+            .get(provider) as { readonly count: number };
+          return Promise.resolve(row.count);
+        } finally {
+          opened.close();
+        }
+      },
+      updateProviderRows(target, sourceProvider, targetProvider) {
+        const opened = new DatabaseSync(target);
+        try {
+          const result = opened
+            .prepare("UPDATE threads SET model_provider = ? WHERE model_provider = ?")
+            .run(targetProvider, sourceProvider);
+          return Promise.resolve(Number(result.changes));
+        } finally {
+          opened.close();
+        }
+      },
+      integrityCheck: () => Promise.resolve(false),
+    };
+
+    await expect(
+      service(codexHome, sqlite).apply({ confirmed: true, codexClosed: true }),
+    ).rejects.toMatchObject({ code: "operation-failed" });
+    const restored = new DatabaseSync(databasePath, { readOnly: true });
+    const row = restored
+      .prepare("SELECT model_provider FROM threads WHERE id = 'thread-1'")
+      .get() as { readonly model_provider: string };
+    restored.close();
+    expect(row.model_provider).toBe("openai");
+  });
+
+  it("fails closed on symbolic links inside the sessions tree", async () => {
+    const codexHome = await fixtureRoot();
+    await mkdir(path.join(codexHome, "sessions"), { recursive: true });
+    const outside = path.join(path.dirname(codexHome), "outside.jsonl");
+    await writeFile(outside, '{"model_provider":"openai"}\n');
+    await symlink(outside, path.join(codexHome, "sessions", "linked.jsonl"));
+
+    await expect(service(codexHome).preview("openai", "codex-switcher")).rejects.toBeInstanceOf(
+      CodexSessionRetagError,
+    );
+    await expect(service(codexHome).preview("openai", "codex-switcher")).rejects.toMatchObject({
+      code: "invalid-path",
+    });
+  });
+});

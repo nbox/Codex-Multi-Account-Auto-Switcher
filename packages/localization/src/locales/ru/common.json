@@ -1,0 +1,68 @@
+{
+  "brand": {
+    "accessibleName": "Codex Multi-Account Auto-Switcher",
+    "name": "Codex Switcher",
+    "subtitle": "Локальная маршрутизация аккаунтов"
+  },
+  "navigation": {
+    "primary": "Основная навигация",
+    "dashboard": "Обзор",
+    "accounts": "Аккаунты",
+    "routing": "Маршрутизация",
+    "usage": "Использование",
+    "integration": "Интеграция с Codex",
+    "diagnostics": "Диагностика",
+    "settings": "Настройки"
+  },
+  "language": {
+    "label": "Язык",
+    "description": "Использовать язык системы или выбрать язык приложения.",
+    "system": "Как в системе"
+  },
+  "status": {
+    "online": "В сети",
+    "offline": "Не в сети",
+    "healthy": "Работает",
+    "unavailable": "Недоступно",
+    "unknown": "Неизвестно",
+    "notChecked": "Не проверено",
+    "notConnected": "Не подключено",
+    "needsAttention": "Требует внимания",
+    "enabled": "Включено",
+    "disabled": "Выключено",
+    "active": "Активно",
+    "quiet": "Без звука",
+    "localOnly": "Только локально",
+    "manual": "Вручную",
+    "notConfigured": "Не настроено",
+    "standard": "Стандартный",
+    "compatibility": "Совместимость",
+    "detected": "Обнаружено",
+    "needsReview": "Нужна проверка",
+    "observed": "Получено",
+    "estimated": "Оценка",
+    "saving": "Сохранение…",
+    "loading": "Загрузка…"
+  },
+  "actions": {
+    "addAccount": "Добавить аккаунт",
+    "addFirstAccount": "Добавить первый аккаунт",
+    "copy": "Копировать",
+    "cancel": "Отменить",
+    "refreshQuota": "Обновить лимиты",
+    "refreshingQuota": "Обновление лимитов…",
+    "test": "Проверить",
+    "reauthenticate": "Авторизовать заново",
+    "disable": "Выключить",
+    "enable": "Включить",
+    "remove": "Удалить",
+    "check": "Проверить",
+    "releasePage": "Страница релиза",
+    "openIntegration": "Открыть интеграцию",
+    "openDashboard": "Открыть обзор",
+    "pinGlobally": "Закрепить глобально",
+    "pinned": "Закреплён",
+    "useAutomatic": "Включить автоматику",
+    "useQuotaReset": "Использовать сброс лимита"
+  }
+}

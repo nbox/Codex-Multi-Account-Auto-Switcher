@@ -1,0 +1,129 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { IPC_API_VERSION, ipcChannels } from "@codex-switcher/shared-ipc";
+
+import type { IpcEndpoint } from "../bootstrap/ipc-endpoint.js";
+import { IpcIntegrationService, type IntegrationActions } from "./ipc-integration-service.js";
+
+const status = {
+  apiVersion: IPC_API_VERSION,
+  code: "not-connected" as const,
+  managed: false,
+  configExists: false,
+  bound: false,
+  router: "not-checked" as const,
+  cli: "found" as const,
+  restartRequired: false,
+};
+const emptyPreview = {
+  sourceProvider: "openai" as const,
+  targetProvider: "codex-switcher" as const,
+  jsonlFilesScanned: 0,
+  jsonlFilesMatched: 0,
+  jsonlRecordsMatched: 0,
+  sqliteDatabasesScanned: 0,
+  sqliteDatabasesMatched: 0,
+  sqliteRowsMatched: 0,
+  methods: [],
+};
+const historyStatus = {
+  apiVersion: IPC_API_VERSION,
+  forward: emptyPreview,
+  reverse: {
+    ...emptyPreview,
+    sourceProvider: "codex-switcher" as const,
+    targetProvider: "openai" as const,
+  },
+  repairRequired: false,
+  backupAvailable: false,
+};
+
+class Endpoint implements IpcEndpoint {
+  readonly handlers = new Map<string, (request: unknown) => unknown>();
+
+  register(channel: string, handler: (request: unknown) => unknown): void {
+    this.handlers.set(channel, handler);
+  }
+
+  unregister(channel: string): void {
+    this.handlers.delete(channel);
+  }
+}
+
+describe("IpcIntegrationService", () => {
+  it("validates requests, exposes only DTOs and unregisters every handler", async () => {
+    const endpoint = new Endpoint();
+    const repair = vi
+      .fn<IntegrationActions["repair"]>()
+      .mockResolvedValue({ apiVersion: 1, changed: false, status, errorCode: null });
+    const actions: IntegrationActions = {
+      status: vi.fn().mockResolvedValue(status),
+      connect: vi.fn().mockResolvedValue({ apiVersion: 1, changed: true, status, errorCode: null }),
+      disconnect: vi
+        .fn()
+        .mockResolvedValue({ apiVersion: 1, changed: false, status, errorCode: null }),
+      repair,
+      historyStatus: vi.fn().mockResolvedValue(historyStatus),
+      restoreSessionHistory: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        outcome: "restarted",
+        historyOutcome: "restored",
+      }),
+      restartCodex: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        outcome: "restarted",
+        historyOutcome: "not-requested",
+      }),
+    };
+    const service = new IpcIntegrationService(endpoint, actions);
+    service.start();
+
+    await expect(
+      endpoint.handlers.get(ipcChannels.getIntegrationStatus)?.({ apiVersion: 1 }),
+    ).resolves.toEqual(status);
+    await expect(
+      endpoint.handlers.get(ipcChannels.connectIntegration)?.({ apiVersion: 1, consent: true }),
+    ).resolves.toMatchObject({ changed: true, errorCode: null });
+    await expect(
+      endpoint.handlers.get(ipcChannels.repairIntegration)?.({
+        apiVersion: 1,
+        strategy: "restore-native",
+      }),
+    ).resolves.toMatchObject({ status });
+    expect(repair).toHaveBeenCalledWith("restore-native");
+    await expect(
+      endpoint.handlers.get(ipcChannels.getSessionHistoryStatus)?.({ apiVersion: 1 }),
+    ).resolves.toEqual(historyStatus);
+    await expect(
+      endpoint.handlers.get(ipcChannels.restartCodex)?.({
+        apiVersion: 1,
+        migrateChats: false,
+      }),
+    ).resolves.toEqual({
+      apiVersion: 1,
+      outcome: "restarted",
+      historyOutcome: "not-requested",
+    });
+    await expect(
+      endpoint.handlers.get(ipcChannels.restoreSessionHistory)?.({
+        apiVersion: 1,
+      }),
+    ).resolves.toEqual({
+      apiVersion: 1,
+      outcome: "restarted",
+      historyOutcome: "restored",
+    });
+    await expect(
+      endpoint.handlers.get(ipcChannels.disconnectIntegration)?.({
+        apiVersion: 1,
+        restoreChats: true,
+      }),
+    ).resolves.toMatchObject({ errorCode: null });
+    await expect(
+      endpoint.handlers.get(ipcChannels.connectIntegration)?.({ apiVersion: 1 }),
+    ).rejects.toThrow();
+
+    service.stop();
+    expect(endpoint.handlers.size).toBe(0);
+  });
+});

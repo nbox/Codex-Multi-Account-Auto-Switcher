@@ -1,0 +1,44 @@
+export type RouterTraceTransport = "http" | "websocket-http" | "native-prewarm";
+export type RouterTraceRequestKind = "generation" | "prewarm" | "unknown";
+export type RouterTracePhase =
+  | "accepted"
+  | "account-selection"
+  | "upstream-connect"
+  | "upstream-send"
+  | "upstream-response"
+  | "upstream-event"
+  | "fallback"
+  | "replay"
+  | "terminal";
+
+/**
+ * Secret-free protocol telemetry. Producers must never attach request/response
+ * bodies, headers, credentials, upstream response IDs, or account IDs.
+ */
+export interface RouterProtocolTraceEvent {
+  readonly requestId: string;
+  readonly transport: RouterTraceTransport;
+  readonly requestKind: RouterTraceRequestKind;
+  readonly phase: RouterTracePhase;
+  readonly attempt?: number;
+  readonly fallback?: boolean;
+  readonly replay?: boolean;
+  readonly eventType?: string;
+  readonly sequenceNumber?: number;
+  readonly upstreamStatus?: number;
+  readonly upstreamErrorCode?: string;
+  readonly failureCode?: string;
+}
+
+export type RouterProtocolTraceSink = (event: RouterProtocolTraceEvent) => void;
+
+export function emitRouterProtocolTrace(
+  sink: RouterProtocolTraceSink | undefined,
+  event: RouterProtocolTraceEvent,
+): void {
+  try {
+    sink?.(event);
+  } catch {
+    // Diagnostics must never affect request routing.
+  }
+}

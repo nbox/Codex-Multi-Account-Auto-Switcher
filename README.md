@@ -1,0 +1,146 @@
+# Codex Multi-Account Auto-Switcher
+
+Run Codex through a local desktop router that can use multiple ChatGPT/Codex accounts, show their
+quota state, and select an eligible account for each new session.
+
+[Latest Release](../../releases/latest) · [Installation](docs/installation.md) ·
+[First use](docs/getting-started.md) · [Recovery](docs/uninstall-and-recovery.md)
+
+> Release builds are unsigned and unnotarized. Verify `SHA256SUMS.txt` before installing. Direct
+> macOS downloads may require Gatekeeper confirmation, and Windows may display SmartScreen.
+
+## Download and install
+
+Open the [Latest Release](../../releases/latest) and choose the artifact for your platform:
+
+| Platform               | Release asset                                                       |
+| ---------------------- | ------------------------------------------------------------------- |
+| macOS on Apple Silicon | `codex-multi-account-auto-switcher-<version>-macos-arm64.dmg`       |
+| macOS on Intel         | `codex-multi-account-auto-switcher-<version>-macos-x64.dmg`         |
+| Windows 11 x64         | `codex-multi-account-auto-switcher-<version>-windows-x64-setup.exe` |
+
+Each release also contains `SHA256SUMS.txt`.
+
+### Homebrew
+
+Use the tap command shown in the Latest Release, then install the Cask:
+
+```sh
+brew install --cask codex-multi-account-auto-switcher
+```
+
+The Cask removes the download quarantine attribute only from the installed application. It does
+not sign or modify the application. See [Installation](docs/installation.md) for direct-download
+instructions and checksum verification.
+
+## First use
+
+1. Start **Codex Multi-Account Auto-Switcher**.
+2. Open **Accounts**, choose **Add account**, and finish authorization in your system browser.
+3. Repeat for every account you own.
+4. Open **Routing** and keep **Automatic** or pin one eligible account.
+5. Open **Integration**, confirm the configuration change, and choose **Connect Codex**.
+6. Start a new Codex session. Keep the application running; closing its window keeps it available
+   in the tray.
+
+Connecting is reversible. The application preserves unrelated Codex TOML settings and never
+modifies the official Codex executable, system shortcuts, or launchers.
+
+The application UI follows the first supported system language on startup and can be changed
+without restarting it in **Settings → Language**. Version 1 includes English, Russian,
+Simplified Chinese, Spanish, German, French, Brazilian Portuguese, Hindi, Japanese, and Korean.
+
+## Routing behavior
+
+- **Automatic** selects an eligible account for a new session using local availability and quota
+  state.
+- An accepted session stays on its account. If an unanchored request fails with a retryable
+  rate-limit, network, timeout, or server error before any output, the router makes at most one
+  attempt on another eligible account and then keeps that session on the replacement.
+- **Manual pin** uses only the selected account. If it is unavailable, the request fails instead
+  of silently switching identities.
+- Account ownership is preserved for account-bound continuations, after output becomes visible,
+  or when a tool may have had a side effect. Ambiguous requests are not replayed on another
+  account. Response ownership is stored as secret-free local metadata so it survives a Switcher
+  restart; an unknown owner fails locally instead of guessing. Start a new session to let
+  Automatic choose a replacement.
+- A stale router-owned anchor can be replayed once as a fresh request only with the complete
+  original body, exact retained continuity proof, no output/tool/side-effect barrier, and no
+  account-scoped file reference. Client-owned anchors never move to another account.
+- **Compatibility mode** in Settings disables WebSocket Responses and background quota probes,
+  while retaining authenticated HTTP routing. Restart the application after changing the mode.
+
+## Local data and privacy
+
+Credentials are encrypted at rest with the operating system's secure storage and are used only in
+the desktop main process. The router listens on loopback, renderer views never receive access or
+refresh tokens, prompts and responses are not stored in usage history, and telemetry/crash uploads
+are disabled. Diagnostic export is explicit, local, and secret-redacted.
+
+Read [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md) for the complete boundary.
+
+## Supported platforms
+
+- macOS 26 Tahoe: Apple Silicon and Intel
+- Windows 11: x64
+- A current Codex CLI release supported by the corresponding operating system
+
+Linux and Windows arm64 packages are not part of version 1. Compatibility with a specific Codex
+release is recorded in that application's release notes.
+
+## Recovery
+
+Use **Integration → Restore native configuration and chats** before uninstalling. If the window
+cannot start, Homebrew installations expose:
+
+```sh
+codex-routerctl status
+codex-routerctl doctor
+codex-routerctl history-status
+codex-routerctl history-preview
+codex-routerctl history-reverse --yes
+codex-routerctl history-restore --yes
+codex-routerctl disconnect
+```
+
+Direct macOS installations include the same command at:
+
+```text
+/Applications/Codex Multi-Account Auto-Switcher.app/Contents/Resources/codex-routerctl/codex-routerctl
+```
+
+See [Uninstall and recovery](docs/uninstall-and-recovery.md) for repair, data-preserving uninstall,
+and platform-specific paths.
+
+## Documentation
+
+- [Installation and checksum verification](docs/installation.md)
+- [Getting started and daily use](docs/getting-started.md)
+- [Manual updates and rollback](docs/updates.md)
+- [Uninstall and recovery](docs/uninstall-and-recovery.md)
+- [Development diagnostics](docs/development-diagnostics.md)
+- [Contributing](CONTRIBUTING.md)
+- [Changelog](CHANGELOG.md)
+
+## Development
+
+After installing the pinned dependencies, build and start an independent development instance:
+
+```sh
+nvm use
+corepack pnpm install --frozen-lockfile
+corepack pnpm dev
+```
+
+Before rebuilding, quit any running development instance from the tray. `corepack pnpm dev` does
+not replace a healthy process that is already using the local router port.
+
+The command returns after the local router is healthy. The detached development process remains
+running if Codex is closed or restarted; quit it from the tray. See
+[Contributing](CONTRIBUTING.md) and [Development diagnostics](docs/development-diagnostics.md) for
+the foreground mode, logs, tests, and recovery commands.
+
+## Non-affiliation
+
+This is an independent community project. It is not affiliated with, endorsed by, or supported by
+OpenAI. Codex, ChatGPT, and OpenAI are trademarks of their respective owner.

@@ -1,0 +1,394 @@
+import {
+  CodexIntegrationError,
+  CodexSessionRetagError,
+  type CodexCliDiscoveryResult,
+  type CodexIntegrationService,
+  type CodexIntegrationStatus,
+  type CodexRouterConnection,
+  type CodexSessionRetagService,
+  type CodexSessionRetagStatus,
+} from "@codex-switcher/codex-integration";
+import {
+  IPC_API_VERSION,
+  type IntegrationMutationResponse,
+  type IntegrationStatusResponse,
+  type RestartCodexResponse,
+  type SessionHistoryStatusResponse,
+} from "@codex-switcher/shared-ipc";
+
+import type { IntegrationActions } from "./ipc-integration-service.js";
+import type {
+  CodexDesktopRestarter,
+  CodexDesktopRestartOutcome,
+} from "./codex-desktop-restarter.js";
+
+export interface DesktopIntegrationActionsOptions {
+  readonly service: Pick<
+    CodexIntegrationService,
+    "inspect" | "verify" | "connect" | "disconnect" | "repair"
+  >;
+  readonly discover: () => CodexCliDiscoveryResult;
+  readonly router: { connection(): CodexRouterConnection | null };
+  readonly desktopRestarter: Pick<
+    CodexDesktopRestarter,
+    "preflightStoppedAction" | "restart" | "restartWithCodexStopped"
+  >;
+  readonly sessionRetag: Pick<
+    CodexSessionRetagService,
+    "status" | "apply" | "reverse" | "restoreLatest"
+  >;
+}
+
+function cliStatus(result: CodexCliDiscoveryResult): IntegrationStatusResponse["cli"] {
+  return result.status;
+}
+
+function statusDto(
+  status: CodexIntegrationStatus,
+  discovery: CodexCliDiscoveryResult,
+): IntegrationStatusResponse {
+  return {
+    apiVersion: IPC_API_VERSION,
+    code: status.code,
+    managed: status.managed,
+    configExists: status.configExists,
+    bound: status.bound,
+    router: status.router,
+    cli: cliStatus(discovery),
+    restartRequired: status.restartRequired,
+  };
+}
+
+function errorCode(error: unknown): IntegrationMutationResponse["errorCode"] {
+  if (error instanceof CodexIntegrationError) return error.code;
+  if (error instanceof CodexSessionRetagError && error.code === "repair-required") {
+    return "repair-required";
+  }
+  return "unknown";
+}
+
+function historyStatusDto(status: CodexSessionRetagStatus): SessionHistoryStatusResponse {
+  return {
+    apiVersion: IPC_API_VERSION,
+    forward: { ...status.forward, methods: [...status.forward.methods] },
+    reverse: { ...status.reverse, methods: [...status.reverse.methods] },
+    repairRequired: status.repairRequired,
+    backupAvailable: status.backupAvailable,
+  };
+}
+
+function matchedHistoryCount(status: CodexSessionRetagStatus["reverse"]): number {
+  return status.jsonlRecordsMatched + status.sqliteRowsMatched;
+}
+
+function restartSucceeded(outcome: CodexDesktopRestartOutcome): boolean {
+  return outcome === "restarted" || outcome === "started";
+}
+
+export class DesktopIntegrationActions implements IntegrationActions {
+  public constructor(private readonly options: DesktopIntegrationActionsOptions) {}
+
+  public async reconcileManagedBinding(): Promise<
+    "not-managed" | "router-unavailable" | "unchanged" | "updated"
+  > {
+    const status = await this.options.service.inspect();
+    if (!status.managed) return "not-managed";
+    const connection = this.options.router.connection();
+    if (connection === null) return "router-unavailable";
+    const result = await this.options.service.connect({ consent: true, connection });
+    return result.changed ? "updated" : "unchanged";
+  }
+
+  public async status(): Promise<IntegrationStatusResponse> {
+    const discovery = this.options.discover();
+    let status = await this.options.service.inspect();
+    const connection = this.options.router.connection();
+    if (
+      connection !== null &&
+      status.managed &&
+      (status.code === "connected-router-stopped" || status.code === "configuration-drift")
+    ) {
+      status = await this.options.service.verify({
+        baseUrl: connection.baseUrl,
+        bearerToken: connection.bearerToken,
+      });
+    }
+    return statusDto(status, discovery);
+  }
+
+  public async connect(): Promise<IntegrationMutationResponse> {
+    const connection = this.options.router.connection();
+    if (connection === null) {
+      return {
+        apiVersion: IPC_API_VERSION,
+        changed: false,
+        status: await this.status(),
+        errorCode: "router-unavailable",
+      };
+    }
+    try {
+      const preflight = await this.options.desktopRestarter.preflightStoppedAction();
+      if (preflight === "codex-cli-running") {
+        return {
+          apiVersion: IPC_API_VERSION,
+          changed: false,
+          status: await this.status(),
+          errorCode: "codex-processes-running",
+        };
+      }
+      if (preflight === "process-check-failed") {
+        return {
+          apiVersion: IPC_API_VERSION,
+          changed: false,
+          status: await this.status(),
+          errorCode: "unknown",
+        };
+      }
+    } catch {
+      return {
+        apiVersion: IPC_API_VERSION,
+        changed: false,
+        status: await this.status(),
+        errorCode: "unknown",
+      };
+    }
+    try {
+      const result = await this.options.service.connect({ consent: true, connection });
+      return {
+        apiVersion: IPC_API_VERSION,
+        changed: result.changed,
+        status: statusDto(result.status, this.options.discover()),
+        errorCode: null,
+      };
+    } catch (error) {
+      return {
+        apiVersion: IPC_API_VERSION,
+        changed: false,
+        status: await this.status(),
+        errorCode: errorCode(error),
+      };
+    }
+  }
+
+  public async disconnect(restoreChats: true): Promise<IntegrationMutationResponse> {
+    void restoreChats;
+    let history: CodexSessionRetagStatus;
+    try {
+      history = await this.options.sessionRetag.status();
+    } catch (error) {
+      return {
+        apiVersion: IPC_API_VERSION,
+        changed: false,
+        status: await this.status(),
+        errorCode: errorCode(error),
+      };
+    }
+    if (history.repairRequired) {
+      return {
+        apiVersion: IPC_API_VERSION,
+        changed: false,
+        status: await this.status(),
+        errorCode: "repair-required",
+      };
+    }
+    if (matchedHistoryCount(history.reverse) > 0) {
+      const resultHolder: {
+        current: Awaited<ReturnType<CodexIntegrationService["disconnect"]>> | null;
+      } = { current: null };
+      let workflowError: unknown;
+      let outcome: CodexDesktopRestartOutcome;
+      try {
+        outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
+          await this.options.sessionRetag.reverse({
+            confirmed: true,
+            codexClosed: true,
+          });
+          try {
+            resultHolder.current = await this.options.service.disconnect();
+          } catch (error) {
+            try {
+              await this.options.sessionRetag.apply({
+                confirmed: true,
+                codexClosed: true,
+              });
+            } catch (compensationError) {
+              workflowError = new AggregateError(
+                [
+                  error instanceof Error ? error : new Error("Integration disconnect failed"),
+                  compensationError instanceof Error
+                    ? compensationError
+                    : new Error("Session retag compensation failed"),
+                ],
+                "Integration disconnect and compensation failed",
+              );
+              throw workflowError;
+            }
+            workflowError = error;
+            throw error;
+          }
+        });
+      } catch (error) {
+        workflowError = error;
+        outcome = "stopped-action-failed";
+      }
+      const result = resultHolder.current;
+      if (result !== null) {
+        return {
+          apiVersion: IPC_API_VERSION,
+          changed: result.changed,
+          status: {
+            ...statusDto(result.status, this.options.discover()),
+            restartRequired: !restartSucceeded(outcome),
+          },
+          errorCode: restartSucceeded(outcome) ? null : "unknown",
+        };
+      }
+      if (outcome === "codex-cli-running" || outcome === "switcher-dependent") {
+        try {
+          const disconnected = await this.options.service.disconnect();
+          return {
+            apiVersion: IPC_API_VERSION,
+            changed: disconnected.changed,
+            status: statusDto(disconnected.status, this.options.discover()),
+            errorCode: "history-processes-running",
+          };
+        } catch (error) {
+          return {
+            apiVersion: IPC_API_VERSION,
+            changed: false,
+            status: await this.status(),
+            errorCode: errorCode(error),
+          };
+        }
+      }
+      return {
+        apiVersion: IPC_API_VERSION,
+        changed: false,
+        status: await this.status(),
+        errorCode:
+          workflowError instanceof CodexSessionRetagError &&
+          workflowError.code === "repair-required"
+            ? "repair-required"
+            : "unknown",
+      };
+    }
+    try {
+      const result = await this.options.service.disconnect();
+      return {
+        apiVersion: IPC_API_VERSION,
+        changed: result.changed,
+        status: statusDto(result.status, this.options.discover()),
+        errorCode: null,
+      };
+    } catch (error) {
+      return {
+        apiVersion: IPC_API_VERSION,
+        changed: false,
+        status: await this.status(),
+        errorCode: errorCode(error),
+      };
+    }
+  }
+
+  public async repair(
+    strategy: "restore-native" | "reconnect",
+  ): Promise<IntegrationMutationResponse> {
+    const connection = this.options.router.connection();
+    try {
+      const result = await this.options.service.repair(
+        strategy === "reconnect"
+          ? {
+              strategy,
+              consent: true,
+              ...(connection === null ? {} : { connection }),
+            }
+          : { strategy },
+      );
+      return {
+        apiVersion: IPC_API_VERSION,
+        changed: result.changed,
+        status: statusDto(result.status, this.options.discover()),
+        errorCode: null,
+      };
+    } catch (error) {
+      return {
+        apiVersion: IPC_API_VERSION,
+        changed: false,
+        status: await this.status(),
+        errorCode: errorCode(error),
+      };
+    }
+  }
+
+  public async historyStatus(): Promise<SessionHistoryStatusResponse> {
+    return historyStatusDto(await this.options.sessionRetag.status());
+  }
+
+  public async restoreSessionHistory(): Promise<RestartCodexResponse> {
+    let historyOutcome: RestartCodexResponse["historyOutcome"] = "not-requested";
+    let historyError: unknown;
+    let outcome: CodexDesktopRestartOutcome;
+    try {
+      outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
+        try {
+          const result = await this.options.sessionRetag.restoreLatest({
+            confirmed: true,
+            codexClosed: true,
+          });
+          historyOutcome = result.restored ? "restored" : "no-backup";
+        } catch (error) {
+          historyError = error;
+          throw error;
+        }
+      });
+    } catch {
+      outcome = "process-check-failed";
+    }
+    if (outcome === "stopped-action-failed") {
+      historyOutcome =
+        historyError instanceof CodexSessionRetagError && historyError.code === "repair-required"
+          ? "repair-required"
+          : "failed";
+    }
+    return {
+      apiVersion: IPC_API_VERSION,
+      outcome,
+      historyOutcome,
+    };
+  }
+
+  public async restartCodex(migrateChats: boolean): Promise<RestartCodexResponse> {
+    let outcome: CodexDesktopRestartOutcome;
+    let historyOutcome: RestartCodexResponse["historyOutcome"] = "not-requested";
+    let historyError: unknown;
+    try {
+      outcome = migrateChats
+        ? await this.options.desktopRestarter.restartWithCodexStopped(async () => {
+            try {
+              const result = await this.options.sessionRetag.apply({
+                confirmed: true,
+                codexClosed: true,
+              });
+              historyOutcome = result.changed ? "migrated" : "unchanged";
+            } catch (error) {
+              historyError = error;
+              throw error;
+            }
+          })
+        : await this.options.desktopRestarter.restart();
+    } catch {
+      outcome = "process-check-failed";
+    }
+    if (outcome === "stopped-action-failed") {
+      historyOutcome =
+        historyError instanceof CodexSessionRetagError && historyError.code === "repair-required"
+          ? "repair-required"
+          : "failed";
+    }
+    return {
+      apiVersion: IPC_API_VERSION,
+      outcome,
+      historyOutcome,
+    };
+  }
+}

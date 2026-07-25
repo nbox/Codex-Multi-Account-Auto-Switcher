@@ -1,0 +1,38 @@
+{
+  "tray": {
+    "open": "打开 Codex Switcher",
+    "router": "路由器：{{state}}",
+    "routingAccount": "路由账户",
+    "automatic": "自动",
+    "quit": "退出",
+    "routerState": {
+      "stopped": "离线",
+      "starting": "正在启动…",
+      "running": "运行中",
+      "stopping": "正在停止…",
+      "error": "错误"
+    }
+  },
+  "notifications": {
+    "accountSwitchedTitle": "已切换账户",
+    "accountSwitchedBody": "Codex 已在请求之间的安全节点切换账户。",
+    "quotaResetTitle": "额度即将重置",
+    "quotaResetBody": "{{account}}：{{window}}将在 {{count}} 分钟后重置。",
+    "window": {
+      "short": "短周期额度",
+      "weekly": "每周额度",
+      "monthly": "每月额度",
+      "other": "其他额度"
+    }
+  },
+  "dialogs": {
+    "exportTitle": "导出诊断包",
+    "jsonFiles": "JSON 文件",
+    "shutdownTitle": "Codex Switcher 未能正常退出",
+    "startupTitle": "无法启动 Codex Switcher",
+    "startupFallback": "未知启动错误",
+    "databaseTooNew": "此应用版本早于本地数据格式。请安装当前或更高版本的 Codex Switcher。你的数据未被更改；请勿删除应用数据文件夹。",
+    "shutdownFallback": "未知退出错误",
+    "trayIconError": "无法创建托盘图标"
+  }
+}

@@ -1,0 +1,316 @@
+import {
+  AccountAlreadyExistsError,
+  EntityNotFoundError,
+  RevisionConflictError,
+  accountId,
+  type AccountId,
+  type AccountRepository,
+  type ManagedAccount,
+  type VersionedEntity,
+} from "@codex-switcher/core";
+import { describe, expect, it } from "vitest";
+
+import type { OAuthIdentity } from "../identity/identity-extractor.js";
+import type { OAuthTokenCredential } from "../oauth/token-exchange.js";
+import {
+  AccountEnrollmentService,
+  type OAuthCredentialVaultPort,
+  type OAuthStoredCredential,
+} from "./account-enrollment.js";
+
+const ACCOUNT_A = accountId("00000000-0000-4000-8000-000000000021");
+
+class MemoryAccountRepository implements AccountRepository {
+  readonly records = new Map<AccountId, VersionedEntity<ManagedAccount>>();
+  failCreate = false;
+  failUpdate = false;
+
+  public list(): Promise<readonly VersionedEntity<ManagedAccount>[]> {
+    return Promise.resolve([...this.records.values()]);
+  }
+
+  public findById(id: AccountId): Promise<VersionedEntity<ManagedAccount> | null> {
+    return Promise.resolve(this.records.get(id) ?? null);
+  }
+
+  public findByNormalizedEmail(
+    normalizedEmail: string,
+  ): Promise<VersionedEntity<ManagedAccount> | null> {
+    return Promise.resolve(
+      [...this.records.values()].find(
+        (record) => record.entity.normalizedEmail === normalizedEmail.trim().toLowerCase(),
+      ) ?? null,
+    );
+  }
+
+  public create(account: ManagedAccount): Promise<VersionedEntity<ManagedAccount>> {
+    if (this.failCreate) return Promise.reject(new Error("create failed"));
+    if (
+      this.records.has(account.id) ||
+      [...this.records.values()].some(
+        (record) => record.entity.normalizedEmail === account.normalizedEmail,
+      )
+    ) {
+      return Promise.reject(new AccountAlreadyExistsError());
+    }
+    const record = { entity: account, revision: 0 };
+    this.records.set(account.id, record);
+    return Promise.resolve(record);
+  }
+
+  public update(
+    account: ManagedAccount,
+    expectedRevision: number,
+  ): Promise<VersionedEntity<ManagedAccount>> {
+    if (this.failUpdate) return Promise.reject(new Error("update failed"));
+    const current = this.records.get(account.id);
+    if (current === undefined) return Promise.reject(new EntityNotFoundError("account"));
+    if (current.revision !== expectedRevision) {
+      return Promise.reject(
+        new RevisionConflictError("account", expectedRevision, current.revision),
+      );
+    }
+    const record = { entity: account, revision: current.revision + 1 };
+    this.records.set(account.id, record);
+    return Promise.resolve(record);
+  }
+
+  public remove(id: AccountId, expectedRevision: number): Promise<boolean> {
+    const current = this.records.get(id);
+    if (current === undefined) return Promise.resolve(false);
+    if (current.revision !== expectedRevision) {
+      return Promise.reject(
+        new RevisionConflictError("account", expectedRevision, current.revision),
+      );
+    }
+    this.records.delete(id);
+    return Promise.resolve(true);
+  }
+}
+
+class MemoryVault implements OAuthCredentialVaultPort {
+  readonly records = new Map<AccountId, OAuthStoredCredential>();
+  failPut = false;
+
+  public get(id: AccountId): Promise<OAuthStoredCredential | null> {
+    return Promise.resolve(this.records.get(id) ?? null);
+  }
+
+  public put(id: AccountId, credential: OAuthStoredCredential): Promise<void> {
+    if (this.failPut) return Promise.reject(new Error("vault put failed"));
+    this.records.set(id, credential);
+    return Promise.resolve();
+  }
+
+  public remove(id: AccountId): Promise<boolean> {
+    return Promise.resolve(this.records.delete(id));
+  }
+}
+
+function identity(
+  email: string,
+  workspaceId = "workspace-a",
+  providerAccountId = workspaceId,
+): OAuthIdentity {
+  return {
+    claimsVerified: false,
+    confidence: "high",
+    displayName: "Ada Lovelace",
+    email,
+    normalizedEmail: email.trim().toLowerCase(),
+    providerAccountId,
+    providerSubject: `subject-${providerAccountId}`,
+    plan: "pro",
+    source: "both",
+    workspace: { id: workspaceId, name: "Workspace", plan: "plus", source: "id-token" },
+    workspaces: [],
+  };
+}
+
+function credential(label: string): OAuthTokenCredential {
+  return {
+    accessToken: `access-${label}`,
+    expiresInSeconds: 3_600,
+    idToken: `id-${label}`,
+    refreshToken: `refresh-${label}`,
+  };
+}
+
+function service(
+  repository: MemoryAccountRepository,
+  vault: MemoryVault,
+): AccountEnrollmentService {
+  return new AccountEnrollmentService({
+    accountIdFactory: () => ACCOUNT_A,
+    clock: { now: () => new Date("2026-07-22T00:00:00.000Z") },
+    repository,
+    vault,
+  });
+}
+
+describe("OAuth account enrollment and deduplication", () => {
+  it("creates a stable random product ID independent of email and stores secrets only in the vault", async () => {
+    const repository = new MemoryAccountRepository();
+    const vault = new MemoryVault();
+    const enrollment = service(repository, vault);
+    const result = await enrollment.enroll({
+      credential: credential("first"),
+      identity: identity("User@Example.com"),
+    });
+    expect(result).toMatchObject({
+      kind: "created",
+      account: {
+        entity: {
+          id: ACCOUNT_A,
+          email: "User@Example.com",
+          displayName: "Ada Lovelace",
+          normalizedEmail: "user@example.com",
+          plan: "pro",
+          workspaceId: "workspace-a",
+        },
+        revision: 0,
+      },
+    });
+    expect(JSON.stringify(result.account.entity)).not.toContain("access-first");
+    expect(JSON.stringify(result.account.entity)).not.toContain("refresh-first");
+    expect(vault.records.get(ACCOUNT_A)).toMatchObject({
+      accessToken: "access-first",
+      expiresAt: "2026-07-22T01:00:00.000Z",
+      refreshToken: "refresh-first",
+      tokenVersion: 1,
+    });
+  });
+
+  it("deduplicates normalized email only when workspace evidence matches", async () => {
+    const repository = new MemoryAccountRepository();
+    const vault = new MemoryVault();
+    const enrollment = service(repository, vault);
+    await enrollment.enroll({
+      credential: credential("first"),
+      identity: identity("User@Example.com"),
+    });
+    const updated = await enrollment.enroll({
+      credential: credential("second"),
+      identity: identity(" user@example.COM "),
+    });
+    expect(updated.kind).toBe("updated");
+    expect(updated.account.entity.id).toBe(ACCOUNT_A);
+    expect(updated.account.revision).toBe(1);
+    expect(repository.records).toHaveLength(1);
+    expect(vault.records.get(ACCOUNT_A)).toMatchObject({
+      accessToken: "access-second",
+      tokenVersion: 2,
+    });
+  });
+
+  it("rejects ambiguous same-email evidence instead of merging different workspaces", async () => {
+    const repository = new MemoryAccountRepository();
+    const vault = new MemoryVault();
+    const enrollment = service(repository, vault);
+    await enrollment.enroll({
+      credential: credential("first"),
+      identity: identity("user@example.com"),
+    });
+    await expect(
+      enrollment.enroll({
+        credential: credential("other"),
+        identity: identity("USER@example.com", "workspace-b"),
+      }),
+    ).rejects.toMatchObject({ code: "DUPLICATE_IDENTITY_AMBIGUOUS" });
+    expect(repository.records).toHaveLength(1);
+    expect(vault.records.get(ACCOUNT_A)?.accessToken).toBe("access-first");
+  });
+
+  it("uses an explicit reauthentication target to keep the stable ID across an email change", async () => {
+    const repository = new MemoryAccountRepository();
+    const vault = new MemoryVault();
+    const enrollment = service(repository, vault);
+    await enrollment.enroll({
+      credential: credential("first"),
+      identity: identity("old@example.com"),
+    });
+    const updated = await enrollment.enroll({
+      credential: credential("reauth"),
+      identity: identity("new@example.com"),
+      targetAccountId: ACCOUNT_A,
+    });
+    expect(updated.account.entity).toMatchObject({
+      id: ACCOUNT_A,
+      email: "new@example.com",
+      normalizedEmail: "new@example.com",
+    });
+  });
+
+  it("serializes concurrent duplicate enrollments into one create and one update", async () => {
+    const repository = new MemoryAccountRepository();
+    const vault = new MemoryVault();
+    const enrollment = service(repository, vault);
+    const results = await Promise.all([
+      enrollment.enroll({
+        credential: credential("first"),
+        identity: identity("user@example.com"),
+      }),
+      enrollment.enroll({
+        credential: credential("second"),
+        identity: identity("USER@example.com"),
+      }),
+    ]);
+    expect(results.map((result) => result.kind)).toEqual(["created", "updated"]);
+    expect(repository.records).toHaveLength(1);
+    expect(vault.records.get(ACCOUNT_A)?.tokenVersion).toBe(2);
+  });
+
+  it("rejects email-only claims as insufficient dedup evidence", async () => {
+    const repository = new MemoryAccountRepository();
+    const vault = new MemoryVault();
+    const enrollment = service(repository, vault);
+    const weak: OAuthIdentity = {
+      claimsVerified: false,
+      confidence: "low",
+      email: "user@example.com",
+      normalizedEmail: "user@example.com",
+      source: "id-token",
+      workspaces: [],
+    };
+    await expect(
+      enrollment.enroll({ credential: credential("weak"), identity: weak }),
+    ).rejects.toMatchObject({ code: "IDENTITY_INSUFFICIENT" });
+    expect(repository.records).toHaveLength(0);
+    expect(vault.records).toHaveLength(0);
+  });
+
+  it("removes a newly written secret when metadata creation fails", async () => {
+    const repository = new MemoryAccountRepository();
+    repository.failCreate = true;
+    const vault = new MemoryVault();
+    const enrollment = service(repository, vault);
+    await expect(
+      enrollment.enroll({
+        credential: credential("failed"),
+        identity: identity("user@example.com"),
+      }),
+    ).rejects.toThrow("create failed");
+    expect(vault.records).toHaveLength(0);
+  });
+
+  it("restores the previous credential when metadata update fails", async () => {
+    const repository = new MemoryAccountRepository();
+    const vault = new MemoryVault();
+    const enrollment = service(repository, vault);
+    await enrollment.enroll({
+      credential: credential("first"),
+      identity: identity("user@example.com"),
+    });
+    repository.failUpdate = true;
+    await expect(
+      enrollment.enroll({
+        credential: credential("failed"),
+        identity: identity("user@example.com"),
+      }),
+    ).rejects.toThrow("update failed");
+    expect(vault.records.get(ACCOUNT_A)).toMatchObject({
+      accessToken: "access-first",
+      tokenVersion: 1,
+    });
+  });
+});

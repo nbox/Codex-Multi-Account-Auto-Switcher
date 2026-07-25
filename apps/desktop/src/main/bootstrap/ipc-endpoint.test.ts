@@ -1,0 +1,108 @@
+import type { IpcMain, IpcMainInvokeEvent, WebContents } from "electron";
+
+import { describe, expect, it, vi } from "vitest";
+
+import { createElectronIpcEndpoint, isTrustedIpcSender, observeIpcResult } from "./ipc-endpoint.js";
+import type { IpcInvocationObserver } from "./ipc-endpoint.js";
+
+function webContentsIdentity(): WebContents {
+  const mainFrame = {};
+  return {
+    isDestroyed: () => false,
+    mainFrame,
+  } as unknown as WebContents;
+}
+
+describe("Electron IPC endpoint", () => {
+  it("classifies bounded business outcomes without exposing response payloads", () => {
+    expect(
+      observeIpcResult({
+        apiVersion: 1,
+        changed: true,
+        status: {},
+        errorCode: "history-processes-running",
+        bearerToken: "must-not-be-observed",
+      }),
+    ).toEqual({ outcome: "error", resultCode: "history-processes-running" });
+    expect(
+      observeIpcResult({
+        apiVersion: 1,
+        outcome: "restarted",
+        historyOutcome: "migrated",
+      }),
+    ).toEqual({ outcome: "success", resultCode: "restarted:migrated" });
+    expect(
+      observeIpcResult({
+        apiVersion: 1,
+        outcome: "codex-cli-running",
+        historyOutcome: "not-requested",
+      }),
+    ).toEqual({ outcome: "error", resultCode: "codex-cli-running:not-requested" });
+    expect(observeIpcResult({ errorCode: "secret with spaces" })).toEqual({
+      outcome: "success",
+    });
+  });
+
+  it("accepts only the owned top-level renderer frame", () => {
+    const trusted = webContentsIdentity();
+    const trustedEvent = {
+      sender: trusted,
+      senderFrame: trusted.mainFrame,
+    } as IpcMainInvokeEvent;
+
+    expect(isTrustedIpcSender(trustedEvent, trusted)).toBe(true);
+    expect(
+      isTrustedIpcSender({ sender: trusted, senderFrame: {} } as IpcMainInvokeEvent, trusted),
+    ).toBe(false);
+    expect(
+      isTrustedIpcSender(
+        { sender: webContentsIdentity(), senderFrame: trusted.mainFrame },
+        trusted,
+      ),
+    ).toBe(false);
+    expect(isTrustedIpcSender(trustedEvent, undefined)).toBe(false);
+  });
+
+  it("rejects unauthorized invocations and observes only completed trusted calls", async () => {
+    let invoke: ((event: IpcMainInvokeEvent, request: unknown) => unknown) | undefined;
+    const ipcMain = {
+      handle: vi.fn(
+        (_channel: string, listener: (event: IpcMainInvokeEvent, request: unknown) => unknown) => {
+          invoke = listener;
+        },
+      ),
+      removeHandler: vi.fn(),
+    } as unknown as IpcMain;
+    const trusted = webContentsIdentity();
+    const completed = vi.fn<IpcInvocationObserver["completed"]>();
+    const observer = { completed };
+    const endpoint = createElectronIpcEndpoint(ipcMain, () => trusted, observer);
+    const handler = vi.fn((request: unknown) => request);
+    endpoint.register("test:channel", handler);
+
+    const call = invoke;
+    if (call === undefined) throw new Error("IPC handler was not registered");
+
+    const untrusted = webContentsIdentity();
+    await expect(
+      call({ sender: untrusted, senderFrame: untrusted.mainFrame } as IpcMainInvokeEvent, {
+        value: "blocked",
+      }),
+    ).rejects.toThrow("IPC sender is not authorized");
+    expect(handler).not.toHaveBeenCalled();
+    expect(completed).not.toHaveBeenCalled();
+
+    await expect(
+      call({ sender: trusted, senderFrame: trusted.mainFrame } as IpcMainInvokeEvent, {
+        value: "accepted",
+      }),
+    ).resolves.toEqual({ value: "accepted" });
+    expect(handler).toHaveBeenCalledOnce();
+    expect(completed).toHaveBeenCalledOnce();
+    expect(completed.mock.calls[0]?.[0]).toMatchObject({
+      channel: "test:channel",
+      outcome: "success",
+    });
+    expect(completed.mock.calls[0]?.[0].durationMs).toBeGreaterThanOrEqual(0);
+  });
+});

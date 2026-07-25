@@ -1,0 +1,347 @@
+import {
+  accountMutationResponseSchema,
+  appStatusRequestSchema,
+  appStatusResponseSchema,
+  authorizeAccountRequestSchema,
+  authorizeAccountResponseSchema,
+  authorizationStatusRequestSchema,
+  authorizationStatusResponseSchema,
+  cancelAuthorizationRequestSchema,
+  cancelAuthorizationResponseSchema,
+  copyAuthorizationUrlRequestSchema,
+  copyAuthorizationUrlResponseSchema,
+  consumeQuotaResetRequestSchema,
+  consumeQuotaResetResponseSchema,
+  IPC_API_VERSION,
+  ipcChannels,
+  listAccountsRequestSchema,
+  listAccountsResponseSchema,
+  removeAccountRequestSchema,
+  removeAccountResponseSchema,
+  refreshQuotaRequestSchema,
+  refreshQuotaResponseSchema,
+  refreshAllQuotasRequestSchema,
+  refreshAllQuotasResponseSchema,
+  routingStatusRequestSchema,
+  routingStatusResponseSchema,
+  setGlobalPinRequestSchema,
+  clearGlobalPinRequestSchema,
+  connectIntegrationRequestSchema,
+  disconnectIntegrationRequestSchema,
+  integrationMutationResponseSchema,
+  integrationStatusRequestSchema,
+  integrationStatusResponseSchema,
+  manualUpgradeRequestSchema,
+  manualUpgradeStatusResponseSchema,
+  openManualUpgradePageResponseSchema,
+  repairIntegrationRequestSchema,
+  restartCodexRequestSchema,
+  restartCodexResponseSchema,
+  restoreSessionHistoryRequestSchema,
+  sessionHistoryStatusRequestSchema,
+  sessionHistoryStatusResponseSchema,
+  setAccountEnabledRequestSchema,
+  testAccountRequestSchema,
+  testAccountResponseSchema,
+  usageSummaryRequestSchema,
+  usageSummaryResponseSchema,
+  usageChangedEventSchema,
+  notificationPreferencesRequestSchema,
+  notificationPreferencesResponseSchema,
+  setNotificationQuietModeRequestSchema,
+  setLaunchAtLoginRequestSchema,
+  setCompatibilityModeRequestSchema,
+  setLanguagePreferenceRequestSchema,
+  systemPreferencesRequestSchema,
+  systemPreferencesResponseSchema,
+  searchLogsRequestSchema,
+  searchLogsResponseSchema,
+  startAuthorizationResponseSchema,
+  diagnosticPreviewRequestSchema,
+  diagnosticPreviewResponseSchema,
+  exportDiagnosticBundleRequestSchema,
+  exportDiagnosticBundleResponseSchema,
+  recordRendererTraceRequestSchema,
+  recordRendererTraceResponseSchema,
+  type RendererTraceSample,
+  type RendererApi,
+} from "@codex-switcher/shared-ipc";
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
+
+const rendererApi: RendererApi = Object.freeze({
+  async getAppStatus() {
+    const request = appStatusRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.getAppStatus, request);
+    return appStatusResponseSchema.parse(response);
+  },
+  async listAccounts() {
+    const request = listAccountsRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.listAccounts, request);
+    return listAccountsResponseSchema.parse(response);
+  },
+  async authorizeAccount(targetAccountId?: string) {
+    const request = authorizeAccountRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      ...(targetAccountId === undefined ? {} : { targetAccountId }),
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.authorizeAccount, request);
+    return authorizeAccountResponseSchema.parse(response);
+  },
+  async startAuthorization(targetAccountId?: string) {
+    const request = authorizeAccountRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      ...(targetAccountId === undefined ? {} : { targetAccountId }),
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.startAuthorization, request);
+    return startAuthorizationResponseSchema.parse(response);
+  },
+  async getAuthorizationStatus(flowId: string) {
+    const request = authorizationStatusRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      flowId,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.getAuthorizationStatus, request);
+    return authorizationStatusResponseSchema.parse(response);
+  },
+  async cancelAuthorization(flowId: string) {
+    const request = cancelAuthorizationRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      flowId,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.cancelAuthorization, request);
+    return cancelAuthorizationResponseSchema.parse(response);
+  },
+  async copyAuthorizationUrl(flowId: string) {
+    const request = copyAuthorizationUrlRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      flowId,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.copyAuthorizationUrl, request);
+    return copyAuthorizationUrlResponseSchema.parse(response);
+  },
+  async setAccountEnabled(accountId: string, enabled: boolean) {
+    const request = setAccountEnabledRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      accountId,
+      enabled,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.setAccountEnabled, request);
+    return accountMutationResponseSchema.parse(response);
+  },
+  async testAccount(accountId: string) {
+    const request = testAccountRequestSchema.parse({ apiVersion: IPC_API_VERSION, accountId });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.testAccount, request);
+    return testAccountResponseSchema.parse(response);
+  },
+  async refreshQuota(accountId: string) {
+    const request = refreshQuotaRequestSchema.parse({ apiVersion: IPC_API_VERSION, accountId });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.refreshQuota, request);
+    return refreshQuotaResponseSchema.parse(response);
+  },
+  async refreshAllQuotas() {
+    const request = refreshAllQuotasRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.refreshAllQuotas, request);
+    return refreshAllQuotasResponseSchema.parse(response);
+  },
+  async consumeQuotaReset(accountId: string) {
+    const request = consumeQuotaResetRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      accountId,
+      confirmed: true,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.consumeQuotaReset, request);
+    return consumeQuotaResetResponseSchema.parse(response);
+  },
+  async removeAccount(accountId: string) {
+    const request = removeAccountRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      accountId,
+      confirmed: true,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.removeAccount, request);
+    return removeAccountResponseSchema.parse(response);
+  },
+  async getRoutingStatus() {
+    const request = routingStatusRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.getRoutingStatus, request);
+    return routingStatusResponseSchema.parse(response);
+  },
+  async setGlobalPin(accountId: string) {
+    const request = setGlobalPinRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      accountId,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.setGlobalPin, request);
+    return routingStatusResponseSchema.parse(response);
+  },
+  async clearGlobalPin() {
+    const request = clearGlobalPinRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.clearGlobalPin, request);
+    return routingStatusResponseSchema.parse(response);
+  },
+  async getIntegrationStatus() {
+    const request = integrationStatusRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.getIntegrationStatus, request);
+    return integrationStatusResponseSchema.parse(response);
+  },
+  async connectIntegration(consent: true) {
+    const request = connectIntegrationRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      consent,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.connectIntegration, request);
+    return integrationMutationResponseSchema.parse(response);
+  },
+  async disconnectIntegration() {
+    const request = disconnectIntegrationRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      restoreChats: true,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.disconnectIntegration, request);
+    return integrationMutationResponseSchema.parse(response);
+  },
+  async repairIntegration(strategy: "restore-native" | "reconnect") {
+    const request = repairIntegrationRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      strategy,
+      ...(strategy === "reconnect" ? { consent: true } : {}),
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.repairIntegration, request);
+    return integrationMutationResponseSchema.parse(response);
+  },
+  async getSessionHistoryStatus() {
+    const request = sessionHistoryStatusRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+    const response: unknown = await ipcRenderer.invoke(
+      ipcChannels.getSessionHistoryStatus,
+      request,
+    );
+    return sessionHistoryStatusResponseSchema.parse(response);
+  },
+  async restoreSessionHistory() {
+    const request = restoreSessionHistoryRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.restoreSessionHistory, request);
+    return restartCodexResponseSchema.parse(response);
+  },
+  async restartCodex(migrateChats: boolean) {
+    const request = restartCodexRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      migrateChats,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.restartCodex, request);
+    return restartCodexResponseSchema.parse(response);
+  },
+  async getUsageSummary() {
+    const request = usageSummaryRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.getUsageSummary, request);
+    return usageSummaryResponseSchema.parse(response);
+  },
+  onUsageChanged(listener: () => void) {
+    const handler = (_event: IpcRendererEvent, payload: unknown) => {
+      if (!usageChangedEventSchema.safeParse(payload).success) return;
+      try {
+        listener();
+      } catch {
+        // A renderer listener cannot affect the isolated preload event boundary.
+      }
+    };
+    ipcRenderer.on(ipcChannels.usageChanged, handler);
+    return () => ipcRenderer.removeListener(ipcChannels.usageChanged, handler);
+  },
+  async getNotificationPreferences() {
+    const request = notificationPreferencesRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+    const response: unknown = await ipcRenderer.invoke(
+      ipcChannels.getNotificationPreferences,
+      request,
+    );
+    return notificationPreferencesResponseSchema.parse(response);
+  },
+  async setNotificationQuietMode(enabled: boolean) {
+    const request = setNotificationQuietModeRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      quietMode: enabled,
+    });
+    const response: unknown = await ipcRenderer.invoke(
+      ipcChannels.setNotificationQuietMode,
+      request,
+    );
+    return notificationPreferencesResponseSchema.parse(response);
+  },
+  async getSystemPreferences() {
+    const request = systemPreferencesRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.getSystemPreferences, request);
+    return systemPreferencesResponseSchema.parse(response);
+  },
+  async setLaunchAtLogin(enabled: boolean) {
+    const request = setLaunchAtLoginRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      enabled,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.setLaunchAtLogin, request);
+    return systemPreferencesResponseSchema.parse(response);
+  },
+  async setCompatibilityMode(mode: "standard" | "compatibility") {
+    const request = setCompatibilityModeRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      mode,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.setCompatibilityMode, request);
+    return systemPreferencesResponseSchema.parse(response);
+  },
+  async setLanguagePreference(
+    preference:
+      "system" | "en" | "ru" | "zh-Hans" | "es" | "de" | "fr" | "pt-BR" | "hi" | "ja" | "ko",
+  ) {
+    const request = setLanguagePreferenceRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      preference,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.setLanguagePreference, request);
+    return systemPreferencesResponseSchema.parse(response);
+  },
+  async getManualUpgradeStatus() {
+    const request = manualUpgradeRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.getManualUpgradeStatus, request);
+    return manualUpgradeStatusResponseSchema.parse(response);
+  },
+  async checkManualUpgrade() {
+    const request = manualUpgradeRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.checkManualUpgrade, request);
+    return manualUpgradeStatusResponseSchema.parse(response);
+  },
+  async openManualUpgradePage() {
+    const request = manualUpgradeRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.openManualUpgradePage, request);
+    return openManualUpgradePageResponseSchema.parse(response);
+  },
+  async searchLogs(query: string) {
+    const request = searchLogsRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      query,
+      limit: 100,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.searchLogs, request);
+    return searchLogsResponseSchema.parse(response);
+  },
+  async recordRendererTrace(samples: readonly RendererTraceSample[]) {
+    const request = recordRendererTraceRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      samples,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.recordRendererTrace, request);
+    return recordRendererTraceResponseSchema.parse(response);
+  },
+  async getDiagnosticPreview() {
+    const request = diagnosticPreviewRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.getDiagnosticPreview, request);
+    return diagnosticPreviewResponseSchema.parse(response);
+  },
+  async exportDiagnosticBundle() {
+    const request = exportDiagnosticBundleRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.exportDiagnosticBundle, request);
+    return exportDiagnosticBundleResponseSchema.parse(response);
+  },
+});
+
+contextBridge.exposeInMainWorld("codexSwitcher", rendererApi);

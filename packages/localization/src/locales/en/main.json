@@ -1,0 +1,38 @@
+{
+  "tray": {
+    "open": "Open Codex Switcher",
+    "router": "Router: {{state}}",
+    "routingAccount": "Routing account",
+    "automatic": "Automatic",
+    "quit": "Quit",
+    "routerState": {
+      "stopped": "Offline",
+      "starting": "Starting…",
+      "running": "Running",
+      "stopping": "Stopping…",
+      "error": "Error"
+    }
+  },
+  "notifications": {
+    "accountSwitchedTitle": "Account switched",
+    "accountSwitchedBody": "Codex switched accounts at a safe request boundary.",
+    "quotaResetTitle": "Quota reset approaching",
+    "quotaResetBody": "{{account}}: the {{window}} resets in {{count}} min.",
+    "window": {
+      "short": "short window",
+      "weekly": "weekly window",
+      "monthly": "monthly window",
+      "other": "quota window"
+    }
+  },
+  "dialogs": {
+    "exportTitle": "Export diagnostic bundle",
+    "jsonFiles": "JSON files",
+    "shutdownTitle": "Codex Switcher did not stop cleanly",
+    "startupTitle": "Unable to start Codex Switcher",
+    "startupFallback": "Unknown startup error",
+    "databaseTooNew": "This app build is older than the local data format. Install the current or a newer version of Codex Switcher. Your data was not changed; do not delete the application-data folder.",
+    "shutdownFallback": "Unknown shutdown error",
+    "trayIconError": "Unable to create the tray icon"
+  }
+}

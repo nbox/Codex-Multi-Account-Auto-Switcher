@@ -1,0 +1,68 @@
+{
+  "brand": {
+    "accessibleName": "Codex Multi-Account Auto-Switcher",
+    "name": "Codex Switcher",
+    "subtitle": "Roteamento local de contas"
+  },
+  "navigation": {
+    "primary": "Navegação principal",
+    "dashboard": "Painel",
+    "accounts": "Contas",
+    "routing": "Roteamento",
+    "usage": "Uso",
+    "integration": "Integração com o Codex",
+    "diagnostics": "Diagnóstico",
+    "settings": "Configurações"
+  },
+  "language": {
+    "label": "Idioma",
+    "description": "Usar o idioma do sistema ou escolher o idioma do aplicativo.",
+    "system": "Padrão do sistema"
+  },
+  "status": {
+    "online": "Online",
+    "offline": "Offline",
+    "healthy": "Saudável",
+    "unavailable": "Indisponível",
+    "unknown": "Desconhecido",
+    "notChecked": "Não verificado",
+    "notConnected": "Não conectado",
+    "needsAttention": "Requer atenção",
+    "enabled": "Ativado",
+    "disabled": "Desativado",
+    "active": "Ativo",
+    "quiet": "Silencioso",
+    "localOnly": "Somente local",
+    "manual": "Manual",
+    "notConfigured": "Não configurado",
+    "standard": "Padrão",
+    "compatibility": "Compatibilidade",
+    "detected": "Detectado",
+    "needsReview": "Requer revisão",
+    "observed": "Observado",
+    "estimated": "Estimado",
+    "saving": "Salvando…",
+    "loading": "Carregando…"
+  },
+  "actions": {
+    "addAccount": "Adicionar conta",
+    "addFirstAccount": "Adicionar a primeira conta",
+    "copy": "Copiar",
+    "cancel": "Cancelar",
+    "refreshQuota": "Atualizar cota",
+    "refreshingQuota": "Atualizando cota…",
+    "test": "Testar",
+    "reauthenticate": "Autenticar novamente",
+    "disable": "Desativar",
+    "enable": "Ativar",
+    "remove": "Remover",
+    "check": "Verificar",
+    "releasePage": "Página da versão",
+    "openIntegration": "Abrir integração",
+    "openDashboard": "Abrir painel",
+    "pinGlobally": "Fixar globalmente",
+    "pinned": "Fixada",
+    "useAutomatic": "Usar automático",
+    "useQuotaReset": "Usar redefinição de limite"
+  }
+}

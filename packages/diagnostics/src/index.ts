@@ -1,0 +1,314 @@
+import { redactText } from "./redaction.js";
+
+export const REDACTED = "[REDACTED]";
+const TRUNCATED = "[TRUNCATED]";
+const MAX_DEPTH = 6;
+const MAX_COLLECTION_ITEMS = 50;
+
+export type RedactedValue =
+  | null
+  | boolean
+  | number
+  | string
+  | readonly RedactedValue[]
+  | { readonly [key: string]: RedactedValue };
+
+const sensitiveKeys = new Set([
+  "accesstoken",
+  "refreshtoken",
+  "idtoken",
+  "authorization",
+  "apikey",
+  "password",
+  "clientsecret",
+  "masterkey",
+  "protectedmasterkey",
+  "cookie",
+  "setcookie",
+  "credential",
+  "credentials",
+  "oauthcode",
+  "oauthstate",
+  "callbackcode",
+  "pkceverifier",
+  "codexswitcherclienttoken",
+  "xcodexswitcherclienttoken",
+]);
+
+function isSensitiveKey(key: string): boolean {
+  const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return (
+    sensitiveKeys.has(normalized) ||
+    normalized.endsWith("bearertoken") ||
+    normalized.endsWith("routertoken")
+  );
+}
+
+function sanitizeError(error: Error, seen: WeakSet<object>, depth: number): RedactedValue {
+  const result: Record<string, RedactedValue> = {
+    name: redactText(error.name),
+    message: redactText(error.message),
+  };
+  if ("code" in error && typeof error.code === "string") result["code"] = redactText(error.code);
+  if (error instanceof AggregateError) {
+    result["errors"] = error.errors
+      .slice(0, MAX_COLLECTION_ITEMS)
+      .map((entry) => sanitizeValue(entry, seen, depth + 1));
+  }
+  return result;
+}
+
+function sanitizeValue(value: unknown, seen: WeakSet<object>, depth: number): RedactedValue {
+  if (depth > MAX_DEPTH) return TRUNCATED;
+  if (value === null) return null;
+  if (typeof value === "string") return redactText(value);
+  if (typeof value === "number") return Number.isFinite(value) ? value : String(value);
+  if (typeof value === "boolean") return value;
+  if (typeof value === "bigint") return value.toString();
+  if (typeof value === "undefined") return "[UNDEFINED]";
+  if (typeof value === "symbol" || typeof value === "function") return "[UNSUPPORTED]";
+  if (seen.has(value)) return "[CIRCULAR]";
+  seen.add(value);
+  if (value instanceof Error) return sanitizeError(value, seen, depth);
+  if (value instanceof Date)
+    return Number.isNaN(value.getTime()) ? "Invalid Date" : value.toISOString();
+  if (Array.isArray(value)) {
+    const items = value
+      .slice(0, MAX_COLLECTION_ITEMS)
+      .map((item) => sanitizeValue(item, seen, depth + 1));
+    return value.length > MAX_COLLECTION_ITEMS ? [...items, TRUNCATED] : items;
+  }
+  const objectValue = value as Record<string, unknown>;
+  const result: Record<string, RedactedValue> = {};
+  const keys = Object.keys(objectValue).slice(0, MAX_COLLECTION_ITEMS);
+  for (const key of keys) {
+    if (isSensitiveKey(key)) result[key] = REDACTED;
+    else {
+      try {
+        result[key] = sanitizeValue(objectValue[key], seen, depth + 1);
+      } catch {
+        result[key] = "[UNREADABLE]";
+      }
+    }
+  }
+  if (Object.keys(objectValue).length > MAX_COLLECTION_ITEMS) result[TRUNCATED] = true;
+  return result;
+}
+
+export function sanitizeLogValue(value: unknown): RedactedValue {
+  return sanitizeValue(value, new WeakSet(), 0);
+}
+
+export function safeErrorMessage(error: unknown, fallback: string): string {
+  return redactText(error instanceof Error ? error.message : fallback);
+}
+
+export interface DiagnosticSnapshotInput {
+  readonly generatedAt: string;
+  readonly applicationVersion: string;
+  readonly homeDirectory?: string;
+  readonly system: {
+    readonly platform: string;
+    readonly architecture: string;
+    readonly release?: string;
+  };
+  readonly router: { readonly state: string; readonly port?: number };
+  readonly storage: {
+    readonly databaseState: string;
+    readonly vaultState: string;
+    readonly schemaVersion?: number;
+  };
+  readonly operations?: {
+    readonly lastTokenRefreshCode?: string;
+    readonly lastQuotaProbeCode?: string;
+    readonly lastIntegrationVerificationCode?: string;
+  };
+  readonly compatibility?: {
+    readonly profileVersion?: string;
+    readonly mode?: "standard" | "compatibility";
+    readonly features?: {
+      readonly quotaProbes: boolean;
+      readonly webSocketResponses: boolean;
+    };
+    readonly clients?: readonly {
+      readonly kind: string;
+      readonly version: string;
+      readonly status: string;
+    }[];
+  };
+  readonly configuration?: {
+    readonly state: string;
+    readonly topLevelKeys?: readonly string[];
+    readonly providerIds?: readonly string[];
+  };
+  readonly recentErrors?: readonly {
+    readonly occurredAt: string;
+    readonly code: string;
+    readonly message: string;
+  }[];
+}
+
+export interface DiagnosticBundle {
+  readonly formatVersion: 1;
+  readonly generatedAt: string;
+  readonly application: { readonly version: string };
+  readonly system: {
+    readonly platform: string;
+    readonly architecture: string;
+    readonly release?: string;
+  };
+  readonly router: { readonly state: string; readonly port?: number };
+  readonly storage: {
+    readonly databaseState: string;
+    readonly vaultState: string;
+    readonly schemaVersion?: number;
+  };
+  readonly operations: {
+    readonly lastTokenRefreshCode?: string;
+    readonly lastQuotaProbeCode?: string;
+    readonly lastIntegrationVerificationCode?: string;
+  };
+  readonly compatibility: {
+    readonly profileVersion?: string;
+    readonly mode?: "standard" | "compatibility";
+    readonly features?: {
+      readonly quotaProbes: boolean;
+      readonly webSocketResponses: boolean;
+    };
+    readonly clients: readonly {
+      readonly kind: string;
+      readonly version: string;
+      readonly status: string;
+    }[];
+  };
+  readonly configuration: {
+    readonly state: string;
+    readonly topLevelKeys: readonly string[];
+    readonly providerIds: readonly string[];
+  };
+  readonly recentErrors: readonly {
+    readonly occurredAt: string;
+    readonly code: string;
+    readonly message: string;
+  }[];
+}
+
+export interface DiagnosticPreview {
+  readonly bundle: DiagnosticBundle;
+  readonly json: string;
+  readonly byteLength: number;
+}
+
+function maskHome(value: string, homeDirectory: string | undefined): string {
+  if (homeDirectory === undefined || homeDirectory.trim().length < 3) return value;
+  return value
+    .replaceAll(homeDirectory, "<home>")
+    .replaceAll(homeDirectory.replaceAll("\\", "/"), "<home>")
+    .replaceAll(homeDirectory.replaceAll("/", "\\"), "<home>");
+}
+
+function text(value: string, homeDirectory: string | undefined): string {
+  return redactText(maskHome(value, homeDirectory));
+}
+
+function optionalText(
+  value: string | undefined,
+  homeDirectory: string | undefined,
+): string | undefined {
+  return value === undefined ? undefined : text(value, homeDirectory);
+}
+
+function optionalInteger(value: number | undefined): number | undefined {
+  return value !== undefined && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+function optionalPort(value: number | undefined): number | undefined {
+  return value !== undefined && Number.isInteger(value) && value >= 1 && value <= 65_535
+    ? value
+    : undefined;
+}
+
+export function createDiagnosticBundle(input: DiagnosticSnapshotInput): DiagnosticBundle {
+  const home = input.homeDirectory;
+  const release = optionalText(input.system.release, home);
+  const schemaVersion = optionalInteger(input.storage.schemaVersion);
+  const port = optionalPort(input.router.port);
+  const profileVersion = optionalText(input.compatibility?.profileVersion, home);
+  const compatibilityMode =
+    input.compatibility?.mode === "standard" || input.compatibility?.mode === "compatibility"
+      ? input.compatibility.mode
+      : undefined;
+  const compatibilityFeatures = input.compatibility?.features;
+  const features =
+    typeof compatibilityFeatures?.quotaProbes === "boolean" &&
+    typeof compatibilityFeatures.webSocketResponses === "boolean"
+      ? {
+          quotaProbes: compatibilityFeatures.quotaProbes,
+          webSocketResponses: compatibilityFeatures.webSocketResponses,
+        }
+      : undefined;
+  return {
+    formatVersion: 1,
+    generatedAt: text(input.generatedAt, home),
+    application: { version: text(input.applicationVersion, home) },
+    system: {
+      platform: text(input.system.platform, home),
+      architecture: text(input.system.architecture, home),
+      ...(release === undefined ? {} : { release }),
+    },
+    router: { state: text(input.router.state, home), ...(port === undefined ? {} : { port }) },
+    storage: {
+      databaseState: text(input.storage.databaseState, home),
+      vaultState: text(input.storage.vaultState, home),
+      ...(schemaVersion === undefined ? {} : { schemaVersion }),
+    },
+    operations: {
+      ...(input.operations?.lastTokenRefreshCode === undefined
+        ? {}
+        : { lastTokenRefreshCode: text(input.operations.lastTokenRefreshCode, home) }),
+      ...(input.operations?.lastQuotaProbeCode === undefined
+        ? {}
+        : { lastQuotaProbeCode: text(input.operations.lastQuotaProbeCode, home) }),
+      ...(input.operations?.lastIntegrationVerificationCode === undefined
+        ? {}
+        : {
+            lastIntegrationVerificationCode: text(
+              input.operations.lastIntegrationVerificationCode,
+              home,
+            ),
+          }),
+    },
+    compatibility: {
+      ...(profileVersion === undefined ? {} : { profileVersion }),
+      ...(compatibilityMode === undefined ? {} : { mode: compatibilityMode }),
+      ...(features === undefined ? {} : { features }),
+      clients: (input.compatibility?.clients ?? []).slice(0, 20).map((client) => ({
+        kind: text(client.kind, home),
+        version: text(client.version, home),
+        status: text(client.status, home),
+      })),
+    },
+    configuration: {
+      state: text(input.configuration?.state ?? "not-inspected", home),
+      topLevelKeys: (input.configuration?.topLevelKeys ?? [])
+        .slice(0, 50)
+        .map((key) => text(key, home)),
+      providerIds: (input.configuration?.providerIds ?? [])
+        .slice(0, 50)
+        .map((providerId) => text(providerId, home)),
+    },
+    recentErrors: (input.recentErrors ?? []).slice(0, 50).map((error) => ({
+      occurredAt: text(error.occurredAt, home),
+      code: text(error.code, home),
+      message: text(error.message, home),
+    })),
+  };
+}
+
+export function createDiagnosticPreview(input: DiagnosticSnapshotInput): DiagnosticPreview {
+  const bundle = createDiagnosticBundle(input);
+  const json = `${JSON.stringify(bundle, null, 2)}\n`;
+  return { bundle, json, byteLength: new TextEncoder().encode(json).byteLength };
+}
+
+export { redactText } from "./redaction.js";

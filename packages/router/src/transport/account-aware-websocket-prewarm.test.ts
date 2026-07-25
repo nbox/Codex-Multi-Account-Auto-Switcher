@@ -1,0 +1,357 @@
+import { accountId, type AccountId, type RoutingEvent } from "@codex-switcher/core";
+import { describe, expect, it, vi } from "vitest";
+
+import type { LoopbackWebSocketConnection } from "../server/loopback-websocket-server.js";
+import type { RouterProtocolTraceEvent } from "../diagnostics/protocol-trace.js";
+import type {
+  AccountSelectionPort,
+  ResponseAnchorOwnershipPort,
+} from "../upstream/account-aware-responses.js";
+import {
+  createAccountAwareWebSocketPrewarmHandler,
+  type AccountWebSocketUpstreamConnection,
+  type AccountWebSocketUpstreamMessage,
+  type AccountWebSocketUpstreamPort,
+} from "./account-aware-websocket-prewarm.js";
+
+const FIRST_ACCOUNT = accountId("11111111-1111-4111-8111-111111111111");
+const SECOND_ACCOUNT = accountId("22222222-2222-4222-8222-222222222222");
+
+function downstream(): {
+  readonly value: LoopbackWebSocketConnection;
+  readonly sent: string[];
+  readonly closed: Array<{
+    readonly code: number | undefined;
+    readonly reason: string | undefined;
+  }>;
+} {
+  const sent: string[] = [];
+  const closed: Array<{
+    readonly code: number | undefined;
+    readonly reason: string | undefined;
+  }> = [];
+  return {
+    sent,
+    closed,
+    value: {
+      id: "downstream-1",
+      remoteAddress: "127.0.0.1",
+      signal: new AbortController().signal,
+      oneRunAccountId: undefined,
+      upstreamHeaders: {
+        authorization: "must-not-cross",
+        originator: "codex_app",
+        "x-openai-client-os": "macos",
+      },
+      sendText: (payload) => {
+        sent.push(payload);
+        return Promise.resolve();
+      },
+      close: (code, reason) => {
+        closed.push({ code, reason });
+        return Promise.resolve();
+      },
+    },
+  };
+}
+
+function queuedConnection(
+  messages: readonly AccountWebSocketUpstreamMessage[],
+): AccountWebSocketUpstreamConnection & {
+  readonly sent: string[];
+  readonly close: ReturnType<typeof vi.fn>;
+} {
+  const queue = [...messages];
+  const sent: string[] = [];
+  return {
+    sent,
+    sendText(payload) {
+      sent.push(payload);
+      return Promise.resolve();
+    },
+    receive() {
+      return Promise.resolve(queue.shift() ?? { kind: "close", code: 1000 });
+    },
+    close: vi.fn(() => Promise.resolve()),
+  };
+}
+
+function selector(): {
+  readonly value: AccountSelectionPort;
+  readonly select: ReturnType<typeof vi.fn>;
+  readonly accepted: ReturnType<typeof vi.fn>;
+} {
+  const select = vi.fn((input: { readonly excludeAccountIds?: readonly AccountId[] }) =>
+    Promise.resolve(
+      input.excludeAccountIds?.includes(FIRST_ACCOUNT) === true
+        ? { accountId: SECOND_ACCOUNT, providerAccountId: "provider-2" }
+        : { accountId: FIRST_ACCOUNT, providerAccountId: "provider-1" },
+    ),
+  );
+  const accepted = vi.fn();
+  return { value: { select, recordAccepted: accepted }, select, accepted };
+}
+
+function requestPayload(): string {
+  return JSON.stringify({
+    type: "response.create",
+    generate: false,
+    model: "gpt-5.6-sol",
+    prompt_cache_key: "session-1",
+    client_metadata: {
+      "x-codex-turn-metadata": JSON.stringify({
+        installation_id: "native-installation",
+        request_kind: "prewarm",
+        turn_id: "turn-1",
+      }),
+      authorization: "must-not-cross",
+      unknown_secret: "must-not-cross",
+      ws_request_header_x_openai_internal_codex_responses_lite: true,
+    },
+  });
+}
+
+describe("createAccountAwareWebSocketPrewarmHandler", () => {
+  it("forwards a selected-account native prewarm and records its response owner", async () => {
+    const state = downstream();
+    const traces: RouterProtocolTraceEvent[] = [];
+    const selected = selector();
+    const upstreamConnection = queuedConnection([
+      {
+        kind: "text",
+        text: JSON.stringify({
+          type: "response.created",
+          sequence_number: 0,
+          response: { id: "resp_prewarm" },
+        }),
+      },
+      {
+        kind: "text",
+        text: JSON.stringify({
+          type: "response.completed",
+          sequence_number: 1,
+          response: { id: "resp_prewarm", output: [] },
+        }),
+      },
+    ]);
+    const connect = vi.fn<AccountWebSocketUpstreamPort["connect"]>(() =>
+      Promise.resolve(upstreamConnection),
+    );
+    const recordOwner = vi.fn<ResponseAnchorOwnershipPort["recordOwner"]>(() => Promise.resolve());
+    const events: RoutingEvent[] = [];
+    const handler = createAccountAwareWebSocketPrewarmHandler({
+      selector: selected.value,
+      credentials: {
+        get: () =>
+          Promise.resolve({ accessToken: "ephemeral-token", providerAccountId: "provider-1" }),
+      },
+      upstream: { connect },
+      responseAnchors: {
+        resolveOwner: () => Promise.resolve(null),
+        recordOwner,
+      },
+      events: {
+        append: (event) => {
+          events.push(event);
+        },
+      },
+      protocolTrace: (event) => traces.push(event),
+    });
+
+    await handler(state.value, requestPayload(), "11111111-1111-4111-8111-111111111113");
+
+    const connectionRequest = connect.mock.calls[0]?.[0];
+    expect(connectionRequest?.accountId).toBe(FIRST_ACCOUNT);
+    expect(connectionRequest?.accessToken).toBe("ephemeral-token");
+    expect(connectionRequest?.headers["originator"]).toBe("codex_app");
+    expect(connectionRequest?.headers["x-openai-client-os"]).toBe("macos");
+    expect(connectionRequest?.headers["x-openai-internal-codex-responses-lite"]).toBe("true");
+    const sentPayload = JSON.parse(upstreamConnection.sent[0] ?? "{}") as {
+      readonly generate?: unknown;
+      readonly client_metadata?: Readonly<Record<string, string>>;
+    };
+    expect(sentPayload.generate).toBe(false);
+    expect(sentPayload.client_metadata?.["x-codex-turn-metadata"]).toContain(String(FIRST_ACCOUNT));
+    expect(recordOwner).toHaveBeenCalledWith({
+      responseId: "resp_prewarm",
+      accountId: FIRST_ACCOUNT,
+      sessionKey: "session-1",
+    });
+    expect(selected.accepted).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: FIRST_ACCOUNT, responseStatus: 200 }),
+    );
+    expect(state.sent.map((payload) => JSON.parse(payload) as unknown)).toHaveLength(2);
+    expect(state.closed).toEqual([]);
+    expect(events.at(-1)?.reasonCode).toBe("websocket-prewarm-completed");
+    expect(traces).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          transport: "native-prewarm",
+          requestKind: "prewarm",
+          phase: "account-selection",
+          attempt: 1,
+        }),
+        expect.objectContaining({
+          phase: "upstream-event",
+          eventType: "response.created",
+          sequenceNumber: 0,
+        }),
+        expect.objectContaining({
+          phase: "upstream-event",
+          eventType: "response.completed",
+          sequenceNumber: 1,
+        }),
+      ]),
+    );
+  });
+
+  it("uses one alternate account only before any upstream event is visible", async () => {
+    const state = downstream();
+    const selected = selector();
+    const successful = queuedConnection([
+      {
+        kind: "text",
+        text: JSON.stringify({
+          type: "response.created",
+          sequence_number: 0,
+          response: { id: "resp_second" },
+        }),
+      },
+      {
+        kind: "text",
+        text: JSON.stringify({
+          type: "response.completed",
+          sequence_number: 1,
+          response: { id: "resp_second", output: [] },
+        }),
+      },
+    ]);
+    const connect = vi
+      .fn<AccountWebSocketUpstreamPort["connect"]>()
+      .mockRejectedValueOnce(new Error("first unavailable"))
+      .mockResolvedValueOnce(successful);
+    const handler = createAccountAwareWebSocketPrewarmHandler({
+      selector: selected.value,
+      credentials: {
+        get: (selectedAccount) =>
+          Promise.resolve({
+            accessToken: `token-${String(selectedAccount)}`,
+            providerAccountId: selectedAccount === FIRST_ACCOUNT ? "provider-1" : "provider-2",
+          }),
+      },
+      upstream: { connect },
+    });
+
+    await handler(state.value, requestPayload(), "11111111-1111-4111-8111-111111111114");
+
+    expect(connect).toHaveBeenCalledTimes(2);
+    expect(connect.mock.calls[1]?.[0].accountId).toBe(SECOND_ACCOUNT);
+    expect(state.sent).toHaveLength(2);
+    expect(state.closed).toEqual([]);
+  });
+
+  it("replays one verified created-only prewarm on the same account without duplicating created", async () => {
+    const state = downstream();
+    const selected = selector();
+    const first = queuedConnection([
+      {
+        kind: "text",
+        text: JSON.stringify({
+          type: "response.created",
+          sequence_number: 0,
+          response: { id: "resp_visible" },
+        }),
+      },
+      { kind: "error", code: "upstream_websocket_error" },
+    ]);
+    const replay = queuedConnection([
+      {
+        kind: "text",
+        text: JSON.stringify({
+          type: "response.created",
+          sequence_number: 0,
+          response: { id: "resp_hidden" },
+        }),
+      },
+      {
+        kind: "text",
+        text: JSON.stringify({
+          type: "response.completed",
+          sequence_number: 1,
+          response: { id: "resp_hidden", output: [] },
+        }),
+      },
+    ]);
+    const connect = vi
+      .fn<AccountWebSocketUpstreamPort["connect"]>()
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(replay);
+    const events: RoutingEvent[] = [];
+    const handler = createAccountAwareWebSocketPrewarmHandler({
+      selector: selected.value,
+      credentials: {
+        get: () =>
+          Promise.resolve({ accessToken: "ephemeral-token", providerAccountId: "provider-1" }),
+      },
+      upstream: { connect },
+      events: {
+        append: (event) => {
+          events.push(event);
+        },
+      },
+    });
+
+    await handler(state.value, requestPayload(), "11111111-1111-4111-8111-111111111116");
+
+    expect(connect).toHaveBeenCalledTimes(2);
+    expect(connect.mock.calls[0]?.[0].accountId).toBe(FIRST_ACCOUNT);
+    expect(connect.mock.calls[1]?.[0].accountId).toBe(FIRST_ACCOUNT);
+    expect(state.sent.map((payload) => JSON.parse(payload) as unknown)).toEqual([
+      {
+        type: "response.created",
+        sequence_number: 0,
+        response: { id: "resp_visible" },
+      },
+      {
+        type: "response.completed",
+        sequence_number: 1,
+        response: { id: "resp_visible", output: [] },
+      },
+    ]);
+    expect(state.closed).toEqual([]);
+    expect(events.at(-1)?.reasonCode).toBe("websocket-prewarm-recovered");
+  });
+
+  it("sends one bounded terminal error and closes after an upstream protocol failure", async () => {
+    const state = downstream();
+    const selected = selector();
+    const connection = queuedConnection([
+      {
+        kind: "text",
+        text: JSON.stringify({
+          type: "response.completed",
+          sequence_number: 1,
+          response: { id: "resp_invalid" },
+        }),
+      },
+    ]);
+    const handler = createAccountAwareWebSocketPrewarmHandler({
+      selector: selected.value,
+      credentials: {
+        get: () =>
+          Promise.resolve({ accessToken: "ephemeral-token", providerAccountId: "provider-1" }),
+      },
+      upstream: { connect: () => Promise.resolve(connection) },
+    });
+
+    await handler(state.value, requestPayload(), "11111111-1111-4111-8111-111111111115");
+
+    expect(state.sent).toEqual([
+      JSON.stringify({
+        type: "error",
+        error: { code: "missing_response_created", message: "Request could not be completed" },
+      }),
+    ]);
+    expect(state.closed).toEqual([{ code: 1011, reason: "upstream failure" }]);
+  });
+});

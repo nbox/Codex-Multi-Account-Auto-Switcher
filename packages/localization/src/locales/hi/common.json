@@ -1,0 +1,68 @@
+{
+  "brand": {
+    "accessibleName": "Codex Multi-Account Auto-Switcher",
+    "name": "Codex Switcher",
+    "subtitle": "स्थानीय खाता रूटिंग"
+  },
+  "navigation": {
+    "primary": "मुख्य नेविगेशन",
+    "dashboard": "डैशबोर्ड",
+    "accounts": "खाते",
+    "routing": "रूटिंग",
+    "usage": "उपयोग",
+    "integration": "Codex एकीकरण",
+    "diagnostics": "निदान",
+    "settings": "सेटिंग्स"
+  },
+  "language": {
+    "label": "भाषा",
+    "description": "सिस्टम की भाषा का उपयोग करें या ऐप की भाषा चुनें।",
+    "system": "सिस्टम डिफ़ॉल्ट"
+  },
+  "status": {
+    "online": "ऑनलाइन",
+    "offline": "ऑफ़लाइन",
+    "healthy": "सही",
+    "unavailable": "अनुपलब्ध",
+    "unknown": "अज्ञात",
+    "notChecked": "जाँचा नहीं गया",
+    "notConnected": "कनेक्ट नहीं है",
+    "needsAttention": "ध्यान आवश्यक",
+    "enabled": "चालू",
+    "disabled": "बंद",
+    "active": "सक्रिय",
+    "quiet": "शांत",
+    "localOnly": "केवल स्थानीय",
+    "manual": "मैन्युअल",
+    "notConfigured": "कॉन्फ़िगर नहीं है",
+    "standard": "मानक",
+    "compatibility": "संगतता",
+    "detected": "मिला",
+    "needsReview": "समीक्षा आवश्यक",
+    "observed": "प्राप्त",
+    "estimated": "अनुमानित",
+    "saving": "सहेजा जा रहा है…",
+    "loading": "लोड हो रहा है…"
+  },
+  "actions": {
+    "addAccount": "खाता जोड़ें",
+    "addFirstAccount": "पहला खाता जोड़ें",
+    "copy": "कॉपी करें",
+    "cancel": "रद्द करें",
+    "refreshQuota": "कोटा रीफ़्रेश करें",
+    "refreshingQuota": "कोटा रीफ़्रेश हो रहा है…",
+    "test": "जाँचें",
+    "reauthenticate": "फिर से प्रमाणित करें",
+    "disable": "बंद करें",
+    "enable": "चालू करें",
+    "remove": "हटाएँ",
+    "check": "जाँचें",
+    "releasePage": "रिलीज़ पेज",
+    "openIntegration": "एकीकरण खोलें",
+    "openDashboard": "डैशबोर्ड खोलें",
+    "pinGlobally": "सभी जगह पिन करें",
+    "pinned": "पिन किया गया",
+    "useAutomatic": "स्वचालित चुनें",
+    "useQuotaReset": "सीमा रीसेट करें"
+  }
+}

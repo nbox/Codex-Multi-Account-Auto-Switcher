@@ -1,0 +1,121 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { JsonLineLogSink, RedactedLogger, type RedactedLogEntry } from "./redacted-logger.js";
+import { redactText, safeErrorMessage, sanitizeLogValue } from "./redaction.js";
+
+const FIXTURE_SECRETS = [
+  "access-token-test-value",
+  "refresh-token-test-value",
+  "id-token-test-value",
+  "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature",
+] as const;
+
+describe("diagnostic redaction", () => {
+  it("redacts bearer, JWT, assignment, prefixed-token, and URL query forms", () => {
+    const input = [
+      `Bearer ${FIXTURE_SECRETS[0]}`,
+      FIXTURE_SECRETS[3],
+      `refresh_token=${FIXTURE_SECRETS[1]}`,
+      `x-codex-switcher-client-token: ${FIXTURE_SECRETS[0]}`,
+      `https://localhost/callback?code=oauth-code-value&state=csrf-state-value`,
+      FIXTURE_SECRETS[2],
+    ].join(" ");
+    const output = redactText(input);
+
+    for (const secret of FIXTURE_SECRETS) expect(output).not.toContain(secret);
+    expect(output).toContain("[REDACTED]");
+    expect(output).not.toContain("oauth-code-value");
+    expect(output).not.toContain("csrf-state-value");
+  });
+
+  it("masks complete email addresses", () => {
+    const output = redactText("account owner@example.com and x@example.org");
+
+    expect(output).not.toContain("owner@example.com");
+    expect(output).not.toContain("x@example.org");
+    expect(output).toContain("o***@example.com");
+    expect(output).toContain("***@example.org");
+  });
+
+  it("sanitizes nested sensitive keys, errors, circular values, and collection bounds", () => {
+    const value: Record<string, unknown> = {
+      accessToken: FIXTURE_SECRETS[0],
+      nested: {
+        tokenVersion: 3,
+        authorization: `Bearer ${FIXTURE_SECRETS[1]}`,
+      },
+      error: Object.assign(new Error(`request failed: ${FIXTURE_SECRETS[2]}`), {
+        code: "EAUTH",
+        stack: `stack contains ${FIXTURE_SECRETS[0]}`,
+      }),
+    };
+    value["self"] = value;
+
+    const serialized = JSON.stringify(sanitizeLogValue(value));
+    for (const secret of FIXTURE_SECRETS) expect(serialized).not.toContain(secret);
+    expect(serialized).toContain('"tokenVersion":3');
+    expect(serialized).not.toContain("stack contains");
+    expect(serialized).toContain("[CIRCULAR]");
+  });
+
+  it("emits stable JSON lines containing no fixture secret", () => {
+    const entries: RedactedLogEntry[] = [];
+    const lines: string[] = [];
+    const sink = {
+      write(entry: RedactedLogEntry) {
+        entries.push(entry);
+      },
+    };
+    const logger = new RedactedLogger(sink, () => "2026-07-21T00:00:00.000Z");
+    const jsonSink = new JsonLineLogSink((line) => lines.push(line));
+
+    logger.error("APP_START_FAILED", `Bearer ${FIXTURE_SECRETS[0]}`, {
+      refreshToken: FIXTURE_SECRETS[1],
+      safeCode: "VAULT_LOCKED",
+    });
+    jsonSink.write(
+      entries[0] ??
+        (() => {
+          throw new Error("Expected log entry");
+        })(),
+    );
+
+    const output = lines.join("");
+    for (const secret of FIXTURE_SECRETS) expect(output).not.toContain(secret);
+    expect(JSON.parse(output)).toMatchObject({
+      timestamp: "2026-07-21T00:00:00.000Z",
+      level: "error",
+      eventCode: "APP_START_FAILED",
+      details: { refreshToken: "[REDACTED]", safeCode: "VAULT_LOCKED" },
+    });
+  });
+
+  it("redacts generated secret placements without leaking their sentinels", () => {
+    for (let index = 0; index < 128; index += 1) {
+      const sentinel = `access-token-property-${index.toString(36).padStart(4, "0")}`;
+      const variants: unknown[] = [
+        `Bearer ${sentinel}`,
+        `https://localhost/callback?code=${sentinel}&state=${sentinel}`,
+        { accessToken: sentinel },
+        { nested: [{ authorization: `Bearer ${sentinel}` }] },
+        new Error(`access_token=${sentinel}`),
+      ];
+
+      for (const variant of variants) {
+        expect(JSON.stringify(sanitizeLogValue(variant))).not.toContain(sentinel);
+      }
+    }
+  });
+
+  it("does not let sink failures escape lifecycle code", () => {
+    const logger = new RedactedLogger({
+      write: vi.fn(() => {
+        throw new Error("broken sink");
+      }),
+    });
+    expect(() => logger.warn("TEST_SINK_FAILURE", "still safe")).not.toThrow();
+    expect(safeErrorMessage(new Error(`Bearer ${FIXTURE_SECRETS[0]}`), "fallback")).not.toContain(
+      FIXTURE_SECRETS[0],
+    );
+  });
+});

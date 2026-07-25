@@ -1,0 +1,542 @@
+import type {
+  AccountAuthorizationError,
+  AccountAuthorizationService,
+  OAuthCredentialVaultPort,
+  OAuthFlowId,
+  QuotaRefreshOutcome,
+  RefreshCoordinator,
+} from "@codex-switcher/auth";
+import {
+  accountId,
+  assessQuotaSnapshot,
+  planQuotaCapacity,
+  type AccountId,
+  type AccountRepository,
+  type Clock,
+  type ManagedAccount,
+  type QuotaSnapshotRepository,
+  type VersionedEntity,
+} from "@codex-switcher/core";
+import {
+  IPC_API_VERSION,
+  type AccountDto,
+  type AccountMutationResponse,
+  type AuthorizeAccountResponse,
+  type AuthorizationStatusResponse,
+  type CancelAuthorizationResponse,
+  type CopyAuthorizationUrlResponse,
+  type ConsumeQuotaResetResponse,
+  type ListAccountsResponse,
+  type RemoveAccountResponse,
+  type QuotaSummaryDto,
+  type RefreshQuotaResponse,
+  type RefreshAllQuotasResponse,
+  type TestAccountResponse,
+  type StartAuthorizationResponse,
+} from "@codex-switcher/shared-ipc";
+import { randomUUID } from "node:crypto";
+
+import type { AccountActions } from "./ipc-accounts-service.js";
+
+export interface DesktopAccountActionsOptions {
+  readonly repository: AccountRepository;
+  readonly quotaSnapshots: QuotaSnapshotRepository;
+  readonly vault: OAuthCredentialVaultPort;
+  readonly authorization: AccountAuthorizationService;
+  readonly refresh: Pick<RefreshCoordinator, "refresh">;
+  readonly quotaRefresh: QuotaRefreshPort;
+  readonly quotaReset?: QuotaResetPort;
+  readonly copyText?: (value: string) => void;
+  readonly clock: Clock;
+  readonly bulkQuotaRefreshDelayMs?: number;
+  readonly bulkQuotaRefreshSleep?: (delayMs: number) => Promise<void>;
+}
+
+export interface QuotaRefreshPort {
+  refresh(accountId: AccountId): Promise<QuotaRefreshOutcome>;
+  cancel(accountId: AccountId): boolean;
+}
+
+export interface QuotaResetPort {
+  consume(input: {
+    readonly providerAccountId: string;
+    readonly accessToken: string;
+    readonly idempotencyKey: string;
+    readonly creditId?: string;
+  }): Promise<"reset" | "already-redeemed" | "nothing-to-reset" | "no-credit">;
+}
+
+interface PendingAuthorizationSession {
+  readonly flowId: string;
+  state: "pending" | "completed" | "failed" | "cancelled";
+  authorizationUrl: string;
+  response?: AuthorizeAccountResponse;
+  errorCode?: "AUTHORIZATION_CANCELLED" | "AUTHORIZATION_FAILED" | "AUTHORIZATION_SERVICE_DISPOSED";
+}
+
+const DEFAULT_BULK_QUOTA_REFRESH_DELAY_MS = 300;
+const MAX_BULK_QUOTA_REFRESH_DELAY_MS = 5_000;
+
+function bulkRefreshDelay(value: number | undefined): number {
+  const selected = value ?? DEFAULT_BULK_QUOTA_REFRESH_DELAY_MS;
+  if (
+    !Number.isSafeInteger(selected) ||
+    selected < 0 ||
+    selected > MAX_BULK_QUOTA_REFRESH_DELAY_MS
+  ) {
+    throw new RangeError("Bulk quota refresh delay must be between 0 and 5000 milliseconds");
+  }
+  return selected;
+}
+
+function sleep(delayMs: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, delayMs));
+}
+
+function toQuotaSummary(
+  snapshot: Awaited<ReturnType<QuotaSnapshotRepository["latestForAccount"]>>,
+  now: Date,
+): QuotaSummaryDto | undefined {
+  if (snapshot === null) return undefined;
+  const plan = planQuotaCapacity(snapshot);
+  const assessment = assessQuotaSnapshot(snapshot, now);
+  return {
+    capturedAt: snapshot.capturedAt,
+    staleAfter: snapshot.staleAfter,
+    assessment: assessment.state,
+    availability: plan.availability,
+    windows: plan.windows.map((window) => ({
+      kind: window.kind,
+      limitId: window.limitId,
+      limitName: window.limitName,
+      state: window.state,
+      usedPercent: window.usedPercent,
+      remainingPercent: window.remainingPercent,
+      absolute:
+        window.absolute === null
+          ? null
+          : {
+              remaining: window.absolute.remaining,
+              ...(window.absolute.capacity === undefined
+                ? {}
+                : { capacity: window.absolute.capacity }),
+              unit: window.absolute.unit,
+            },
+      resetsAt: window.resetsAt,
+      durationSeconds: window.durationSeconds,
+      observedAt: snapshot.windows[window.index]?.observedAt ?? snapshot.capturedAt,
+      source: window.source,
+      confidence: window.confidence,
+    })),
+    resetCredits:
+      snapshot.resetCredits === undefined
+        ? null
+        : {
+            availableCount: snapshot.resetCredits.availableCount,
+            nextExpiresAt:
+              snapshot.resetCredits.credits
+                ?.filter((credit) => credit.status === "available")
+                .map((credit) => credit.expiresAt)
+                .filter((value): value is string => value !== undefined)
+                .sort()[0] ?? null,
+          },
+  };
+}
+
+function toDto(account: ManagedAccount, quota?: QuotaSummaryDto): AccountDto {
+  return {
+    id: account.id,
+    email: account.email,
+    ...(account.displayName === undefined ? {} : { displayName: account.displayName }),
+    ...(account.plan === undefined ? {} : { plan: account.plan }),
+    ...(account.workspaceId === undefined ? {} : { workspaceId: account.workspaceId }),
+    ...(account.workspaceName === undefined ? {} : { workspaceName: account.workspaceName }),
+    status: account.status,
+    enabled: account.enabled,
+    createdAt: account.createdAt,
+    updatedAt: account.updatedAt,
+    ...(account.lastAuthenticatedAt === undefined
+      ? {}
+      : { lastAuthenticatedAt: account.lastAuthenticatedAt }),
+    ...(account.lastSuccessfulRequestAt === undefined
+      ? {}
+      : { lastSuccessfulRequestAt: account.lastSuccessfulRequestAt }),
+    ...(quota === undefined ? {} : { quota }),
+  };
+}
+
+export class DesktopAccountActions implements AccountActions {
+  readonly #repository: AccountRepository;
+  readonly #quotaSnapshots: QuotaSnapshotRepository;
+  readonly #vault: OAuthCredentialVaultPort;
+  readonly #authorization: AccountAuthorizationService;
+  readonly #refresh: Pick<RefreshCoordinator, "refresh">;
+  readonly #quotaRefresh: QuotaRefreshPort;
+  readonly #quotaReset: QuotaResetPort;
+  readonly #copyText: (value: string) => void;
+  readonly #clock: Clock;
+  readonly #bulkQuotaRefreshDelayMs: number;
+  readonly #bulkQuotaRefreshSleep: (delayMs: number) => Promise<void>;
+  readonly #authorizationSessions = new Map<string, PendingAuthorizationSession>();
+  #bulkQuotaRefresh: Promise<RefreshAllQuotasResponse> | undefined;
+
+  public constructor(options: DesktopAccountActionsOptions) {
+    this.#repository = options.repository;
+    this.#quotaSnapshots = options.quotaSnapshots;
+    this.#vault = options.vault;
+    this.#authorization = options.authorization;
+    this.#refresh = options.refresh;
+    this.#quotaRefresh = options.quotaRefresh;
+    this.#quotaReset =
+      options.quotaReset ??
+      ({
+        consume: () => Promise.reject(new Error("Quota reset is unavailable")),
+      } satisfies QuotaResetPort);
+    this.#copyText =
+      options.copyText ??
+      (() => {
+        throw new Error("Clipboard is unavailable");
+      });
+    this.#clock = options.clock;
+    this.#bulkQuotaRefreshDelayMs = bulkRefreshDelay(options.bulkQuotaRefreshDelayMs);
+    this.#bulkQuotaRefreshSleep = options.bulkQuotaRefreshSleep ?? sleep;
+  }
+
+  public async list(): Promise<ListAccountsResponse> {
+    const accounts = await this.#repository.list();
+    const result = await Promise.all(
+      accounts.map(async (item) =>
+        toDto(
+          item.entity,
+          toQuotaSummary(
+            await this.#quotaSnapshots.latestForAccount(item.entity.id),
+            this.#clock.now(),
+          ),
+        ),
+      ),
+    );
+    return { apiVersion: IPC_API_VERSION, accounts: result };
+  }
+
+  public async authorize(targetAccountId?: string): Promise<AuthorizeAccountResponse> {
+    const result = await this.#authorization.authorize({
+      ...(targetAccountId === undefined ? {} : { targetAccountId: accountId(targetAccountId) }),
+    });
+    await this.#quotaRefresh.refresh(result.account.entity.id).catch(() => undefined);
+    const current = await this.#requireAccount(result.account.entity.id);
+    return {
+      apiVersion: IPC_API_VERSION,
+      account: toDto(
+        current.entity,
+        toQuotaSummary(
+          await this.#quotaSnapshots.latestForAccount(current.entity.id),
+          this.#clock.now(),
+        ),
+      ),
+      kind: result.kind,
+      browser: result.browser,
+    };
+  }
+
+  public async startAuthorization(targetAccountId?: string): Promise<StartAuthorizationResponse> {
+    const started = await this.#authorization.start({
+      ...(targetAccountId === undefined ? {} : { targetAccountId: accountId(targetAccountId) }),
+    });
+    const flowId = String(started.flowId);
+    const session: PendingAuthorizationSession = {
+      flowId,
+      state: "pending",
+      authorizationUrl: started.authorizationUrl,
+    };
+    this.#authorizationSessions.set(flowId, session);
+    this.#pruneAuthorizationSessions();
+    void this.#completeAuthorizationSession(session, started.result);
+    return {
+      apiVersion: IPC_API_VERSION,
+      flowId,
+      authorizationUrl: started.authorizationUrl,
+      browser: started.browser,
+    };
+  }
+
+  public authorizationStatus(rawFlowId: string): AuthorizationStatusResponse {
+    const session = this.#authorizationSessions.get(rawFlowId);
+    if (session === undefined) {
+      throw new Error("Authorization flow was not found");
+    }
+    return {
+      apiVersion: IPC_API_VERSION,
+      flowId: session.flowId,
+      state: session.state,
+      ...(session.response === undefined ? {} : { result: session.response }),
+      ...(session.errorCode === undefined ? {} : { errorCode: session.errorCode }),
+    };
+  }
+
+  public cancelAuthorization(rawFlowId: string): CancelAuthorizationResponse {
+    const session = this.#authorizationSessions.get(rawFlowId);
+    if (session === undefined) throw new Error("Authorization flow was not found");
+    const cancelled =
+      session.state === "pending" && this.#authorization.cancel(rawFlowId as OAuthFlowId);
+    return {
+      apiVersion: IPC_API_VERSION,
+      flowId: session.flowId,
+      cancelled,
+    };
+  }
+
+  public copyAuthorizationUrl(rawFlowId: string): CopyAuthorizationUrlResponse {
+    const session = this.#authorizationSessions.get(rawFlowId);
+    if (session === undefined || session.state !== "pending") {
+      throw new Error("Authorization flow is no longer pending");
+    }
+    this.#copyText(session.authorizationUrl);
+    return {
+      apiVersion: IPC_API_VERSION,
+      flowId: session.flowId,
+      copied: true,
+    };
+  }
+
+  public async setEnabled(
+    rawAccountId: string,
+    enabled: boolean,
+  ): Promise<AccountMutationResponse> {
+    const id = accountId(rawAccountId);
+    const current = await this.#requireAccount(id);
+    const now = this.#clock.now().toISOString();
+    const updated: ManagedAccount = {
+      ...current.entity,
+      enabled,
+      status: enabled ? "unknown" : "disabled",
+      updatedAt: now,
+    };
+    await this.#repository.update(updated, current.revision);
+    if (!enabled) this.#quotaRefresh.cancel(id);
+    if (enabled) {
+      await this.#refresh.refresh(id).catch(() => undefined);
+      await this.#quotaRefresh.refresh(id).catch(() => undefined);
+    }
+    const latest = await this.#requireAccount(id);
+    return {
+      apiVersion: IPC_API_VERSION,
+      account: toDto(
+        latest.entity,
+        toQuotaSummary(
+          await this.#quotaSnapshots.latestForAccount(latest.entity.id),
+          this.#clock.now(),
+        ),
+      ),
+    };
+  }
+
+  public async test(rawAccountId: string): Promise<TestAccountResponse> {
+    const id = accountId(rawAccountId);
+    const result = await this.#refresh.refresh(id);
+    const current = await this.#requireAccount(id);
+    const mapped =
+      result.status === "refreshed" ||
+      result.status === "reauth-required" ||
+      result.status === "retry-scheduled" ||
+      result.status === "missing-credential" ||
+      result.status === "cancelled"
+        ? result.status
+        : "failed";
+    return {
+      apiVersion: IPC_API_VERSION,
+      account: toDto(
+        current.entity,
+        toQuotaSummary(
+          await this.#quotaSnapshots.latestForAccount(current.entity.id),
+          this.#clock.now(),
+        ),
+      ),
+      result: mapped,
+      ...(result.status === "refreshed" ? {} : { reason: result.reason }),
+    };
+  }
+
+  public async refreshQuota(rawAccountId: string): Promise<RefreshQuotaResponse> {
+    const id = accountId(rawAccountId);
+    const result = await this.#quotaRefresh.refresh(id);
+    const current = await this.#requireAccount(id);
+    const mapped =
+      result.status === "refreshed" ||
+      result.status === "reauth-required" ||
+      result.status === "retry-scheduled" ||
+      result.status === "missing-credential" ||
+      result.status === "cancelled" ||
+      result.status === "disabled" ||
+      result.status === "queue-full" ||
+      result.status === "timed-out"
+        ? result.status
+        : "failed";
+    return {
+      apiVersion: IPC_API_VERSION,
+      account: toDto(
+        current.entity,
+        toQuotaSummary(
+          await this.#quotaSnapshots.latestForAccount(current.entity.id),
+          this.#clock.now(),
+        ),
+      ),
+      result: mapped,
+      ...(result.status === "refreshed" ? {} : { reason: result.reason }),
+    };
+  }
+
+  public refreshAllQuotas(): Promise<RefreshAllQuotasResponse> {
+    if (this.#bulkQuotaRefresh !== undefined) return this.#bulkQuotaRefresh;
+    const operation = this.#runBulkQuotaRefresh().finally(() => {
+      if (this.#bulkQuotaRefresh === operation) this.#bulkQuotaRefresh = undefined;
+    });
+    this.#bulkQuotaRefresh = operation;
+    return operation;
+  }
+
+  public async consumeQuotaReset(rawAccountId: string): Promise<ConsumeQuotaResetResponse> {
+    const id = accountId(rawAccountId);
+    const current = await this.#requireAccount(id);
+    if (!current.entity.enabled) throw new Error("Disabled accounts cannot consume quota resets");
+    const snapshot = await this.#quotaSnapshots.latestForAccount(id);
+    const resetCredits = snapshot?.resetCredits;
+    if (resetCredits === undefined || resetCredits.availableCount < 1) {
+      throw new Error("No quota reset credit is available");
+    }
+    const credential = await this.#vault.get(id);
+    if (
+      credential === null ||
+      credential.accessToken.length === 0 ||
+      credential.accountId === undefined
+    ) {
+      throw new Error("Quota reset requires re-authentication");
+    }
+    const creditId = resetCredits.credits?.find((credit) => credit.status === "available")?.id;
+    const outcome = await this.#quotaReset.consume({
+      accessToken: credential.accessToken,
+      providerAccountId: credential.accountId,
+      idempotencyKey: randomUUID(),
+      ...(creditId === undefined ? {} : { creditId }),
+    });
+    await this.#quotaRefresh.refresh(id).catch(() => undefined);
+    const latest = await this.#requireAccount(id);
+    return {
+      apiVersion: IPC_API_VERSION,
+      account: toDto(
+        latest.entity,
+        toQuotaSummary(await this.#quotaSnapshots.latestForAccount(id), this.#clock.now()),
+      ),
+      outcome,
+    };
+  }
+
+  public async remove(rawAccountId: string): Promise<RemoveAccountResponse> {
+    const id = accountId(rawAccountId);
+    const current = await this.#requireAccount(id);
+    const previousCredential = await this.#vault.get(id);
+    this.#quotaRefresh.cancel(id);
+    await this.#vault.remove(id);
+    try {
+      const removed = await this.#repository.remove(id, current.revision);
+      if (!removed) throw new Error("Account metadata removal did not commit");
+      return { apiVersion: IPC_API_VERSION, accountId: id, removed: true };
+    } catch (error) {
+      if (previousCredential !== null) {
+        try {
+          await this.#vault.put(id, previousCredential);
+        } catch {
+          throw new Error("Account removal failed and credential rollback is required");
+        }
+      }
+      throw error;
+    }
+  }
+
+  async #requireAccount(id: AccountId): Promise<VersionedEntity<ManagedAccount>> {
+    const account = await this.#repository.findById(id);
+    if (account === null) throw new Error("Account was not found");
+    return account;
+  }
+
+  async #runBulkQuotaRefresh(): Promise<RefreshAllQuotasResponse> {
+    const accounts = await this.#repository.list();
+    const eligible = accounts.filter(({ entity }) => entity.enabled);
+    let refreshed = 0;
+    let failed = 0;
+    for (const [index, account] of eligible.entries()) {
+      try {
+        const result = await this.#quotaRefresh.refresh(account.entity.id);
+        if (result.status === "refreshed") refreshed += 1;
+        else failed += 1;
+      } catch {
+        failed += 1;
+      }
+      if (index < eligible.length - 1) {
+        await this.#bulkQuotaRefreshSleep(this.#bulkQuotaRefreshDelayMs);
+      }
+    }
+    return {
+      apiVersion: IPC_API_VERSION,
+      total: accounts.length,
+      eligible: eligible.length,
+      refreshed,
+      failed,
+      skipped: accounts.length - eligible.length,
+    };
+  }
+
+  async #completeAuthorizationSession(
+    session: PendingAuthorizationSession,
+    resultPromise: Promise<Awaited<ReturnType<AccountAuthorizationService["authorize"]>>>,
+  ): Promise<void> {
+    try {
+      const result = await resultPromise;
+      const quotaResult = await this.#quotaRefresh
+        .refresh(result.account.entity.id)
+        .catch(() => null);
+      let current = await this.#requireAccount(result.account.entity.id);
+      if (quotaResult?.status !== "refreshed" && current.entity.status === "reauth-required") {
+        current = await this.#repository.update(
+          {
+            ...current.entity,
+            status: "ready",
+            updatedAt: this.#clock.now().toISOString(),
+          },
+          current.revision,
+        );
+      }
+      session.response = {
+        apiVersion: IPC_API_VERSION,
+        account: toDto(
+          current.entity,
+          toQuotaSummary(
+            await this.#quotaSnapshots.latestForAccount(current.entity.id),
+            this.#clock.now(),
+          ),
+        ),
+        kind: result.kind,
+        browser: result.browser,
+      };
+      session.state = "completed";
+    } catch (error) {
+      session.state =
+        (error as Partial<AccountAuthorizationError>).code === "AUTHORIZATION_CANCELLED"
+          ? "cancelled"
+          : "failed";
+      session.errorCode =
+        (error as Partial<AccountAuthorizationError>).code === "AUTHORIZATION_SERVICE_DISPOSED"
+          ? "AUTHORIZATION_SERVICE_DISPOSED"
+          : session.state === "cancelled"
+            ? "AUTHORIZATION_CANCELLED"
+            : "AUTHORIZATION_FAILED";
+    }
+  }
+
+  #pruneAuthorizationSessions(): void {
+    if (this.#authorizationSessions.size <= 32) return;
+    for (const [flowId, session] of this.#authorizationSessions) {
+      if (this.#authorizationSessions.size <= 32) break;
+      if (session.state !== "pending") this.#authorizationSessions.delete(flowId);
+    }
+  }
+}

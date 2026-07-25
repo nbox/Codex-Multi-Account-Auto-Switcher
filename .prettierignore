@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+out/
+/release/
+/apps/desktop/build/codex-routerctl/
+temp/
+pnpm-lock.yaml
+*.tsbuildinfo

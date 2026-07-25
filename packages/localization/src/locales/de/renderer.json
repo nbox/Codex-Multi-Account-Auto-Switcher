@@ -284,6 +284,12 @@
     "historyUpToDate": "Es müssen keine Chat-Metadaten migriert werden.",
     "historyRepairRequired": "Eine unterbrochene Chat-Migration muss vor dem Neustart von Codex wiederhergestellt werden.",
     "historyBackupAvailable": "Eine private lokale Wiederherstellungssicherung ist verfügbar.",
+    "historyRecoveryDetails": "Fehlerphase: {{stage}}; Ursache: {{cause}}.",
+    "historyAdoptRecommended": "Der aktuelle Verlauf ist intern konsistent. Verwenden Sie die sichere Reparatur, um nach der Sicherung hinzugefügte Chats zu behalten.",
+    "adoptHistory": "Aktuellen Verlauf behalten und reparieren",
+    "adoptingHistory": "Aktueller Verlauf wird geprüft…",
+    "historyAdopted": "Der aktuelle Chatverlauf wurde geprüft und beibehalten. Codex wurde neu gestartet.",
+    "historyExactRestoreWarning": "Eine exakte Sicherungswiederherstellung kann nach der Sicherung hinzugefügte Chats ersetzen. Verwenden Sie sie nur, wenn die sichere Reparatur nicht verfügbar ist.",
     "restoreHistory": "Sicherung wiederherstellen und Codex neu starten",
     "restoringHistory": "Sicherung wird wiederhergestellt…",
     "historyRestored": "Die Chat-Metadaten wurden aus der Sicherung wiederhergestellt und Codex neu gestartet.",
@@ -335,6 +341,7 @@
       "invalid-paths": "Die Codex-Pfade sind für diese Plattform ungültig.",
       "codex-processes-running": "Codex wurde nicht verbunden, weil andere Codex-Prozesse den lokalen Sitzungsspeicher verwenden. Beenden Sie Codex-Aufgaben in VS Code, Terminals und anderen Werkzeugen und versuchen Sie es erneut.",
       "history-processes-running": "Die native Codex-Konfiguration wurde wiederhergestellt, aber die Chatmetadaten wurden nicht geändert, weil andere Codex-Prozesse den Sitzungsspeicher verwenden. Beenden Sie Codex-Aufgaben in VS Code, Terminals und anderen Werkzeugen, bevor Sie die Chatwiederherstellung erneut versuchen.",
+      "history-stop-failed": "Die native Codex-Konfiguration wurde wiederhergestellt, aber die Wiederherstellung der Chatmetadaten wurde zurückgestellt.",
       "unknown": "Der Integrationsvorgang konnte nicht abgeschlossen werden."
     }
   },

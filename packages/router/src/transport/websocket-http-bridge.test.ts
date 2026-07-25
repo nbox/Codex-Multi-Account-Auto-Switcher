@@ -88,6 +88,7 @@ describe("createWebSocketHttpBridge", () => {
         sessionKey: "session-1",
         oneRunAccountId: ONE_RUN_ACCOUNT,
         transport: "websocket-http",
+        requestKind: "ordinary-generation",
       }),
     );
     expect(state.sent.map((payload) => JSON.parse(payload) as unknown)).toEqual([
@@ -146,6 +147,7 @@ describe("createWebSocketHttpBridge", () => {
     expect(responses).toHaveBeenCalledWith(
       expect.objectContaining({
         body: { model: "gpt-test", stream: true },
+        requestKind: "background-generation",
         headers: {
           originator: "codex_app",
           session_id: "session-from-handshake",

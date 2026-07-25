@@ -243,6 +243,56 @@ function responseEvent(payload: string): {
   };
 }
 
+type PrewarmSequenceResult = "metadata" | "created" | "in-progress" | "terminal";
+
+class NativePrewarmSequence {
+  #responseId: string | undefined;
+  #progressed = false;
+  #terminal = false;
+
+  get responseId(): string | undefined {
+    return this.#responseId;
+  }
+
+  get createdOnly(): boolean {
+    return this.#responseId !== undefined && !this.#progressed && !this.#terminal;
+  }
+
+  accept(event: ReturnType<typeof responseEvent>): PrewarmSequenceResult {
+    if (event.type.startsWith("codex.")) return "metadata";
+    if (this.#terminal) throw new PrewarmFailure("event_after_prewarm_terminal");
+    if (event.type === "response.created") {
+      if (
+        this.#responseId !== undefined ||
+        event.sequenceNumber !== 0 ||
+        event.responseId === undefined
+      ) {
+        throw new PrewarmFailure("invalid_prewarm_sequence");
+      }
+      this.#responseId = event.responseId;
+      return "created";
+    }
+    if (this.#responseId === undefined) throw new PrewarmFailure("missing_response_created");
+    const expectedSequence = this.#progressed ? 2 : 1;
+    if (
+      event.sequenceNumber !== expectedSequence ||
+      event.responseId === undefined ||
+      event.responseId !== this.#responseId
+    ) {
+      throw new PrewarmFailure("invalid_prewarm_sequence");
+    }
+    if (event.type === "response.in_progress" && !this.#progressed) {
+      this.#progressed = true;
+      return "in-progress";
+    }
+    if (event.type === "response.completed" || event.type === "response.failed") {
+      this.#terminal = true;
+      return "terminal";
+    }
+    throw new PrewarmFailure("invalid_prewarm_progress");
+  }
+}
+
 function errorPayload(code: string): string {
   return JSON.stringify({
     type: "error",
@@ -305,7 +355,7 @@ async function recoverCreatedOnlyPrewarm(input: {
   const upstream = await input.upstreamPort.connect(input.upstreamRequest);
   try {
     await upstream.sendText(input.payload);
-    let replayCreated = false;
+    const sequence = new NativePrewarmSequence();
     for (let eventCount = 1; eventCount <= MAX_PREWARM_EVENTS; eventCount += 1) {
       const message = await upstream.receive();
       if (message.kind !== "text") {
@@ -327,30 +377,14 @@ async function recoverCreatedOnlyPrewarm(input: {
       if (event.type === "error") {
         throw new PrewarmFailure("websocket-prewarm-upstream-error");
       }
-      if (!replayCreated) {
-        if (event.type.startsWith("codex.")) continue;
-        if (
-          event.type !== "response.created" ||
-          event.sequenceNumber !== 0 ||
-          event.responseId === undefined
-        ) {
-          throw new PrewarmFailure("invalid_prewarm_replay");
-        }
-        replayCreated = true;
-        continue;
-      }
-      if (event.type.startsWith("codex.")) {
+      const progression = sequence.accept(event);
+      if (progression === "metadata") {
         await input.downstream.sendText(message.text);
         continue;
       }
-      if (event.type !== "response.completed" && event.type !== "response.failed") {
-        throw new PrewarmFailure("invalid_prewarm_replay_progress");
-      }
-      if (event.sequenceNumber !== undefined && event.sequenceNumber <= 0) {
-        throw new PrewarmFailure("invalid_prewarm_replay_sequence");
-      }
+      if (progression === "created") continue;
       await input.downstream.sendText(rewriteResponseId(message.text, input.responseId));
-      return event.type;
+      if (progression === "terminal") return event.type as "response.completed" | "response.failed";
     }
     throw new PrewarmFailure("prewarm_event_limit");
   } finally {
@@ -520,10 +554,7 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
       };
       let upstream: AccountWebSocketUpstreamConnection | undefined;
       let eventCount = 0;
-      let created = false;
-      let createdResponseId: string | undefined;
-      let createdSequenceNumber: number | undefined;
-      let responseProgressCount = 0;
+      const sequence = new NativePrewarmSequence();
       let eventForwarded = false;
       try {
         trace("upstream-connect", {
@@ -566,25 +597,7 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
             await downstream.close(1011, "upstream error");
             return;
           }
-          if (event.type === "response.created") {
-            if (created || (event.sequenceNumber !== undefined && event.sequenceNumber !== 0)) {
-              throw new PrewarmFailure("invalid_prewarm_sequence");
-            }
-            if (event.responseId === undefined) {
-              throw new PrewarmFailure("invalid_prewarm_response_id");
-            }
-            created = true;
-            createdResponseId = event.responseId;
-            createdSequenceNumber = event.sequenceNumber;
-            responseProgressCount += 1;
-          } else if (!created && !event.type.startsWith("codex.")) {
-            throw new PrewarmFailure("missing_response_created");
-          } else if (event.type.startsWith("response.")) {
-            responseProgressCount += 1;
-            if (event.type !== "response.completed" && event.type !== "response.failed") {
-              throw new PrewarmFailure("invalid_prewarm_progress");
-            }
-          }
+          const progression = sequence.accept(event);
           if (event.responseId !== undefined && options.responseAnchors !== undefined) {
             await options.responseAnchors
               .recordOwner({
@@ -596,7 +609,7 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
           }
           await downstream.sendText(message.text);
           eventForwarded = true;
-          if (event.type === "response.completed" || event.type === "response.failed") {
+          if (progression === "terminal") {
             try {
               options.selector.recordAccepted?.({
                 requestId,
@@ -643,12 +656,10 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
           });
           continue;
         }
-        const recoverResponseId = createdResponseId;
+        const recoverResponseId = sequence.responseId;
         const canRecoverCreatedOnly =
-          created &&
+          sequence.createdOnly &&
           recoverResponseId !== undefined &&
-          createdSequenceNumber === 0 &&
-          responseProgressCount === 1 &&
           isVerifiedPrewarmMetadata(prepared.metadataHeaders) &&
           isRetryableBeforeVisible(error);
         if (canRecoverCreatedOnly) {
@@ -715,7 +726,8 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
           failureCode: code,
         });
         record("request-failed", code, selected.accountId);
-        if (created) await downstream.close(1011, "upstream failure").catch(() => undefined);
+        if (sequence.responseId !== undefined)
+          await downstream.close(1011, "upstream failure").catch(() => undefined);
         else await closeWithFailure(downstream, code);
         return;
       } finally {

@@ -21,9 +21,26 @@ describe("Electron IPC endpoint", () => {
         changed: true,
         status: {},
         errorCode: "history-processes-running",
+        desktopOutcome: "codex-cli-running",
         bearerToken: "must-not-be-observed",
       }),
-    ).toEqual({ outcome: "error", resultCode: "history-processes-running" });
+    ).toEqual({
+      outcome: "error",
+      resultCode: "history-processes-running:codex-cli-running",
+    });
+    expect(
+      observeIpcResult({
+        apiVersion: 1,
+        changed: false,
+        status: {},
+        errorCode: "unknown",
+        failureStage: "restore",
+        failureCause: "filesystem-failed",
+      }),
+    ).toEqual({
+      outcome: "error",
+      resultCode: "unknown:restore:filesystem-failed",
+    });
     expect(
       observeIpcResult({
         apiVersion: 1,

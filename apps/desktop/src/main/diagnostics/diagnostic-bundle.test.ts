@@ -23,7 +23,12 @@ function fixtureInput(): DiagnosticSnapshotInput {
     homeDirectory: FIXTURE_HOME,
     system: { platform: "darwin", architecture: "arm64", release: "26.5.2" },
     router: { state: "running", port: 42_195 },
-    storage: { databaseState: "ready", vaultState: "ready", schemaVersion: 1 },
+    storage: {
+      databaseState: "ready",
+      vaultState: "ready",
+      databaseSchemaVersion: 4,
+      vaultSchemaVersion: 1,
+    },
     operations: {
       lastTokenRefreshCode: "TOKEN_REFRESH_OK",
       lastQuotaProbeCode: "QUOTA_OK",
@@ -84,6 +89,7 @@ describe("diagnostic bundle", () => {
       "compatibility",
       "configuration",
       "recentErrors",
+      "requests",
     ]);
   });
 

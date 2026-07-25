@@ -30,6 +30,8 @@ function actionError(
       return translate("renderer:integration.error.codex-processes-running");
     case "history-processes-running":
       return translate("renderer:integration.error.history-processes-running");
+    case "history-stop-failed":
+      return translate("renderer:integration.error.history-stop-failed");
     case "unknown":
       return translate("renderer:integration.error.unknown");
     case null:
@@ -92,6 +94,19 @@ function restartOutcomeMessage(
   }
 }
 
+function withRecoveryDetails(
+  message: string,
+  result: Pick<RestartCodexResponse, "failureStage" | "failureCause">,
+  translate: (key: TranslationKey, options?: Readonly<Record<string, unknown>>) => string,
+): string {
+  return result.failureStage === undefined || result.failureStage === null
+    ? message
+    : `${message} ${translate("renderer:integration.historyRecoveryDetails", {
+        stage: result.failureStage,
+        cause: result.failureCause ?? "unknown",
+      })}`;
+}
+
 export interface IntegrationPanelProps {
   readonly status: IntegrationStatusResponse;
   readonly history: SessionHistoryStatusResponse | null;
@@ -103,6 +118,7 @@ export interface IntegrationPanelProps {
   readonly onConnect: () => void;
   readonly onDisconnect: () => void;
   readonly onRepair: (strategy: "restore-native" | "reconnect") => void;
+  readonly onAdoptHistory?: () => void;
   readonly onRestoreHistory: () => void;
   readonly onRestartCodex: (migrateChats: boolean) => void;
 }
@@ -118,6 +134,7 @@ export function IntegrationPanel({
   onConnect,
   onDisconnect,
   onRepair,
+  onAdoptHistory = () => undefined,
   onRestoreHistory,
   onRestartCodex,
 }: IntegrationPanelProps) {
@@ -294,17 +311,43 @@ export function IntegrationPanel({
             {history.backupAvailable ? (
               <small>{t("renderer:integration.historyBackupAvailable")}</small>
             ) : null}
+            {history.recovery?.failureStage === null || history.recovery === null ? null : (
+              <small>
+                {t("renderer:integration.historyRecoveryDetails", {
+                  stage: history.recovery.failureStage,
+                  cause: history.recovery.failureCause ?? "unknown",
+                })}
+              </small>
+            )}
+            {history.recovery?.adoptable === true ? (
+              <>
+                <small>{t("renderer:integration.historyAdoptRecommended")}</small>
+                <button
+                  className="button button--primary integration-history__action"
+                  disabled={historyActionBusy}
+                  onClick={onAdoptHistory}
+                  type="button"
+                >
+                  {pending === "adopt-history"
+                    ? t("renderer:integration.adoptingHistory")
+                    : t("renderer:integration.adoptHistory")}
+                </button>
+              </>
+            ) : null}
             {history.repairRequired && history.backupAvailable ? (
-              <button
-                className="button integration-history__action"
-                disabled={historyActionBusy}
-                onClick={onRestoreHistory}
-                type="button"
-              >
-                {pending === "restore-history"
-                  ? t("renderer:integration.restoringHistory")
-                  : t("renderer:integration.restoreHistory")}
-              </button>
+              <>
+                <small>{t("renderer:integration.historyExactRestoreWarning")}</small>
+                <button
+                  className="button button--danger integration-history__action"
+                  disabled={historyActionBusy}
+                  onClick={onRestoreHistory}
+                  type="button"
+                >
+                  {pending === "restore-history"
+                    ? t("renderer:integration.restoringHistory")
+                    : t("renderer:integration.restoreHistory")}
+                </button>
+              </>
             ) : null}
             {connected &&
             !status.restartRequired &&
@@ -452,8 +495,20 @@ export function IntegrationScreen() {
       const result = await operation();
       setStatus(result.status);
       const failure = actionError(result.errorCode, t);
-      if (failure.length > 0) setError(failure);
-      else setMessage(successMessage);
+      if (failure.length > 0) {
+        const desktopFailure =
+          result.desktopOutcome === undefined
+            ? ""
+            : ` ${restartOutcomeMessage(result.desktopOutcome, t).message}`;
+        setError(
+          result.failureStage === undefined || result.failureStage === null
+            ? `${failure}${desktopFailure}`
+            : `${failure}${desktopFailure} ${t("renderer:integration.historyRecoveryDetails", {
+                stage: result.failureStage,
+                cause: result.failureCause ?? "unknown",
+              })}`,
+        );
+      } else setMessage(successMessage);
       void refreshHistory();
     } catch {
       setError(t("renderer:integration.loadError"));
@@ -484,9 +539,13 @@ export function IntegrationScreen() {
       } else {
         void refreshHistory();
         setError(
-          result.historyOutcome === "failed" || result.historyOutcome === "repair-required"
-            ? t("renderer:integration.migrationFailed")
-            : outcome.message,
+          withRecoveryDetails(
+            result.historyOutcome === "failed" || result.historyOutcome === "repair-required"
+              ? t("renderer:integration.migrationFailed")
+              : outcome.message,
+            result,
+            t,
+          ),
         );
       }
     } catch {
@@ -513,10 +572,34 @@ export function IntegrationScreen() {
         setError(t("renderer:integration.historyBackupUnavailable"));
       } else {
         setError(
-          result.historyOutcome === "failed" || result.historyOutcome === "repair-required"
-            ? t("renderer:integration.historyRestoreFailed")
-            : outcome.message,
+          withRecoveryDetails(
+            result.historyOutcome === "failed" || result.historyOutcome === "repair-required"
+              ? t("renderer:integration.historyRestoreFailed")
+              : outcome.message,
+            result,
+            t,
+          ),
         );
+      }
+    } catch {
+      setError(t("renderer:integration.historyRestoreFailed"));
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const adoptHistory = async () => {
+    setPending("adopt-history");
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await window.codexSwitcher.adoptSessionHistory();
+      const outcome = restartOutcomeMessage(result.outcome, t);
+      void refreshHistory();
+      if (outcome.kind === "success" && result.historyOutcome === "adopted") {
+        setMessage(t("renderer:integration.historyAdopted"));
+      } else {
+        setError(withRecoveryDetails(t("renderer:integration.historyRestoreFailed"), result, t));
       }
     } catch {
       setError(t("renderer:integration.historyRestoreFailed"));
@@ -561,6 +644,7 @@ export function IntegrationScreen() {
           t("renderer:integration.repaired"),
         )
       }
+      onAdoptHistory={() => void adoptHistory()}
       onRestoreHistory={() => void restoreHistory()}
       onRestartCodex={(migrateChats) => void restartCodex(migrateChats)}
       pending={pending}

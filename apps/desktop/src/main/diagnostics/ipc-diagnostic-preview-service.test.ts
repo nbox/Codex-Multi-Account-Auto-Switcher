@@ -23,11 +23,63 @@ class Endpoint implements IpcEndpoint {
 }
 
 describe("IpcDiagnosticPreviewService", () => {
+  it("reads live integration state for every preview instead of reusing startup state", async () => {
+    let code: "not-connected" | "connected-and-healthy" = "not-connected";
+    const actions = new DesktopDiagnosticPreviewActions({
+      appVersion: "0.1.0",
+      platform: "darwin",
+      router: {
+        status: {
+          state: "running",
+          address: { host: "127.0.0.1", port: 1456 },
+          errorCode: null,
+        },
+      },
+      integrationStatus: () =>
+        Promise.resolve({
+          apiVersion: 1,
+          code,
+          managed: code === "connected-and-healthy",
+          configExists: true,
+          bound: code === "connected-and-healthy",
+          router: code === "connected-and-healthy" ? "healthy" : "not-checked",
+          cli: "found",
+          restartRequired: false,
+        }),
+      storage: { databaseSchemaVersion: 4, vaultSchemaVersion: 1 },
+      logs: new BoundedLogStore(),
+      selectExportTarget: () => Promise.resolve(null),
+    });
+
+    expect((await actions.preview()).json).toContain('"state": "not-connected"');
+    code = "connected-and-healthy";
+    const connected = (await actions.preview()).json;
+    expect(connected).toContain('"state": "connected-and-healthy"');
+    expect(connected).toContain('"providerIds": [\n      "codex-switcher"');
+  });
+
   it("returns a bounded secret-free preview and unregisters its handler", async () => {
     const logs = new BoundedLogStore();
     new RedactedLogger(logs, () => "2026-07-23T10:00:00.000Z").error(
       "APP_FAILURE",
       "Bearer access-token-secret",
+    );
+    new RedactedLogger(logs, () => "2026-07-23T10:01:00.000Z").info(
+      "DEV_ROUTER_REQUEST",
+      "Router request reached a terminal state",
+      {
+        requestId: "must-not-be-exported",
+        outcome: "request-failed",
+        transport: "websocket-http",
+        requestKind: "compact-anchored-continuation",
+        attempts: 1,
+        fallbackCount: 0,
+        replayCount: 0,
+        lastFailurePhase: "upstream-response",
+        lastFailureCode: "upstream-400",
+        upstream: [{ status: 400, errorCode: "invalid_request_error", count: 1 }],
+        protocolEvents: [{ type: "response.created", count: 1, firstSequence: 0, lastSequence: 0 }],
+      },
     );
     const endpoint = new Endpoint();
     const service = new IpcDiagnosticPreviewService(
@@ -42,7 +94,18 @@ describe("IpcDiagnosticPreviewService", () => {
             errorCode: null,
           },
         },
-        integrationCode: () => "connected-and-healthy",
+        integrationStatus: () =>
+          Promise.resolve({
+            apiVersion: 1,
+            code: "connected-and-healthy",
+            managed: true,
+            configExists: true,
+            bound: true,
+            router: "healthy",
+            cli: "found",
+            restartRequired: false,
+          }),
+        storage: { databaseSchemaVersion: 4, vaultSchemaVersion: 1 },
         logs,
         selectExportTarget: () => Promise.resolve(null),
         now: () => new Date("2026-07-23T10:00:00.000Z"),
@@ -63,6 +126,9 @@ describe("IpcDiagnosticPreviewService", () => {
     expect(response.json).toContain('"profileVersion": "1"');
     expect(response.json).toContain('"mode": "compatibility"');
     expect(response.json).toContain('"webSocketResponses": false');
+    expect(response.json).toContain('"databaseSchemaVersion": 4');
+    expect(response.json).toContain('"requestKind": "compact-anchored-continuation"');
+    expect(response.json).not.toContain("must-not-be-exported");
     service.stop();
     expect(endpoint.handlers.size).toBe(0);
   });
@@ -84,7 +150,18 @@ describe("IpcDiagnosticPreviewService", () => {
             errorCode: null,
           },
         },
-        integrationCode: () => "connected-and-healthy",
+        integrationStatus: () =>
+          Promise.resolve({
+            apiVersion: 1,
+            code: "connected-and-healthy",
+            managed: true,
+            configExists: true,
+            bound: true,
+            router: "healthy",
+            cli: "found",
+            restartRequired: false,
+          }),
+        storage: { databaseSchemaVersion: 4, vaultSchemaVersion: 1 },
         logs: new BoundedLogStore(),
         selectExportTarget: () => Promise.resolve(selectedTarget),
         now: () => new Date("2026-07-23T10:00:00.000Z"),

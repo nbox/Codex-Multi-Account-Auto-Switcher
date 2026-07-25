@@ -152,7 +152,7 @@ export class CodexDesktopRestarter {
   public constructor(options: CodexDesktopRestarterOptions) {
     this.#options = options;
     this.#pollIntervalMs = validDuration(options.pollIntervalMs, 100, 10);
-    this.#quitTimeoutMs = validDuration(options.quitTimeoutMs, 15_000, this.#pollIntervalMs);
+    this.#quitTimeoutMs = validDuration(options.quitTimeoutMs, 30_000, this.#pollIntervalMs);
     this.#launchTimeoutMs = validDuration(options.launchTimeoutMs, 15_000, this.#pollIntervalMs);
     this.#settleDelayMs = validDuration(options.settleDelayMs, 250, 0);
     this.#delay = options.delay ?? defaultDelay;

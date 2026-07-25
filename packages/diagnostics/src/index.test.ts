@@ -42,4 +42,37 @@ describe("shared diagnostics boundary", () => {
     expect(preview.json).not.toContain(SECRET);
     expect(preview.byteLength).toBe(new TextEncoder().encode(preview.json).byteLength);
   });
+
+  it("keeps hostile aggregate labels within the IPC preview limit", () => {
+    const long = "x".repeat(4_096);
+    const preview = createDiagnosticPreview({
+      generatedAt: "2026-07-22T00:00:00.000Z",
+      applicationVersion: long,
+      system: { platform: long, architecture: long, release: long },
+      router: { state: long },
+      storage: { databaseState: long, vaultState: long },
+      recentErrors: Array.from({ length: 100 }, () => ({
+        occurredAt: long,
+        code: long,
+        message: long,
+      })),
+      requests: {
+        completedCount: 0,
+        failedCount: 100,
+        incompleteCount: 0,
+        aggregates: Array.from({ length: 100 }, () => ({
+          outcome: long,
+          count: 1,
+          transport: long,
+          requestKind: long,
+          failurePhase: long,
+          failureCode: long,
+          upstream: Array.from({ length: 100 }, () => ({ errorCode: long, count: 1 })),
+          protocolEvents: Array.from({ length: 100 }, () => ({ type: long, count: 1 })),
+        })),
+      },
+    });
+
+    expect(preview.byteLength).toBeLessThanOrEqual(256 * 1024);
+  });
 });

@@ -36,4 +36,4 @@ export {
   type VaultErrorCode,
   type VaultOpenResult,
 } from "./vault/vault-types.js";
-export type { VaultDocumentStore } from "./vault/vault-document.js";
+export { VAULT_SCHEMA_VERSION, type VaultDocumentStore } from "./vault/vault-document.js";

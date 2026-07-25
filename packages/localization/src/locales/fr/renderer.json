@@ -286,6 +286,12 @@
     "historyUpToDate": "Aucune métadonnée de discussion ne doit être migrée.",
     "historyRepairRequired": "Une migration de discussions interrompue doit être restaurée avant de redémarrer Codex.",
     "historyBackupAvailable": "Une sauvegarde locale privée de récupération est disponible.",
+    "historyRecoveryDetails": "Étape de l’échec : {{stage}} ; cause : {{cause}}.",
+    "historyAdoptRecommended": "L’historique actuel est cohérent. Utilisez la réparation sûre pour conserver les discussions ajoutées après la sauvegarde.",
+    "adoptHistory": "Conserver l’historique actuel et réparer",
+    "adoptingHistory": "Vérification de l’historique actuel…",
+    "historyAdopted": "L’historique actuel a été vérifié et conservé. Codex a redémarré.",
+    "historyExactRestoreWarning": "La restauration exacte peut remplacer les discussions ajoutées après la sauvegarde. Utilisez-la uniquement si la réparation sûre est indisponible.",
     "restoreHistory": "Restaurer la sauvegarde et redémarrer Codex",
     "restoringHistory": "Restauration de la sauvegarde…",
     "historyRestored": "Les métadonnées des discussions ont été restaurées depuis la sauvegarde et Codex a redémarré.",
@@ -337,6 +343,7 @@
       "invalid-paths": "Les chemins Codex résolus ne sont pas valides pour cette plateforme.",
       "codex-processes-running": "Codex n’a pas été connecté, car d’autres processus Codex utilisent le stockage local des sessions. Fermez les tâches Codex dans VS Code, les terminaux et les autres outils, puis réessayez.",
       "history-processes-running": "La configuration Codex native a été restaurée, mais les métadonnées des chats n’ont pas été modifiées, car d’autres processus Codex utilisent le stockage des sessions. Fermez les tâches Codex dans VS Code, les terminaux et les autres outils avant de relancer la restauration des chats.",
+      "history-stop-failed": "La configuration Codex native a été restaurée, mais la récupération des métadonnées des chats a été différée.",
       "unknown": "L’opération d’intégration n’a pas pu être effectuée."
     }
   },

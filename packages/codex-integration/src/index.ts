@@ -88,14 +88,18 @@ export {
 export {
   CodexSessionRetagError,
   CodexSessionRetagService,
+  type CodexSessionAdoptResult,
   type CodexSessionProvider,
   type CodexSessionProviderCount,
+  type CodexSessionRecoveryAssessment,
   type CodexSessionRetagErrorCode,
+  type CodexSessionRetagFailureCause,
   type CodexSessionRetagMutationOptions,
   type CodexSessionRetagPreview,
   type CodexSessionRetagResult,
   type CodexSessionRetagServiceOptions,
   type CodexSessionRetagStatus,
+  type CodexSessionRetagStage,
   type CodexSessionSqliteAdapter,
 } from "./sessions/provider-retag.js";
 export {

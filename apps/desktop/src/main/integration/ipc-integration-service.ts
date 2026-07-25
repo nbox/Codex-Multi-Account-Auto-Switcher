@@ -1,4 +1,5 @@
 import {
+  adoptSessionHistoryRequestSchema,
   connectIntegrationRequestSchema,
   disconnectIntegrationRequestSchema,
   integrationMutationResponseSchema,
@@ -26,6 +27,7 @@ export interface IntegrationActions {
   disconnect(restoreChats: true): Promise<IntegrationMutationResponse>;
   repair(strategy: "restore-native" | "reconnect"): Promise<IntegrationMutationResponse>;
   historyStatus(): Promise<SessionHistoryStatusResponse>;
+  adoptSessionHistory(): Promise<RestartCodexResponse>;
   restoreSessionHistory(): Promise<RestartCodexResponse>;
   restartCodex(migrateChats: boolean): Promise<RestartCodexResponse>;
 }
@@ -61,6 +63,10 @@ export class IpcIntegrationService implements LifecycleService {
       sessionHistoryStatusRequestSchema.parse(request);
       return sessionHistoryStatusResponseSchema.parse(await this.actions.historyStatus());
     });
+    this.endpoint.register(ipcChannels.adoptSessionHistory, async (request) => {
+      adoptSessionHistoryRequestSchema.parse(request);
+      return restartCodexResponseSchema.parse(await this.actions.adoptSessionHistory());
+    });
     this.endpoint.register(ipcChannels.restoreSessionHistory, async (request) => {
       restoreSessionHistoryRequestSchema.parse(request);
       return restartCodexResponseSchema.parse(await this.actions.restoreSessionHistory());
@@ -74,6 +80,7 @@ export class IpcIntegrationService implements LifecycleService {
   public stop(): void {
     this.endpoint.unregister(ipcChannels.restartCodex);
     this.endpoint.unregister(ipcChannels.restoreSessionHistory);
+    this.endpoint.unregister(ipcChannels.adoptSessionHistory);
     this.endpoint.unregister(ipcChannels.getSessionHistoryStatus);
     this.endpoint.unregister(ipcChannels.repairIntegration);
     this.endpoint.unregister(ipcChannels.disconnectIntegration);

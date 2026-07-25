@@ -286,6 +286,12 @@
     "historyUpToDate": "No hay metadatos de chats que deban migrarse.",
     "historyRepairRequired": "Debes restaurar una migración de chats interrumpida antes de reiniciar Codex.",
     "historyBackupAvailable": "Hay disponible una copia de recuperación local y privada.",
+    "historyRecoveryDetails": "Etapa del fallo: {{stage}}; causa: {{cause}}.",
+    "historyAdoptRecommended": "El historial actual es coherente. Usa la reparación segura para conservar los chats añadidos después de la copia.",
+    "adoptHistory": "Conservar el historial actual y reparar",
+    "adoptingHistory": "Verificando el historial actual…",
+    "historyAdopted": "El historial de chats actual se verificó y se conservó. Codex se reinició.",
+    "historyExactRestoreWarning": "La restauración exacta puede sustituir chats añadidos después de la copia. Úsala solo si la reparación segura no está disponible.",
     "restoreHistory": "Restaurar copia y reiniciar Codex",
     "restoringHistory": "Restaurando copia…",
     "historyRestored": "Los metadatos de los chats se restauraron desde la copia y Codex se reinició.",
@@ -337,6 +343,7 @@
       "invalid-paths": "Las rutas de Codex no son válidas para esta plataforma.",
       "codex-processes-running": "Codex no se conectó porque otros procesos de Codex están usando el almacén local de sesiones. Cierra las tareas de Codex en VS Code, terminales y otras herramientas, e inténtalo de nuevo.",
       "history-processes-running": "Se restauró la configuración nativa de Codex, pero no se modificaron los metadatos de los chats porque otros procesos de Codex están usando el almacén de sesiones. Cierra las tareas de Codex en VS Code, terminales y otras herramientas antes de volver a restaurar los chats.",
+      "history-stop-failed": "Se restauró la configuración nativa de Codex, pero se aplazó la recuperación de los metadatos de los chats.",
       "unknown": "No se pudo completar la operación de integración."
     }
   },

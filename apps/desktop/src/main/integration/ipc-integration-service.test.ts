@@ -36,6 +36,7 @@ const historyStatus = {
   },
   repairRequired: false,
   backupAvailable: false,
+  recovery: null,
 };
 
 class Endpoint implements IpcEndpoint {
@@ -64,6 +65,11 @@ describe("IpcIntegrationService", () => {
         .mockResolvedValue({ apiVersion: 1, changed: false, status, errorCode: null }),
       repair,
       historyStatus: vi.fn().mockResolvedValue(historyStatus),
+      adoptSessionHistory: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        outcome: "restarted",
+        historyOutcome: "adopted",
+      }),
       restoreSessionHistory: vi.fn().mockResolvedValue({
         apiVersion: 1,
         outcome: "restarted",
@@ -103,6 +109,13 @@ describe("IpcIntegrationService", () => {
       apiVersion: 1,
       outcome: "restarted",
       historyOutcome: "not-requested",
+    });
+    await expect(
+      endpoint.handlers.get(ipcChannels.adoptSessionHistory)?.({ apiVersion: 1 }),
+    ).resolves.toEqual({
+      apiVersion: 1,
+      outcome: "restarted",
+      historyOutcome: "adopted",
     });
     await expect(
       endpoint.handlers.get(ipcChannels.restoreSessionHistory)?.({

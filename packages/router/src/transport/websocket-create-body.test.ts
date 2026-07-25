@@ -39,6 +39,7 @@ describe("large WebSocket response.create conversion", () => {
         "x-codex-window-id": "window-a",
         ignored: "secret",
       });
+      expect(prepared.requestKind).toBe("ordinary-generation");
       expect(prepared.body.metadata).toMatchObject({
         model: "gpt-test",
         promptCacheKey: "thread-a",
@@ -56,6 +57,29 @@ describe("large WebSocket response.create conversion", () => {
       expect(parsed).not.toHaveProperty("type");
       expect(parsed).not.toHaveProperty("client_metadata");
       expect(parsed).not.toHaveProperty("background");
+    } finally {
+      await prepared.body.dispose();
+      await source.dispose();
+    }
+  });
+
+  it("classifies an anchored background request before removing its transport flag", async () => {
+    const source = await collectReplayableJsonBody(
+      chunked(
+        JSON.stringify({
+          type: "response.create",
+          model: "gpt-test",
+          background: true,
+          previous_response_id: "resp-anchor",
+          input: [{ role: "user", content: "continue" }],
+        }),
+      ),
+      { maxBytes: 4_096, memoryBytes: 64 },
+    );
+    const prepared = await prepareWebSocketCreateBody(source);
+    try {
+      expect(prepared.requestKind).toBe("anchored-background-continuation");
+      expect(await prepared.body.readText(4_096)).not.toContain("background");
     } finally {
       await prepared.body.dispose();
       await source.dispose();

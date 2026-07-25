@@ -5,6 +5,7 @@ import {
   type CodexIntegrationService,
   type CodexIntegrationStatus,
   type CodexRouterConnection,
+  type CodexSessionRecoveryAssessment,
   type CodexSessionRetagService,
   type CodexSessionRetagStatus,
 } from "@codex-switcher/codex-integration";
@@ -35,7 +36,12 @@ export interface DesktopIntegrationActionsOptions {
   >;
   readonly sessionRetag: Pick<
     CodexSessionRetagService,
-    "status" | "apply" | "reverse" | "restoreLatest"
+    | "status"
+    | "apply"
+    | "reverse"
+    | "restoreLatest"
+    | "recoveryAssessment"
+    | "adoptVerifiedCurrentState"
   >;
 }
 
@@ -67,14 +73,34 @@ function errorCode(error: unknown): IntegrationMutationResponse["errorCode"] {
   return "unknown";
 }
 
-function historyStatusDto(status: CodexSessionRetagStatus): SessionHistoryStatusResponse {
+function historyStatusDto(
+  status: CodexSessionRetagStatus,
+  recovery: CodexSessionRecoveryAssessment | null,
+): SessionHistoryStatusResponse {
   return {
     apiVersion: IPC_API_VERSION,
     forward: { ...status.forward, methods: [...status.forward.methods] },
     reverse: { ...status.reverse, methods: [...status.reverse.methods] },
     repairRequired: status.repairRequired,
     backupAvailable: status.backupAvailable,
+    recovery,
   };
+}
+
+function historyFailure(
+  error: unknown,
+): Pick<RestartCodexResponse, "failureStage" | "failureCause"> {
+  return error instanceof CodexSessionRetagError
+    ? { failureStage: error.stage, failureCause: error.causeCode }
+    : {};
+}
+
+function mutationFailure(
+  error: unknown,
+): Pick<IntegrationMutationResponse, "failureStage" | "failureCause"> {
+  return error instanceof CodexSessionRetagError
+    ? { failureStage: error.stage, failureCause: error.causeCode }
+    : {};
 }
 
 function matchedHistoryCount(status: CodexSessionRetagStatus["reverse"]): number {
@@ -83,6 +109,19 @@ function matchedHistoryCount(status: CodexSessionRetagStatus["reverse"]): number
 
 function restartSucceeded(outcome: CodexDesktopRestartOutcome): boolean {
   return outcome === "restarted" || outcome === "started";
+}
+
+function historyMutationWasDeferred(outcome: CodexDesktopRestartOutcome): boolean {
+  return (
+    outcome === "switcher-dependent" ||
+    outcome === "not-found" ||
+    outcome === "ambiguous" ||
+    outcome === "unsupported" ||
+    outcome === "process-check-failed" ||
+    outcome === "quit-failed" ||
+    outcome === "quit-timeout" ||
+    outcome === "codex-cli-running"
+  );
 }
 
 export class DesktopIntegrationActions implements IntegrationActions {
@@ -166,6 +205,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
         changed: false,
         status: await this.status(),
         errorCode: errorCode(error),
+        ...mutationFailure(error),
       };
     }
   }
@@ -181,6 +221,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
         changed: false,
         status: await this.status(),
         errorCode: errorCode(error),
+        ...mutationFailure(error),
       };
     }
     if (history.repairRequired) {
@@ -241,16 +282,21 @@ export class DesktopIntegrationActions implements IntegrationActions {
             restartRequired: !restartSucceeded(outcome),
           },
           errorCode: restartSucceeded(outcome) ? null : "unknown",
+          desktopOutcome: outcome,
         };
       }
-      if (outcome === "codex-cli-running" || outcome === "switcher-dependent") {
+      if (workflowError === undefined && historyMutationWasDeferred(outcome)) {
         try {
           const disconnected = await this.options.service.disconnect();
           return {
             apiVersion: IPC_API_VERSION,
             changed: disconnected.changed,
             status: statusDto(disconnected.status, this.options.discover()),
-            errorCode: "history-processes-running",
+            errorCode:
+              outcome === "codex-cli-running" || outcome === "switcher-dependent"
+                ? "history-processes-running"
+                : "history-stop-failed",
+            desktopOutcome: outcome,
           };
         } catch (error) {
           return {
@@ -258,6 +304,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
             changed: false,
             status: await this.status(),
             errorCode: errorCode(error),
+            ...mutationFailure(error),
           };
         }
       }
@@ -270,6 +317,8 @@ export class DesktopIntegrationActions implements IntegrationActions {
           workflowError.code === "repair-required"
             ? "repair-required"
             : "unknown",
+        desktopOutcome: outcome,
+        ...mutationFailure(workflowError),
       };
     }
     try {
@@ -286,6 +335,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
         changed: false,
         status: await this.status(),
         errorCode: errorCode(error),
+        ...mutationFailure(error),
       };
     }
   }
@@ -316,12 +366,51 @@ export class DesktopIntegrationActions implements IntegrationActions {
         changed: false,
         status: await this.status(),
         errorCode: errorCode(error),
+        ...mutationFailure(error),
       };
     }
   }
 
   public async historyStatus(): Promise<SessionHistoryStatusResponse> {
-    return historyStatusDto(await this.options.sessionRetag.status());
+    const status = await this.options.sessionRetag.status();
+    const recovery = status.repairRequired
+      ? await this.options.sessionRetag.recoveryAssessment()
+      : null;
+    return historyStatusDto(status, recovery);
+  }
+
+  public async adoptSessionHistory(): Promise<RestartCodexResponse> {
+    let historyOutcome: RestartCodexResponse["historyOutcome"] = "not-requested";
+    let historyError: unknown;
+    let outcome: CodexDesktopRestartOutcome;
+    try {
+      outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
+        try {
+          const result = await this.options.sessionRetag.adoptVerifiedCurrentState({
+            confirmed: true,
+            codexClosed: true,
+          });
+          historyOutcome = result.adopted ? "adopted" : "failed";
+        } catch (error) {
+          historyError = error;
+          throw error;
+        }
+      });
+    } catch {
+      outcome = "process-check-failed";
+    }
+    if (outcome === "stopped-action-failed") {
+      historyOutcome =
+        historyError instanceof CodexSessionRetagError && historyError.code === "repair-required"
+          ? "repair-required"
+          : "failed";
+    }
+    return {
+      apiVersion: IPC_API_VERSION,
+      outcome,
+      historyOutcome,
+      ...historyFailure(historyError),
+    };
   }
 
   public async restoreSessionHistory(): Promise<RestartCodexResponse> {
@@ -354,6 +443,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
       apiVersion: IPC_API_VERSION,
       outcome,
       historyOutcome,
+      ...historyFailure(historyError),
     };
   }
 
@@ -389,6 +479,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
       apiVersion: IPC_API_VERSION,
       outcome,
       historyOutcome,
+      ...historyFailure(historyError),
     };
   }
 }

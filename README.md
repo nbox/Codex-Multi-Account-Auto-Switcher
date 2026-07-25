@@ -97,8 +97,10 @@ cannot start, Homebrew installations expose:
 codex-routerctl status
 codex-routerctl doctor
 codex-routerctl history-status
+codex-routerctl history-assess
 codex-routerctl history-preview
 codex-routerctl history-reverse --yes
+codex-routerctl history-adopt --yes
 codex-routerctl history-restore --yes
 codex-routerctl disconnect
 ```

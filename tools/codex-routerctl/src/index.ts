@@ -39,9 +39,11 @@ export type RouterCtlCommand =
   | "doctor"
   | "export"
   | "history-status"
+  | "history-assess"
   | "history-preview"
   | "history-apply"
   | "history-reverse"
+  | "history-adopt"
   | "history-restore";
 
 export interface RouterCtlIo {
@@ -68,7 +70,13 @@ export interface RouterCtlDependencies {
   readonly applicationVersion: string;
   readonly sessionRetag: Pick<
     CodexSessionRetagService,
-    "status" | "preview" | "apply" | "reverse" | "restoreLatest"
+    | "status"
+    | "recoveryAssessment"
+    | "preview"
+    | "apply"
+    | "reverse"
+    | "adoptVerifiedCurrentState"
+    | "restoreLatest"
   >;
   readonly isCodexClosed: () => Promise<boolean>;
   readonly now?: () => Date;
@@ -93,9 +101,11 @@ const commands = new Set<RouterCtlCommand>([
   "doctor",
   "export",
   "history-status",
+  "history-assess",
   "history-preview",
   "history-apply",
   "history-reverse",
+  "history-adopt",
   "history-restore",
 ]);
 
@@ -114,7 +124,7 @@ function takeValue(
 export function parseRouterCtlArguments(args: readonly string[]): ParsedRouterCtlArguments {
   if (args.length === 0 || args.length > MAX_ARGUMENTS) {
     throw new RouterCtlUsageError(
-      "Usage: codex-routerctl <status|connect|disconnect|repair|doctor|export|history-status|history-preview|history-apply|history-reverse|history-restore>",
+      "Usage: codex-routerctl <status|connect|disconnect|repair|doctor|export|history-status|history-assess|history-preview|history-apply|history-reverse|history-adopt|history-restore>",
     );
   }
   const command = args[0];
@@ -155,6 +165,7 @@ export function parseRouterCtlArguments(args: readonly string[]): ParsedRouterCt
   if (
     (command === "history-apply" ||
       command === "history-reverse" ||
+      command === "history-adopt" ||
       command === "history-restore") &&
     !confirmed
   ) {
@@ -164,6 +175,7 @@ export function parseRouterCtlArguments(args: readonly string[]): ParsedRouterCt
     confirmed &&
     command !== "history-apply" &&
     command !== "history-reverse" &&
+    command !== "history-adopt" &&
     command !== "history-restore"
   ) {
     throw new RouterCtlUsageError("--yes is valid only for history write operations");
@@ -276,6 +288,10 @@ export async function runRouterCtl(
     io.write(historyStatusJson(await dependencies.sessionRetag.status()));
     return 0;
   }
+  if (parsed.command === "history-assess") {
+    io.write(JSON.stringify(await dependencies.sessionRetag.recoveryAssessment()));
+    return 0;
+  }
   if (parsed.command === "history-preview") {
     io.write(JSON.stringify(await dependencies.sessionRetag.preview("openai", "codex-switcher")));
     return 0;
@@ -283,6 +299,7 @@ export async function runRouterCtl(
   if (
     parsed.command === "history-apply" ||
     parsed.command === "history-reverse" ||
+    parsed.command === "history-adopt" ||
     parsed.command === "history-restore"
   ) {
     if (!(await dependencies.isCodexClosed())) {
@@ -295,6 +312,14 @@ export async function runRouterCtl(
         codexClosed: true,
       });
       io.write(JSON.stringify({ restored: restored.restored }));
+      return 0;
+    }
+    if (parsed.command === "history-adopt") {
+      const adopted = await dependencies.sessionRetag.adoptVerifiedCurrentState({
+        confirmed: true,
+        codexClosed: true,
+      });
+      io.write(JSON.stringify(adopted));
       return 0;
     }
     const result =

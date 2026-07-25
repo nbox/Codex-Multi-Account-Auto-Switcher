@@ -284,6 +284,12 @@
     "historyUpToDate": "No chat metadata needs migration.",
     "historyRepairRequired": "An interrupted chat migration must be restored before Codex can be restarted.",
     "historyBackupAvailable": "A private local recovery backup is available.",
+    "historyRecoveryDetails": "Failure stage: {{stage}}; cause: {{cause}}.",
+    "historyAdoptRecommended": "Current history is internally consistent. Use the safe repair to keep chats added after the backup.",
+    "adoptHistory": "Keep current history and repair",
+    "adoptingHistory": "Verifying current history…",
+    "historyAdopted": "Current chat history was verified and retained. Codex restarted.",
+    "historyExactRestoreWarning": "Exact backup restore can replace chats added after the backup. Use it only if the safe repair is unavailable.",
     "restoreHistory": "Restore backup and restart Codex",
     "restoringHistory": "Restoring backup…",
     "historyRestored": "Chat metadata was restored from backup and Codex restarted.",
@@ -335,6 +341,7 @@
       "invalid-paths": "The resolved Codex paths are invalid for this platform.",
       "codex-processes-running": "Codex was not connected because other Codex processes are using the local session store. Close Codex tasks in VS Code, terminals, and other tools, then try again.",
       "history-processes-running": "The native Codex configuration was restored, but chat metadata was not changed because other Codex processes are using the session store. Close Codex tasks in VS Code, terminals, and other tools before retrying chat restoration.",
+      "history-stop-failed": "The native Codex configuration was restored, but chat metadata recovery was deferred.",
       "unknown": "The integration operation could not be completed."
     }
   },

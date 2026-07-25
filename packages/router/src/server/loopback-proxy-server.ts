@@ -2,6 +2,7 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
 import type { AccountId } from "@codex-switcher/core";
+import type { RouterTraceRequestKind } from "../diagnostics/protocol-trace.js";
 
 import {
   AdmissionRejectedError,
@@ -69,6 +70,7 @@ export interface ResponsesProxyRequest {
   readonly body: ProxyRequestBody;
   readonly headers: Readonly<Record<string, string>>;
   readonly transport?: "http" | "websocket-http";
+  readonly requestKind?: RouterTraceRequestKind;
   readonly sessionKey?: string;
   readonly oneRunAccountId?: AccountId;
   readonly signal: AbortSignal;

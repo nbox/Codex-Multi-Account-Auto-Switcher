@@ -45,6 +45,7 @@ const HISTORY: SessionHistoryStatusResponse = {
   },
   repairRequired: false,
   backupAvailable: false,
+  recovery: null,
 };
 
 describe("IntegrationPanel", () => {
@@ -207,6 +208,21 @@ describe("IntegrationPanel", () => {
           ...HISTORY,
           repairRequired: true,
           backupAvailable: true,
+          recovery: {
+            repairRequired: true,
+            journalState: "rollback-required",
+            failureStage: "write-jsonl",
+            failureCause: "concurrent-change",
+            backupState: "valid",
+            sourceProvider: "openai",
+            targetProvider: "codex-switcher",
+            sourceRecords: 2,
+            targetRecords: 0,
+            sqliteIntegrity: "ok",
+            currentState: "source-consistent",
+            filesChangedSinceBackup: 1,
+            adoptable: true,
+          },
         }}
         historyError={null}
         historyLoading={false}
@@ -221,6 +237,8 @@ describe("IntegrationPanel", () => {
       />,
     );
     expect(markup).toContain("interrupted chat migration");
+    expect(markup).toContain("Keep current history and repair");
+    expect(markup).toContain("Exact backup restore can replace chats");
     expect(markup).toContain("Restore backup and restart Codex");
     expect(markup).not.toContain("Migrate chats and restart");
   });

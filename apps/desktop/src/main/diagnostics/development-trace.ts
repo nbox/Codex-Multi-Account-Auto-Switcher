@@ -28,6 +28,7 @@ const ACTION_CHANNELS = new Set<string>([
   ipcChannels.connectIntegration,
   ipcChannels.disconnectIntegration,
   ipcChannels.repairIntegration,
+  ipcChannels.adoptSessionHistory,
   ipcChannels.restoreSessionHistory,
   ipcChannels.restartCodex,
   ipcChannels.setNotificationQuietMode,
@@ -266,7 +267,13 @@ export class DevelopmentTrace implements IpcInvocationObserver {
       upstream: new Map<string, UpstreamResponseAggregate>(),
     };
     pending.transport = event.transport;
-    pending.requestKind = event.requestKind;
+    if (
+      pending.requestKind === "unknown" ||
+      pending.requestKind === "generation" ||
+      event.requestKind !== "generation"
+    ) {
+      pending.requestKind = event.requestKind;
+    }
     if (event.attempt !== undefined) pending.attempts = Math.max(pending.attempts, event.attempt);
     if (event.phase === "fallback") pending.fallbackCount += 1;
     if (event.phase === "replay") pending.replayCount += 1;

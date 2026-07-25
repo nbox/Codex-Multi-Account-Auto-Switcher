@@ -73,6 +73,21 @@ function deps(): {
           backupAvailable: false,
         }),
         preview: vi.fn().mockResolvedValue(preview),
+        recoveryAssessment: vi.fn().mockResolvedValue({
+          repairRequired: true,
+          journalState: "rollback-required",
+          failureStage: "write-jsonl",
+          failureCause: "concurrent-change",
+          backupState: "valid",
+          sourceProvider: "openai",
+          targetProvider: "codex-switcher",
+          sourceRecords: 2,
+          targetRecords: 0,
+          sqliteIntegrity: "ok",
+          currentState: "source-consistent",
+          filesChangedSinceBackup: 1,
+          adoptable: true,
+        }),
         apply: vi.fn().mockResolvedValue({
           ...preview,
           changed: true,
@@ -81,6 +96,10 @@ function deps(): {
           backupId: "backup-id",
         }),
         reverse: vi.fn(),
+        adoptVerifiedCurrentState: vi.fn().mockResolvedValue({
+          adopted: true,
+          backupRetained: true,
+        }),
         restoreLatest: vi.fn().mockResolvedValue({ restored: true, backupId: "backup-id" }),
       },
       isCodexClosed: vi.fn().mockResolvedValue(true),
@@ -104,6 +123,28 @@ describe("codex-routerctl", () => {
       confirmed: true,
     });
     expect(() => parseRouterCtlArguments(["history-apply"])).toThrow(/--yes/u);
+    expect(() => parseRouterCtlArguments(["history-adopt"])).toThrow(/--yes/u);
+  });
+
+  it("assesses recovery read-only and requires closed Codex plus confirmation to adopt", async () => {
+    const state = deps();
+    const io = {
+      write: (text: string) => state.output.push(text),
+      error: (text: string) => state.errors.push(text),
+    };
+    await expect(runRouterCtl(["history-assess"], state.dependencies, io)).resolves.toBe(0);
+    expect(state.output.at(-1)).toContain('"adoptable":true');
+    expect(state.dependencies.sessionRetag.adoptVerifiedCurrentState).not.toHaveBeenCalled();
+
+    vi.mocked(state.dependencies.isCodexClosed).mockResolvedValueOnce(false);
+    await expect(runRouterCtl(["history-adopt", "--yes"], state.dependencies, io)).resolves.toBe(4);
+    expect(state.dependencies.sessionRetag.adoptVerifiedCurrentState).not.toHaveBeenCalled();
+
+    await expect(runRouterCtl(["history-adopt", "--yes"], state.dependencies, io)).resolves.toBe(0);
+    expect(state.dependencies.sessionRetag.adoptVerifiedCurrentState).toHaveBeenCalledWith({
+      confirmed: true,
+      codexClosed: true,
+    });
   });
 
   it("previews history without writes and requires a verified closed Codex for apply", async () => {

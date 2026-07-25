@@ -282,6 +282,12 @@
     "historyUpToDate": "移行が必要なチャットメタデータはありません。",
     "historyRepairRequired": "Codex を再起動する前に、中断されたチャット移行を復元する必要があります。",
     "historyBackupAvailable": "復旧用の非公開ローカルバックアップがあります。",
+    "historyRecoveryDetails": "失敗した段階: {{stage}}、原因: {{cause}}。",
+    "historyAdoptRecommended": "現在の履歴は整合しています。バックアップ後に追加されたチャットを保持するには、安全な修復を使用してください。",
+    "adoptHistory": "現在の履歴を保持して修復",
+    "adoptingHistory": "現在の履歴を検証中…",
+    "historyAdopted": "現在のチャット履歴を検証して保持しました。Codex を再起動しました。",
+    "historyExactRestoreWarning": "完全なバックアップ復元では、バックアップ後に追加されたチャットが置き換わることがあります。安全な修復を利用できない場合にのみ使用してください。",
     "restoreHistory": "バックアップを復元して Codex を再起動",
     "restoringHistory": "バックアップを復元中…",
     "historyRestored": "チャットのメタデータをバックアップから復元し、Codex を再起動しました。",
@@ -333,6 +339,7 @@
       "invalid-paths": "検出された Codex のパスは、このプラットフォームでは無効です。",
       "codex-processes-running": "ほかの Codex プロセスがローカルのセッションストレージを使用しているため、Codex は接続されませんでした。VS Code、ターミナル、その他のツールで実行中の Codex タスクを終了してから、もう一度お試しください。",
       "history-processes-running": "Codex のネイティブ構成は復元されましたが、ほかの Codex プロセスがセッションストレージを使用しているため、チャットのメタデータは変更されませんでした。VS Code、ターミナル、その他のツールで実行中の Codex タスクを終了してから、チャットの復元を再試行してください。",
+      "history-stop-failed": "Codex のネイティブ構成は復元されましたが、チャットメタデータの復旧は延期されました。",
       "unknown": "連携操作を完了できませんでした。"
     }
   },

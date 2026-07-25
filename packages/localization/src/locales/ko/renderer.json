@@ -282,6 +282,12 @@
     "historyUpToDate": "마이그레이션이 필요한 채팅 메타데이터가 없습니다.",
     "historyRepairRequired": "Codex를 다시 시작하기 전에 중단된 채팅 마이그레이션을 복원해야 합니다.",
     "historyBackupAvailable": "복구용 비공개 로컬 백업이 있습니다.",
+    "historyRecoveryDetails": "실패 단계: {{stage}}; 원인: {{cause}}.",
+    "historyAdoptRecommended": "현재 기록은 내부적으로 일관됩니다. 백업 후 추가된 채팅을 유지하려면 안전 복구를 사용하세요.",
+    "adoptHistory": "현재 기록 유지 및 복구",
+    "adoptingHistory": "현재 기록 확인 중…",
+    "historyAdopted": "현재 채팅 기록을 확인하고 유지했습니다. Codex를 다시 시작했습니다.",
+    "historyExactRestoreWarning": "정확한 백업 복원은 백업 후 추가된 채팅을 대체할 수 있습니다. 안전 복구를 사용할 수 없을 때만 사용하세요.",
     "restoreHistory": "백업 복원 후 Codex 다시 시작",
     "restoringHistory": "백업 복원 중…",
     "historyRestored": "백업에서 채팅 메타데이터를 복원하고 Codex를 다시 시작했습니다.",
@@ -333,6 +339,7 @@
       "invalid-paths": "확인된 Codex 경로는 이 플랫폼에서 사용할 수 없습니다.",
       "codex-processes-running": "다른 Codex 프로세스가 로컬 세션 저장소를 사용 중이어서 Codex를 연결하지 않았습니다. VS Code, 터미널 및 다른 도구에서 실행 중인 Codex 작업을 종료한 후 다시 시도하세요.",
       "history-processes-running": "Codex 기본 구성이 복원되었지만 다른 Codex 프로세스가 세션 저장소를 사용 중이어서 채팅 메타데이터는 변경되지 않았습니다. VS Code, 터미널 및 다른 도구에서 실행 중인 Codex 작업을 종료한 후 채팅 복원을 다시 시도하세요.",
+      "history-stop-failed": "Codex 기본 구성은 복원되었지만 채팅 메타데이터 복구는 보류되었습니다.",
       "unknown": "연동 작업을 완료할 수 없습니다."
     }
   },

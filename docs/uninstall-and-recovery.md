@@ -22,6 +22,7 @@ From a source checkout with dependencies installed, the equivalent commands are:
 corepack pnpm recovery:status
 corepack pnpm recovery:doctor
 corepack pnpm recovery:history:status
+corepack pnpm recovery:history:assess
 corepack pnpm recovery:history:reverse
 corepack pnpm recovery:disconnect
 ```
@@ -72,11 +73,16 @@ Available commands:
 - `export`: print a redacted diagnostic JSON document.
 - `export --output /absolute/path/report.json`: save that document with private permissions.
 - `history-status`: report aggregate native/product chat-provider counts and recovery state.
+- `history-assess`: validate the interrupted journal, referenced backup, provider consistency,
+  SQLite integrity, and files changed since the backup without writing anything.
 - `history-preview`: preview the native-to-product migration without writing.
 - `history-apply --yes`: migrate matching chat metadata after Codex is fully closed.
 - `history-reverse --yes`: return product-tagged chat metadata to the native provider.
+- `history-adopt --yes`: when `history-assess` reports `adoptable: true`, keep the verified current
+  history, retain the backup, and remove only the interrupted transaction journal.
 - `history-restore --yes`: restore the exact checksum-verified backup for an interrupted operation,
-  or the latest verified backup when no transaction is active.
+  or the latest verified backup when no transaction is active. This exact restore can replace
+  local chats appended after the backup was created.
 
 History commands never print chat titles, prompts, session identifiers, or local paths. Write
 commands refuse to run unless the exact detected Codex Desktop and Codex CLI executables are
@@ -111,16 +117,23 @@ To return to the native provider, prefer **Disconnect / restore native configura
 Without the UI, fully close Codex, run `codex-routerctl history-reverse --yes`, then
 `codex-routerctl disconnect`, and reopen Codex.
 
+If Codex does not finish its graceful shutdown in time, Switcher still restores the native
+configuration atomically but leaves chat metadata unchanged. The Integration screen reports the
+exact desktop outcome and keeps the chat-only recovery action available. Fully close Codex, retry
+that action, and then reopen Codex; Switcher never force-quits the application.
+
 Restoring the native provider does not transfer the currently selected Switcher account into
 Codex. The Switcher pool and Codex Desktop native sign-in are independent, and Switcher does not
 read or write Codex `auth.json`. If Codex opens with a different account, rejects messages, or
 cannot transcribe voice after restoration, sign in again from Codex and retry before changing the
 binding.
 
-If `history-status` reports `repairRequired`, do not edit JSONL or SQLite manually. Keep Codex
-closed and run `codex-routerctl history-restore --yes`, recheck `history-status`, and then choose
-apply or reverse again. An invalid journal or missing referenced backup fails closed instead of
-guessing another backup.
+If `history-status` reports `repairRequired`, do not edit JSONL or SQLite manually. First run the
+read-only `codex-routerctl history-assess`. If it reports `adoptable: true`, fully close Codex and
+run `codex-routerctl history-adopt --yes`; this preserves chats appended after the backup. Use
+`history-restore --yes` only when safe adoption is unavailable and you accept that post-backup
+local history can be replaced. Recheck `history-status` before choosing apply or reverse again. An
+invalid journal or missing referenced backup fails closed instead of guessing another backup.
 
 ### Router stopped
 

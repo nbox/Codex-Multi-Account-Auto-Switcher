@@ -128,8 +128,16 @@ describe("createAccountAwareWebSocketPrewarmHandler", () => {
       {
         kind: "text",
         text: JSON.stringify({
-          type: "response.completed",
+          type: "response.in_progress",
           sequence_number: 1,
+          response: { id: "resp_prewarm" },
+        }),
+      },
+      {
+        kind: "text",
+        text: JSON.stringify({
+          type: "response.completed",
+          sequence_number: 2,
           response: { id: "resp_prewarm", output: [] },
         }),
       },
@@ -180,7 +188,7 @@ describe("createAccountAwareWebSocketPrewarmHandler", () => {
     expect(selected.accepted).toHaveBeenCalledWith(
       expect.objectContaining({ accountId: FIRST_ACCOUNT, responseStatus: 200 }),
     );
-    expect(state.sent.map((payload) => JSON.parse(payload) as unknown)).toHaveLength(2);
+    expect(state.sent.map((payload) => JSON.parse(payload) as unknown)).toHaveLength(3);
     expect(state.closed).toEqual([]);
     expect(events.at(-1)?.reasonCode).toBe("websocket-prewarm-completed");
     expect(traces).toEqual(
@@ -198,11 +206,154 @@ describe("createAccountAwareWebSocketPrewarmHandler", () => {
         }),
         expect.objectContaining({
           phase: "upstream-event",
-          eventType: "response.completed",
+          eventType: "response.in_progress",
           sequenceNumber: 1,
+        }),
+        expect.objectContaining({
+          phase: "upstream-event",
+          eventType: "response.completed",
+          sequenceNumber: 2,
         }),
       ]),
     );
+  });
+
+  it("accepts a monotonic in-progress prewarm ending in response.failed", async () => {
+    const state = downstream();
+    const selected = selector();
+    const connection = queuedConnection([
+      {
+        kind: "text",
+        text: JSON.stringify({
+          type: "response.created",
+          sequence_number: 0,
+          response: { id: "resp_failed" },
+        }),
+      },
+      {
+        kind: "text",
+        text: JSON.stringify({
+          type: "response.in_progress",
+          sequence_number: 1,
+          response: { id: "resp_failed" },
+        }),
+      },
+      {
+        kind: "text",
+        text: JSON.stringify({
+          type: "response.failed",
+          sequence_number: 2,
+          response: { id: "resp_failed" },
+        }),
+      },
+    ]);
+    const events: RoutingEvent[] = [];
+    const handler = createAccountAwareWebSocketPrewarmHandler({
+      selector: selected.value,
+      credentials: {
+        get: () =>
+          Promise.resolve({ accessToken: "ephemeral-token", providerAccountId: "provider-1" }),
+      },
+      upstream: { connect: () => Promise.resolve(connection) },
+      events: { append: (event) => void events.push(event) },
+    });
+
+    await handler(state.value, requestPayload(), "11111111-1111-4111-8111-111111111117");
+
+    expect(state.sent).toHaveLength(3);
+    expect(state.closed).toEqual([]);
+    expect(events.at(-1)?.reasonCode).toBe("websocket-prewarm-failed");
+  });
+
+  it.each([
+    ["duplicate progress", "response.in_progress", 1],
+    ["inverted sequence", "response.completed", 1],
+    ["output progress", "response.output_item.added", 2],
+  ])("fails closed for %s after monotonic progress", async (_label, type, sequenceNumber) => {
+    const state = downstream();
+    const selected = selector();
+    const connection = queuedConnection([
+      {
+        kind: "text",
+        text: JSON.stringify({
+          type: "response.created",
+          sequence_number: 0,
+          response: { id: "resp_invalid_progress" },
+        }),
+      },
+      {
+        kind: "text",
+        text: JSON.stringify({
+          type: "response.in_progress",
+          sequence_number: 1,
+          response: { id: "resp_invalid_progress" },
+        }),
+      },
+      {
+        kind: "text",
+        text: JSON.stringify({
+          type,
+          sequence_number: sequenceNumber,
+          response: { id: "resp_invalid_progress" },
+        }),
+      },
+    ]);
+    const connect = vi.fn<AccountWebSocketUpstreamPort["connect"]>(() =>
+      Promise.resolve(connection),
+    );
+    const handler = createAccountAwareWebSocketPrewarmHandler({
+      selector: selected.value,
+      credentials: {
+        get: () =>
+          Promise.resolve({ accessToken: "ephemeral-token", providerAccountId: "provider-1" }),
+      },
+      upstream: { connect },
+    });
+
+    await handler(state.value, requestPayload(), "11111111-1111-4111-8111-111111111118");
+
+    expect(connect).toHaveBeenCalledOnce();
+    expect(state.closed).toEqual([{ code: 1011, reason: "upstream failure" }]);
+  });
+
+  it("never replays after response.in_progress when the upstream disconnects", async () => {
+    const state = downstream();
+    const selected = selector();
+    const connection = queuedConnection([
+      {
+        kind: "text",
+        text: JSON.stringify({
+          type: "response.created",
+          sequence_number: 0,
+          response: { id: "resp_progressed" },
+        }),
+      },
+      {
+        kind: "text",
+        text: JSON.stringify({
+          type: "response.in_progress",
+          sequence_number: 1,
+          response: { id: "resp_progressed" },
+        }),
+      },
+      { kind: "error", code: "upstream_websocket_error" },
+    ]);
+    const connect = vi.fn<AccountWebSocketUpstreamPort["connect"]>(() =>
+      Promise.resolve(connection),
+    );
+    const handler = createAccountAwareWebSocketPrewarmHandler({
+      selector: selected.value,
+      credentials: {
+        get: () =>
+          Promise.resolve({ accessToken: "ephemeral-token", providerAccountId: "provider-1" }),
+      },
+      upstream: { connect },
+    });
+
+    await handler(state.value, requestPayload(), "11111111-1111-4111-8111-111111111119");
+
+    expect(connect).toHaveBeenCalledOnce();
+    expect(state.closed).toEqual([{ code: 1011, reason: "upstream failure" }]);
   });
 
   it("uses one alternate account only before any upstream event is visible", async () => {

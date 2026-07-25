@@ -286,6 +286,12 @@
     "historyUpToDate": "Não há metadados de conversas que precisem ser migrados.",
     "historyRepairRequired": "Uma migração de conversas interrompida precisa ser restaurada antes de reiniciar o Codex.",
     "historyBackupAvailable": "Há um backup local e privado disponível para recuperação.",
+    "historyRecoveryDetails": "Etapa da falha: {{stage}}; causa: {{cause}}.",
+    "historyAdoptRecommended": "O histórico atual está consistente. Use o reparo seguro para manter conversas adicionadas após o backup.",
+    "adoptHistory": "Manter histórico atual e reparar",
+    "adoptingHistory": "Verificando o histórico atual…",
+    "historyAdopted": "O histórico atual foi verificado e mantido. O Codex foi reiniciado.",
+    "historyExactRestoreWarning": "A restauração exata pode substituir conversas adicionadas após o backup. Use-a somente se o reparo seguro não estiver disponível.",
     "restoreHistory": "Restaurar backup e reiniciar o Codex",
     "restoringHistory": "Restaurando backup…",
     "historyRestored": "Os metadados das conversas foram restaurados do backup e o Codex foi reiniciado.",
@@ -337,6 +343,7 @@
       "invalid-paths": "Os caminhos do Codex encontrados são inválidos para esta plataforma.",
       "codex-processes-running": "O Codex não foi conectado porque outros processos do Codex estão usando o armazenamento local de sessões. Encerre as tarefas do Codex no VS Code, em terminais e em outras ferramentas e tente novamente.",
       "history-processes-running": "A configuração nativa do Codex foi restaurada, mas os metadados dos chats não foram alterados porque outros processos do Codex estão usando o armazenamento de sessões. Encerre as tarefas do Codex no VS Code, em terminais e em outras ferramentas antes de tentar restaurar os chats novamente.",
+      "history-stop-failed": "A configuração nativa do Codex foi restaurada, mas a recuperação dos metadados dos chats foi adiada.",
       "unknown": "Não foi possível concluir a operação de integração."
     }
   },

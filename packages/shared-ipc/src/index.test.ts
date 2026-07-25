@@ -236,6 +236,18 @@ describe("shared IPC contract", () => {
     expect(
       integrationMutationResponseSchema.parse({
         apiVersion: IPC_API_VERSION,
+        changed: true,
+        status,
+        errorCode: "history-stop-failed",
+        desktopOutcome: "quit-timeout",
+      }),
+    ).toMatchObject({
+      errorCode: "history-stop-failed",
+      desktopOutcome: "quit-timeout",
+    });
+    expect(
+      integrationMutationResponseSchema.parse({
+        apiVersion: IPC_API_VERSION,
         changed: false,
         status,
         errorCode: "codex-processes-running",

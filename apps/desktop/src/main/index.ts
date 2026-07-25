@@ -373,7 +373,6 @@ async function startDesktopApplication(): Promise<void> {
       runtime: new NodeCodexDesktopProcessRuntime(process.platform),
     }),
   });
-  let lastIntegrationVerificationCode = "not-inspected";
   const application = createDesktopApplication({
     accountActions: accounts.actions,
     accountRuntime: accounts.lifecycle,
@@ -406,7 +405,8 @@ async function startDesktopApplication(): Promise<void> {
       appVersion: app.getVersion(),
       platform: process.platform,
       router,
-      integrationCode: () => lastIntegrationVerificationCode,
+      integrationStatus: () => integrationActions.status(),
+      storage: accounts.storageDiagnostics,
       logs: logStore,
       selectExportTarget: async () => {
         const result = await dialog.showSaveDialog({
@@ -492,14 +492,12 @@ async function startDesktopApplication(): Promise<void> {
   try {
     const reconciliation = await integrationActions.reconcileManagedBinding();
     const integrationStatus = await integrationActions.status();
-    lastIntegrationVerificationCode = integrationStatus.code;
     logger.info("INTEGRATION_BINDING_RECONCILED", "Managed Codex binding was inspected", {
       compatibilityMode: activeCompatibilityMode,
       reconciliation,
       statusCode: integrationStatus.code,
     });
   } catch (error) {
-    lastIntegrationVerificationCode = "reconciliation-failed";
     logger.error(
       "INTEGRATION_BINDING_RECONCILIATION_FAILED",
       "Managed Codex binding could not be reconciled",

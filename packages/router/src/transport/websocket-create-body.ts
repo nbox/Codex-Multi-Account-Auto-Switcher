@@ -3,6 +3,8 @@ import {
   ReplayableJsonBodyWriter,
   type ReplayableJsonBody,
 } from "../body/replayable-json-body.js";
+import { classifyWebSocketRequestTraceKind } from "../diagnostics/request-classification.js";
+import type { RouterTraceRequestKind } from "../diagnostics/protocol-trace.js";
 
 const MAX_CONTROL_MEMBER_BYTES = 64 * 1024;
 
@@ -16,6 +18,7 @@ interface RootMember {
 export interface PreparedWebSocketCreateBody {
   readonly body: ReplayableJsonBody;
   readonly clientMetadata: unknown;
+  readonly requestKind: RouterTraceRequestKind;
 }
 
 type RootPhase = "start" | "key" | "colon" | "value" | "after-value" | "done";
@@ -322,6 +325,12 @@ export async function prepareWebSocketCreateBody(
     metadataMembers[0] === undefined
       ? undefined
       : await parsedMemberValue(source, metadataMembers[0]);
+  const backgroundMembers = members.filter((member) => member.key === "background");
+  if (backgroundMembers.length > 1) throw invalidCreateBody();
+  const background =
+    backgroundMembers[0] === undefined
+      ? false
+      : (await parsedMemberValue(source, backgroundMembers[0])) === true;
   const retained = members.filter(
     (member) =>
       member.key !== "type" &&
@@ -332,7 +341,12 @@ export async function prepareWebSocketCreateBody(
   const writer = new ReplayableJsonBodyWriter({ maxBytes: DEFAULT_MAX_INGRESS_BODY_BYTES });
   try {
     await writeSelectedMembers(source, retained, writer);
-    return { body: await writer.finish(), clientMetadata };
+    const body = await writer.finish();
+    return {
+      body,
+      clientMetadata,
+      requestKind: classifyWebSocketRequestTraceKind({ body: source, background }),
+    };
   } catch (error) {
     await writer.abort();
     throw error;

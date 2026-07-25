@@ -16,7 +16,9 @@ import { prepareWebSocketCreateBody } from "./websocket-create-body.js";
 import {
   emitRouterProtocolTrace,
   type RouterProtocolTraceSink,
+  type RouterTraceRequestKind,
 } from "../diagnostics/protocol-trace.js";
+import { classifyWebSocketRequestTraceKind } from "../diagnostics/request-classification.js";
 
 const DEFAULT_MAX_EVENT_BYTES = 4 * 1024 * 1024;
 const MAX_EVENT_BYTES = 16 * 1024 * 1024;
@@ -37,6 +39,7 @@ export interface WebSocketHttpBridgeOptions {
 interface ParsedCreate {
   readonly body: Record<string, unknown>;
   readonly headers: Readonly<Record<string, string>>;
+  readonly requestKind: RouterTraceRequestKind;
 }
 
 const CLIENT_METADATA_HEADERS = new Set([
@@ -112,6 +115,10 @@ function parseCreate(payload: string): ParsedCreate | null {
       stream: true,
     },
     headers: clientMetadataHeaders(record["client_metadata"]),
+    requestKind: classifyWebSocketRequestTraceKind({
+      body: record,
+      background: record["background"] === true,
+    }),
   };
 }
 
@@ -411,6 +418,7 @@ export function createWebSocketHttpBridge(
             body,
             headers: mergedHeaders(connection, clientMetadataHeaders(converted.clientMetadata)),
             transport: "websocket-http",
+            requestKind: converted.requestKind,
             ...(sessionKey === undefined ? {} : { sessionKey }),
             ...(connection.oneRunAccountId === undefined
               ? {}
@@ -464,6 +472,7 @@ export function createWebSocketHttpBridge(
         body: parsed.body,
         headers: mergedHeaders(connection, parsed.headers),
         transport: "websocket-http",
+        requestKind: parsed.requestKind,
         ...(sessionKey === undefined ? {} : { sessionKey }),
         ...(connection.oneRunAccountId === undefined
           ? {}

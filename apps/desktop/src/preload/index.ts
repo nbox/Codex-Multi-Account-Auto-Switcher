@@ -1,4 +1,5 @@
 import {
+  adoptSessionHistoryRequestSchema,
   accountMutationResponseSchema,
   appStatusRequestSchema,
   appStatusResponseSchema,
@@ -216,6 +217,13 @@ const rendererApi: RendererApi = Object.freeze({
       request,
     );
     return sessionHistoryStatusResponseSchema.parse(response);
+  },
+  async adoptSessionHistory() {
+    const request = adoptSessionHistoryRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.adoptSessionHistory, request);
+    return restartCodexResponseSchema.parse(response);
   },
   async restoreSessionHistory() {
     const request = restoreSessionHistoryRequestSchema.parse({

@@ -130,16 +130,21 @@ corepack pnpm recovery:status
 corepack pnpm recovery:doctor
 corepack pnpm recovery:disconnect
 corepack pnpm recovery:history:status
+corepack pnpm recovery:history:assess
 corepack pnpm recovery:history:preview
 corepack pnpm recovery:history:apply
 corepack pnpm recovery:history:reverse
+corepack pnpm recovery:history:adopt
 corepack pnpm recovery:history:restore
 ```
 
 Quit Codex Desktop and every standalone Codex CLI process before any `history:apply`,
-`history:reverse`, or `history:restore` command. Preview and status are read-only. If a write was
-interrupted, `history:restore` follows the durable journal to the exact backup and refuses to
-substitute another one. Do not hand-edit Codex session JSONL or SQLite files.
+`history:reverse`, `history:adopt`, or `history:restore` command. Preview, status, and assessment are
+read-only. After an interrupted write, run `history:assess` first. `history:adopt` is available only
+for a verified source-consistent state and removes only the journal while retaining newer history
+and the backup. `history:restore` follows the durable journal to the exact backup and may replace
+post-backup history; it refuses to substitute another backup. Do not hand-edit Codex session JSONL
+or SQLite files.
 
 `PASS` requires a closed session, at least one semantic action, one completed router request, one
 renderer profile interval, no failed action, no incomplete router request, no operational error,

@@ -26,6 +26,7 @@ import {
   type RouterProtocolTraceSink,
   type RouterTraceTransport,
 } from "../diagnostics/protocol-trace.js";
+import { classifyRequestTraceKind } from "../diagnostics/request-classification.js";
 
 export interface SelectedAccount {
   readonly accountId: AccountId;
@@ -352,7 +353,8 @@ interface MaterializedFailureResponse {
 }
 
 interface TypedUpstreamFailure {
-  readonly code: string;
+  readonly code?: string;
+  readonly type?: string;
   readonly parameter?: string;
   readonly reasonCode: string;
 }
@@ -388,11 +390,15 @@ function typedUpstreamFailure(text: string): TypedUpstreamFailure | null {
       ? (root["error"] as Record<string, unknown>)
       : root;
   const code = error["code"];
+  const type = error["type"];
   const parameter = error["param"] ?? error["parameter"];
-  const reasonCode = boundedFailureFragment(code);
-  if (typeof code !== "string" || reasonCode === null) return null;
+  const boundedCode = boundedFailureFragment(code);
+  const boundedType = boundedFailureFragment(type);
+  const reasonCode = boundedCode ?? boundedType;
+  if (reasonCode === null) return null;
   return {
-    code,
+    ...(typeof code === "string" && boundedCode !== null ? { code: boundedCode } : {}),
+    ...(typeof type === "string" && boundedType !== null ? { type: boundedType } : {}),
     ...(typeof parameter === "string" &&
     parameter.length > 0 &&
     parameter.length <= 128 &&
@@ -403,19 +409,33 @@ function typedUpstreamFailure(text: string): TypedUpstreamFailure | null {
   };
 }
 
+function isExactPreviousResponseNotFoundMessage(message: unknown): boolean {
+  if (typeof message !== "string" || message.length === 0 || message.length > 4_096) return false;
+  const normalized = message.trim().replaceAll(/\s+/gu, " ");
+  return /^previous response(?: with id ['"][^'"\r\n]{1,512}['"])? not found[.!]?$/iu.test(
+    normalized,
+  );
+}
+
 function typedStaleAnchorFailure(
   failure: TypedUpstreamFailure | null,
+  message: unknown,
 ): { readonly code: string; readonly parameter?: string } | null {
+  if (failure === null) return null;
+  const directCode =
+    failure.code === "previous_response_not_found" ||
+    failure.code === "codex_previous_response_stale";
+  const exactInvalidRequest =
+    (failure.code === "invalid_request_error" || failure.type === "invalid_request_error") &&
+    failure.parameter === "previous_response_id" &&
+    isExactPreviousResponseNotFoundMessage(message);
   if (
-    failure === null ||
-    (failure.code !== "previous_response_not_found" &&
-      failure.code !== "codex_previous_response_stale") ||
+    (!directCode && !exactInvalidRequest) ||
     (failure.parameter !== undefined && failure.parameter !== "previous_response_id")
-  ) {
+  )
     return null;
-  }
   return {
-    code: failure.code,
+    code: directCode ? failure.code : "previous_response_not_found",
     ...(failure.parameter === undefined ? {} : { parameter: failure.parameter }),
   };
 }
@@ -424,8 +444,22 @@ function failureInspection(
   text: string,
 ): Pick<MaterializedFailureResponse, "staleAnchorFailure" | "failureCode"> {
   const failure = typedUpstreamFailure(text);
+  let message: unknown;
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      const root = parsed as Record<string, unknown>;
+      const error =
+        typeof root["error"] === "object" && root["error"] !== null && !Array.isArray(root["error"])
+          ? (root["error"] as Record<string, unknown>)
+          : root;
+      message = error["message"];
+    }
+  } catch {
+    message = undefined;
+  }
   return {
-    staleAnchorFailure: typedStaleAnchorFailure(failure),
+    staleAnchorFailure: typedStaleAnchorFailure(failure, message),
     failureCode: failure?.reasonCode ?? null,
   };
 }
@@ -545,6 +579,7 @@ export function createAccountAwareResponsesHandler(options: {
   const continuity = options.freshReplayContinuity ?? new InMemoryFreshReplayContinuityStore();
   return async (request) => {
     const transport: RouterTraceTransport = request.transport ?? "http";
+    const requestKind = request.requestKind ?? classifyRequestTraceKind(request.body);
     const trace = (
       phase: Parameters<typeof emitRouterProtocolTrace>[1]["phase"],
       details: Omit<
@@ -555,7 +590,7 @@ export function createAccountAwareResponsesHandler(options: {
       emitRouterProtocolTrace(options.protocolTrace, {
         requestId: request.requestId,
         transport,
-        requestKind: "generation",
+        requestKind,
         phase,
         ...details,
       });

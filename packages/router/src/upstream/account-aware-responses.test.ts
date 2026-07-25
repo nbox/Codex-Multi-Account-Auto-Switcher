@@ -9,6 +9,7 @@ import {
   type AccountUpstreamPort,
   type ResponseAnchorOwnershipPort,
   type ResponsesProxyRequest,
+  type RouterProtocolTraceEvent,
 } from "../index.js";
 
 const ACCOUNT_ID = accountId("00000000-0000-4000-8000-000000000093");
@@ -318,6 +319,122 @@ describe("account-aware response handler", () => {
       model: "gpt-5.6-sol",
       input: completeInput,
     });
+  });
+
+  it("recognizes the current invalid-request stale-anchor envelope without retaining its message", async () => {
+    const state = ports();
+    const staleMessage = "Previous response with id 'resp_private_anchor' not found.";
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 400,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          error: {
+            type: "invalid_request_error",
+            code: "invalid_request_error",
+            param: "previous_response_id",
+            message: staleMessage,
+          },
+        }),
+      })
+      .mockResolvedValueOnce({ status: 200, headers: {}, body: "recovered" });
+    const traces: RouterProtocolTraceEvent[] = [];
+    const events: RoutingEvent[] = [];
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      responseAnchors: {
+        resolveOwner: () => Promise.resolve(ACCOUNT_ID),
+        recordOwner: () => Promise.resolve(),
+      },
+      protocolTrace: (event) => traces.push(event),
+      events: { append: (event) => void events.push(event) },
+    });
+    const body = {
+      model: "gpt-5.6-sol",
+      input: [
+        { role: "user", content: "first" },
+        { role: "assistant", content: "answer" },
+        { role: "user", content: "continue" },
+      ],
+      previous_response_id: "resp_private_anchor",
+    };
+
+    await expect(handler(request({ body }))).resolves.toMatchObject({ status: 200 });
+
+    expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+    expect(state.upstreamMock.mock.calls[1]?.[0].body).not.toHaveProperty("previous_response_id");
+    expect(traces[0]?.requestKind).toBe("compact-anchored-continuation");
+    expect(JSON.stringify({ traces, events })).not.toContain(staleMessage);
+    expect(JSON.stringify({ traces, events })).not.toContain("resp_private_anchor");
+  });
+
+  it.each([
+    ["wrong parameter", "model", "Previous response with id 'resp_stale' not found."],
+    ["unrelated message", "previous_response_id", "Input was not found."],
+    ["embedded phrase", "previous_response_id", "Error: previous response not found; retry."],
+    ["oversized message", "previous_response_id", "Previous response not found.".repeat(300)],
+  ])("does not replay invalid-request 400 with %s", async (_label, param, message) => {
+    const state = ports();
+    state.upstreamMock.mockResolvedValueOnce({
+      status: 400,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        error: { type: "invalid_request_error", code: "invalid_request_error", param, message },
+      }),
+    });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      responseAnchors: {
+        resolveOwner: () => Promise.resolve(ACCOUNT_ID),
+        recordOwner: () => Promise.resolve(),
+      },
+    });
+
+    await expect(
+      handler(
+        request({
+          body: {
+            model: "gpt-5.6-sol",
+            input: [
+              { role: "user", content: "first" },
+              { role: "assistant", content: "answer" },
+              { role: "user", content: "continue" },
+            ],
+            previous_response_id: "resp_stale",
+          },
+        }),
+      ),
+    ).resolves.toMatchObject({ status: 400 });
+    expect(state.upstreamMock).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [{ model: "gpt-5.6-sol", input: "hello" }, "ordinary-generation"],
+    [{ model: "gpt-5.6-sol", input: "hello", background: true }, "background-generation"],
+    [
+      {
+        model: "gpt-5.6-sol",
+        input: "continue",
+        background: true,
+        previous_response_id: "resp_owned",
+      },
+      "anchored-background-continuation",
+    ],
+  ])("classifies a content-free request shape as %s", async (body, expectedKind) => {
+    const state = ports();
+    const traces: RouterProtocolTraceEvent[] = [];
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      responseAnchors: {
+        resolveOwner: () => Promise.resolve(ACCOUNT_ID),
+        recordOwner: () => Promise.resolve(),
+      },
+      protocolTrace: (event) => traces.push(event),
+    });
+
+    await handler(request({ body }));
+
+    expect(traces[0]?.requestKind).toBe(expectedKind);
   });
 
   it("fails closed for a stale client anchor when only an orphan tool output is available", async () => {

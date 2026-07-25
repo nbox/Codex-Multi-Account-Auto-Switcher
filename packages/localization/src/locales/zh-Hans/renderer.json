@@ -282,6 +282,12 @@
     "historyUpToDate": "没有需要迁移的聊天元数据。",
     "historyRepairRequired": "必须先恢复中断的聊天迁移，才能重新启动 Codex。",
     "historyBackupAvailable": "已有可用于恢复的私密本地备份。",
+    "historyRecoveryDetails": "失败阶段：{{stage}}；原因：{{cause}}。",
+    "historyAdoptRecommended": "当前历史记录内部一致。请使用安全修复，以保留备份后新增的聊天。",
+    "adoptHistory": "保留当前历史并修复",
+    "adoptingHistory": "正在验证当前历史…",
+    "historyAdopted": "已验证并保留当前聊天历史。Codex 已重新启动。",
+    "historyExactRestoreWarning": "精确恢复备份可能替换备份后新增的聊天。仅在安全修复不可用时使用。",
     "restoreHistory": "恢复备份并重新启动 Codex",
     "restoringHistory": "正在恢复备份…",
     "historyRestored": "已从备份恢复聊天元数据并重新启动 Codex。",
@@ -333,6 +339,7 @@
       "invalid-paths": "无法为此平台解析有效的 Codex 路径。",
       "codex-processes-running": "Codex 未连接，因为其他 Codex 进程正在使用本地会话存储。请关闭 VS Code、终端和其他工具中的 Codex 任务，然后重试。",
       "history-processes-running": "Codex 原生配置已恢复，但由于其他 Codex 进程正在使用会话存储，聊天元数据未更改。请先关闭 VS Code、终端和其他工具中的 Codex 任务，再重试聊天恢复。",
+      "history-stop-failed": "Codex 原生配置已恢复，但聊天元数据恢复已推迟。",
       "unknown": "无法完成集成操作。"
     }
   },

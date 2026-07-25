@@ -1,5 +1,12 @@
 export type RouterTraceTransport = "http" | "websocket-http" | "native-prewarm";
-export type RouterTraceRequestKind = "generation" | "prewarm" | "unknown";
+export type RouterTraceRequestKind =
+  | "generation"
+  | "ordinary-generation"
+  | "compact-anchored-continuation"
+  | "background-generation"
+  | "anchored-background-continuation"
+  | "prewarm"
+  | "unknown";
 export type RouterTracePhase =
   | "accepted"
   | "account-selection"

@@ -37,6 +37,35 @@ export type CodexSessionRetagErrorCode =
   | "invalid-backup"
   | "operation-failed";
 
+export type CodexSessionRetagStage =
+  | "preflight"
+  | "scan"
+  | "backup"
+  | "journal"
+  | "write-jsonl"
+  | "write-sqlite"
+  | "verify"
+  | "rollback"
+  | "restore"
+  | "assess"
+  | "adopt";
+
+export type CodexSessionRetagFailureCause =
+  | "confirmation-required"
+  | "codex-running"
+  | "cancelled"
+  | "lease-failed"
+  | "invalid-path"
+  | "invalid-journal"
+  | "invalid-backup"
+  | "concurrent-change"
+  | "sqlite-unavailable"
+  | "sqlite-integrity-failed"
+  | "verification-failed"
+  | "rollback-verification-failed"
+  | "filesystem-failed"
+  | "unknown";
+
 export interface CodexSessionProviderCount {
   readonly provider: CodexSessionProvider;
   readonly count: number;
@@ -59,6 +88,27 @@ export interface CodexSessionRetagStatus {
   readonly reverse: CodexSessionRetagPreview;
   readonly repairRequired: boolean;
   readonly backupAvailable: boolean;
+}
+
+export interface CodexSessionRecoveryAssessment {
+  readonly repairRequired: boolean;
+  readonly journalState: "absent" | "invalid" | TransactionJournal["stage"];
+  readonly failureStage: CodexSessionRetagStage | null;
+  readonly failureCause: CodexSessionRetagFailureCause | null;
+  readonly backupState: "unavailable" | "invalid" | "valid";
+  readonly sourceProvider: CodexSessionProvider | null;
+  readonly targetProvider: CodexSessionProvider | null;
+  readonly sourceRecords: number;
+  readonly targetRecords: number;
+  readonly sqliteIntegrity: "not-checked" | "ok" | "failed";
+  readonly currentState: "unavailable" | "source-consistent" | "target-consistent" | "mixed";
+  readonly filesChangedSinceBackup: number | null;
+  readonly adoptable: boolean;
+}
+
+export interface CodexSessionAdoptResult {
+  readonly adopted: boolean;
+  readonly backupRetained: boolean;
 }
 
 export interface CodexSessionRetagResult extends CodexSessionRetagPreview {
@@ -129,6 +179,7 @@ interface SqliteInventoryEntry {
 interface SessionInventory {
   readonly jsonl: readonly JsonlInventoryEntry[];
   readonly sqlite: readonly SqliteInventoryEntry[];
+  readonly fingerprint: string;
 }
 
 interface BackupEntry {
@@ -157,6 +208,8 @@ interface TransactionJournal {
   readonly sourceProvider: CodexSessionProvider;
   readonly targetProvider: CodexSessionProvider;
   readonly stage: "prepared" | "writing" | "verifying" | "rollback-required";
+  readonly failureStage?: CodexSessionRetagStage;
+  readonly failureCause?: CodexSessionRetagFailureCause;
 }
 
 interface SqliteDatabase {
@@ -172,11 +225,49 @@ export class CodexSessionRetagError extends Error {
   public constructor(
     public readonly code: CodexSessionRetagErrorCode,
     message: string,
-    options: ErrorOptions = {},
+    options: ErrorOptions & {
+      readonly stage?: CodexSessionRetagStage;
+      readonly causeCode?: CodexSessionRetagFailureCause;
+    } = {},
   ) {
     super(message, options);
     this.name = "CodexSessionRetagError";
+    this.stage = options.stage ?? "preflight";
+    this.causeCode = options.causeCode ?? defaultFailureCause(code);
   }
+
+  public readonly stage: CodexSessionRetagStage;
+  public readonly causeCode: CodexSessionRetagFailureCause;
+}
+
+function defaultFailureCause(code: CodexSessionRetagErrorCode): CodexSessionRetagFailureCause {
+  if (code === "confirmation-required") return "confirmation-required";
+  if (code === "codex-running") return "codex-running";
+  if (code === "invalid-path") return "invalid-path";
+  if (code === "invalid-backup") return "invalid-backup";
+  if (code === "sqlite-unavailable") return "sqlite-unavailable";
+  return "unknown";
+}
+
+function asRetagError(
+  error: unknown,
+  stage: CodexSessionRetagStage,
+  causeCode: CodexSessionRetagFailureCause,
+  message: string,
+): CodexSessionRetagError {
+  if (error instanceof CodexSessionRetagError) {
+    if (error.stage !== "preflight" || stage === "preflight") return error;
+    return new CodexSessionRetagError(error.code, error.message, {
+      cause: error,
+      stage,
+      causeCode: error.causeCode === "unknown" ? causeCode : error.causeCode,
+    });
+  }
+  return new CodexSessionRetagError("operation-failed", message, {
+    cause: error,
+    stage,
+    causeCode,
+  });
 }
 
 function defaultSqliteAdapter(): CodexSessionSqliteAdapter {
@@ -524,6 +615,47 @@ function parseJournal(raw: string): TransactionJournal | null {
   } catch {
     return null;
   }
+  const failureStage = record["failureStage"];
+  const failureCause = record["failureCause"];
+  const validStages = new Set<CodexSessionRetagStage>([
+    "preflight",
+    "scan",
+    "backup",
+    "journal",
+    "write-jsonl",
+    "write-sqlite",
+    "verify",
+    "rollback",
+    "restore",
+    "assess",
+    "adopt",
+  ]);
+  const validCauses = new Set<CodexSessionRetagFailureCause>([
+    "confirmation-required",
+    "codex-running",
+    "cancelled",
+    "lease-failed",
+    "invalid-path",
+    "invalid-journal",
+    "invalid-backup",
+    "concurrent-change",
+    "sqlite-unavailable",
+    "sqlite-integrity-failed",
+    "verification-failed",
+    "rollback-verification-failed",
+    "filesystem-failed",
+    "unknown",
+  ]);
+  if (
+    (failureStage !== undefined &&
+      (typeof failureStage !== "string" ||
+        !validStages.has(failureStage as CodexSessionRetagStage))) ||
+    (failureCause !== undefined &&
+      (typeof failureCause !== "string" ||
+        !validCauses.has(failureCause as CodexSessionRetagFailureCause)))
+  ) {
+    return null;
+  }
   return {
     schemaVersion: 1,
     kind: JOURNAL_KIND,
@@ -531,6 +663,10 @@ function parseJournal(raw: string): TransactionJournal | null {
     sourceProvider: record["sourceProvider"] as CodexSessionProvider,
     targetProvider: record["targetProvider"] as CodexSessionProvider,
     stage: record["stage"],
+    ...(failureStage === undefined ? {} : { failureStage: failureStage as CodexSessionRetagStage }),
+    ...(failureCause === undefined
+      ? {}
+      : { failureCause: failureCause as CodexSessionRetagFailureCause }),
   };
 }
 
@@ -547,8 +683,11 @@ export class CodexSessionRetagService {
   readonly #operationMutex: AsyncMutex;
   readonly #statusCacheTtlMs: number;
   #activeStatus: Promise<CodexSessionRetagStatus> | null = null;
-  #statusCache: { readonly value: CodexSessionRetagStatus; readonly createdAtMs: number } | null =
-    null;
+  #statusCache: {
+    readonly value: CodexSessionRetagStatus;
+    readonly createdAtMs: number;
+    readonly fingerprint: string;
+  } | null = null;
 
   public constructor(options: CodexSessionRetagServiceOptions) {
     this.#platform = options.platform ?? process.platform;
@@ -604,9 +743,25 @@ export class CodexSessionRetagService {
     }
     if (this.#activeStatus !== null) return this.#activeStatus;
     const operation = this.#operationMutex.runExclusive(async () => {
-      const value = await this.#readStatus();
-      this.#statusCache = { value, createdAtMs: this.#now().getTime() };
-      return value;
+      const previous = this.#statusCache;
+      if (previous !== null) {
+        const fingerprint = await this.#inventoryFingerprint();
+        if (fingerprint === previous.fingerprint) {
+          this.#statusCache = {
+            value: previous.value,
+            createdAtMs: this.#now().getTime(),
+            fingerprint,
+          };
+          return previous.value;
+        }
+      }
+      const result = await this.#readStatus();
+      this.#statusCache = {
+        value: result.value,
+        createdAtMs: this.#now().getTime(),
+        fingerprint: result.fingerprint,
+      };
+      return result.value;
     });
     this.#activeStatus = operation;
     void operation
@@ -617,17 +772,23 @@ export class CodexSessionRetagService {
     return operation;
   }
 
-  async #readStatus(): Promise<CodexSessionRetagStatus> {
+  async #readStatus(): Promise<{
+    readonly value: CodexSessionRetagStatus;
+    readonly fingerprint: string;
+  }> {
     const [inventory, repairRequired, backupAvailable] = await Promise.all([
       this.#inventory(),
       this.#journalState().then(({ exists }) => exists),
       this.#latestBackup().then((value) => value !== null),
     ]);
     return {
-      forward: this.#scanFromInventory(inventory, "openai", CODEX_SWITCHER_PROVIDER_ID).preview,
-      reverse: this.#scanFromInventory(inventory, CODEX_SWITCHER_PROVIDER_ID, "openai").preview,
-      repairRequired,
-      backupAvailable,
+      value: {
+        forward: this.#scanFromInventory(inventory, "openai", CODEX_SWITCHER_PROVIDER_ID).preview,
+        reverse: this.#scanFromInventory(inventory, CODEX_SWITCHER_PROVIDER_ID, "openai").preview,
+        repairRequired,
+        backupAvailable,
+      },
+      fingerprint: inventory.fingerprint,
     };
   }
 
@@ -642,6 +803,19 @@ export class CodexSessionRetagService {
       ]);
       return { repairRequired, backupAvailable };
     });
+  }
+
+  public recoveryAssessment(): Promise<CodexSessionRecoveryAssessment> {
+    return this.#operationMutex.runExclusive(() => this.#recoveryAssessment());
+  }
+
+  public adoptVerifiedCurrentState(
+    options: CodexSessionRetagMutationOptions,
+  ): Promise<CodexSessionAdoptResult> {
+    return this.#operationMutex.runExclusive(
+      () => this.#withStatusInvalidation(() => this.#adoptVerifiedCurrentState(options)),
+      options.signal,
+    );
   }
 
   public apply(options: CodexSessionRetagMutationOptions): Promise<CodexSessionRetagResult> {
@@ -683,16 +857,180 @@ export class CodexSessionRetagService {
     }
   }
 
+  async #recoveryAssessment(): Promise<CodexSessionRecoveryAssessment> {
+    const journalState = await this.#journalState();
+    if (!journalState.exists) {
+      let backupState: CodexSessionRecoveryAssessment["backupState"] = "unavailable";
+      try {
+        const latest = await this.#latestBackup();
+        if (latest !== null) {
+          backupState = (await this.#verifyBackup(latest.manifest, latest.directory))
+            ? "valid"
+            : "invalid";
+        }
+      } catch {
+        backupState = "invalid";
+      }
+      return {
+        repairRequired: false,
+        journalState: "absent",
+        failureStage: null,
+        failureCause: null,
+        backupState,
+        sourceProvider: null,
+        targetProvider: null,
+        sourceRecords: 0,
+        targetRecords: 0,
+        sqliteIntegrity: "not-checked",
+        currentState: "unavailable",
+        filesChangedSinceBackup: null,
+        adoptable: false,
+      };
+    }
+    if (journalState.journal === null) {
+      return {
+        repairRequired: true,
+        journalState: "invalid",
+        failureStage: null,
+        failureCause: "invalid-journal",
+        backupState: "invalid",
+        sourceProvider: null,
+        targetProvider: null,
+        sourceRecords: 0,
+        targetRecords: 0,
+        sqliteIntegrity: "not-checked",
+        currentState: "unavailable",
+        filesChangedSinceBackup: null,
+        adoptable: false,
+      };
+    }
+    const journal = journalState.journal;
+    let backup: { readonly directory: string; readonly manifest: BackupManifest } | null = null;
+    let backupState: CodexSessionRecoveryAssessment["backupState"] = "unavailable";
+    try {
+      backup = await this.#latestBackup(journal.backupId);
+      if (
+        backup !== null &&
+        backup.manifest.sourceProvider === journal.sourceProvider &&
+        backup.manifest.targetProvider === journal.targetProvider &&
+        (await this.#verifyBackup(backup.manifest, backup.directory))
+      ) {
+        backupState = "valid";
+      } else if (backup !== null) {
+        backupState = "invalid";
+      }
+    } catch {
+      backupState = "invalid";
+    }
+
+    try {
+      const inventory = await this.#inventory();
+      const source = this.#scanFromInventory(
+        inventory,
+        journal.sourceProvider,
+        journal.targetProvider,
+      ).preview;
+      const target = this.#scanFromInventory(
+        inventory,
+        journal.targetProvider,
+        journal.sourceProvider,
+      ).preview;
+      const sourceRecords = source.jsonlRecordsMatched + source.sqliteRowsMatched;
+      const targetRecords = target.jsonlRecordsMatched + target.sqliteRowsMatched;
+      const sqliteIntegrity = (
+        await Promise.all(inventory.sqlite.map((entry) => this.#sqlite.integrityCheck(entry.path)))
+      ).every(Boolean)
+        ? "ok"
+        : "failed";
+      const currentState =
+        targetRecords === 0
+          ? "source-consistent"
+          : sourceRecords === 0
+            ? "target-consistent"
+            : "mixed";
+      const filesChangedSinceBackup =
+        backupState === "valid" && backup !== null
+          ? await this.#countCurrentChanges(backup.manifest)
+          : null;
+      return {
+        repairRequired: true,
+        journalState: journal.stage,
+        failureStage: journal.failureStage ?? null,
+        failureCause: journal.failureCause ?? null,
+        backupState,
+        sourceProvider: journal.sourceProvider,
+        targetProvider: journal.targetProvider,
+        sourceRecords,
+        targetRecords,
+        sqliteIntegrity,
+        currentState,
+        filesChangedSinceBackup,
+        adoptable:
+          journal.stage === "rollback-required" &&
+          backupState === "valid" &&
+          sqliteIntegrity === "ok" &&
+          currentState === "source-consistent",
+      };
+    } catch {
+      return {
+        repairRequired: true,
+        journalState: journal.stage,
+        failureStage: journal.failureStage ?? null,
+        failureCause: journal.failureCause ?? null,
+        backupState,
+        sourceProvider: journal.sourceProvider,
+        targetProvider: journal.targetProvider,
+        sourceRecords: 0,
+        targetRecords: 0,
+        sqliteIntegrity: "not-checked",
+        currentState: "unavailable",
+        filesChangedSinceBackup: null,
+        adoptable: false,
+      };
+    }
+  }
+
+  async #adoptVerifiedCurrentState(
+    options: CodexSessionRetagMutationOptions,
+  ): Promise<CodexSessionAdoptResult> {
+    this.#assertMutationOptions(options);
+    let lease: Awaited<ReturnType<ConfigurationMutationLeaseManager["acquire"]>> | undefined;
+    try {
+      lease = await this.#leaseManager.acquire({
+        operation: "session-restore",
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+      });
+      await lease.assertOwned();
+      const assessment = await this.#recoveryAssessment();
+      if (!assessment.adoptable) {
+        throw new CodexSessionRetagError(
+          "repair-required",
+          "The current Codex history state is not safe to adopt",
+          { stage: "adopt", causeCode: "verification-failed" },
+        );
+      }
+      await fs.unlink(this.#journalPath);
+      await syncDirectoryBestEffort(this.#backupRoot);
+      return { adopted: true, backupRetained: true };
+    } catch (error) {
+      throw asRetagError(error, "adopt", "filesystem-failed", "Recovery adoption failed");
+    } finally {
+      await lease?.release();
+    }
+  }
+
   async #restoreLatest(options: CodexSessionRetagMutationOptions): Promise<{
     readonly restored: boolean;
     readonly backupId: string | null;
   }> {
     this.#assertMutationOptions(options);
-    const lease = await this.#leaseManager.acquire({
-      operation: "session-restore",
-      ...(options.signal === undefined ? {} : { signal: options.signal }),
-    });
+    let lease: Awaited<ReturnType<ConfigurationMutationLeaseManager["acquire"]>> | undefined;
     try {
+      lease = await this.#leaseManager.acquire({
+        operation: "session-restore",
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+      });
+      await lease.assertOwned();
       const journalState = await this.#journalState();
       let preferredBackupId: string | undefined;
       if (journalState.exists) {
@@ -713,8 +1051,10 @@ export class CodexSessionRetagService {
         if (!isMissing(error)) throw error;
       });
       return { restored: true, backupId: latest.manifest.backupId };
+    } catch (error) {
+      throw asRetagError(error, "restore", "filesystem-failed", "Backup restoration failed");
     } finally {
-      await lease.release();
+      await lease?.release();
     }
   }
 
@@ -735,8 +1075,10 @@ export class CodexSessionRetagService {
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
     let backup: { readonly directory: string; readonly manifest: BackupManifest } | undefined;
+    let stage: CodexSessionRetagStage = "preflight";
     try {
       await lease.assertOwned();
+      stage = "scan";
       const scan = await this.#scan(sourceProvider, targetProvider);
       if (scan.preview.jsonlRecordsMatched === 0 && scan.preview.sqliteRowsMatched === 0) {
         return {
@@ -747,7 +1089,9 @@ export class CodexSessionRetagService {
           backupId: null,
         };
       }
+      stage = "backup";
       backup = await this.#createBackup(scan, sourceProvider, targetProvider);
+      stage = "journal";
       await this.#writeJournal({
         schemaVersion: 1,
         kind: JOURNAL_KIND,
@@ -766,6 +1110,7 @@ export class CodexSessionRetagService {
       });
 
       let jsonlFilesUpdated = 0;
+      stage = "write-jsonl";
       for (const session of scan.jsonl) {
         await lease.assertOwned();
         await this.#retagJsonlFile(session, sourceProvider, targetProvider, options.signal);
@@ -773,6 +1118,7 @@ export class CodexSessionRetagService {
       }
 
       let sqliteRowsUpdated = 0;
+      stage = "write-sqlite";
       for (const database of scan.sqlite) {
         await lease.assertOwned();
         await this.#assertSafeFile(database.path);
@@ -785,11 +1131,13 @@ export class CodexSessionRetagService {
           throw new CodexSessionRetagError(
             "operation-failed",
             "SQLite session rows changed after preview",
+            { stage: "write-sqlite", causeCode: "concurrent-change" },
           );
         }
         sqliteRowsUpdated += updated;
       }
 
+      stage = "verify";
       await this.#writeJournal({
         schemaVersion: 1,
         kind: JOURNAL_KIND,
@@ -803,6 +1151,7 @@ export class CodexSessionRetagService {
         throw new CodexSessionRetagError(
           "operation-failed",
           "Session retag verification found remaining source-provider records",
+          { stage: "verify", causeCode: "verification-failed" },
         );
       }
       for (const database of scan.sqlite) {
@@ -810,6 +1159,7 @@ export class CodexSessionRetagService {
           throw new CodexSessionRetagError(
             "operation-failed",
             "SQLite integrity verification failed",
+            { stage: "verify", causeCode: "sqlite-integrity-failed" },
           );
         }
       }
@@ -825,6 +1175,12 @@ export class CodexSessionRetagService {
         backupId: backup.manifest.backupId,
       };
     } catch (error) {
+      const primary = asRetagError(
+        error,
+        stage,
+        stage === "verify" ? "verification-failed" : "filesystem-failed",
+        "Session retag failed",
+      );
       if (backup !== undefined) {
         try {
           await this.#restoreManifest(backup.manifest, backup.directory);
@@ -843,6 +1199,8 @@ export class CodexSessionRetagService {
             sourceProvider,
             targetProvider,
             stage: "rollback-required",
+            failureStage: primary.stage,
+            failureCause: primary.causeCode,
           }).catch(() => undefined);
           throw new CodexSessionRetagError(
             "repair-required",
@@ -850,21 +1208,20 @@ export class CodexSessionRetagService {
             {
               cause: new AggregateError(
                 [
-                  error instanceof Error ? error : new Error("Session retag failed"),
+                  primary,
                   rollbackError instanceof Error
                     ? rollbackError
                     : new Error("Session rollback failed"),
                 ],
                 "Session retag and rollback failed",
               ),
+              stage: "rollback",
+              causeCode: "rollback-verification-failed",
             },
           );
         }
       }
-      if (error instanceof CodexSessionRetagError) throw error;
-      throw new CodexSessionRetagError("operation-failed", "Session retag failed", {
-        cause: error,
-      });
+      throw primary;
     } finally {
       await lease.release();
     }
@@ -884,7 +1241,10 @@ export class CodexSessionRetagService {
       );
     }
     if (options.signal?.aborted === true) {
-      throw new CodexSessionRetagError("operation-failed", "Session retag was cancelled");
+      throw new CodexSessionRetagError("operation-failed", "Session retag was cancelled", {
+        stage: "preflight",
+        causeCode: "cancelled",
+      });
     }
   }
 
@@ -940,6 +1300,8 @@ export class CodexSessionRetagService {
 
   async #inventory(): Promise<SessionInventory> {
     const jsonlPaths = await this.#findJsonlFiles();
+    const sqlitePaths = await this.#findSqliteDatabases();
+    const fingerprint = await this.#fingerprintForPaths(jsonlPaths, sqlitePaths);
     const jsonl: JsonlInventoryEntry[] = [];
     for (const sessionPath of jsonlPaths) {
       await this.#assertSafeFile(sessionPath);
@@ -964,7 +1326,6 @@ export class CodexSessionRetagService {
       });
     }
 
-    const sqlitePaths = await this.#findSqliteDatabases();
     const sqlite: SqliteInventoryEntry[] = [];
     for (const databasePath of sqlitePaths) {
       await this.#assertSafeFile(databasePath);
@@ -980,7 +1341,52 @@ export class CodexSessionRetagService {
         },
       });
     }
-    return { jsonl, sqlite };
+    return { jsonl, sqlite, fingerprint };
+  }
+
+  async #inventoryFingerprint(): Promise<string> {
+    const [jsonlPaths, sqlitePaths] = await Promise.all([
+      this.#findJsonlFiles(),
+      this.#findSqliteDatabases(),
+    ]);
+    return this.#fingerprintForPaths(jsonlPaths, sqlitePaths);
+  }
+
+  async #fingerprintForPaths(
+    jsonlPaths: readonly string[],
+    sqlitePaths: readonly string[],
+  ): Promise<string> {
+    const candidates = new Set<string>([...jsonlPaths, ...sqlitePaths]);
+    for (const databasePath of sqlitePaths) {
+      for (const suffix of SQLITE_SIDECAR_SUFFIXES) candidates.add(`${databasePath}${suffix}`);
+    }
+    const metadata: Array<{
+      readonly path: string;
+      readonly size: number;
+      readonly mtimeMs: number;
+      readonly dev: number;
+      readonly ino: number;
+    }> = [];
+    for (const candidate of [...candidates].sort()) {
+      let stat: Awaited<ReturnType<typeof fs.lstat>>;
+      try {
+        stat = await fs.lstat(candidate);
+      } catch (error) {
+        if (isMissing(error)) continue;
+        throw error;
+      }
+      if (stat.isSymbolicLink() || !stat.isFile()) {
+        throw new CodexSessionRetagError("invalid-path", "Unsafe Codex inventory path");
+      }
+      metadata.push({
+        path: this.#relativeToCodexHome(candidate),
+        size: stat.size,
+        mtimeMs: stat.mtimeMs,
+        dev: Number(stat.dev),
+        ino: Number(stat.ino),
+      });
+    }
+    return createHash("sha256").update(JSON.stringify(metadata)).digest("hex");
   }
 
   async #findJsonlFiles(): Promise<readonly string[]> {
@@ -1142,7 +1548,11 @@ export class CodexSessionRetagService {
         sourceHash.digest("hex") !== session.sha256 ||
         matchedRecords !== session.matchedRecords
       ) {
-        throw new CodexSessionRetagError("operation-failed", "Codex session changed after preview");
+        throw new CodexSessionRetagError(
+          "operation-failed",
+          "Codex session changed after preview",
+          { stage: "write-jsonl", causeCode: "concurrent-change" },
+        );
       }
       if (signal?.aborted === true) {
         throw new CodexSessionRetagError("operation-failed", "Session retag was cancelled");
@@ -1157,6 +1567,7 @@ export class CodexSessionRetagService {
         throw new CodexSessionRetagError(
           "operation-failed",
           "Codex session changed while it was being rewritten",
+          { stage: "write-jsonl", causeCode: "concurrent-change" },
         );
       }
       await fs.rename(temporary, session.path);
@@ -1309,6 +1720,62 @@ export class CodexSessionRetagService {
     };
     await this.#writeManifest(directory, manifest);
     return { directory, manifest };
+  }
+
+  async #verifyBackup(manifest: BackupManifest, directory: string): Promise<boolean> {
+    for (const entry of manifest.entries) {
+      if (!entry.existed) {
+        if (entry.backupRelativePath !== null || entry.sha256 !== null) return false;
+        continue;
+      }
+      if (
+        entry.backupRelativePath === null ||
+        entry.sha256 === null ||
+        !safeRelativePath(entry.backupRelativePath, this.#pathApi)
+      ) {
+        return false;
+      }
+      const source = this.#pathApi.resolve(directory, entry.backupRelativePath);
+      const relative = this.#pathApi.relative(directory, source);
+      if (!safeRelativePath(relative, this.#pathApi)) return false;
+      try {
+        const stat = await fs.lstat(source);
+        if (stat.isSymbolicLink() || !stat.isFile() || (await hashFile(source)) !== entry.sha256) {
+          return false;
+        }
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  async #countCurrentChanges(manifest: BackupManifest): Promise<number> {
+    let changed = 0;
+    for (const entry of manifest.entries) {
+      const destination = this.#resolveRelative(entry.relativePath);
+      try {
+        const stat = await fs.lstat(destination);
+        if (stat.isSymbolicLink() || !stat.isFile()) {
+          changed += 1;
+          continue;
+        }
+        if (
+          !entry.existed ||
+          entry.sha256 === null ||
+          (await hashFile(destination)) !== entry.sha256
+        ) {
+          changed += 1;
+        }
+      } catch (error) {
+        if (isMissing(error)) {
+          if (entry.existed) changed += 1;
+          continue;
+        }
+        throw error;
+      }
+    }
+    return changed;
   }
 
   async #restoreManifest(manifest: BackupManifest, directory: string): Promise<void> {

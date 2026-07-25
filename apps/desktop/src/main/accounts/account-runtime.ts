@@ -41,6 +41,7 @@ import {
   SqliteQuotaSnapshotRepository,
   SqliteRoutingHistoryRepository,
   SqliteRuntimeSessionRepository,
+  VAULT_SCHEMA_VERSION,
   type CredentialVault,
   type MetadataDatabase,
 } from "@codex-switcher/storage";
@@ -175,6 +176,10 @@ export interface AccountRuntime {
     readonly responseAnchors: ResponseAnchorOwnershipPort;
   };
   readonly dataDirectory: string;
+  readonly storageDiagnostics: {
+    readonly databaseSchemaVersion: number;
+    readonly vaultSchemaVersion: number;
+  };
   readonly lifecycle: LifecycleService;
 }
 
@@ -364,6 +369,10 @@ export async function createAccountRuntime(
       responseAnchors: new DesktopResponseAnchorOwnership(runtimeSessions, clock),
     },
     dataDirectory,
+    storageDiagnostics: {
+      databaseSchemaVersion: database.schemaVersion,
+      vaultSchemaVersion: VAULT_SCHEMA_VERSION,
+    },
     lifecycle: new AccountRuntimeLifecycle(
       authorization,
       refresh,

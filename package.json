@@ -26,6 +26,8 @@
     "recovery:disconnect": "corepack pnpm recovery:build && node apps/desktop/build/codex-routerctl/codex-routerctl.mjs disconnect",
     "recovery:doctor": "corepack pnpm recovery:build && node apps/desktop/build/codex-routerctl/codex-routerctl.mjs doctor",
     "recovery:history:apply": "corepack pnpm recovery:build && node apps/desktop/build/codex-routerctl/codex-routerctl.mjs history-apply --yes",
+    "recovery:history:assess": "corepack pnpm recovery:build && node apps/desktop/build/codex-routerctl/codex-routerctl.mjs history-assess",
+    "recovery:history:adopt": "corepack pnpm recovery:build && node apps/desktop/build/codex-routerctl/codex-routerctl.mjs history-adopt --yes",
     "recovery:history:preview": "corepack pnpm recovery:build && node apps/desktop/build/codex-routerctl/codex-routerctl.mjs history-preview",
     "recovery:history:restore": "corepack pnpm recovery:build && node apps/desktop/build/codex-routerctl/codex-routerctl.mjs history-restore --yes",
     "recovery:history:reverse": "corepack pnpm recovery:build && node apps/desktop/build/codex-routerctl/codex-routerctl.mjs history-reverse --yes",

@@ -25,6 +25,7 @@ export const ipcChannels = {
   disconnectIntegration: "codex-switcher:integration:disconnect",
   repairIntegration: "codex-switcher:integration:repair",
   getSessionHistoryStatus: "codex-switcher:integration:session-history:status",
+  adoptSessionHistory: "codex-switcher:integration:session-history:adopt",
   restoreSessionHistory: "codex-switcher:integration:session-history:restore",
   restartCodex: "codex-switcher:integration:restart-codex",
   getUsageSummary: "codex-switcher:usage:summary",
@@ -378,6 +379,59 @@ export const sessionRetagPreviewSchema = z
   })
   .strict();
 export const sessionHistoryStatusRequestSchema = appStatusRequestSchema;
+export const sessionRetagStageSchema = z.enum([
+  "preflight",
+  "scan",
+  "backup",
+  "journal",
+  "write-jsonl",
+  "write-sqlite",
+  "verify",
+  "rollback",
+  "restore",
+  "assess",
+  "adopt",
+]);
+export const sessionRetagFailureCauseSchema = z.enum([
+  "confirmation-required",
+  "codex-running",
+  "cancelled",
+  "lease-failed",
+  "invalid-path",
+  "invalid-journal",
+  "invalid-backup",
+  "concurrent-change",
+  "sqlite-unavailable",
+  "sqlite-integrity-failed",
+  "verification-failed",
+  "rollback-verification-failed",
+  "filesystem-failed",
+  "unknown",
+]);
+export const sessionRecoveryAssessmentSchema = z
+  .object({
+    repairRequired: z.boolean(),
+    journalState: z.enum([
+      "absent",
+      "invalid",
+      "prepared",
+      "writing",
+      "verifying",
+      "rollback-required",
+    ]),
+    failureStage: sessionRetagStageSchema.nullable(),
+    failureCause: sessionRetagFailureCauseSchema.nullable(),
+    backupState: z.enum(["unavailable", "invalid", "valid"]),
+    sourceProvider: z.enum(["openai", "codex-switcher"]).nullable(),
+    targetProvider: z.enum(["openai", "codex-switcher"]).nullable(),
+    sourceRecords: z.number().int().nonnegative(),
+    targetRecords: z.number().int().nonnegative(),
+    sqliteIntegrity: z.enum(["not-checked", "ok", "failed"]),
+    currentState: z.enum(["unavailable", "source-consistent", "target-consistent", "mixed"]),
+    filesChangedSinceBackup: z.number().int().nonnegative().nullable(),
+    adoptable: z.boolean(),
+  })
+  .strict();
 export const sessionHistoryStatusResponseSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
@@ -385,8 +439,10 @@ export const sessionHistoryStatusResponseSchema = z
     reverse: sessionRetagPreviewSchema,
     repairRequired: z.boolean(),
     backupAvailable: z.boolean(),
+    recovery: sessionRecoveryAssessmentSchema.nullable(),
   })
   .strict();
+export const adoptSessionHistoryRequestSchema = appStatusRequestSchema;
 export const restoreSessionHistoryRequestSchema = appStatusRequestSchema;
 export const restartCodexRequestSchema = z
   .object({
@@ -394,34 +450,38 @@ export const restartCodexRequestSchema = z
     migrateChats: z.boolean(),
   })
   .strict();
+const codexDesktopOutcomeSchema = z.enum([
+  "restarted",
+  "started",
+  "switcher-dependent",
+  "not-found",
+  "ambiguous",
+  "unsupported",
+  "process-check-failed",
+  "quit-failed",
+  "quit-timeout",
+  "codex-cli-running",
+  "busy",
+  "stopped-action-failed",
+  "launch-failed",
+  "launch-timeout",
+]);
 export const restartCodexResponseSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
-    outcome: z.enum([
-      "restarted",
-      "started",
-      "switcher-dependent",
-      "not-found",
-      "ambiguous",
-      "unsupported",
-      "process-check-failed",
-      "quit-failed",
-      "quit-timeout",
-      "codex-cli-running",
-      "busy",
-      "stopped-action-failed",
-      "launch-failed",
-      "launch-timeout",
-    ]),
+    outcome: codexDesktopOutcomeSchema,
     historyOutcome: z.enum([
       "not-requested",
       "migrated",
+      "adopted",
       "restored",
       "no-backup",
       "unchanged",
       "failed",
       "repair-required",
     ]),
+    failureStage: sessionRetagStageSchema.nullable().optional(),
+    failureCause: sessionRetagFailureCauseSchema.nullable().optional(),
   })
   .strict();
 export const integrationMutationResponseSchema = z
@@ -439,9 +499,13 @@ export const integrationMutationResponseSchema = z
         "invalid-paths",
         "codex-processes-running",
         "history-processes-running",
+        "history-stop-failed",
         "unknown",
       ])
       .nullable(),
+    desktopOutcome: codexDesktopOutcomeSchema.optional(),
+    failureStage: sessionRetagStageSchema.nullable().optional(),
+    failureCause: sessionRetagFailureCauseSchema.nullable().optional(),
   })
   .strict();
 
@@ -682,6 +746,7 @@ export interface RendererApi {
   disconnectIntegration(): Promise<IntegrationMutationResponse>;
   repairIntegration(strategy: "restore-native" | "reconnect"): Promise<IntegrationMutationResponse>;
   getSessionHistoryStatus(): Promise<SessionHistoryStatusResponse>;
+  adoptSessionHistory(): Promise<RestartCodexResponse>;
   restoreSessionHistory(): Promise<RestartCodexResponse>;
   restartCodex(migrateChats: boolean): Promise<RestartCodexResponse>;
   getUsageSummary(): Promise<UsageSummaryResponse>;

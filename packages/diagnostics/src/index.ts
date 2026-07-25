@@ -116,7 +116,8 @@ export interface DiagnosticSnapshotInput {
   readonly storage: {
     readonly databaseState: string;
     readonly vaultState: string;
-    readonly schemaVersion?: number;
+    readonly databaseSchemaVersion?: number;
+    readonly vaultSchemaVersion?: number;
   };
   readonly operations?: {
     readonly lastTokenRefreshCode?: string;
@@ -146,6 +147,35 @@ export interface DiagnosticSnapshotInput {
     readonly code: string;
     readonly message: string;
   }[];
+  readonly requests?: {
+    readonly completedCount: number;
+    readonly failedCount: number;
+    readonly incompleteCount: number;
+    readonly aggregates: readonly DiagnosticRequestAggregate[];
+  };
+}
+
+export interface DiagnosticRequestAggregate {
+  readonly outcome: string;
+  readonly count: number;
+  readonly transport?: string;
+  readonly requestKind?: string;
+  readonly attempts?: number;
+  readonly fallbackCount?: number;
+  readonly replayCount?: number;
+  readonly failurePhase?: string;
+  readonly failureCode?: string;
+  readonly upstream?: readonly {
+    readonly status?: number;
+    readonly errorCode?: string;
+    readonly count: number;
+  }[];
+  readonly protocolEvents?: readonly {
+    readonly type: string;
+    readonly count: number;
+    readonly firstSequence?: number;
+    readonly lastSequence?: number;
+  }[];
 }
 
 export interface DiagnosticBundle {
@@ -161,7 +191,8 @@ export interface DiagnosticBundle {
   readonly storage: {
     readonly databaseState: string;
     readonly vaultState: string;
-    readonly schemaVersion?: number;
+    readonly databaseSchemaVersion?: number;
+    readonly vaultSchemaVersion?: number;
   };
   readonly operations: {
     readonly lastTokenRefreshCode?: string;
@@ -191,6 +222,12 @@ export interface DiagnosticBundle {
     readonly code: string;
     readonly message: string;
   }[];
+  readonly requests: {
+    readonly completedCount: number;
+    readonly failedCount: number;
+    readonly incompleteCount: number;
+    readonly aggregates: readonly DiagnosticRequestAggregate[];
+  };
 }
 
 export interface DiagnosticPreview {
@@ -208,7 +245,8 @@ function maskHome(value: string, homeDirectory: string | undefined): string {
 }
 
 function text(value: string, homeDirectory: string | undefined): string {
-  return redactText(maskHome(value, homeDirectory));
+  const sanitized = redactText(maskHome(value, homeDirectory));
+  return sanitized.length <= 512 ? sanitized : `${sanitized.slice(0, 512)}…[TRUNCATED]`;
 }
 
 function optionalText(
@@ -231,7 +269,8 @@ function optionalPort(value: number | undefined): number | undefined {
 export function createDiagnosticBundle(input: DiagnosticSnapshotInput): DiagnosticBundle {
   const home = input.homeDirectory;
   const release = optionalText(input.system.release, home);
-  const schemaVersion = optionalInteger(input.storage.schemaVersion);
+  const databaseSchemaVersion = optionalInteger(input.storage.databaseSchemaVersion);
+  const vaultSchemaVersion = optionalInteger(input.storage.vaultSchemaVersion);
   const port = optionalPort(input.router.port);
   const profileVersion = optionalText(input.compatibility?.profileVersion, home);
   const compatibilityMode =
@@ -260,7 +299,8 @@ export function createDiagnosticBundle(input: DiagnosticSnapshotInput): Diagnost
     storage: {
       databaseState: text(input.storage.databaseState, home),
       vaultState: text(input.storage.vaultState, home),
-      ...(schemaVersion === undefined ? {} : { schemaVersion }),
+      ...(databaseSchemaVersion === undefined ? {} : { databaseSchemaVersion }),
+      ...(vaultSchemaVersion === undefined ? {} : { vaultSchemaVersion }),
     },
     operations: {
       ...(input.operations?.lastTokenRefreshCode === undefined
@@ -282,7 +322,7 @@ export function createDiagnosticBundle(input: DiagnosticSnapshotInput): Diagnost
       ...(profileVersion === undefined ? {} : { profileVersion }),
       ...(compatibilityMode === undefined ? {} : { mode: compatibilityMode }),
       ...(features === undefined ? {} : { features }),
-      clients: (input.compatibility?.clients ?? []).slice(0, 20).map((client) => ({
+      clients: (input.compatibility?.clients ?? []).slice(0, 10).map((client) => ({
         kind: text(client.kind, home),
         version: text(client.version, home),
         status: text(client.status, home),
@@ -291,17 +331,64 @@ export function createDiagnosticBundle(input: DiagnosticSnapshotInput): Diagnost
     configuration: {
       state: text(input.configuration?.state ?? "not-inspected", home),
       topLevelKeys: (input.configuration?.topLevelKeys ?? [])
-        .slice(0, 50)
+        .slice(0, 20)
         .map((key) => text(key, home)),
       providerIds: (input.configuration?.providerIds ?? [])
-        .slice(0, 50)
+        .slice(0, 20)
         .map((providerId) => text(providerId, home)),
     },
-    recentErrors: (input.recentErrors ?? []).slice(0, 50).map((error) => ({
+    recentErrors: (input.recentErrors ?? []).slice(0, 20).map((error) => ({
       occurredAt: text(error.occurredAt, home),
       code: text(error.code, home),
       message: text(error.message, home),
     })),
+    requests: {
+      completedCount: optionalInteger(input.requests?.completedCount) ?? 0,
+      failedCount: optionalInteger(input.requests?.failedCount) ?? 0,
+      incompleteCount: optionalInteger(input.requests?.incompleteCount) ?? 0,
+      aggregates: (input.requests?.aggregates ?? []).slice(0, 12).map((aggregate) => ({
+        outcome: text(aggregate.outcome, home),
+        count: optionalInteger(aggregate.count) ?? 0,
+        ...(aggregate.transport === undefined
+          ? {}
+          : { transport: text(aggregate.transport, home) }),
+        ...(aggregate.requestKind === undefined
+          ? {}
+          : { requestKind: text(aggregate.requestKind, home) }),
+        ...(optionalInteger(aggregate.attempts) === undefined
+          ? {}
+          : { attempts: optionalInteger(aggregate.attempts)! }),
+        ...(optionalInteger(aggregate.fallbackCount) === undefined
+          ? {}
+          : { fallbackCount: optionalInteger(aggregate.fallbackCount)! }),
+        ...(optionalInteger(aggregate.replayCount) === undefined
+          ? {}
+          : { replayCount: optionalInteger(aggregate.replayCount)! }),
+        ...(aggregate.failurePhase === undefined
+          ? {}
+          : { failurePhase: text(aggregate.failurePhase, home) }),
+        ...(aggregate.failureCode === undefined
+          ? {}
+          : { failureCode: text(aggregate.failureCode, home) }),
+        upstream: (aggregate.upstream ?? []).slice(0, 8).map((entry) => ({
+          ...(optionalInteger(entry.status) === undefined
+            ? {}
+            : { status: optionalInteger(entry.status)! }),
+          ...(entry.errorCode === undefined ? {} : { errorCode: text(entry.errorCode, home) }),
+          count: optionalInteger(entry.count) ?? 0,
+        })),
+        protocolEvents: (aggregate.protocolEvents ?? []).slice(0, 12).map((event) => ({
+          type: text(event.type, home),
+          count: optionalInteger(event.count) ?? 0,
+          ...(optionalInteger(event.firstSequence) === undefined
+            ? {}
+            : { firstSequence: optionalInteger(event.firstSequence)! }),
+          ...(optionalInteger(event.lastSequence) === undefined
+            ? {}
+            : { lastSequence: optionalInteger(event.lastSequence)! }),
+        })),
+      })),
+    },
   };
 }
 

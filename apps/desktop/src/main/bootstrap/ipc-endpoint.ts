@@ -52,9 +52,15 @@ export function observeIpcResult(result: unknown): {
     Object.hasOwn(record, "errorCode")
   ) {
     const errorCode = boundedResultCode(record["errorCode"]);
+    const desktopOutcome = boundedResultCode(record["desktopOutcome"]);
+    const failureStage = boundedResultCode(record["failureStage"]);
+    const failureCause = boundedResultCode(record["failureCause"]);
+    const resultCode = [errorCode ?? "ok", desktopOutcome, failureStage, failureCause]
+      .filter((value): value is string => value !== undefined)
+      .join(":");
     return errorCode === undefined
-      ? { outcome: "success", resultCode: "ok" }
-      : { outcome: "error", resultCode: errorCode };
+      ? { outcome: "success", resultCode }
+      : { outcome: "error", resultCode };
   }
   const restartOutcome = boundedResultCode(record["outcome"]);
   const historyOutcome = boundedResultCode(record["historyOutcome"]);
@@ -63,12 +69,16 @@ export function observeIpcResult(result: unknown): {
     const successfulHistory =
       historyOutcome === "not-requested" ||
       historyOutcome === "migrated" ||
+      historyOutcome === "adopted" ||
       historyOutcome === "restored" ||
       historyOutcome === "no-backup" ||
       historyOutcome === "unchanged";
     return {
       outcome: successfulRestart && successfulHistory ? "success" : "error",
-      resultCode: `${restartOutcome}:${historyOutcome}`,
+      resultCode:
+        boundedResultCode(record["failureStage"]) === undefined
+          ? `${restartOutcome}:${historyOutcome}`
+          : `${restartOutcome}:${historyOutcome}:${boundedResultCode(record["failureStage"])!}:${boundedResultCode(record["failureCause"]) ?? "unknown"}`,
     };
   }
   return { outcome: "success" };

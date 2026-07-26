@@ -3,6 +3,7 @@ export const navigationItems = [
   { route: "accounts" },
   { route: "integration" },
   { route: "usage" },
+  { route: "storage" },
   { route: "diagnostics" },
   { route: "settings" },
 ] as const;

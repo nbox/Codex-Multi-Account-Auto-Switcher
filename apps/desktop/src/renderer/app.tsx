@@ -9,6 +9,7 @@ import { IntegrationScreen } from "./features/integration/integration-screen.js"
 import { UsageScreen } from "./features/usage/usage-screen.js";
 import { DiagnosticsScreen } from "./features/diagnostics/diagnostics-screen.js";
 import { SettingsScreen } from "./features/settings/settings-screen.js";
+import { StorageScreen } from "./features/storage/storage-screen.js";
 import { APP_SUMMARY_CHANGED_EVENT } from "./app-summary-events.js";
 import { OnboardingPanel } from "./features/onboarding/onboarding-panel.js";
 import { useAppLocalization } from "./localization.js";
@@ -26,6 +27,12 @@ function NavigationIcon({ route }: { route: AppRoute }): ReactNode {
       <>
         <path d="M5 20V10m7 10V4m7 16v-7" />
         <path d="M3 20h18" />
+      </>
+    ),
+    storage: (
+      <>
+        <path d="M4 7h16v10H4z" />
+        <path d="M7 4h10l3 3M8 11h8m-6 4h4" />
       </>
     ),
     integration: <path d="M8 12h8m-6-4 4 4-4 4M5 5v14m14-14v14" />,
@@ -331,6 +338,8 @@ export function App() {
           <IntegrationScreen />
         ) : activeRoute === "usage" ? (
           <UsageScreen />
+        ) : activeRoute === "storage" ? (
+          <StorageScreen />
         ) : activeRoute === "diagnostics" ? (
           <DiagnosticsScreen />
         ) : activeRoute === "settings" ? (

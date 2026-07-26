@@ -1655,16 +1655,311 @@ h1 {
 
 .usage-panel,
 .diagnostics-panel,
-.settings-panel {
+.settings-panel,
+.storage-panel {
   display: grid;
   gap: 22px;
   margin-top: 40px;
 }
 
-.usage-panel--loading {
+.usage-panel--loading,
+.storage-panel--loading {
   min-height: 220px;
   place-items: center;
   color: #8995a8;
+}
+
+.storage-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.storage-summary__card {
+  display: grid;
+  gap: 8px;
+  min-height: 104px;
+  align-content: center;
+  padding: 18px;
+  border: 1px solid #252d39;
+  border-radius: 13px;
+  background: linear-gradient(145deg, rgb(24 30 40 / 94%), rgb(17 21 29 / 94%));
+}
+
+.storage-summary__card span {
+  color: #7f8b9e;
+  font-size: 0.68rem;
+  font-weight: 680;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.storage-summary__card strong {
+  color: #eef3f9;
+  font-size: 1.25rem;
+}
+
+.storage-cleanup,
+.storage-history,
+.storage-backups {
+  display: grid;
+  gap: 18px;
+  padding: 26px;
+  border: 1px solid #252d39;
+  border-radius: 15px;
+  background: #111720;
+}
+
+.storage-section-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.storage-section-heading h2,
+.storage-section-heading p {
+  margin-bottom: 0;
+}
+
+.storage-section-heading h2 {
+  color: #eef3f9;
+  font-size: 1.12rem;
+}
+
+.storage-section-heading p:last-child {
+  max-width: 720px;
+  margin-top: 8px;
+  color: #8491a4;
+  font-size: 0.76rem;
+  line-height: 1.55;
+}
+
+.storage-presets,
+.storage-review-actions,
+.storage-backup-location,
+.storage-backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.storage-presets > span {
+  margin-inline-start: auto;
+  color: #8d99aa;
+  font-size: 0.72rem;
+}
+
+.storage-backup-policy {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid #2a3442;
+  border-radius: 12px;
+  background: #0f151d;
+}
+
+.storage-backup-policy > label,
+.storage-explicit-confirmation {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: #cbd5e2;
+  cursor: pointer;
+}
+
+.storage-backup-policy input {
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: #4faed7;
+}
+
+.storage-backup-policy strong,
+.storage-backup-policy small {
+  display: block;
+}
+
+.storage-backup-policy small {
+  margin-top: 4px;
+  color: #7f8c9f;
+  font-size: 0.7rem;
+  line-height: 1.45;
+}
+
+.storage-backup-location {
+  justify-content: space-between;
+  padding-inline-start: 26px;
+  color: #8c99aa;
+  font-size: 0.7rem;
+}
+
+.storage-danger-option {
+  padding-top: 10px;
+  border-top: 1px solid #29313d;
+}
+
+.storage-danger-option strong,
+.storage-explicit-confirmation {
+  color: #e5aab3;
+}
+
+.storage-explicit-confirmation {
+  padding: 10px 12px;
+  border: 1px solid #5b343b;
+  border-radius: 9px;
+  background: #25181d;
+  font-size: 0.72rem;
+  line-height: 1.45;
+}
+
+.storage-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 17px;
+  border: 1px solid #446076;
+  border-radius: 12px;
+  background: #14202b;
+}
+
+.storage-preview > div {
+  display: grid;
+  gap: 5px;
+}
+
+.storage-preview strong {
+  color: #e8f4fa;
+}
+
+.storage-preview span {
+  color: #91a2b4;
+  font-size: 0.71rem;
+}
+
+.storage-workspaces {
+  display: grid;
+  gap: 10px;
+}
+
+.storage-workspaces details {
+  border: 1px solid #293442;
+  border-radius: 11px;
+  overflow: hidden;
+  background: #0f151d;
+}
+
+.storage-workspaces summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 14px 16px;
+  color: #dce5f0;
+  cursor: pointer;
+}
+
+.storage-workspaces summary span {
+  color: #7f8b9d;
+  font-size: 0.7rem;
+}
+
+.storage-workspaces ul,
+.storage-backup-list {
+  display: grid;
+  gap: 0;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.storage-workspaces li {
+  border-top: 1px solid #242d39;
+}
+
+.storage-workspaces li > label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px;
+}
+
+.storage-workspaces li input {
+  width: 16px;
+  height: 16px;
+  accent-color: #4faed7;
+}
+
+.storage-thread-main strong,
+.storage-thread-main small {
+  display: block;
+}
+
+.storage-thread-main strong {
+  overflow: hidden;
+  color: #dce5f0;
+  font-size: 0.76rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.storage-thread-main small {
+  margin-top: 4px;
+  color: #748196;
+  font-size: 0.66rem;
+}
+
+.storage-thread-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.storage-thread-badges em {
+  padding: 4px 7px;
+  border: 1px solid #354152;
+  border-radius: 999px;
+  color: #96a4b6;
+  background: #151c26;
+  font-size: 0.6rem;
+  font-style: normal;
+  font-weight: 680;
+}
+
+.storage-backup-list {
+  gap: 9px;
+}
+
+.storage-backup-list > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 14px 16px;
+  border: 1px solid #293442;
+  border-radius: 10px;
+  background: #0f151d;
+}
+
+.storage-backup-list strong,
+.storage-backup-list small {
+  display: block;
+}
+
+.storage-backup-list strong {
+  color: #dce5f0;
+  font-size: 0.76rem;
+}
+
+.storage-backup-list small,
+.storage-backup-actions > span,
+.storage-empty {
+  margin-top: 4px;
+  color: #7f8b9d;
+  font-size: 0.68rem;
 }
 
 .usage-intro,
@@ -2272,7 +2567,8 @@ h1 {
 
   .integration-summary,
   .diagnostics-grid,
-  .usage-summary-grid {
+  .usage-summary-grid,
+  .storage-summary {
     grid-template-columns: 1fr;
   }
 
@@ -2282,6 +2578,18 @@ h1 {
   .automatic-routing-settings__header,
   .accounts-routing-state {
     display: block;
+  }
+
+  .storage-section-heading,
+  .storage-preview,
+  .storage-backup-list > li {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .storage-presets > span {
+    width: 100%;
+    margin-inline-start: 0;
   }
 
   .usage-retention,
@@ -2339,7 +2647,7 @@ h1 {
   }
 
   .navigation-list {
-    grid-template-columns: repeat(6, 1fr);
+    grid-template-columns: repeat(7, 1fr);
     gap: 3px;
     margin: 0;
   }
@@ -2378,6 +2686,15 @@ h1 {
   .diagnostic-log-search {
     min-width: 0;
     margin-top: 18px;
+  }
+
+  .storage-workspaces li > label {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .storage-thread-badges {
+    grid-column: 2;
+    justify-content: flex-start;
   }
 }
 

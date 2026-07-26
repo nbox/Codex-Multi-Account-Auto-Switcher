@@ -76,6 +76,20 @@ describe("Electron IPC endpoint", () => {
       outcome: "error",
       resultCode: "history-repair-required:history",
     });
+    expect(
+      observeIpcResult({
+        apiVersion: 1,
+        outcome: "restarted",
+        result: { deletedCount: 2, failedThreadIds: [] },
+      }),
+    ).toEqual({ outcome: "success", resultCode: "restarted:complete" });
+    expect(
+      observeIpcResult({
+        apiVersion: 1,
+        outcome: "stopped-action-failed",
+        result: null,
+      }),
+    ).toEqual({ outcome: "error", resultCode: "stopped-action-failed:no-result" });
     expect(observeIpcResult({ errorCode: "secret with spaces" })).toEqual({
       outcome: "success",
     });

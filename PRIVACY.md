@@ -15,11 +15,18 @@ The application may store:
 - routing, notification, launch-at-login, and compatibility preferences;
 - a private local-router identity;
 - reversible Codex configuration backups and binding state;
+- user-requested Codex cleanup recovery snapshots containing exact selected local chat files;
 - bounded, secret-redacted application logs and local Electron crash files.
 
 Prompts, responses, source files, upstream response identifiers, and raw upstream payloads are not
 stored in usage history. Token totals cover only automatic-router traffic; native-manual Codex
 traffic is not observable by Switcher.
+
+The Storage screen reads bounded chat titles and workspace folder names locally so the user can
+identify cleanup targets. These values and chat contents are excluded from application logs and
+diagnostic exports. A cleanup recovery snapshot necessarily contains the original selected chat
+files, including their conversation content, and remains local in the application data directory
+or the folder explicitly selected by the user.
 
 Default data locations:
 
@@ -56,5 +63,9 @@ Removing an account deletes its local credential and metadata. A normal applicat
 preserves data for recovery. To delete all local data, first disconnect Codex, uninstall the
 application, and then remove the platform data directory described above. Homebrew users may use
 `--zap` only when permanent deletion is intended.
+
+Storage cleanup permanently deletes selected Codex chats through the installed Codex service.
+Active top-level chats and unrecognized records are protected. Recovery snapshots are retained
+until the user deletes them and can therefore continue to occupy disk space.
 
 See [Uninstall and recovery](docs/uninstall-and-recovery.md) for the safe sequence.

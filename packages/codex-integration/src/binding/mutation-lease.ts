@@ -11,7 +11,14 @@ const DEFAULT_WAIT_TIMEOUT_MS = 15_000;
 const DEFAULT_POLL_INTERVAL_MS = 100;
 
 export type ConfigurationMutation =
-  "connect" | "disconnect" | "repair" | "session-retag" | "session-restore";
+  | "connect"
+  | "disconnect"
+  | "repair"
+  | "session-retag"
+  | "session-restore"
+  | "storage-cleanup"
+  | "storage-restore"
+  | "storage-backup-delete";
 export type ConfigurationMutationOwner = "desktop" | "codex-routerctl";
 
 export interface ConfigurationMutationLeaseMetadata {
@@ -194,7 +201,10 @@ function parseMetadata(raw: string): ConfigurationMutationLeaseMetadata | null {
       operation !== "disconnect" &&
       operation !== "repair" &&
       operation !== "session-retag" &&
-      operation !== "session-restore") ||
+      operation !== "session-restore" &&
+      operation !== "storage-cleanup" &&
+      operation !== "storage-restore" &&
+      operation !== "storage-backup-delete") ||
     pid === null ||
     pid < 1 ||
     processStartedAt === null ||

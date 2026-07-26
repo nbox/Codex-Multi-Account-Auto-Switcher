@@ -10,6 +10,7 @@
     "accounts": "계정",
     "routing": "라우팅",
     "usage": "사용량",
+    "storage": "저장 공간",
     "integration": "Codex 연동",
     "diagnostics": "진단",
     "settings": "설정"

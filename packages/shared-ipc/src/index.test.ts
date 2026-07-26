@@ -30,6 +30,8 @@ import {
   setCompatibilityModeRequestSchema,
   setLanguagePreferenceRequestSchema,
   setLaunchAtLoginRequestSchema,
+  storageInventoryResponseSchema,
+  executeStorageCleanupRequestSchema,
   systemPreferencesResponseSchema,
   usageSummaryResponseSchema,
   usageChangedEventSchema,
@@ -182,6 +184,55 @@ describe("shared IPC contract", () => {
       quotaSummaryDtoSchema.parse({
         ...quota,
         rawHeaders: { authorization: "must-not-cross-ipc" },
+      }),
+    ).toThrow();
+  });
+
+  it("keeps storage inventory bounded and requires two confirmations without a snapshot", () => {
+    const inventory = storageInventoryResponseSchema.parse({
+      apiVersion: 1,
+      scannedAt: "2026-07-26T12:00:00.000Z",
+      threads: [
+        {
+          id: "018f0000-0000-7000-8000-000000000001",
+          parentThreadId: null,
+          name: "Local title",
+          workspaceName: "workspace",
+          archived: false,
+          kind: "root",
+          sizeBytes: 100,
+          descendantCount: 1,
+          descendantBytes: 50,
+          updatedAt: "2026-07-26T12:00:00.000Z",
+          protected: true,
+          snapshotAvailable: true,
+        },
+      ],
+      activeRoots: { count: 1, bytes: 100 },
+      subagents: { count: 0, bytes: 0 },
+      archived: { count: 0, bytes: 0 },
+      unknown: { count: 0, bytes: 0 },
+      historyBytes: 100,
+      backupBytes: 0,
+      reclaimableBytes: 0,
+      backups: [],
+    });
+    expect(JSON.stringify(inventory)).not.toMatch(/rolloutPath|firstUserMessage|preview|token/i);
+    expect(
+      executeStorageCleanupRequestSchema.parse({
+        apiVersion: 1,
+        threadIds: ["018f0000-0000-7000-8000-000000000002"],
+        backupMode: "none",
+        confirmed: true,
+        confirmedWithoutBackup: true,
+      }).confirmedWithoutBackup,
+    ).toBe(true);
+    expect(() =>
+      executeStorageCleanupRequestSchema.parse({
+        apiVersion: 1,
+        threadIds: ["018f0000-0000-7000-8000-000000000002"],
+        backupMode: "none",
+        confirmed: true,
       }),
     ).toThrow();
   });

@@ -890,6 +890,48 @@ export class CodexSessionRetagService {
     );
   }
 
+  public async discardLatestBackup(options: {
+    readonly confirmed: true;
+    readonly signal?: AbortSignal;
+  }): Promise<{ readonly discarded: boolean; readonly backupId: string | null }> {
+    if (options.confirmed !== true) {
+      throw new CodexSessionRetagError(
+        "confirmation-required",
+        "Discarding a session rollback backup requires explicit confirmation",
+      );
+    }
+    return this.#operationMutex.runExclusive(async () => {
+      const journal = await this.#journalState();
+      if (journal.exists) {
+        throw new CodexSessionRetagError(
+          "repair-required",
+          "An interrupted session operation must be repaired before deleting its backup",
+        );
+      }
+      const lease = await this.#leaseManager.acquire({
+        operation: "storage-backup-delete",
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+      });
+      try {
+        await lease.assertOwned();
+        const latest = await this.#latestBackup();
+        if (latest === null) return { discarded: false, backupId: null };
+        if (!(await this.#verifyBackup(latest.manifest, latest.directory))) {
+          throw new CodexSessionRetagError(
+            "invalid-backup",
+            "The session rollback backup failed verification",
+          );
+        }
+        await fs.rm(latest.directory, { recursive: true, force: false });
+        await syncDirectoryBestEffort(this.#backupRoot);
+        this.#statusCache = null;
+        return { discarded: true, backupId: latest.manifest.backupId };
+      } finally {
+        await lease.release();
+      }
+    }, options.signal);
+  }
+
   async #withStatusInvalidation<T>(operation: () => Promise<T>): Promise<T> {
     this.#statusCache = null;
     try {

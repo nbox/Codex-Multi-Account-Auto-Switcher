@@ -48,6 +48,10 @@ brew uninstall --cask codex-multi-account-auto-switcher
 Use `--zap` only when intentionally deleting local accounts, encrypted credentials, history,
 preferences, logs, and saved state.
 
+Before uninstalling, also review **Storage → Recovery snapshots**. Cleanup snapshots stored in an
+external folder are not part of the application data directory and are not removed by Homebrew,
+the Windows uninstaller, or `--zap`.
+
 ## Windows
 
 Quit the application and uninstall it from **Installed apps**. The NSIS uninstaller is explicitly
@@ -193,8 +197,9 @@ development run. The startup check is read-only and leaves the newer database un
 - Windows: `%APPDATA%\Codex Multi-Account Auto-Switcher`
 
 Removing these directories permanently deletes local account metadata, the encrypted credential
-vault, quota/routing history, preferences, logs, integration backups, and router identity. Disconnect
-Codex first and keep a backup if recovery may be required.
+vault, quota/routing history, preferences, logs, integration backups, default-location cleanup
+snapshots, and router identity. Disconnect Codex first and keep a backup if recovery may be
+required. See [Codex storage cleanup](storage-cleanup.md) before deleting an external snapshot.
 
 Diagnostic exports are explicit, secret-redacted, and local. Crash dumps and bounded JSON logs are
 stored locally and are never uploaded automatically.

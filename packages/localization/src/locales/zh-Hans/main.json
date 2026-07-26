@@ -33,6 +33,8 @@
     "startupFallback": "未知启动错误",
     "databaseTooNew": "此应用版本早于本地数据格式。请安装当前或更高版本的 Codex Switcher。你的数据未被更改；请勿删除应用数据文件夹。",
     "shutdownFallback": "未知退出错误",
-    "trayIconError": "无法创建托盘图标"
+    "trayIconError": "无法创建托盘图标",
+    "storageBackupDirectoryTitle": "选择恢复快照位置",
+    "storageBackupDirectoryButton": "使用此文件夹"
   }
 }

@@ -33,6 +33,8 @@
     "startupFallback": "Unbekannter Startfehler",
     "databaseTooNew": "Diese App-Version ist älter als das lokale Datenformat. Installieren Sie die aktuelle oder eine neuere Version von Codex Switcher. Ihre Daten wurden nicht verändert; löschen Sie den App-Datenordner nicht.",
     "shutdownFallback": "Unbekannter Fehler beim Beenden",
-    "trayIconError": "Das Taskleistensymbol konnte nicht erstellt werden"
+    "trayIconError": "Das Taskleistensymbol konnte nicht erstellt werden",
+    "storageBackupDirectoryTitle": "Speicherort für Wiederherstellungssnapshot wählen",
+    "storageBackupDirectoryButton": "Diesen Ordner verwenden"
   }
 }

@@ -28,6 +28,7 @@ import { isTrustedExternalUrl, shouldHideWindowOnClose } from "./window-policy.j
 import {
   CodexIntegrationService,
   CodexSessionRetagService,
+  CodexStorageCleanerService,
   ConfigurationMutationLeaseManager,
   HttpCodexRouterVerifier,
   discoverCodexCli,
@@ -67,6 +68,7 @@ import { DesktopLocalizationService } from "./localization/desktop-localization-
 import { isTrustedDeepLink } from "./deep-link.js";
 import { startupErrorMessage } from "./startup-error-message.js";
 import { UsageChangeRoutingEventSink } from "./usage/usage-change-routing-event-sink.js";
+import { DesktopStorageActions } from "./storage/desktop-storage-actions.js";
 
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
 const fallbackLocalization = createLocalizationInstance("en");
@@ -371,17 +373,39 @@ async function startDesktopApplication(): Promise<void> {
       platform: process.platform,
       environment: process.env,
     });
+  const desktopRestarter = new CodexDesktopRestarter({
+    discover: discoverInstalledCodex,
+    platform: process.platform,
+    runtime: new NodeCodexDesktopProcessRuntime(process.platform),
+  });
   const integrationActions = new DesktopIntegrationActions({
     service: integration,
     discover: discoverInstalledCodex,
     router,
     sessionRetag,
     nativeAuthMode: accounts.nativeAuthMode,
-    desktopRestarter: new CodexDesktopRestarter({
-      discover: discoverInstalledCodex,
-      platform: process.platform,
-      runtime: new NodeCodexDesktopProcessRuntime(process.platform),
-    }),
+    desktopRestarter,
+  });
+  const storageCleaner = new CodexStorageCleanerService({
+    codexHome: codexHome.codexHome,
+    applicationDataDirectory: accounts.dataDirectory,
+    platform: process.platform,
+    discover: discoverInstalledCodex,
+    leaseManager: integrationLease,
+    discardProviderRetagBackup: async () =>
+      (await sessionRetag.discardLatestBackup({ confirmed: true })).discarded,
+  });
+  const storageActions = new DesktopStorageActions({
+    cleaner: storageCleaner,
+    desktopRestarter,
+    selectBackupDirectory: async () => {
+      const result = await dialog.showOpenDialog({
+        title: localization.t("main:dialogs.storageBackupDirectoryTitle"),
+        buttonLabel: localization.t("main:dialogs.storageBackupDirectoryButton"),
+        properties: ["openDirectory", "createDirectory"],
+      });
+      return result.canceled ? null : (result.filePaths[0] ?? null);
+    },
   });
   const application = createDesktopApplication({
     accountActions: accounts.actions,
@@ -410,6 +434,7 @@ async function startDesktopApplication(): Promise<void> {
       latestReleaseClient: new GitHubLatestReleaseClient(),
       openExternal: (url) => shell.openExternal(url),
     }),
+    storageActions,
     logActions: new DesktopLogActions(logStore),
     diagnosticPreviewActions: new DesktopDiagnosticPreviewActions({
       appVersion: app.getVersion(),

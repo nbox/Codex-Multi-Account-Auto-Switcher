@@ -33,6 +33,8 @@
     "startupFallback": "Erro de inicialização desconhecido",
     "databaseTooNew": "Esta versão do aplicativo é mais antiga que o formato dos dados locais. Instale a versão atual ou uma versão mais recente do Codex Switcher. Seus dados não foram alterados; não exclua a pasta de dados do aplicativo.",
     "shutdownFallback": "Erro de encerramento desconhecido",
-    "trayIconError": "Não foi possível criar o ícone da bandeja"
+    "trayIconError": "Não foi possível criar o ícone da bandeja",
+    "storageBackupDirectoryTitle": "Escolher local do snapshot de recuperação",
+    "storageBackupDirectoryButton": "Usar esta pasta"
   }
 }

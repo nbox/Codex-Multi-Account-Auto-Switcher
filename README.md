@@ -4,7 +4,8 @@ Run Codex through a local desktop router that can use multiple ChatGPT/Codex acc
 quota state, and select an eligible account for each new session.
 
 [Latest Release](../../releases/latest) · [Installation](docs/installation.md) ·
-[First use](docs/getting-started.md) · [Recovery](docs/uninstall-and-recovery.md)
+[First use](docs/getting-started.md) · [Storage cleanup](docs/storage-cleanup.md) ·
+[Recovery](docs/uninstall-and-recovery.md)
 
 > Release builds are unsigned and unnotarized. Verify `SHA256SUMS.txt` before installing. Direct
 > macOS downloads may require Gatekeeper confirmation, and Windows may display SmartScreen.
@@ -52,6 +53,21 @@ modifies the official Codex executable, system shortcuts, or launchers.
 The application UI follows the first supported system language on startup and can be changed
 without restarting it in **Settings → Language**. Version 1 includes English, Russian,
 Simplified Chinese, Spanish, German, French, Brazilian Portuguese, Hindi, Japanese, and Korean.
+
+## Codex storage cleaner
+
+Open **Storage** to measure local Codex history by workspace, active top-level chat, subagent chat,
+archive, and recovery snapshot. Long-running multi-agent work can retain repeated conversation
+context in spawned sessions and make local Codex storage grow substantially.
+
+The cleaner protects active top-level chats and can remove only subagents, only archived sessions,
+both categories, or individually selected disposable chats. Cleanup uses the installed Codex
+service instead of editing its state database directly. A verified recovery snapshot is created by
+default, can be placed on an external drive, and can later be restored or permanently deleted.
+Expert deletion without a snapshot requires an additional confirmation.
+
+See [Codex storage cleanup](docs/storage-cleanup.md) for disk-space behavior, privacy boundaries,
+and recovery.
 
 ## Routing behavior
 
@@ -128,6 +144,7 @@ and platform-specific paths.
 - [Manual updates and rollback](docs/updates.md)
 - [Uninstall and recovery](docs/uninstall-and-recovery.md)
 - [Development diagnostics](docs/development-diagnostics.md)
+- [Codex storage cleanup](docs/storage-cleanup.md)
 - [Contributing](CONTRIBUTING.md)
 - [Changelog](CHANGELOG.md)
 

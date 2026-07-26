@@ -33,6 +33,8 @@
     "startupFallback": "अज्ञात स्टार्टअप त्रुटि",
     "databaseTooNew": "ऐप का यह संस्करण स्थानीय डेटा फ़ॉर्मैट से पुराना है। Codex Switcher का मौजूदा या नया संस्करण इंस्टॉल करें। आपका डेटा बदला नहीं गया है; ऐप का डेटा फ़ोल्डर न मिटाएँ।",
     "shutdownFallback": "अज्ञात शटडाउन त्रुटि",
-    "trayIconError": "ट्रे आइकन नहीं बनाया जा सका"
+    "trayIconError": "ट्रे आइकन नहीं बनाया जा सका",
+    "storageBackupDirectoryTitle": "रिकवरी स्नैपशॉट का स्थान चुनें",
+    "storageBackupDirectoryButton": "इस फ़ोल्डर का उपयोग करें"
   }
 }

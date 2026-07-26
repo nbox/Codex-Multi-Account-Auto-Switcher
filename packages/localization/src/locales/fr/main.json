@@ -33,6 +33,8 @@
     "startupFallback": "Erreur de démarrage inconnue",
     "databaseTooNew": "Cette version de l’application est antérieure au format des données locales. Installez la version actuelle ou une version plus récente de Codex Switcher. Vos données n’ont pas été modifiées ; ne supprimez pas le dossier des données de l’application.",
     "shutdownFallback": "Erreur d’arrêt inconnue",
-    "trayIconError": "Impossible de créer l’icône de la barre des menus"
+    "trayIconError": "Impossible de créer l’icône de la barre des menus",
+    "storageBackupDirectoryTitle": "Choisir l’emplacement de l’instantané de récupération",
+    "storageBackupDirectoryButton": "Utiliser ce dossier"
   }
 }

@@ -33,6 +33,8 @@
     "startupFallback": "不明な起動エラー",
     "databaseTooNew": "このアプリはローカルデータ形式より古いバージョンです。現在またはそれ以降の Codex Switcher をインストールしてください。データは変更されていません。アプリのデータフォルダを削除しないでください。",
     "shutdownFallback": "不明な終了エラー",
-    "trayIconError": "トレイアイコンを作成できませんでした"
+    "trayIconError": "トレイアイコンを作成できませんでした",
+    "storageBackupDirectoryTitle": "復元スナップショットの保存先を選択",
+    "storageBackupDirectoryButton": "このフォルダを使用"
   }
 }

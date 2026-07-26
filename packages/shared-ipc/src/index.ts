@@ -32,6 +32,12 @@ export const ipcChannels = {
   getIntegrationMode: "codex-switcher:integration:mode:status",
   activateNativeAccount: "codex-switcher:integration:mode:native-account",
   activateAutomaticIntegration: "codex-switcher:integration:mode:automatic",
+  getStorageInventory: "codex-switcher:storage:inventory",
+  previewStorageCleanup: "codex-switcher:storage:cleanup:preview",
+  executeStorageCleanup: "codex-switcher:storage:cleanup:execute",
+  selectStorageBackupDirectory: "codex-switcher:storage:backup-directory:select",
+  restoreStorageBackup: "codex-switcher:storage:backup:restore",
+  deleteStorageBackup: "codex-switcher:storage:backup:delete",
   getUsageSummary: "codex-switcher:usage:summary",
   usageChanged: "codex-switcher:usage:changed",
   getNotificationPreferences: "codex-switcher:notifications:preferences:get",
@@ -689,6 +695,179 @@ export const integrationModeMutationResponseSchema = z
   .strict();
 export type IntegrationModeStatusResponse = z.infer<typeof integrationModeStatusResponseSchema>;
 export type IntegrationModeMutationResponse = z.infer<typeof integrationModeMutationResponseSchema>;
+const storageThreadIdSchema = z.string().min(1).max(128);
+const storageBackupIdSchema = z.string().min(1).max(256);
+const storageCategorySummarySchema = z
+  .object({
+    count: z.number().int().nonnegative(),
+    bytes: z.number().int().nonnegative(),
+  })
+  .strict();
+const storageThreadSchema = z
+  .object({
+    id: storageThreadIdSchema,
+    parentThreadId: storageThreadIdSchema.nullable(),
+    name: z.string().max(512).nullable(),
+    workspaceName: z.string().min(1).max(512),
+    archived: z.boolean(),
+    kind: z.enum(["root", "subagent", "unknown"]),
+    sizeBytes: z.number().int().nonnegative(),
+    descendantCount: z.number().int().nonnegative(),
+    descendantBytes: z.number().int().nonnegative(),
+    updatedAt: timestampSchema,
+    protected: z.boolean(),
+    snapshotAvailable: z.boolean(),
+  })
+  .strict();
+const storageBackupSchema = z
+  .object({
+    id: storageBackupIdSchema,
+    kind: z.enum(["cleanup-recovery", "provider-retag"]),
+    createdAt: timestampSchema,
+    bytes: z.number().int().nonnegative(),
+    itemCount: z.number().int().nonnegative(),
+    locationName: z.string().min(1).max(512),
+    available: z.boolean(),
+    restorable: z.boolean(),
+    deletable: z.boolean(),
+  })
+  .strict();
+export const storageInventoryRequestSchema = appStatusRequestSchema;
+export const storageInventoryResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    scannedAt: timestampSchema,
+    threads: z.array(storageThreadSchema).max(50_000),
+    activeRoots: storageCategorySummarySchema,
+    subagents: storageCategorySummarySchema,
+    archived: storageCategorySummarySchema,
+    unknown: storageCategorySummarySchema,
+    historyBytes: z.number().int().nonnegative(),
+    backupBytes: z.number().int().nonnegative(),
+    reclaimableBytes: z.number().int().nonnegative(),
+    backups: z.array(storageBackupSchema).max(1_024),
+  })
+  .strict();
+export const storageCleanupPresetSchema = z.enum([
+  "subagents",
+  "archived",
+  "subagents-and-archived",
+]);
+export const storageBackupModeSchema = z.enum(["recovery-snapshot", "none"]);
+export const storageCleanupSelectionSchema = z
+  .object({
+    preset: storageCleanupPresetSchema.optional(),
+    threadIds: z.array(storageThreadIdSchema).max(50_000).optional(),
+    backupMode: storageBackupModeSchema,
+  })
+  .strict()
+  .refine(
+    (value) =>
+      value.preset !== undefined || (value.threadIds !== undefined && value.threadIds.length > 0),
+    { message: "A storage cleanup selection is required" },
+  );
+export const storageCleanupPreviewRequestSchema = storageCleanupSelectionSchema.extend({
+  apiVersion: z.literal(IPC_API_VERSION),
+  backupDirectoryToken: z.string().uuid().optional(),
+});
+export const storageCleanupPreviewResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    selectedThreadIds: z.array(storageThreadIdSchema).max(50_000),
+    deleteRootIds: z.array(storageThreadIdSchema).max(50_000),
+    itemCount: z.number().int().nonnegative(),
+    bytes: z.number().int().nonnegative(),
+    backupBytes: z.number().int().nonnegative(),
+    immediateReclaimBytes: z.number().int().nonnegative(),
+    unknownExcludedCount: z.number().int().nonnegative(),
+  })
+  .strict();
+export const selectStorageBackupDirectoryRequestSchema = appStatusRequestSchema;
+export const selectStorageBackupDirectoryResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    selectionToken: z.string().uuid().nullable(),
+    label: z.string().min(1).max(512).nullable(),
+  })
+  .strict();
+export const executeStorageCleanupRequestSchema = storageCleanupSelectionSchema
+  .extend({
+    apiVersion: z.literal(IPC_API_VERSION),
+    backupDirectoryToken: z.string().uuid().optional(),
+    confirmed: z.literal(true),
+    confirmedWithoutBackup: z.literal(true).optional(),
+  })
+  .refine(
+    (value) => value.backupMode === "recovery-snapshot" || value.confirmedWithoutBackup === true,
+    { message: "Cleanup without a snapshot requires a second confirmation" },
+  );
+export const storageCleanupResultSchema = z
+  .object({
+    backupId: storageBackupIdSchema.nullable(),
+    deletedCount: z.number().int().nonnegative(),
+    deletedBytes: z.number().int().nonnegative(),
+    failedThreadIds: z.array(storageThreadIdSchema).max(50_000),
+  })
+  .strict();
+export const executeStorageCleanupResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    outcome: z.enum([
+      "restarted",
+      "started",
+      "not-running",
+      "not-found",
+      "ambiguous",
+      "unsupported",
+      "process-check-failed",
+      "quit-failed",
+      "quit-timeout",
+      "codex-cli-running",
+      "busy",
+      "stopped-action-failed",
+      "launch-failed",
+      "launch-timeout",
+      "switcher-dependent",
+    ]),
+    result: storageCleanupResultSchema.nullable(),
+  })
+  .strict();
+export const restoreStorageBackupRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    backupId: storageBackupIdSchema,
+    confirmed: z.literal(true),
+  })
+  .strict();
+export const restoreStorageBackupResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    outcome: executeStorageCleanupResponseSchema.shape.outcome,
+    result: z
+      .object({
+        backupId: storageBackupIdSchema,
+        restoredCount: z.number().int().nonnegative(),
+        alreadyPresentCount: z.number().int().nonnegative(),
+      })
+      .strict()
+      .nullable(),
+  })
+  .strict();
+export const deleteStorageBackupRequestSchema = restoreStorageBackupRequestSchema;
+export const deleteStorageBackupResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    deleted: z.literal(true),
+  })
+  .strict();
+export type StorageInventoryResponse = z.infer<typeof storageInventoryResponseSchema>;
+export type StorageCleanupPreviewResponse = z.infer<typeof storageCleanupPreviewResponseSchema>;
+export type SelectStorageBackupDirectoryResponse = z.infer<
+  typeof selectStorageBackupDirectoryResponseSchema
+>;
+export type ExecuteStorageCleanupResponse = z.infer<typeof executeStorageCleanupResponseSchema>;
+export type RestoreStorageBackupResponse = z.infer<typeof restoreStorageBackupResponseSchema>;
+export type DeleteStorageBackupResponse = z.infer<typeof deleteStorageBackupResponseSchema>;
 export type UsageSummaryResponse = z.infer<typeof usageSummaryResponseSchema>;
 export type UsageSummaryRequest = z.infer<typeof usageSummaryRequestSchema>;
 export type UsageChangedEvent = z.infer<typeof usageChangedEventSchema>;
@@ -885,6 +1064,23 @@ export interface RendererApi {
   activateAutomaticIntegration(
     migrateChatVisibility: boolean,
   ): Promise<IntegrationModeMutationResponse>;
+  getStorageInventory(): Promise<StorageInventoryResponse>;
+  previewStorageCleanup(input: {
+    readonly preset?: z.infer<typeof storageCleanupPresetSchema>;
+    readonly threadIds?: readonly string[];
+    readonly backupMode: z.infer<typeof storageBackupModeSchema>;
+    readonly backupDirectoryToken?: string;
+  }): Promise<StorageCleanupPreviewResponse>;
+  selectStorageBackupDirectory(): Promise<SelectStorageBackupDirectoryResponse>;
+  executeStorageCleanup(input: {
+    readonly preset?: z.infer<typeof storageCleanupPresetSchema>;
+    readonly threadIds?: readonly string[];
+    readonly backupMode: z.infer<typeof storageBackupModeSchema>;
+    readonly backupDirectoryToken?: string;
+    readonly confirmedWithoutBackup?: true;
+  }): Promise<ExecuteStorageCleanupResponse>;
+  restoreStorageBackup(backupId: string): Promise<RestoreStorageBackupResponse>;
+  deleteStorageBackup(backupId: string): Promise<DeleteStorageBackupResponse>;
   getUsageSummary(startAt: string, endAt: string): Promise<UsageSummaryResponse>;
   onUsageChanged(listener: () => void): () => void;
   getNotificationPreferences(): Promise<NotificationPreferencesResponse>;

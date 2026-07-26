@@ -33,6 +33,8 @@
     "startupFallback": "Unknown startup error",
     "databaseTooNew": "This app build is older than the local data format. Install the current or a newer version of Codex Switcher. Your data was not changed; do not delete the application-data folder.",
     "shutdownFallback": "Unknown shutdown error",
-    "trayIconError": "Unable to create the tray icon"
+    "trayIconError": "Unable to create the tray icon",
+    "storageBackupDirectoryTitle": "Choose recovery snapshot location",
+    "storageBackupDirectoryButton": "Use this folder"
   }
 }

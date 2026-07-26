@@ -110,6 +110,9 @@ in the tray; choose **Quit** from the tray when you want to stop it.
   complete selected interval is read from SQLite rather than a recent-event sample. It does not
   store prompt or response content. Native-manual traffic bypasses Switcher and is explicitly not
   counted.
+- **Storage** measures active, subagent, archived, and recovery-snapshot data. It protects active
+  top-level chats and can clean disposable history with a verified snapshot; see
+  [Codex storage cleanup](storage-cleanup.md).
 - **Diagnostics** shows redacted health information and can save a local diagnostic JSON file.
 - **Settings** controls launch at login, notifications, compatibility mode, and manual update
   checks.

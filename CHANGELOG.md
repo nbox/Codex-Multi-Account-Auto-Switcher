@@ -22,6 +22,8 @@ Notable user-visible changes are recorded here.
   account for safe unanchored requests.
 - Durable, secret-free response ownership so account-bound continuations stay on their original
   account across Switcher restarts.
+- A local Codex storage cleaner with protected root chats, subagent/archive presets, exact
+  previews, recovery snapshots, verified restore, and explicit backup lifecycle controls.
 
 ### Fixed
 

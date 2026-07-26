@@ -102,6 +102,26 @@ export function observeIpcResult(result: unknown): {
           : `${restartOutcome}:${historyOutcome}:${boundedResultCode(record["failureStage"])!}:${boundedResultCode(record["failureCause"]) ?? "unknown"}`,
     };
   }
+  if (
+    restartOutcome !== undefined &&
+    Object.hasOwn(record, "result") &&
+    (record["result"] === null ||
+      (typeof record["result"] === "object" && record["result"] !== null))
+  ) {
+    const successfulRestart = restartOutcome === "restarted" || restartOutcome === "started";
+    const result = record["result"] as Record<string, unknown> | null;
+    const failures =
+      result !== null && Array.isArray(result["failedThreadIds"])
+        ? result["failedThreadIds"].length
+        : 0;
+    return {
+      outcome: successfulRestart && result !== null && failures === 0 ? "success" : "error",
+      resultCode:
+        result === null
+          ? `${restartOutcome}:no-result`
+          : `${restartOutcome}:${failures === 0 ? "complete" : "partial"}`,
+    };
+  }
   return { outcome: "success" };
 }
 

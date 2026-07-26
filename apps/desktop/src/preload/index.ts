@@ -38,6 +38,18 @@ import {
   integrationModeStatusResponseSchema,
   integrationStatusRequestSchema,
   integrationStatusResponseSchema,
+  storageInventoryRequestSchema,
+  storageInventoryResponseSchema,
+  storageCleanupPreviewRequestSchema,
+  storageCleanupPreviewResponseSchema,
+  selectStorageBackupDirectoryRequestSchema,
+  selectStorageBackupDirectoryResponseSchema,
+  executeStorageCleanupRequestSchema,
+  executeStorageCleanupResponseSchema,
+  restoreStorageBackupRequestSchema,
+  restoreStorageBackupResponseSchema,
+  deleteStorageBackupRequestSchema,
+  deleteStorageBackupResponseSchema,
   manualUpgradeRequestSchema,
   manualUpgradeStatusResponseSchema,
   openManualUpgradePageResponseSchema,
@@ -282,6 +294,67 @@ const rendererApi: RendererApi = Object.freeze({
       request,
     );
     return integrationModeMutationResponseSchema.parse(response);
+  },
+  async getStorageInventory() {
+    const request = storageInventoryRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.getStorageInventory, request);
+    return storageInventoryResponseSchema.parse(response);
+  },
+  async previewStorageCleanup(input: {
+    readonly preset?: "subagents" | "archived" | "subagents-and-archived";
+    readonly threadIds?: readonly string[];
+    readonly backupMode: "recovery-snapshot" | "none";
+    readonly backupDirectoryToken?: string;
+  }) {
+    const request = storageCleanupPreviewRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      ...input,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.previewStorageCleanup, request);
+    return storageCleanupPreviewResponseSchema.parse(response);
+  },
+  async selectStorageBackupDirectory() {
+    const request = selectStorageBackupDirectoryRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+    });
+    const response: unknown = await ipcRenderer.invoke(
+      ipcChannels.selectStorageBackupDirectory,
+      request,
+    );
+    return selectStorageBackupDirectoryResponseSchema.parse(response);
+  },
+  async executeStorageCleanup(input: {
+    readonly preset?: "subagents" | "archived" | "subagents-and-archived";
+    readonly threadIds?: readonly string[];
+    readonly backupMode: "recovery-snapshot" | "none";
+    readonly backupDirectoryToken?: string;
+    readonly confirmedWithoutBackup?: true;
+  }) {
+    const request = executeStorageCleanupRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      ...input,
+      confirmed: true,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.executeStorageCleanup, request);
+    return executeStorageCleanupResponseSchema.parse(response);
+  },
+  async restoreStorageBackup(backupId: string) {
+    const request = restoreStorageBackupRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      backupId,
+      confirmed: true,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.restoreStorageBackup, request);
+    return restoreStorageBackupResponseSchema.parse(response);
+  },
+  async deleteStorageBackup(backupId: string) {
+    const request = deleteStorageBackupRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      backupId,
+      confirmed: true,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.deleteStorageBackup, request);
+    return deleteStorageBackupResponseSchema.parse(response);
   },
   async getUsageSummary(startAt: string, endAt: string) {
     const request = usageSummaryRequestSchema.parse({

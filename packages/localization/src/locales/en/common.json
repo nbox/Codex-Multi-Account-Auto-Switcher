@@ -10,6 +10,7 @@
     "accounts": "Accounts",
     "routing": "Routing",
     "usage": "Usage",
+    "storage": "Storage",
     "integration": "Codex integration",
     "diagnostics": "Diagnostics",
     "settings": "Settings"

@@ -1,4 +1,4 @@
-import { access, mkdtemp, readFile, rm } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,6 +21,8 @@ test("opens the desktop shell, keeps the service alive when hidden, and shuts do
   let electronApplication: ElectronApplication | undefined;
   let healthOrigin: string | undefined;
   const userDataDirectory = await mkdtemp(path.join(os.tmpdir(), "codex-switcher-electron-smoke-"));
+  const codexHome = path.join(userDataDirectory, "codex-home");
+  await mkdir(codexHome, { recursive: true });
   const packagedExecutable = process.env["PACKAGED_APP_PATH"];
 
   try {
@@ -32,6 +34,7 @@ test("opens the desktop shell, keeps the service alive when hidden, and shuts do
       cwd: desktopDirectory,
       env: {
         ...process.env,
+        CODEX_HOME: codexHome,
         CODEX_SWITCHER_DATA_DIRECTORY: userDataDirectory,
         CODEX_SWITCHER_ROUTER_PORT: "0",
         DESKTOP_RENDERER_URL: "",
@@ -47,6 +50,8 @@ test("opens the desktop shell, keeps the service alive when hidden, and shuts do
     await page.locator('nav a[href="#/accounts"]').click();
     await expect(page.locator("#accounts-list-title")).toBeVisible();
     await expect(page.locator(".account-list, .accounts-empty")).toBeVisible();
+    await page.locator('nav a[href="#/storage"]').click();
+    await expect(page.locator(".storage-panel")).toBeVisible();
     await page.locator('nav a[href="#/integration"]').click();
     await expect(page.locator("#integration-mode-title")).toBeVisible();
     await expect(page.locator("#automatic-routing-title")).toBeVisible();

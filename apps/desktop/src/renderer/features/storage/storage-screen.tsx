@@ -1,0 +1,594 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import type {
+  StorageCleanupPreviewResponse,
+  StorageInventoryResponse,
+} from "@codex-switcher/shared-ipc";
+
+import { useAppLocalization } from "../../localization.js";
+
+type StorageThread = StorageInventoryResponse["threads"][number];
+type CleanupPreset = "subagents" | "archived" | "subagents-and-archived";
+
+function formatBytes(bytes: number, locale: string): string {
+  if (bytes < 1024) return `${new Intl.NumberFormat(locale).format(bytes)} B`;
+  const units = ["KiB", "MiB", "GiB", "TiB"];
+  let value = bytes / 1024;
+  let unit = units[0]!;
+  for (let index = 1; index < units.length && value >= 1024; index += 1) {
+    value /= 1024;
+    unit = units[index]!;
+  }
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: value >= 10 ? 1 : 2 }).format(value)} ${unit}`;
+}
+
+function threadLabel(thread: StorageThread, noTitle: string): string {
+  return thread.name?.trim() || noTitle;
+}
+
+function isDeletable(thread: StorageThread): boolean {
+  return !thread.protected && thread.kind !== "unknown";
+}
+
+export function StorageScreen() {
+  const { locale, t } = useAppLocalization();
+  const [inventory, setInventory] = useState<StorageInventoryResponse | null>(null);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [preview, setPreview] = useState<StorageCleanupPreviewResponse | null>(null);
+  const [backupMode, setBackupMode] = useState<"recovery-snapshot" | "none">("recovery-snapshot");
+  const [backupDirectoryToken, setBackupDirectoryToken] = useState<string | null>(null);
+  const [backupDirectoryLabel, setBackupDirectoryLabel] = useState<string | null>(null);
+  const [withoutBackupConfirmed, setWithoutBackupConfirmed] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const acceptInventory = useCallback((response: StorageInventoryResponse) => {
+    setInventory(response);
+    setSelected((current) => {
+      const allowed = new Set(response.threads.filter(isDeletable).map((thread) => thread.id));
+      return new Set([...current].filter((id) => allowed.has(id)));
+    });
+    setPreview(null);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await window.codexSwitcher.getStorageInventory();
+      acceptInventory(response);
+    } catch {
+      setError(t("renderer:storage.loadError"));
+    } finally {
+      setLoading(false);
+    }
+  }, [acceptInventory, t]);
+
+  useEffect(() => {
+    let active = true;
+    void window.codexSwitcher
+      .getStorageInventory()
+      .then((response) => {
+        if (active) acceptInventory(response);
+      })
+      .catch(() => {
+        if (active) setError(t("renderer:storage.loadError"));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [acceptInventory, t]);
+
+  const workspaces = useMemo(() => {
+    const groups = new Map<string, StorageThread[]>();
+    for (const thread of inventory?.threads ?? []) {
+      const group = groups.get(thread.workspaceName) ?? [];
+      group.push(thread);
+      groups.set(thread.workspaceName, group);
+    }
+    return [...groups.entries()]
+      .sort(([left], [right]) => left.localeCompare(right, locale.formatLocale))
+      .map(([name, threads]) => ({
+        name,
+        threads: threads.sort(
+          (left, right) =>
+            Number(left.kind === "subagent") - Number(right.kind === "subagent") ||
+            right.updatedAt.localeCompare(left.updatedAt),
+        ),
+      }));
+  }, [inventory, locale]);
+
+  const selectPreset = (preset: CleanupPreset) => {
+    if (inventory === null) return;
+    setSelected(
+      new Set(
+        inventory.threads
+          .filter(
+            (thread) =>
+              isDeletable(thread) &&
+              ((preset === "subagents" && thread.kind === "subagent") ||
+                (preset === "archived" && thread.archived) ||
+                (preset === "subagents-and-archived" &&
+                  (thread.kind === "subagent" || thread.archived))),
+          )
+          .map((thread) => thread.id),
+      ),
+    );
+    setPreview(null);
+    setNotice(null);
+  };
+
+  const toggleThread = (thread: StorageThread) => {
+    if (!isDeletable(thread) || busy) return;
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(thread.id)) next.delete(thread.id);
+      else next.add(thread.id);
+      return next;
+    });
+    setPreview(null);
+  };
+
+  const review = async () => {
+    if (selected.size === 0) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      setPreview(
+        await window.codexSwitcher.previewStorageCleanup({
+          threadIds: [...selected],
+          backupMode,
+          ...(backupDirectoryToken === null ? {} : { backupDirectoryToken }),
+        }),
+      );
+    } catch {
+      setError(t("renderer:storage.previewError"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const chooseBackupDirectory = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await window.codexSwitcher.selectStorageBackupDirectory();
+      if (response.selectionToken !== null) {
+        setBackupDirectoryToken(response.selectionToken);
+        setBackupDirectoryLabel(response.label);
+        setPreview(null);
+      }
+    } catch {
+      setError(t("renderer:storage.directoryError"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const execute = async () => {
+    if (preview === null || preview.itemCount === 0) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await window.codexSwitcher.executeStorageCleanup({
+        threadIds: [...selected],
+        backupMode,
+        ...(backupDirectoryToken === null ? {} : { backupDirectoryToken }),
+        ...(backupMode === "none" && withoutBackupConfirmed
+          ? { confirmedWithoutBackup: true as const }
+          : {}),
+      });
+      if (response.result === null) {
+        setError(t("renderer:storage.operationError"));
+        return;
+      }
+      if (response.result.failedThreadIds.length > 0) {
+        setNotice(
+          t("renderer:storage.partialSuccess", {
+            count: response.result.deletedCount,
+          }),
+        );
+      } else {
+        setNotice(
+          t("renderer:storage.success", {
+            count: response.result.deletedCount,
+            size: formatBytes(response.result.deletedBytes, locale.formatLocale),
+          }),
+        );
+      }
+      setSelected(new Set());
+      setPreview(null);
+      setBackupDirectoryToken(null);
+      setBackupDirectoryLabel(null);
+      await refresh();
+    } catch {
+      setError(t("renderer:storage.operationError"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const restoreBackup = async (backupId: string) => {
+    if (!window.confirm(t("renderer:storage.restoreConfirm"))) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await window.codexSwitcher.restoreStorageBackup(backupId);
+      if (response.result === null) {
+        setError(t("renderer:storage.restoreError"));
+        return;
+      }
+      setNotice(
+        t("renderer:storage.restoreSuccess", {
+          count: response.result.restoredCount,
+        }),
+      );
+      await refresh();
+    } catch {
+      setError(t("renderer:storage.restoreError"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteBackup = async (backupId: string) => {
+    if (!window.confirm(t("renderer:storage.deleteBackupConfirm"))) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await window.codexSwitcher.deleteStorageBackup(backupId);
+      setNotice(t("renderer:storage.backupDeleted"));
+      await refresh();
+    } catch {
+      setError(t("renderer:storage.deleteBackupError"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (loading && inventory === null) {
+    return (
+      <section className="storage-panel storage-panel--loading" aria-busy="true">
+        <span className="integration-history__spinner" aria-hidden="true" />
+        <span>{t("renderer:storage.loading")}</span>
+      </section>
+    );
+  }
+
+  return (
+    <div className="storage-panel">
+      {error === null ? null : (
+        <div className="notice notice--error" role="alert">
+          {error}
+        </div>
+      )}
+      {notice === null ? null : (
+        <div className="notice notice--success" role="status">
+          {notice}
+        </div>
+      )}
+
+      {inventory === null ? (
+        <button className="button" disabled={loading} onClick={() => void refresh()} type="button">
+          {t("renderer:storage.refresh")}
+        </button>
+      ) : (
+        <>
+          <section className="storage-summary" aria-label={t("renderer:storage.summaryLabel")}>
+            {[
+              {
+                key: "history",
+                label: t("renderer:storage.summary.history"),
+                value: inventory.historyBytes,
+              },
+              {
+                key: "roots",
+                label: t("renderer:storage.summary.roots"),
+                value: inventory.activeRoots.bytes,
+              },
+              {
+                key: "subagents",
+                label: t("renderer:storage.summary.subagents"),
+                value: inventory.subagents.bytes,
+              },
+              {
+                key: "archived",
+                label: t("renderer:storage.summary.archived"),
+                value: inventory.archived.bytes,
+              },
+              {
+                key: "backups",
+                label: t("renderer:storage.summary.backups"),
+                value: inventory.backupBytes,
+              },
+              {
+                key: "reclaimable",
+                label: t("renderer:storage.summary.reclaimable"),
+                value: inventory.reclaimableBytes,
+              },
+            ].map(({ key, label, value }) => (
+              <article className="storage-summary__card" key={key}>
+                <span>{label}</span>
+                <strong>{formatBytes(value, locale.formatLocale)}</strong>
+              </article>
+            ))}
+          </section>
+
+          <section className="storage-cleanup">
+            <div className="storage-section-heading">
+              <div>
+                <p className="section-kicker">{t("renderer:storage.cleanupKicker")}</p>
+                <h2>{t("renderer:storage.cleanupTitle")}</h2>
+                <p>{t("renderer:storage.cleanupDescription")}</p>
+              </div>
+              <button
+                className="button"
+                disabled={busy || loading}
+                onClick={() => void refresh()}
+                type="button"
+              >
+                {t("renderer:storage.refresh")}
+              </button>
+            </div>
+
+            <div className="storage-presets">
+              <button
+                className="button"
+                disabled={busy || inventory.subagents.count === 0}
+                onClick={() => selectPreset("subagents")}
+                type="button"
+              >
+                {t("renderer:storage.presetSubagents")}
+              </button>
+              <button
+                className="button"
+                disabled={busy || inventory.archived.count === 0}
+                onClick={() => selectPreset("archived")}
+                type="button"
+              >
+                {t("renderer:storage.presetArchived")}
+              </button>
+              <button
+                className="button"
+                disabled={
+                  busy || (inventory.subagents.count === 0 && inventory.archived.count === 0)
+                }
+                onClick={() => selectPreset("subagents-and-archived")}
+                type="button"
+              >
+                {t("renderer:storage.presetBoth")}
+              </button>
+              <span>
+                {t("renderer:storage.selected", {
+                  count: selected.size,
+                })}
+              </span>
+            </div>
+
+            <div className="storage-backup-policy">
+              <label>
+                <input
+                  checked={backupMode === "recovery-snapshot"}
+                  disabled={busy}
+                  name="storage-backup-mode"
+                  onChange={() => {
+                    setBackupMode("recovery-snapshot");
+                    setPreview(null);
+                  }}
+                  type="radio"
+                />
+                <span>
+                  <strong>{t("renderer:storage.snapshotTitle")}</strong>
+                  <small>{t("renderer:storage.snapshotDescription")}</small>
+                </span>
+              </label>
+              <div className="storage-backup-location">
+                <span>{backupDirectoryLabel ?? t("renderer:storage.defaultBackupLocation")}</span>
+                <button
+                  className="button"
+                  disabled={busy || backupMode !== "recovery-snapshot"}
+                  onClick={() => void chooseBackupDirectory()}
+                  type="button"
+                >
+                  {t("renderer:storage.chooseLocation")}
+                </button>
+              </div>
+              <label className="storage-danger-option">
+                <input
+                  checked={backupMode === "none"}
+                  disabled={busy}
+                  name="storage-backup-mode"
+                  onChange={() => {
+                    setBackupMode("none");
+                    setWithoutBackupConfirmed(false);
+                    setPreview(null);
+                  }}
+                  type="radio"
+                />
+                <span>
+                  <strong>{t("renderer:storage.noBackupTitle")}</strong>
+                  <small>{t("renderer:storage.noBackupDescription")}</small>
+                </span>
+              </label>
+              {backupMode === "none" ? (
+                <label className="storage-explicit-confirmation">
+                  <input
+                    checked={withoutBackupConfirmed}
+                    disabled={busy}
+                    onChange={(event) => setWithoutBackupConfirmed(event.currentTarget.checked)}
+                    type="checkbox"
+                  />
+                  <span>{t("renderer:storage.noBackupConfirmation")}</span>
+                </label>
+              ) : null}
+            </div>
+
+            <div className="storage-review-actions">
+              <button
+                className="button button--primary"
+                disabled={
+                  busy || selected.size === 0 || (backupMode === "none" && !withoutBackupConfirmed)
+                }
+                onClick={() => void review()}
+                type="button"
+              >
+                {t("renderer:storage.review")}
+              </button>
+            </div>
+
+            {preview === null ? null : (
+              <div className="storage-preview">
+                <div>
+                  <strong>{t("renderer:storage.previewTitle")}</strong>
+                  <span>
+                    {t("renderer:storage.previewDelete", {
+                      count: preview.itemCount,
+                      size: formatBytes(preview.bytes, locale.formatLocale),
+                    })}
+                  </span>
+                  <span>
+                    {t("renderer:storage.previewBackup", {
+                      size: formatBytes(preview.backupBytes, locale.formatLocale),
+                    })}
+                  </span>
+                  <span>
+                    {t("renderer:storage.previewImmediate", {
+                      size: formatBytes(preview.immediateReclaimBytes, locale.formatLocale),
+                    })}
+                  </span>
+                </div>
+                <button
+                  className="button button--danger"
+                  disabled={busy}
+                  onClick={() => void execute()}
+                  type="button"
+                >
+                  {busy ? t("renderer:storage.cleaning") : t("renderer:storage.execute")}
+                </button>
+              </div>
+            )}
+          </section>
+
+          <section className="storage-history">
+            <div className="storage-section-heading">
+              <div>
+                <p className="section-kicker">{t("renderer:storage.historyKicker")}</p>
+                <h2>{t("renderer:storage.historyTitle")}</h2>
+                <p>{t("renderer:storage.historyDescription")}</p>
+              </div>
+            </div>
+            <div className="storage-workspaces">
+              {workspaces.map((workspace) => (
+                <details key={workspace.name} open>
+                  <summary>
+                    <strong>{workspace.name}</strong>
+                    <span>
+                      {t("renderer:storage.chatCount", {
+                        count: workspace.threads.length,
+                      })}
+                    </span>
+                  </summary>
+                  <ul>
+                    {workspace.threads.map((thread) => (
+                      <li key={thread.id}>
+                        <label>
+                          <input
+                            checked={selected.has(thread.id)}
+                            disabled={busy || !isDeletable(thread)}
+                            onChange={() => toggleThread(thread)}
+                            type="checkbox"
+                          />
+                          <span className="storage-thread-main">
+                            <strong>{threadLabel(thread, t("renderer:storage.untitled"))}</strong>
+                            <small>
+                              {formatBytes(thread.sizeBytes, locale.formatLocale)}
+                              {thread.descendantCount > 0
+                                ? ` · ${t("renderer:storage.descendants", {
+                                    count: thread.descendantCount,
+                                    size: formatBytes(thread.descendantBytes, locale.formatLocale),
+                                  })}`
+                                : ""}
+                            </small>
+                          </span>
+                          <span className="storage-thread-badges">
+                            {thread.protected ? <em>{t("renderer:storage.protected")}</em> : null}
+                            {thread.kind === "subagent" ? (
+                              <em>{t("renderer:storage.subagent")}</em>
+                            ) : null}
+                            {thread.archived ? (
+                              <em>{t("renderer:storage.archivedBadge")}</em>
+                            ) : null}
+                            {thread.kind === "unknown" ? (
+                              <em>{t("renderer:storage.unknown")}</em>
+                            ) : null}
+                          </span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ))}
+            </div>
+          </section>
+
+          <section className="storage-backups">
+            <div className="storage-section-heading">
+              <div>
+                <p className="section-kicker">{t("renderer:storage.backupsKicker")}</p>
+                <h2>{t("renderer:storage.backupsTitle")}</h2>
+                <p>{t("renderer:storage.backupsDescription")}</p>
+              </div>
+            </div>
+            {inventory.backups.length === 0 ? (
+              <p className="storage-empty">{t("renderer:storage.noBackups")}</p>
+            ) : (
+              <ul className="storage-backup-list">
+                {inventory.backups.map((backup) => (
+                  <li key={backup.id}>
+                    <div>
+                      <strong>{t(`renderer:storage.backupKind.${backup.kind}`)}</strong>
+                      <small>
+                        {formatBytes(backup.bytes, locale.formatLocale)} · {backup.locationName}
+                      </small>
+                    </div>
+                    <div className="storage-backup-actions">
+                      {backup.restorable ? (
+                        <button
+                          className="button"
+                          disabled={busy}
+                          onClick={() => void restoreBackup(backup.id)}
+                          type="button"
+                        >
+                          {t("renderer:storage.restore")}
+                        </button>
+                      ) : null}
+                      {backup.deletable ? (
+                        <button
+                          className="button button--danger"
+                          disabled={busy}
+                          onClick={() => void deleteBackup(backup.id)}
+                          type="button"
+                        >
+                          {t("renderer:storage.deleteBackup")}
+                        </button>
+                      ) : (
+                        <span>{t("renderer:storage.managedElsewhere")}</span>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </>
+      )}
+    </div>
+  );
+}

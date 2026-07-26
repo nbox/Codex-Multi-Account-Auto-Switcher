@@ -36,6 +36,9 @@ requested and safe.
 - OAuth callbacks and the Codex router bind only to loopback.
 - Router access requires a per-installation bearer value stored with private permissions.
 - The application preserves unrelated Codex configuration and keeps reversible binding backups.
+- Storage cleanup protects active top-level and unrecognized chats, uses Codex as the deletion
+  authority, serializes mutations with integration changes, and accepts only manifest-verified
+  application-owned recovery snapshots.
 - Routing never replays a request on another account after visible output, possible side effects,
   or ambiguous recovery state.
 - Logs and diagnostic exports redact credential-like values and do not include prompts or

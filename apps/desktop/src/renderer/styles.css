@@ -1795,6 +1795,15 @@ h1 {
   font-size: 0.7rem;
 }
 
+.storage-backup-location code {
+  min-width: 0;
+  max-width: min(100%, 760px);
+  color: #9aa8ba;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 .storage-danger-option {
   padding-top: 10px;
   border-top: 1px solid #29313d;
@@ -1879,11 +1888,66 @@ h1 {
 }
 
 .storage-workspaces li > label {
+  --storage-thread-depth: 0;
+
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
   padding: 13px 16px;
+  padding-inline-start: calc(16px + var(--storage-thread-depth) * 22px);
+}
+
+.storage-thread-row--depth-1 > label {
+  --storage-thread-depth: 1;
+}
+
+.storage-thread-row--depth-2 > label {
+  --storage-thread-depth: 2;
+}
+
+.storage-thread-row--depth-3 > label {
+  --storage-thread-depth: 3;
+}
+
+.storage-thread-row--depth-4 > label {
+  --storage-thread-depth: 4;
+}
+
+.storage-thread-row--depth-5 > label {
+  --storage-thread-depth: 5;
+}
+
+.storage-thread-row--depth-6 > label {
+  --storage-thread-depth: 6;
+}
+
+.storage-thread-row--depth-7 > label {
+  --storage-thread-depth: 7;
+}
+
+.storage-thread-row--depth-8 > label {
+  --storage-thread-depth: 8;
+}
+
+.storage-thread-row--depth-9 > label {
+  --storage-thread-depth: 9;
+}
+
+.storage-thread-row--depth-10 > label {
+  --storage-thread-depth: 10;
+}
+
+.storage-thread-row--depth-11 > label {
+  --storage-thread-depth: 11;
+}
+
+.storage-thread-row--depth-12 > label {
+  --storage-thread-depth: 12;
+}
+
+.storage-thread-row:not(.storage-thread-row--depth-0) > label {
+  background: linear-gradient(90deg, rgb(79 174 215 / 7%), transparent 34%);
 }
 
 .storage-workspaces li input {
@@ -1929,6 +1993,39 @@ h1 {
   font-weight: 680;
 }
 
+.storage-tooltip {
+  position: relative;
+  display: inline-flex;
+}
+
+.storage-tooltip > span[role="tooltip"] {
+  position: absolute;
+  z-index: 20;
+  inset-inline-end: 0;
+  bottom: calc(100% + 8px);
+  width: min(260px, 72vw);
+  padding: 9px 11px;
+  border: 1px solid #3c4a5d;
+  border-radius: 8px;
+  color: #d6dfeb;
+  background: #0b1017;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 34%);
+  font-size: 0.65rem;
+  line-height: 1.45;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(3px);
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease;
+}
+
+.storage-tooltip:hover > span[role="tooltip"],
+.storage-tooltip:focus-within > span[role="tooltip"] {
+  opacity: 1;
+  transform: translateY(0);
+}
+
 .storage-backup-list {
   gap: 9px;
 }
@@ -1960,6 +2057,17 @@ h1 {
   margin-top: 4px;
   color: #7f8b9d;
   font-size: 0.68rem;
+}
+
+.storage-backup-list code {
+  display: block;
+  max-width: min(760px, 66vw);
+  margin-top: 6px;
+  color: #718096;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 0.62rem;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .usage-intro,
@@ -2690,11 +2798,16 @@ h1 {
 
   .storage-workspaces li > label {
     grid-template-columns: auto minmax(0, 1fr);
+    padding-inline-start: calc(12px + var(--storage-thread-depth) * 14px);
   }
 
   .storage-thread-badges {
     grid-column: 2;
     justify-content: flex-start;
+  }
+
+  .storage-backup-list code {
+    max-width: 100%;
   }
 }
 

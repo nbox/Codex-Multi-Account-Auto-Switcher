@@ -541,7 +541,16 @@
     "untitled": "बिना शीर्षक की चैट",
     "descendants": "{{count}} आश्रित चैट · {{size}}",
     "protected": "सुरक्षित",
+    "protectedHint": "इस चैट को हटाने के लिए पहले इसे Codex में आर्काइव करें।",
     "subagent": "सबएजेंट",
+    "subagentKind": {
+      "spawned": "सबएजेंट कार्य",
+      "guardian": "Guardian जाँच",
+      "review": "समीक्षा सबएजेंट",
+      "compact": "कॉन्टेक्स्ट संपीड़न",
+      "memory": "मेमोरी रखरखाव",
+      "other": "बैकग्राउंड सबएजेंट"
+    },
     "archivedBadge": "आर्काइव",
     "unknown": "समीक्षा आवश्यक",
     "backupsKicker": "रिकवरी",
@@ -550,7 +559,8 @@
     "noBackups": "Codex Switcher का कोई रिकवरी स्नैपशॉट नहीं मिला।",
     "backupKind": {
       "cleanup-recovery": "स्टोरेज सफ़ाई स्नैपशॉट",
-      "provider-retag": "चैट दृश्यता रोलबैक स्नैपशॉट"
+      "provider-retag": "चैट दृश्यता रोलबैक स्नैपशॉट",
+      "integration-config": "Codex कॉन्फ़िगरेशन बैकअप"
     },
     "restore": "पुनर्स्थापित करें",
     "deleteBackup": "स्नैपशॉट हटाएँ",

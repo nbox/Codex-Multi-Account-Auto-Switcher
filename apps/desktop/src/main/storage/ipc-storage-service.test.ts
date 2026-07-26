@@ -20,6 +20,7 @@ class Endpoint implements IpcEndpoint {
 const inventory = {
   apiVersion: IPC_API_VERSION,
   scannedAt: "2026-07-26T12:00:00.000Z",
+  defaultBackupLocationPath: "/private/app/backups/storage-cleaner",
   threads: [],
   activeRoots: { count: 0, bytes: 0 },
   subagents: { count: 0, bytes: 0 },
@@ -58,7 +59,7 @@ describe("IpcStorageService", () => {
       }),
       selectBackupDirectory: vi
         .fn()
-        .mockResolvedValue({ apiVersion: 1, selectionToken: null, label: null }),
+        .mockResolvedValue({ apiVersion: 1, selectionToken: null, displayPath: null }),
       cleanup,
       restore: vi.fn().mockResolvedValue({
         apiVersion: 1,

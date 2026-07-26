@@ -536,7 +536,16 @@
     "untitled": "未命名聊天",
     "descendants": "{{count}} 个后代 · {{size}}",
     "protected": "受保护",
+    "protectedHint": "如需删除此聊天，请先在 Codex 中将其归档。",
     "subagent": "子代理",
+    "subagentKind": {
+      "spawned": "子代理任务",
+      "guardian": "Guardian 检查",
+      "review": "审查子代理",
+      "compact": "上下文压缩",
+      "memory": "记忆维护",
+      "other": "后台子代理"
+    },
     "archivedBadge": "已归档",
     "unknown": "需要检查",
     "backupsKicker": "恢复",
@@ -545,7 +554,8 @@
     "noBackups": "未找到 Codex Switcher 恢复快照。",
     "backupKind": {
       "cleanup-recovery": "存储清理快照",
-      "provider-retag": "聊天可见性回滚快照"
+      "provider-retag": "聊天可见性回滚快照",
+      "integration-config": "Codex 配置备份"
     },
     "restore": "恢复",
     "deleteBackup": "删除快照",

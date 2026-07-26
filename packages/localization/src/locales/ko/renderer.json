@@ -536,7 +536,16 @@
     "untitled": "제목 없는 채팅",
     "descendants": "하위 항목 {{count}}개 · {{size}}",
     "protected": "보호됨",
+    "protectedHint": "이 채팅을 삭제하려면 먼저 Codex에서 보관 처리하세요.",
     "subagent": "하위 에이전트",
+    "subagentKind": {
+      "spawned": "하위 에이전트 작업",
+      "guardian": "Guardian 검사",
+      "review": "검토 하위 에이전트",
+      "compact": "컨텍스트 압축",
+      "memory": "메모리 유지 관리",
+      "other": "백그라운드 하위 에이전트"
+    },
     "archivedBadge": "보관됨",
     "unknown": "검토 필요",
     "backupsKicker": "복구",
@@ -545,7 +554,8 @@
     "noBackups": "Codex Switcher 복구 스냅샷이 없습니다.",
     "backupKind": {
       "cleanup-recovery": "저장 공간 정리 스냅샷",
-      "provider-retag": "채팅 표시 롤백 스냅샷"
+      "provider-retag": "채팅 표시 롤백 스냅샷",
+      "integration-config": "Codex 구성 백업"
     },
     "restore": "복원",
     "deleteBackup": "스냅샷 삭제",

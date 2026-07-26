@@ -536,7 +536,16 @@
     "untitled": "無題のチャット",
     "descendants": "子孫 {{count}} 件 · {{size}}",
     "protected": "保護済み",
+    "protectedHint": "このチャットを削除するには、先に Codex でアーカイブしてください。",
     "subagent": "サブエージェント",
+    "subagentKind": {
+      "spawned": "サブエージェントのタスク",
+      "guardian": "Guardian チェック",
+      "review": "レビュー用サブエージェント",
+      "compact": "コンテキスト圧縮",
+      "memory": "メモリ保守",
+      "other": "バックグラウンドサブエージェント"
+    },
     "archivedBadge": "アーカイブ済み",
     "unknown": "要確認",
     "backupsKicker": "復元",
@@ -545,7 +554,8 @@
     "noBackups": "Codex Switcher の復元スナップショットはありません。",
     "backupKind": {
       "cleanup-recovery": "ストレージクリーンアップのスナップショット",
-      "provider-retag": "チャット表示のロールバックスナップショット"
+      "provider-retag": "チャット表示のロールバックスナップショット",
+      "integration-config": "Codex 設定のバックアップ"
     },
     "restore": "復元",
     "deleteBackup": "スナップショットを削除",

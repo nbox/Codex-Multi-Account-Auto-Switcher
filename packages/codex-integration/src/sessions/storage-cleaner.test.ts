@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -44,6 +45,8 @@ async function scan(directory, archived) {
         sessionId: payload.session_id ?? payload.id,
         parentThreadId: payload.parent_thread_id ?? null,
         name: payload.title ?? null,
+        agentNickname: payload.agent_nickname ?? null,
+        agentRole: payload.agent_role ?? null,
         cwd: payload.cwd,
         path: target,
         createdAt: Math.floor(details.birthtimeMs / 1000),
@@ -105,6 +108,9 @@ async function writeRollout(
     readonly cwd: string;
     readonly parentThreadId?: string;
     readonly subagent?: boolean;
+    readonly agentNickname?: string;
+    readonly agentRole?: string;
+    readonly agentPath?: string;
   },
 ): Promise<void> {
   await mkdir(path.dirname(target), { recursive: true });
@@ -117,7 +123,22 @@ async function writeRollout(
         session_id: input.id,
         cwd: input.cwd,
         title: input.id,
-        source: input.subagent ? { subagent: { other: "test" } } : "cli",
+        source: input.subagent
+          ? input.agentPath === undefined
+            ? { subagent: { other: "guardian" } }
+            : {
+                subagent: {
+                  thread_spawn: {
+                    parent_thread_id: input.parentThreadId,
+                    agent_nickname: input.agentNickname ?? null,
+                    agent_role: input.agentRole ?? null,
+                    agent_path: input.agentPath,
+                  },
+                },
+              }
+          : "cli",
+        ...(input.agentNickname === undefined ? {} : { agent_nickname: input.agentNickname }),
+        ...(input.agentRole === undefined ? {} : { agent_role: input.agentRole }),
         ...(input.parentThreadId === undefined ? {} : { parent_thread_id: input.parentThreadId }),
       },
     })}\n${JSON.stringify({ type: "event", payload: { redacted: true } })}\n`,
@@ -151,6 +172,9 @@ describe("CodexStorageCleanerService", () => {
       cwd: path.join(root, "workspace"),
       parentThreadId: rootId,
       subagent: true,
+      agentNickname: "Atlas",
+      agentRole: "Roadmap reviewer",
+      agentPath: "/root/roadmap_review",
     });
     await writeRollout(grandchildPath, {
       id: grandchildId,
@@ -180,6 +204,19 @@ describe("CodexStorageCleanerService", () => {
     expect(before.activeRoots.bytes).toBeGreaterThan(0);
     expect(before.subagents.count).toBe(2);
     expect(before.subagents.bytes).toBeGreaterThan(0);
+    expect(before.defaultBackupLocationPath).toBe(
+      path.join(applicationData, "backups", "storage-cleaner"),
+    );
+    expect(before.threads.find((thread) => thread.id === childId)).toMatchObject({
+      parentThreadId: rootId,
+      agentNickname: "Atlas",
+      agentRole: "Roadmap reviewer",
+      agentPath: "/root/roadmap_review",
+      subagentType: "spawned",
+    });
+    expect(before.threads.find((thread) => thread.id === grandchildId)).toMatchObject({
+      subagentType: "guardian",
+    });
 
     const cleaned = await cleaner.cleanup({
       preset: "subagents",
@@ -196,5 +233,92 @@ describe("CodexStorageCleanerService", () => {
     expect(restored.restoredCount).toBe(2);
     await expect(readFile(childPath, "utf8")).resolves.toContain(childId);
     await expect(readFile(grandchildPath, "utf8")).resolves.toContain(grandchildId);
+  });
+
+  it("accounts for managed configuration backups and exposes exact managed paths", async () => {
+    const root = await temporaryRoot();
+    const codexHome = path.join(root, "codex-home");
+    const applicationData = path.join(root, "app-data");
+    const cli = path.join(root, "fake-app-server.mjs");
+    const configDirectory = path.join(applicationData, "integration", "backups");
+    const configFileName = "codex-config-1785093142131-d2cd5b42-9841-4ad3-8d3b-c26994408d36.json";
+    const configBackupPath = path.join(configDirectory, configFileName);
+    const providerId = "2026-07-26T01-17-33-517Z-0b02ccb3-84ee-481c-8bb1-19789df3232e";
+    const providerDirectory = path.join(
+      codexHome,
+      "backups",
+      "codex-switcher",
+      "provider-retag",
+      providerId,
+    );
+    const content = 'model = "gpt-test"\n';
+    const contentHash = createHash("sha256").update(content).digest("hex");
+    const configBackup = {
+      version: 1,
+      configPath: path.join(codexHome, "config.toml"),
+      existed: true,
+      content,
+      contentHash,
+      createdAt: 1_785_093_142_131,
+    };
+    await writeFile(cli, fakeAppServer, "utf8");
+    await mkdir(configDirectory, { recursive: true });
+    await writeFile(configBackupPath, `${JSON.stringify(configBackup)}\n`, "utf8");
+    await writeFile(
+      path.join(applicationData, "integration", "config-backup.json"),
+      `${JSON.stringify(configBackup)}\n`,
+      "utf8",
+    );
+    await mkdir(path.join(providerDirectory, "data"), { recursive: true });
+    await writeFile(path.join(providerDirectory, "data", "fixture.jsonl"), "{}\n", "utf8");
+    await writeFile(
+      path.join(providerDirectory, "manifest.json"),
+      `${JSON.stringify({
+        schemaVersion: 1,
+        kind: "codex-switcher-session-retag-backup",
+        backupId: providerId,
+        createdAt: "2026-07-26T01:17:33.517Z",
+        entries: [{}],
+      })}\n`,
+      "utf8",
+    );
+    const cleaner = new CodexStorageCleanerService({
+      codexHome,
+      applicationDataDirectory: applicationData,
+      platform: process.platform,
+      discover: () => ({
+        status: "found",
+        candidate: { path: cli, source: "override", launchMode: "node" },
+      }),
+      leaseManager: new ConfigurationMutationLeaseManager({
+        leasePath: path.join(applicationData, "mutation.lock"),
+        owner: "desktop",
+      }),
+      discardProviderRetagBackup: () => Promise.resolve(true),
+    });
+
+    const inventory = await cleaner.inventory();
+    const configurationBackups = inventory.backups.filter(
+      (backup) => backup.kind === "integration-config",
+    );
+    expect(configurationBackups).toEqual([
+      expect.objectContaining({
+        locationPath: configBackupPath,
+        deletable: true,
+      }),
+    ]);
+    expect(inventory.backups.find((backup) => backup.kind === "provider-retag")).toMatchObject({
+      locationPath: providerDirectory,
+      itemCount: 1,
+    });
+    expect(inventory.backupBytes).toBe(
+      inventory.backups.reduce((total, backup) => total + backup.bytes, 0),
+    );
+
+    await cleaner.deleteBackup(`integration-config:${configFileName}`, true);
+    await expect(readFile(configBackupPath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(
+      readFile(path.join(applicationData, "integration", "config-backup.json"), "utf8"),
+    ).resolves.toContain(contentHash);
   });
 });

@@ -545,7 +545,16 @@
     "untitled": "Чат без названия",
     "descendants": "Дочерних: {{count}} · {{size}}",
     "protected": "Защищён",
+    "protectedHint": "Чтобы удалить этот чат, сначала перенесите его в архив в интерфейсе Codex.",
     "subagent": "Субагент",
+    "subagentKind": {
+      "spawned": "Задача субагента",
+      "guardian": "Служебная проверка Guardian",
+      "review": "Субагент проверки",
+      "compact": "Служебное сжатие контекста",
+      "memory": "Обслуживание памяти",
+      "other": "Фоновый субагент"
+    },
     "archivedBadge": "В архиве",
     "unknown": "Нужна проверка",
     "backupsKicker": "Восстановление",
@@ -554,7 +563,8 @@
     "noBackups": "Снимки восстановления Codex Switcher не найдены.",
     "backupKind": {
       "cleanup-recovery": "Снимок очистки хранилища",
-      "provider-retag": "Снимок отката видимости чатов"
+      "provider-retag": "Снимок отката видимости чатов",
+      "integration-config": "Резервная копия конфигурации Codex"
     },
     "restore": "Восстановить",
     "deleteBackup": "Удалить снимок",

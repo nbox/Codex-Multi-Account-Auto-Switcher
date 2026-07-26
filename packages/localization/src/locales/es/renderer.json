@@ -543,7 +543,16 @@
     "untitled": "Chat sin título",
     "descendants": "{{count}} descendientes · {{size}}",
     "protected": "Protegido",
+    "protectedHint": "Para eliminar este chat, archívalo primero en Codex.",
     "subagent": "Subagente",
+    "subagentKind": {
+      "spawned": "Tarea de subagente",
+      "guardian": "Revisión de Guardian",
+      "review": "Subagente de revisión",
+      "compact": "Compactación del contexto",
+      "memory": "Mantenimiento de memoria",
+      "other": "Subagente en segundo plano"
+    },
     "archivedBadge": "Archivado",
     "unknown": "Requiere revisión",
     "backupsKicker": "Recuperación",
@@ -552,7 +561,8 @@
     "noBackups": "No se encontraron instantáneas de recuperación de Codex Switcher.",
     "backupKind": {
       "cleanup-recovery": "Instantánea de limpieza del almacenamiento",
-      "provider-retag": "Instantánea de reversión de visibilidad"
+      "provider-retag": "Instantánea de reversión de visibilidad",
+      "integration-config": "Copia de seguridad de la configuración de Codex"
     },
     "restore": "Restaurar",
     "deleteBackup": "Eliminar instantánea",

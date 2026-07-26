@@ -124,6 +124,7 @@ export {
   type CodexStorageRestoreResult,
   type CodexStorageThread,
   type CodexStorageThreadKind,
+  type CodexStorageSubagentType,
 } from "./sessions/storage-cleaner.js";
 export {
   CODEX_SWITCHER_CLIENT_TOKEN_HEADER,

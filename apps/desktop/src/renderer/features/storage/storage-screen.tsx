@@ -6,8 +6,8 @@ import type {
 } from "@codex-switcher/shared-ipc";
 
 import { useAppLocalization } from "../../localization.js";
+import { buildStorageWorkspaceTrees, type StorageThread } from "./storage-tree.js";
 
-type StorageThread = StorageInventoryResponse["threads"][number];
 type CleanupPreset = "subagents" | "archived" | "subagents-and-archived";
 
 function formatBytes(bytes: number, locale: string): string {
@@ -22,8 +22,27 @@ function formatBytes(bytes: number, locale: string): string {
   return `${new Intl.NumberFormat(locale, { maximumFractionDigits: value >= 10 ? 1 : 2 }).format(value)} ${unit}`;
 }
 
-function threadLabel(thread: StorageThread, noTitle: string): string {
-  return thread.name?.trim() || noTitle;
+function agentPathLabel(agentPath: string | null, locale: string): string | null {
+  const segment = agentPath?.split("/").filter(Boolean).at(-1)?.trim();
+  if (segment === undefined || segment.length === 0) return null;
+  const words = segment.replace(/[_-]+/gu, " ");
+  return `${words.slice(0, 1).toLocaleUpperCase(locale)}${words.slice(1)}`;
+}
+
+function threadLabel(
+  thread: StorageThread,
+  locale: string,
+  fallback: (subagentType: StorageThread["subagentType"]) => string,
+  noTitle: string,
+): string {
+  return (
+    thread.name?.trim() ||
+    agentPathLabel(thread.agentPath, locale) ||
+    thread.agentRole?.trim() ||
+    thread.agentNickname?.trim() ||
+    fallback(thread.subagentType) ||
+    noTitle
+  );
 }
 
 function isDeletable(thread: StorageThread): boolean {
@@ -37,7 +56,7 @@ export function StorageScreen() {
   const [preview, setPreview] = useState<StorageCleanupPreviewResponse | null>(null);
   const [backupMode, setBackupMode] = useState<"recovery-snapshot" | "none">("recovery-snapshot");
   const [backupDirectoryToken, setBackupDirectoryToken] = useState<string | null>(null);
-  const [backupDirectoryLabel, setBackupDirectoryLabel] = useState<string | null>(null);
+  const [backupDirectoryPath, setBackupDirectoryPath] = useState<string | null>(null);
   const [withoutBackupConfirmed, setWithoutBackupConfirmed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -84,24 +103,10 @@ export function StorageScreen() {
     };
   }, [acceptInventory, t]);
 
-  const workspaces = useMemo(() => {
-    const groups = new Map<string, StorageThread[]>();
-    for (const thread of inventory?.threads ?? []) {
-      const group = groups.get(thread.workspaceName) ?? [];
-      group.push(thread);
-      groups.set(thread.workspaceName, group);
-    }
-    return [...groups.entries()]
-      .sort(([left], [right]) => left.localeCompare(right, locale.formatLocale))
-      .map(([name, threads]) => ({
-        name,
-        threads: threads.sort(
-          (left, right) =>
-            Number(left.kind === "subagent") - Number(right.kind === "subagent") ||
-            right.updatedAt.localeCompare(left.updatedAt),
-        ),
-      }));
-  }, [inventory, locale]);
+  const workspaces = useMemo(
+    () => buildStorageWorkspaceTrees(inventory?.threads ?? [], locale.formatLocale),
+    [inventory, locale.formatLocale],
+  );
 
   const selectPreset = (preset: CleanupPreset) => {
     if (inventory === null) return;
@@ -161,7 +166,7 @@ export function StorageScreen() {
       const response = await window.codexSwitcher.selectStorageBackupDirectory();
       if (response.selectionToken !== null) {
         setBackupDirectoryToken(response.selectionToken);
-        setBackupDirectoryLabel(response.label);
+        setBackupDirectoryPath(response.displayPath);
         setPreview(null);
       }
     } catch {
@@ -206,7 +211,7 @@ export function StorageScreen() {
       setSelected(new Set());
       setPreview(null);
       setBackupDirectoryToken(null);
-      setBackupDirectoryLabel(null);
+      setBackupDirectoryPath(null);
       await refresh();
     } catch {
       setError(t("renderer:storage.operationError"));
@@ -390,7 +395,7 @@ export function StorageScreen() {
                 </span>
               </label>
               <div className="storage-backup-location">
-                <span>{backupDirectoryLabel ?? t("renderer:storage.defaultBackupLocation")}</span>
+                <code>{backupDirectoryPath ?? inventory.defaultBackupLocationPath}</code>
                 <button
                   className="button"
                   disabled={busy || backupMode !== "recovery-snapshot"}
@@ -491,13 +496,16 @@ export function StorageScreen() {
                     <strong>{workspace.name}</strong>
                     <span>
                       {t("renderer:storage.chatCount", {
-                        count: workspace.threads.length,
+                        count: workspace.rows.length,
                       })}
                     </span>
                   </summary>
                   <ul>
-                    {workspace.threads.map((thread) => (
-                      <li key={thread.id}>
+                    {workspace.rows.map(({ thread, depth }) => (
+                      <li
+                        className={`storage-thread-row storage-thread-row--depth-${String(depth)}`}
+                        key={thread.id}
+                      >
                         <label>
                           <input
                             checked={selected.has(thread.id)}
@@ -506,7 +514,17 @@ export function StorageScreen() {
                             type="checkbox"
                           />
                           <span className="storage-thread-main">
-                            <strong>{threadLabel(thread, t("renderer:storage.untitled"))}</strong>
+                            <strong>
+                              {threadLabel(
+                                thread,
+                                locale.formatLocale,
+                                (subagentType) =>
+                                  subagentType === null
+                                    ? ""
+                                    : t(`renderer:storage.subagentKind.${subagentType}`),
+                                t("renderer:storage.untitled"),
+                              )}
+                            </strong>
                             <small>
                               {formatBytes(thread.sizeBytes, locale.formatLocale)}
                               {thread.descendantCount > 0
@@ -518,7 +536,19 @@ export function StorageScreen() {
                             </small>
                           </span>
                           <span className="storage-thread-badges">
-                            {thread.protected ? <em>{t("renderer:storage.protected")}</em> : null}
+                            {thread.protected ? (
+                              <span className="storage-tooltip">
+                                <em
+                                  aria-describedby={`storage-protected-${thread.id}`}
+                                  tabIndex={0}
+                                >
+                                  {t("renderer:storage.protected")}
+                                </em>
+                                <span id={`storage-protected-${thread.id}`} role="tooltip">
+                                  {t("renderer:storage.protectedHint")}
+                                </span>
+                              </span>
+                            ) : null}
                             {thread.kind === "subagent" ? (
                               <em>{t("renderer:storage.subagent")}</em>
                             ) : null}
@@ -554,9 +584,8 @@ export function StorageScreen() {
                   <li key={backup.id}>
                     <div>
                       <strong>{t(`renderer:storage.backupKind.${backup.kind}`)}</strong>
-                      <small>
-                        {formatBytes(backup.bytes, locale.formatLocale)} · {backup.locationName}
-                      </small>
+                      <small>{formatBytes(backup.bytes, locale.formatLocale)}</small>
+                      <code>{backup.locationPath}</code>
                     </div>
                     <div className="storage-backup-actions">
                       {backup.restorable ? (

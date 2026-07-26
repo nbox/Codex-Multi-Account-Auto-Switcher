@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import path from "node:path";
 
 import type {
   CodexStorageBackupMode,
@@ -87,7 +86,7 @@ export class DesktopStorageActions implements StorageActions {
     this.#removeExpiredSelections();
     const directory = await this.#selectBackupDirectory();
     if (directory === null) {
-      return { apiVersion: 1, selectionToken: null, label: null };
+      return { apiVersion: 1, selectionToken: null, displayPath: null };
     }
     const selectionToken = this.#randomId();
     this.#directorySelections.set(selectionToken, {
@@ -97,7 +96,7 @@ export class DesktopStorageActions implements StorageActions {
     return {
       apiVersion: 1,
       selectionToken,
-      label: path.basename(directory) || directory,
+      displayPath: directory,
     };
   }
 

@@ -26,7 +26,7 @@ function cleanerMock(): Pick<
 }
 
 describe("DesktopStorageActions", () => {
-  it("keeps external backup paths out of IPC and refuses expired selection tokens", async () => {
+  it("returns the explicitly selected full path and refuses expired selection tokens", async () => {
     let now = 1_000;
     const cleaner = cleanerMock();
     const restartWithCodexStopped = vi.fn().mockResolvedValue("started");
@@ -42,7 +42,7 @@ describe("DesktopStorageActions", () => {
     expect(selection).toEqual({
       apiVersion: 1,
       selectionToken: "00000000-0000-4000-8000-000000000001",
-      label: "Codex recovery",
+      displayPath: "/Volumes/Archive/Codex recovery",
     });
     await expect(
       actions.preview({

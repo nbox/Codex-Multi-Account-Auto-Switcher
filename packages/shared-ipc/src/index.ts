@@ -708,6 +708,12 @@ const storageThreadSchema = z
     id: storageThreadIdSchema,
     parentThreadId: storageThreadIdSchema.nullable(),
     name: z.string().max(512).nullable(),
+    agentNickname: z.string().max(512).nullable(),
+    agentRole: z.string().max(512).nullable(),
+    agentPath: z.string().max(512).nullable(),
+    subagentType: z
+      .enum(["spawned", "guardian", "review", "compact", "memory", "other"])
+      .nullable(),
     workspaceName: z.string().min(1).max(512),
     archived: z.boolean(),
     kind: z.enum(["root", "subagent", "unknown"]),
@@ -722,11 +728,11 @@ const storageThreadSchema = z
 const storageBackupSchema = z
   .object({
     id: storageBackupIdSchema,
-    kind: z.enum(["cleanup-recovery", "provider-retag"]),
+    kind: z.enum(["cleanup-recovery", "provider-retag", "integration-config"]),
     createdAt: timestampSchema,
     bytes: z.number().int().nonnegative(),
     itemCount: z.number().int().nonnegative(),
-    locationName: z.string().min(1).max(512),
+    locationPath: z.string().min(1).max(4_096),
     available: z.boolean(),
     restorable: z.boolean(),
     deletable: z.boolean(),
@@ -737,6 +743,7 @@ export const storageInventoryResponseSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
     scannedAt: timestampSchema,
+    defaultBackupLocationPath: z.string().min(1).max(4_096),
     threads: z.array(storageThreadSchema).max(50_000),
     activeRoots: storageCategorySummarySchema,
     subagents: storageCategorySummarySchema,
@@ -787,7 +794,7 @@ export const selectStorageBackupDirectoryResponseSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
     selectionToken: z.string().uuid().nullable(),
-    label: z.string().min(1).max(512).nullable(),
+    displayPath: z.string().min(1).max(4_096).nullable(),
   })
   .strict();
 export const executeStorageCleanupRequestSchema = storageCleanupSelectionSchema

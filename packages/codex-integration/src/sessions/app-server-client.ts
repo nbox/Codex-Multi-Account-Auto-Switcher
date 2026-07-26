@@ -15,6 +15,8 @@ export interface CodexStoredThread {
   readonly sessionId: string;
   readonly parentThreadId: string | null;
   readonly name: string | null;
+  readonly agentNickname: string | null;
+  readonly agentRole: string | null;
   readonly cwd: string;
   readonly path: string | null;
   readonly createdAt: number;
@@ -79,6 +81,8 @@ function parseThread(value: unknown): CodexStoredThread | null {
     sessionId,
     parentThreadId: nullableString(item["parentThreadId"]),
     name: nullableString(item["name"]),
+    agentNickname: nullableString(item["agentNickname"]),
+    agentRole: nullableString(item["agentRole"]),
     cwd,
     path: nullableString(item["path"]),
     createdAt: finiteInteger(item["createdAt"]),

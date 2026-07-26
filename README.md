@@ -66,6 +66,10 @@ service instead of editing its state database directly. A verified recovery snap
 default, can be placed on an external drive, and can later be restored or permanently deleted.
 Expert deletion without a snapshot requires an additional confirmation.
 
+The inventory nests persisted subagent histories under their parent chat, uses Codex task metadata
+when available, shows exact managed-backup paths, and includes removable integration-configuration
+archives in the backup total. Active recovery state is never offered as disposable history.
+
 See [Codex storage cleanup](docs/storage-cleanup.md) for disk-space behavior, privacy boundaries,
 and recovery.
 

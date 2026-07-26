@@ -9,6 +9,7 @@ import {
   withFileOperationRetry,
 } from "@codex-switcher/platform-node";
 
+import { parseCodexBindingBackup } from "../binding/binding-transaction.js";
 import type { ConfigurationMutationLeaseManager } from "../binding/mutation-lease.js";
 import type { CodexCliCandidate, CodexCliDiscoveryResult } from "../cli/discovery.js";
 import { CodexAppServerClient, type CodexStoredThread } from "./app-server-client.js";
@@ -21,8 +22,14 @@ const MAX_FIRST_RECORD_BYTES = 512 * 1024;
 const COPY_BUFFER_BYTES = 1024 * 1024;
 const BACKUP_ID_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z-[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+const CONFIG_BACKUP_FILE_PATTERN =
+  /^codex-config-(\d{1,16})-([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.json$/iu;
+const CONFIG_BACKUP_ID_PREFIX = "integration-config:";
+const PROVIDER_RETAG_MANIFEST_KIND = "codex-switcher-session-retag-backup";
 
 export type CodexStorageThreadKind = "root" | "subagent" | "unknown";
+export type CodexStorageSubagentType =
+  "spawned" | "guardian" | "review" | "compact" | "memory" | "other";
 export type CodexStorageCleanupPreset = "subagents" | "archived" | "subagents-and-archived";
 export type CodexStorageBackupMode = "recovery-snapshot" | "none";
 
@@ -30,6 +37,10 @@ export interface CodexStorageThread {
   readonly id: string;
   readonly parentThreadId: string | null;
   readonly name: string | null;
+  readonly agentNickname: string | null;
+  readonly agentRole: string | null;
+  readonly agentPath: string | null;
+  readonly subagentType: CodexStorageSubagentType | null;
   readonly workspaceName: string;
   readonly archived: boolean;
   readonly kind: CodexStorageThreadKind;
@@ -48,11 +59,11 @@ export interface CodexStorageCategorySummary {
 
 export interface CodexStorageBackup {
   readonly id: string;
-  readonly kind: "cleanup-recovery" | "provider-retag";
+  readonly kind: "cleanup-recovery" | "provider-retag" | "integration-config";
   readonly createdAt: string;
   readonly bytes: number;
   readonly itemCount: number;
-  readonly locationName: string;
+  readonly locationPath: string;
   readonly available: boolean;
   readonly restorable: boolean;
   readonly deletable: boolean;
@@ -60,6 +71,7 @@ export interface CodexStorageBackup {
 
 export interface CodexStorageInventory {
   readonly scannedAt: string;
+  readonly defaultBackupLocationPath: string;
   readonly threads: readonly CodexStorageThread[];
   readonly activeRoots: CodexStorageCategorySummary;
   readonly subagents: CodexStorageCategorySummary;
@@ -124,6 +136,10 @@ interface RolloutFile {
   readonly updatedAt: number;
   readonly parentThreadId: string | null;
   readonly sourceIsSubagent: boolean;
+  readonly agentNickname: string | null;
+  readonly agentRole: string | null;
+  readonly agentPath: string | null;
+  readonly subagentType: CodexStorageSubagentType | null;
   readonly cwd: string | null;
   readonly metadataTrusted: boolean;
 }
@@ -219,9 +235,58 @@ function normalizedIdentity(value: string, platform: NodeJS.Platform): string {
   return platform === "win32" ? normalized.toLowerCase() : normalized;
 }
 
-function sourceIsSubagent(source: unknown): boolean {
-  const value = record(source);
-  return value !== null && (Object.hasOwn(value, "subAgent") || Object.hasOwn(value, "subagent"));
+interface SubagentMetadata {
+  readonly isSubagent: boolean;
+  readonly agentNickname: string | null;
+  readonly agentRole: string | null;
+  readonly agentPath: string | null;
+  readonly type: CodexStorageSubagentType | null;
+  readonly parentThreadId: string | null;
+}
+
+function boundedMetadataString(value: unknown): string | null {
+  const parsed = nonEmptyString(value);
+  return parsed !== null && parsed.length <= 512 ? parsed : null;
+}
+
+function subagentMetadata(source: unknown): SubagentMetadata {
+  const sourceRecord = record(source);
+  const raw =
+    sourceRecord === null ? null : (sourceRecord["subagent"] ?? sourceRecord["subAgent"] ?? null);
+  if (raw === null || raw === undefined) {
+    return {
+      isSubagent: false,
+      agentNickname: null,
+      agentRole: null,
+      agentPath: null,
+      type: null,
+      parentThreadId: null,
+    };
+  }
+  if (raw === "review" || raw === "compact" || raw === "memory_consolidation") {
+    return {
+      isSubagent: true,
+      agentNickname: null,
+      agentRole: null,
+      agentPath: null,
+      type: raw === "memory_consolidation" ? "memory" : raw,
+      parentThreadId: null,
+    };
+  }
+  const rawRecord = record(raw);
+  const spawn =
+    rawRecord === null
+      ? null
+      : (record(rawRecord["thread_spawn"]) ?? record(rawRecord["threadSpawn"]));
+  const other = rawRecord === null ? null : boundedMetadataString(rawRecord["other"]);
+  return {
+    isSubagent: true,
+    agentNickname: boundedMetadataString(spawn?.["agent_nickname"] ?? spawn?.["agentNickname"]),
+    agentRole: boundedMetadataString(spawn?.["agent_role"] ?? spawn?.["agentRole"]),
+    agentPath: boundedMetadataString(spawn?.["agent_path"] ?? spawn?.["agentPath"]),
+    type: spawn !== null ? "spawned" : other?.toLowerCase() === "guardian" ? "guardian" : "other",
+    parentThreadId: boundedMetadataString(spawn?.["parent_thread_id"] ?? spawn?.["parentThreadId"]),
+  };
 }
 
 function classifyThread(
@@ -238,6 +303,10 @@ function publicThread(thread: InternalThread): CodexStorageThread {
     id: thread.id,
     parentThreadId: thread.parentThreadId,
     name: thread.name,
+    agentNickname: thread.agentNickname,
+    agentRole: thread.agentRole,
+    agentPath: thread.agentPath,
+    subagentType: thread.subagentType,
     workspaceName: thread.workspaceName,
     archived: thread.archived,
     kind: thread.kind,
@@ -312,17 +381,29 @@ function metadataFromRecord(value: Record<string, unknown> | null): {
   readonly cwd: string | null;
   readonly parentThreadId: string | null;
   readonly sourceIsSubagent: boolean;
+  readonly agentNickname: string | null;
+  readonly agentRole: string | null;
+  readonly agentPath: string | null;
+  readonly subagentType: CodexStorageSubagentType | null;
 } {
   const payload = value?.["type"] === "session_meta" ? record(value["payload"]) : null;
-  const source = payload === null ? null : record(payload["source"]);
-  const nestedSubagent = source === null ? null : record(source["subagent"]);
-  const spawn = nestedSubagent === null ? null : record(nestedSubagent["thread_spawn"]);
+  const source = payload?.["source"];
+  const subagent = subagentMetadata(source);
   return {
     id: nonEmptyString(payload?.["id"]) ?? nonEmptyString(payload?.["session_id"]),
     cwd: nonEmptyString(payload?.["cwd"]),
-    parentThreadId:
-      nonEmptyString(payload?.["parent_thread_id"]) ?? nonEmptyString(spawn?.["parent_thread_id"]),
-    sourceIsSubagent: source !== null && Object.hasOwn(source, "subagent"),
+    parentThreadId: nonEmptyString(payload?.["parent_thread_id"]) ?? subagent.parentThreadId,
+    sourceIsSubagent: subagent.isSubagent,
+    agentNickname:
+      boundedMetadataString(payload?.["agent_nickname"] ?? payload?.["agentNickname"]) ??
+      subagent.agentNickname,
+    agentRole:
+      boundedMetadataString(payload?.["agent_role"] ?? payload?.["agentRole"]) ??
+      subagent.agentRole,
+    agentPath:
+      boundedMetadataString(payload?.["agent_path"] ?? payload?.["agentPath"]) ??
+      subagent.agentPath,
+    subagentType: subagent.type,
   };
 }
 
@@ -394,6 +475,40 @@ function parseBackupIndex(source: string): BackupIndex {
   }
 }
 
+function parseProviderRetagManifest(source: string): {
+  readonly backupId: string;
+  readonly createdAt: string;
+  readonly itemCount: number;
+} | null {
+  try {
+    const value = record(JSON.parse(source) as unknown);
+    const backupId = nonEmptyString(value?.["backupId"]);
+    const createdAt = nonEmptyString(value?.["createdAt"]);
+    const entries = value?.["entries"];
+    if (
+      value?.["schemaVersion"] !== 1 ||
+      value?.["kind"] !== PROVIDER_RETAG_MANIFEST_KIND ||
+      backupId === null ||
+      createdAt === null ||
+      !Number.isFinite(Date.parse(createdAt)) ||
+      !BACKUP_ID_PATTERN.test(backupId) ||
+      !Array.isArray(entries) ||
+      entries.length > MAX_ROLLOUT_FILES + 16
+    ) {
+      return null;
+    }
+    return { backupId, createdAt, itemCount: entries.length };
+  } catch {
+    return null;
+  }
+}
+
+function configBackupFileName(backupId: string): string | null {
+  if (!backupId.startsWith(CONFIG_BACKUP_ID_PREFIX)) return null;
+  const fileName = backupId.slice(CONFIG_BACKUP_ID_PREFIX.length);
+  return CONFIG_BACKUP_FILE_PATTERN.test(fileName) ? fileName : null;
+}
+
 export class CodexStorageCleanerService {
   readonly #codexHome: string;
   readonly #applicationDataDirectory: string;
@@ -405,6 +520,7 @@ export class CodexStorageCleanerService {
   readonly #randomId: () => string;
   readonly #defaultBackupRoot: string;
   readonly #backupIndexPath: string;
+  readonly #integrationBackupDirectory: string;
   readonly #discardProviderRetagBackup: (() => Promise<boolean>) | undefined;
 
   public constructor(options: CodexStorageCleanerServiceOptions) {
@@ -423,6 +539,11 @@ export class CodexStorageCleanerService {
       "storage-cleaner",
     );
     this.#backupIndexPath = this.#pathApi.join(this.#defaultBackupRoot, "backup-index.json");
+    this.#integrationBackupDirectory = this.#pathApi.join(
+      this.#applicationDataDirectory,
+      "integration",
+      "backups",
+    );
   }
 
   public async inventory(): Promise<CodexStorageInventory> {
@@ -436,12 +557,13 @@ export class CodexStorageCleanerService {
     for (const entry of [...apiInventory.active, ...apiInventory.archived]) {
       const archived = apiInventory.archivedIds.has(entry.id);
       const file = fileById.get(entry.id);
+      const apiSubagent = subagentMetadata(entry.source);
       const parentThreadId = entry.parentThreadId ?? file?.parentThreadId ?? null;
       const kind = conflicts.has(entry.id)
         ? "unknown"
         : classifyThread(
             parentThreadId,
-            sourceIsSubagent(entry.source) || file?.sourceIsSubagent === true,
+            apiSubagent.isSubagent || file?.sourceIsSubagent === true,
             true,
           );
       const cwd = entry.cwd || file?.cwd || "";
@@ -449,6 +571,11 @@ export class CodexStorageCleanerService {
         id: entry.id,
         parentThreadId,
         name: entry.name,
+        agentNickname:
+          entry.agentNickname ?? apiSubagent.agentNickname ?? file?.agentNickname ?? null,
+        agentRole: entry.agentRole ?? apiSubagent.agentRole ?? file?.agentRole ?? null,
+        agentPath: apiSubagent.agentPath ?? file?.agentPath ?? null,
+        subagentType: apiSubagent.type ?? file?.subagentType ?? null,
         workspaceName: this.#workspaceName(cwd),
         archived,
         kind,
@@ -473,6 +600,10 @@ export class CodexStorageCleanerService {
         id: file.id,
         parentThreadId: file.parentThreadId,
         name: null,
+        agentNickname: file.agentNickname,
+        agentRole: file.agentRole,
+        agentPath: file.agentPath,
+        subagentType: file.subagentType,
         workspaceName: this.#workspaceName(file.cwd ?? ""),
         archived: file.archived,
         kind,
@@ -500,6 +631,7 @@ export class CodexStorageCleanerService {
     );
     return {
       scannedAt: this.#now().toISOString(),
+      defaultBackupLocationPath: this.#defaultBackupRoot,
       threads: threads.map(publicThread),
       activeRoots,
       subagents,
@@ -626,7 +758,7 @@ export class CodexStorageCleanerService {
           createdAt: new Date(0).toISOString(),
           bytes: 0,
           itemCount: 0,
-          locationName: this.#backupLocationName(entry.directory),
+          locationPath: entry.directory,
           available: false,
           restorable: false,
           deletable: false,
@@ -639,7 +771,7 @@ export class CodexStorageCleanerService {
         createdAt: manifest.createdAt,
         bytes: manifest.entries.reduce((total, item) => total + item.size, 0),
         itemCount: manifest.entries.length,
-        locationName: this.#backupLocationName(entry.directory),
+        locationPath: entry.directory,
         available: true,
         restorable: true,
         deletable: true,
@@ -653,18 +785,20 @@ export class CodexStorageCleanerService {
     );
     const providerBytes = await directoryBytes(providerRoot).catch(() => 0);
     if (providerBytes > 0) {
+      const latest = await this.#latestProviderRetagBackup(providerRoot);
       result.push({
         id: "provider-retag",
         kind: "provider-retag",
-        createdAt: safeTimestamp((await fs.stat(providerRoot)).mtimeMs),
+        createdAt: latest?.createdAt ?? safeTimestamp((await fs.stat(providerRoot)).mtimeMs),
         bytes: providerBytes,
-        itemCount: 1,
-        locationName: "Codex",
-        available: true,
+        itemCount: latest?.itemCount ?? 0,
+        locationPath: latest?.directory ?? providerRoot,
+        available: latest !== null,
         restorable: false,
-        deletable: this.#discardProviderRetagBackup !== undefined,
+        deletable: latest !== null && this.#discardProviderRetagBackup !== undefined,
       });
     }
+    result.push(...(await this.#listIntegrationConfigBackups()));
     return result.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
   }
 
@@ -757,6 +891,24 @@ export class CodexStorageCleanerService {
       }
       return;
     }
+    const configFileName = configBackupFileName(backupId);
+    if (configFileName !== null) {
+      const lease = await this.#leaseManager.acquire({ operation: "storage-backup-delete" });
+      try {
+        await lease.assertOwned();
+        const target = this.#pathApi.join(this.#integrationBackupDirectory, configFileName);
+        if ((await this.#readIntegrationConfigBackup(target, configFileName)) === null) {
+          throw new CodexStorageCleanerError(
+            "backup-missing",
+            "The integration configuration backup was not found",
+          );
+        }
+        await withFileOperationRetry(() => fs.unlink(target));
+      } finally {
+        await lease.release();
+      }
+      return;
+    }
     const lease = await this.#leaseManager.acquire({ operation: "storage-backup-delete" });
     try {
       await lease.assertOwned();
@@ -808,18 +960,24 @@ export class CodexStorageCleanerService {
     for (const entry of [...apiInventory.active, ...apiInventory.archived]) {
       const file = files.get(entry.id);
       const archived = apiInventory.archivedIds.has(entry.id);
+      const apiSubagent = subagentMetadata(entry.source);
       const parentThreadId = entry.parentThreadId ?? file?.parentThreadId ?? null;
       const kind = conflicts.has(entry.id)
         ? "unknown"
         : classifyThread(
             parentThreadId,
-            sourceIsSubagent(entry.source) || file?.sourceIsSubagent === true,
+            apiSubagent.isSubagent || file?.sourceIsSubagent === true,
             true,
           );
       result.push({
         id: entry.id,
         parentThreadId,
         name: entry.name,
+        agentNickname:
+          entry.agentNickname ?? apiSubagent.agentNickname ?? file?.agentNickname ?? null,
+        agentRole: entry.agentRole ?? apiSubagent.agentRole ?? file?.agentRole ?? null,
+        agentPath: apiSubagent.agentPath ?? file?.agentPath ?? null,
+        subagentType: apiSubagent.type ?? file?.subagentType ?? null,
         workspaceName: this.#workspaceName(entry.cwd || file?.cwd || ""),
         archived,
         kind,
@@ -842,6 +1000,10 @@ export class CodexStorageCleanerService {
         id: file.id,
         parentThreadId: file.parentThreadId,
         name: null,
+        agentNickname: file.agentNickname,
+        agentRole: file.agentRole,
+        agentPath: file.agentPath,
+        subagentType: file.subagentType,
         workspaceName: this.#workspaceName(file.cwd ?? ""),
         archived: file.archived,
         kind,
@@ -1042,6 +1204,10 @@ export class CodexStorageCleanerService {
             updatedAt: stat.mtimeMs,
             parentThreadId: metadata.parentThreadId,
             sourceIsSubagent: metadata.sourceIsSubagent,
+            agentNickname: metadata.agentNickname,
+            agentRole: metadata.agentRole,
+            agentPath: metadata.agentPath,
+            subagentType: metadata.subagentType,
             cwd: metadata.cwd,
             metadataTrusted: metadata.id !== null,
           });
@@ -1221,6 +1387,117 @@ export class CodexStorageCleanerService {
     }
   }
 
+  async #latestProviderRetagBackup(providerRoot: string): Promise<{
+    readonly directory: string;
+    readonly createdAt: string;
+    readonly itemCount: number;
+  } | null> {
+    let entries: Dirent[];
+    try {
+      entries = await fs.readdir(providerRoot, { withFileTypes: true });
+    } catch (error) {
+      if (errnoCode(error) === "ENOENT") return null;
+      throw error;
+    }
+    for (const entry of entries
+      .filter(
+        (candidate) =>
+          candidate.isDirectory() &&
+          !candidate.isSymbolicLink() &&
+          BACKUP_ID_PATTERN.test(candidate.name),
+      )
+      .sort((left, right) => right.name.localeCompare(left.name))) {
+      const directory = this.#pathApi.join(providerRoot, entry.name);
+      try {
+        const stat = await fs.lstat(directory);
+        if (!stat.isDirectory() || stat.isSymbolicLink()) continue;
+        const manifest = parseProviderRetagManifest(
+          await fs.readFile(this.#pathApi.join(directory, "manifest.json"), "utf8"),
+        );
+        if (manifest === null || manifest.backupId !== entry.name) continue;
+        return {
+          directory,
+          createdAt: new Date(Date.parse(manifest.createdAt)).toISOString(),
+          itemCount: manifest.itemCount,
+        };
+      } catch {
+        continue;
+      }
+    }
+    return null;
+  }
+
+  async #listIntegrationConfigBackups(): Promise<readonly CodexStorageBackup[]> {
+    let entries: Dirent[];
+    try {
+      entries = await fs.readdir(this.#integrationBackupDirectory, { withFileTypes: true });
+    } catch (error) {
+      if (errnoCode(error) === "ENOENT") return [];
+      throw error;
+    }
+    const result: CodexStorageBackup[] = [];
+    for (const entry of entries) {
+      const parsed = CONFIG_BACKUP_FILE_PATTERN.exec(entry.name);
+      if (parsed === null || !entry.isFile() || entry.isSymbolicLink()) {
+        continue;
+      }
+      const target = this.#pathApi.join(this.#integrationBackupDirectory, entry.name);
+      const backup = await this.#readIntegrationConfigBackup(target, entry.name);
+      if (backup === null) continue;
+      let stat: Awaited<ReturnType<typeof fs.lstat>>;
+      try {
+        stat = await fs.lstat(target);
+      } catch (error) {
+        if (errnoCode(error) === "ENOENT") continue;
+        throw error;
+      }
+      result.push({
+        id: `${CONFIG_BACKUP_ID_PREFIX}${entry.name}`,
+        kind: "integration-config",
+        createdAt: safeTimestamp(backup.createdAt),
+        bytes: stat.size,
+        itemCount: 1,
+        locationPath: target,
+        available: true,
+        restorable: false,
+        deletable: true,
+      });
+    }
+    return result;
+  }
+
+  async #readIntegrationConfigBackup(
+    target: string,
+    expectedFileName: string,
+  ): Promise<ReturnType<typeof parseCodexBindingBackup>> {
+    if (
+      !CONFIG_BACKUP_FILE_PATTERN.test(expectedFileName) ||
+      this.#pathApi.basename(target) !== expectedFileName ||
+      normalizedIdentity(this.#pathApi.dirname(target), this.#platform) !==
+        normalizedIdentity(this.#integrationBackupDirectory, this.#platform)
+    ) {
+      return null;
+    }
+    try {
+      const stat = await fs.lstat(target);
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_FIRST_RECORD_BYTES) {
+        return null;
+      }
+      const backup = parseCodexBindingBackup(await fs.readFile(target, "utf8"));
+      const expectedConfigPath = this.#pathApi.join(this.#codexHome, "config.toml");
+      if (
+        backup === null ||
+        normalizedIdentity(backup.configPath, this.#platform) !==
+          normalizedIdentity(expectedConfigPath, this.#platform)
+      ) {
+        return null;
+      }
+      return backup;
+    } catch {
+      return null;
+    }
+  }
+
   async #readManifest(directory: string): Promise<CleanupManifest | null> {
     try {
       return parseCleanupManifest(
@@ -1315,10 +1592,6 @@ export class CodexStorageCleanerService {
       parent = threads.get(parent)?.parentThreadId ?? null;
     }
     return depth;
-  }
-
-  #backupLocationName(directory: string): string {
-    return this.#pathApi.basename(this.#pathApi.dirname(this.#pathApi.dirname(directory)));
   }
 
   #workspaceName(cwd: string): string {

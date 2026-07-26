@@ -15,6 +15,11 @@ created by subagents. Open **Storage** to see measured disk use before deleting 
 Codex does not store a separate canonical project object. The application groups chats by the
 working directory recorded by Codex and calls each group a workspace.
 
+Persisted child chats are displayed below their parent. Codex-provided task names, agent roles, and
+agent paths are used when available. Internal Guardian sessions do not have a user-assigned title,
+so they are identified by their service role. Ephemeral subagent tasks shown inside a live Codex
+chat are not presented as separate reclaimable files when Codex has not materialized them on disk.
+
 ## Safe cleanup
 
 1. Quit or save any active Codex work.
@@ -45,13 +50,19 @@ application to close and restart Codex. Restoration refuses to overwrite a diffe
 The chat-visibility rollback snapshot belongs to the Integration workflow. Storage can delete it
 after verification, but visibility recovery itself remains under **Integration**.
 
+Storage also lists the small rotating `config.toml` backups created by integration changes. These
+archives are individually removable and count toward the backup total. The active recovery artifact
+used by a currently connected or interrupted integration is not offered for deletion. Every
+managed snapshot or archive row shows its complete local path.
+
 ## Privacy and implementation boundary
 
 Cleanup is local. Codex Switcher uses the installed Codex App Server as the deletion authority and
 does not manually delete rows from the Codex state database. The renderer receives bounded chat
-titles, workspace folder names, relationships, timestamps, and sizes. Message bodies, responses,
-credentials, tokens, rollout paths, and full working-directory paths are excluded from logs and
-diagnostic bundles.
+titles, agent labels, workspace folder names, relationships, timestamps, sizes, and the full path
+of a Switcher-managed backup. Backup paths are shown only in this local window and are not written
+to application logs or diagnostic bundles. Message bodies, responses, credentials, tokens,
+rollout paths, and full chat working-directory paths remain excluded from logs and diagnostics.
 
 If Codex changes its local protocol or a record cannot be classified safely, cleanup is disabled
 for that record rather than guessing.

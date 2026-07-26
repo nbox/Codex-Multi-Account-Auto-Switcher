@@ -541,7 +541,16 @@
     "untitled": "Untitled chat",
     "descendants": "{{count}} descendants · {{size}}",
     "protected": "Protected",
+    "protectedHint": "To delete this chat, archive it in Codex first.",
     "subagent": "Subagent",
+    "subagentKind": {
+      "spawned": "Subagent task",
+      "guardian": "Guardian review",
+      "review": "Review subagent",
+      "compact": "Compaction task",
+      "memory": "Memory maintenance",
+      "other": "Background subagent"
+    },
     "archivedBadge": "Archived",
     "unknown": "Needs review",
     "backupsKicker": "Recovery",
@@ -550,7 +559,8 @@
     "noBackups": "No Codex Switcher recovery snapshots were found.",
     "backupKind": {
       "cleanup-recovery": "Storage cleanup snapshot",
-      "provider-retag": "Chat visibility rollback snapshot"
+      "provider-retag": "Chat visibility rollback snapshot",
+      "integration-config": "Codex configuration backup"
     },
     "restore": "Restore",
     "deleteBackup": "Delete snapshot",

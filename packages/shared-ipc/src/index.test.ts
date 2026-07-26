@@ -192,11 +192,16 @@ describe("shared IPC contract", () => {
     const inventory = storageInventoryResponseSchema.parse({
       apiVersion: 1,
       scannedAt: "2026-07-26T12:00:00.000Z",
+      defaultBackupLocationPath: "/private/app/backups/storage-cleaner",
       threads: [
         {
           id: "018f0000-0000-7000-8000-000000000001",
           parentThreadId: null,
           name: "Local title",
+          agentNickname: null,
+          agentRole: null,
+          agentPath: null,
+          subagentType: null,
           workspaceName: "workspace",
           archived: false,
           kind: "root",

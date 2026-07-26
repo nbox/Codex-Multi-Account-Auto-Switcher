@@ -190,8 +190,16 @@ describe("shared IPC contract", () => {
         apiVersion: IPC_API_VERSION,
         mode: "manual",
         globalPinAccountId: accountId,
+        automaticStrategy: "active-first",
+        activeAccountId: accountId,
       }),
-    ).toEqual({ apiVersion: 1, mode: "manual", globalPinAccountId: accountId });
+    ).toEqual({
+      apiVersion: 1,
+      mode: "manual",
+      globalPinAccountId: accountId,
+      automaticStrategy: "active-first",
+      activeAccountId: accountId,
+    });
     expect(
       setGlobalPinRequestSchema.parse({ apiVersion: IPC_API_VERSION, accountId }).accountId,
     ).toBe(accountId);
@@ -200,6 +208,8 @@ describe("shared IPC contract", () => {
         apiVersion: IPC_API_VERSION,
         mode: "automatic",
         globalPinAccountId: null,
+        automaticStrategy: "active-first",
+        activeAccountId: null,
         accessToken: "must-not-cross-ipc",
       }),
     ).toThrow();
@@ -303,6 +313,9 @@ describe("shared IPC contract", () => {
     const accountId = "00000000-0000-4000-8000-000000000081";
     const summary = usageSummaryResponseSchema.parse({
       apiVersion: IPC_API_VERSION,
+      startAt: "2026-07-23T00:00:00.000Z",
+      endAt: "2026-07-24T00:00:00.000Z",
+      coverage: "automatic-router-only",
       observedEventCount: 4,
       requestCount: 2,
       completedCount: 1,
@@ -318,9 +331,22 @@ describe("shared IPC contract", () => {
           switchedRequestCount: 1,
         },
       ],
+      tokenUsage: {
+        totals: {
+          responseCount: 1,
+          inputTokens: 100,
+          cachedInputTokens: 20,
+          outputTokens: 50,
+          reasoningOutputTokens: 10,
+          totalTokens: 150,
+        },
+        accounts: [],
+        models: [],
+        days: [],
+      },
     });
     expect(summary.requestCount).toBe(2);
-    expect(JSON.stringify(summary)).not.toMatch(/token|credential|authorization/iu);
+    expect(JSON.stringify(summary)).not.toMatch(/credential|authorization/iu);
     expect(() =>
       usageSummaryResponseSchema.parse({ ...summary, accessToken: "must-not-cross-ipc" }),
     ).toThrow();

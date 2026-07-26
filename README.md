@@ -38,8 +38,10 @@ instructions and checksum verification.
 1. Start **Codex Multi-Account Auto-Switcher**.
 2. Open **Accounts**, choose **Add account**, and finish authorization in your system browser.
 3. Repeat for every account you own.
-4. Open **Routing** and keep **Automatic** or pin one eligible account.
-5. Open **Integration**, confirm the configuration change, and choose **Connect Codex**.
+4. Open **Routing**, keep the default **Active account first** strategy, or choose another
+   automatic strategy/manual pin.
+5. Open **Integration** and choose **Automatic switching** or **Native manual**. Automatic mode
+   connects the local router; native mode selects one account and restarts Codex when it changes.
 6. Start a new Codex session. Keep the application running; closing its window keeps it available
    in the tray.
 
@@ -52,8 +54,10 @@ Simplified Chinese, Spanish, German, French, Brazilian Portuguese, Hindi, Japane
 
 ## Routing behavior
 
-- **Automatic** selects an eligible account for a new session using local availability and quota
-  state.
+- **Active account first** is the default automatic strategy. It keeps one eligible account until
+  verified exhaustion or a safe pre-visible failover moves work to a replacement.
+- **Highest available quota** selects the eligible account with the greatest verified remaining
+  quota; **Round robin** rotates new sessions.
 - An accepted session stays on its account. If an unanchored request fails with a retryable
   rate-limit, network, timeout, or server error before any output, the router makes at most one
   attempt on another eligible account and then keeps that session on the replacement.
@@ -73,9 +77,11 @@ Simplified Chinese, Spanish, German, French, Brazilian Portuguese, Hindi, Japane
 ## Local data and privacy
 
 Credentials are encrypted at rest with the operating system's secure storage and are used only in
-the desktop main process. The router listens on loopback, renderer views never receive access or
-refresh tokens, prompts and responses are not stored in usage history, and telemetry/crash uploads
-are disabled. Diagnostic export is explicit, local, and secret-redacted.
+the desktop main process. In explicit native-manual mode, the original Codex file credential is
+also kept as an OS-encrypted rollback value while Codex owns the selected rotating credential.
+The router listens on loopback, renderer views never receive access or refresh tokens, prompts and
+responses are not stored in usage history, and telemetry/crash uploads are disabled. Exact numeric
+token totals are stored only for responses observed through automatic routing.
 
 Read [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md) for the complete boundary.
 

@@ -58,6 +58,6 @@ describe("DesktopUsageActions", () => {
         switchedRequestCount: 1,
       },
     ]);
-    expect(JSON.stringify(result)).not.toMatch(/token|credential|authorization/iu);
+    expect(JSON.stringify(result)).not.toMatch(/credential|authorization/iu);
   });
 });

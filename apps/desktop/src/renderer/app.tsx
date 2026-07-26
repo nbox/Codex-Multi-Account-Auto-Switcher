@@ -97,14 +97,24 @@ function EmptyScreen({ route }: { route: Exclude<AppRoute, "dashboard"> }) {
 function SidebarRouterStatus() {
   const { t } = useAppLocalization();
   const [online, setOnline] = useState<boolean | null>(null);
+  const [accountCount, setAccountCount] = useState<number | null>(null);
+  const [integrationMode, setIntegrationMode] = useState<
+    "automatic-router" | "native-manual" | null
+  >(null);
 
   useEffect(() => {
     let active = true;
     const refresh = () => {
-      void window.codexSwitcher
-        .getAppStatus()
-        .then((status) => {
-          if (active) setOnline(status.router.state === "running");
+      void Promise.all([
+        window.codexSwitcher.getAppStatus(),
+        window.codexSwitcher.listAccounts(),
+        window.codexSwitcher.getIntegrationMode(),
+      ])
+        .then(([status, accounts, mode]) => {
+          if (!active) return;
+          setOnline(status.router.state === "running");
+          setAccountCount(accounts.accounts.length);
+          setIntegrationMode(mode.mode);
         })
         .catch(() => {
           if (active) setOnline(false);
@@ -126,13 +136,17 @@ function SidebarRouterStatus() {
       />
       <span>
         <strong>
-          {online === null
+          {accountCount === null
             ? t("renderer:app.localService")
-            : online
-              ? t("common:status.online")
-              : t("common:status.offline")}
+            : t("renderer:app.accountsCount", { count: accountCount })}
         </strong>
-        <small>{t("renderer:app.localService")}</small>
+        <small>
+          {integrationMode === null
+            ? online
+              ? t("common:status.online")
+              : t("common:status.offline")
+            : t(`renderer:app.integrationMode.${integrationMode}`)}
+        </small>
       </span>
     </div>
   );
@@ -320,9 +334,6 @@ export function App() {
             </h1>
             <p className="page-description">{t(`${screenKey}.description`)}</p>
           </div>
-          <span className="privacy-badge">
-            <span aria-hidden="true">●</span> {t("common:status.localOnly")}
-          </span>
         </header>
 
         {activeRoute === "dashboard" ? (

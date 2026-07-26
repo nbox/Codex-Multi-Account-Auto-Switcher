@@ -3,6 +3,8 @@
     "skipToContent": "跳到主要内容",
     "routerOffline": "路由器离线",
     "localService": "本地服务",
+    "accountsCount": "{{count}} 个账号",
+    "integrationMode": { "automatic-router": "自动集成", "native-manual": "原生手动模式" },
     "screen": {
       "dashboard": {
         "eyebrow": "概览",
@@ -186,6 +188,17 @@
     "default": "默认",
     "automaticTitle": "自动路由",
     "automaticDescription": "为每个新会话选择可用账户；明确固定的账户仍然优先。",
+    "strategyLabel": "自动策略",
+    "strategy": {
+      "activeFirst": "优先使用当前账号",
+      "quotaAware": "可用额度最高",
+      "roundRobin": "轮询"
+    },
+    "strategyDescription": {
+      "active-first": "持续使用当前账号，直到不可用后再切换。",
+      "quota-aware": "选择已验证剩余额度最高的可用账号。",
+      "round-robin": "在可用账号之间依次分配新接受的请求。"
+    },
     "perLaunch": "单次启动",
     "oneRunTitle": "单次运行账户固定",
     "oneRunDescription": "只覆盖所选 CLI 进程的全局固定，不会修改系统快捷方式。",
@@ -213,7 +226,20 @@
     "history": "本地历史",
     "title": "请求使用情况",
     "privacy": "这里只汇总本地路由事件，不显示提示词、响应、凭据或上游内容。",
-    "retention": "最近 10,000 个事件",
+    "retention": "路由：最近 10,000 个事件",
+    "period": "使用周期",
+    "range": { "today": "今天", "7d": "7 天", "30d": "30 天", "custom": "自定义" },
+    "fromDate": "开始",
+    "toDate": "结束",
+    "tokens": "令牌",
+    "tokenTitle": "已观测令牌用量",
+    "tokenCoverage": "仅统计通过自动集成路由的请求精确总量。无法观测原生手动模式。",
+    "inputTokens": "输入令牌",
+    "cachedTokens": "已缓存 {{formattedCount}}",
+    "outputTokens": "输出令牌",
+    "reasoningTokens": "推理 {{formattedCount}}",
+    "totalTokens": "令牌总数",
+    "responsesCount": "{{formattedCount}} 个响应",
     "summary": "使用情况汇总",
     "requests": "请求",
     "eventsObserved": "已记录 {{formattedCount}} 个事件",
@@ -221,8 +247,8 @@
     "completedDetail": "已完成的请求组",
     "failed": "失败",
     "failedDetail": "失败和中断",
-    "switched": "已切换",
-    "switchedDetail": "使用多个账户的请求",
+    "switched": "发生故障转移的请求",
+    "switchedDetail": "在显示输出前改用其他账号重试的请求",
     "trend": "趋势",
     "chartTitle": "请求趋势",
     "chartDescription": "按 UTC 日期汇总本地事件历史。",
@@ -235,6 +261,25 @@
     "account": "账户"
   },
   "integration": {
+    "mode": {
+      "kicker": "集成模式",
+      "title": "选择 Codex 使用账号的方式",
+      "description": {
+        "automatic-router": "无需重启 Codex，在后台无缝切换。",
+        "native-manual": "通过 Codex 原生认证使用一个账号，并在切换时重启。"
+      },
+      "automatic": "自动切换",
+      "native": "原生手动",
+      "nativeHint": "手动选择账号；每次切换后 Codex 都会重启。",
+      "loadError": "集成模式暂时不可用。",
+      "changed": "集成模式已更新。",
+      "chooseAccount": "选择原生 Codex 账号",
+      "nativeWarning": "Codex 将正常退出，认证信息会以原子方式替换，然后重新打开。此模式无法提供令牌统计。",
+      "inUse": "使用中",
+      "switching": "正在切换…",
+      "useAndRestart": "使用并重启 Codex",
+      "operationFailed": "无法更改集成模式。已保留先前配置或将其标记为需要恢复。"
+    },
     "loadError": "Codex 集成状态暂时不可用。",
     "loading": "正在加载 Codex 集成…",
     "bindingStatus": "绑定状态",

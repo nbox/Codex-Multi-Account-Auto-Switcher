@@ -288,6 +288,15 @@ async function startDesktopApplication(): Promise<void> {
     credentials: accounts.routerPorts.credentials,
     events: new DevelopmentRoutingEventSink(usageEvents, developmentTrace),
     responseAnchors: accounts.routerPorts.responseAnchors,
+    tokenUsage: {
+      record: async (usage) => {
+        const inserted = await accounts.routerPorts.tokenUsage.record(usage);
+        if (!inserted) return;
+        const target = window?.webContents;
+        if (target === undefined || target.isDestroyed()) return;
+        target.send(ipcChannels.usageChanged, { apiVersion: IPC_API_VERSION });
+      },
+    },
     features: protocolFeatures,
     protocolTrace: (event) => developmentTrace.recordRouterProtocolEvent(event),
     onRequestBodyEvent: (event) => {
@@ -367,6 +376,7 @@ async function startDesktopApplication(): Promise<void> {
     discover: discoverInstalledCodex,
     router,
     sessionRetag,
+    nativeAuthMode: accounts.nativeAuthMode,
     desktopRestarter: new CodexDesktopRestarter({
       discover: discoverInstalledCodex,
       platform: process.platform,
@@ -406,6 +416,7 @@ async function startDesktopApplication(): Promise<void> {
       platform: process.platform,
       router,
       integrationStatus: () => integrationActions.status(),
+      integrationModeStatus: () => integrationActions.modeStatus(),
       storage: accounts.storageDiagnostics,
       logs: logStore,
       selectExportTarget: async () => {

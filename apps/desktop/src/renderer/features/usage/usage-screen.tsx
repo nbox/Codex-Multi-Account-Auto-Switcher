@@ -9,9 +9,48 @@ import { useAppLocalization } from "../../localization.js";
 export interface UsagePanelProps {
   readonly summary: UsageSummaryResponse | null;
   readonly error: string | null;
+  readonly range?: UsageRange;
+  readonly onRangeChange?: (range: UsageRange) => void;
+  readonly customStart?: string;
+  readonly customEnd?: string;
+  readonly onCustomStartChange?: (value: string) => void;
+  readonly onCustomEndChange?: (value: string) => void;
 }
 
-export function UsagePanel({ summary, error }: UsagePanelProps) {
+type UsageRange = "today" | "7d" | "30d" | "custom";
+
+function usageInterval(
+  range: UsageRange,
+  customStart?: string,
+  customEnd?: string,
+  now = new Date(),
+): {
+  readonly startAt: string;
+  readonly endAt: string;
+} {
+  const end = new Date(now.getTime() + 1_000);
+  const start = new Date(now);
+  if (range === "custom" && customStart !== undefined && customEnd !== undefined) {
+    const selectedStart = new Date(`${customStart}T00:00:00`);
+    const selectedEnd = new Date(`${customEnd}T00:00:00`);
+    selectedEnd.setDate(selectedEnd.getDate() + 1);
+    return { startAt: selectedStart.toISOString(), endAt: selectedEnd.toISOString() };
+  }
+  if (range === "today") start.setHours(0, 0, 0, 0);
+  else start.setDate(start.getDate() - (range === "7d" ? 7 : 30));
+  return { startAt: start.toISOString(), endAt: end.toISOString() };
+}
+
+export function UsagePanel({
+  summary,
+  error,
+  range = "7d",
+  onRangeChange = () => undefined,
+  customStart,
+  customEnd,
+  onCustomStartChange = () => undefined,
+  onCustomEndChange = () => undefined,
+}: UsagePanelProps) {
   const { locale, t } = useAppLocalization();
   const number = (value: number) => formatNumber(locale.formatLocale, value);
   if (summary === null && error === null) {
@@ -28,8 +67,42 @@ export function UsagePanel({ summary, error }: UsagePanelProps) {
           <h2 id="usage-title">{t("renderer:usage.title")}</h2>
           <p>{t("renderer:usage.privacy")}</p>
         </div>
-        <span className="usage-retention">{t("renderer:usage.retention")}</span>
+        <div className="usage-range" role="group" aria-label={t("renderer:usage.period")}>
+          {(["today", "7d", "30d", "custom"] as const).map((value) => (
+            <button
+              className={`button${range === value ? " button--primary" : ""}`}
+              key={value}
+              onClick={() => onRangeChange(value)}
+              type="button"
+            >
+              {t(`renderer:usage.range.${value}`)}
+            </button>
+          ))}
+          <span className="usage-retention">{t("renderer:usage.retention")}</span>
+        </div>
       </div>
+      {range === "custom" ? (
+        <div className="usage-custom-range">
+          <label className="field">
+            <span>{t("renderer:usage.fromDate")}</span>
+            <input
+              max={customEnd}
+              onChange={(event) => onCustomStartChange(event.target.value)}
+              type="date"
+              value={customStart}
+            />
+          </label>
+          <label className="field">
+            <span>{t("renderer:usage.toDate")}</span>
+            <input
+              min={customStart}
+              onChange={(event) => onCustomEndChange(event.target.value)}
+              type="date"
+              value={customEnd}
+            />
+          </label>
+        </div>
+      ) : null}
 
       {error === null ? null : (
         <div className="notice notice--error" role="alert">
@@ -76,6 +149,46 @@ export function UsagePanel({ summary, error }: UsagePanelProps) {
               <span className="summary-card__detail">{t("renderer:usage.switchedDetail")}</span>
             </article>
           </div>
+
+          <section className="usage-chart" aria-labelledby="token-usage-title">
+            <div>
+              <p className="section-kicker">{t("renderer:usage.tokens")}</p>
+              <h2 id="token-usage-title">{t("renderer:usage.tokenTitle")}</h2>
+              <p>{t("renderer:usage.tokenCoverage")}</p>
+            </div>
+            <div className="usage-summary-grid">
+              <article className="summary-card">
+                <span className="summary-card__label">{t("renderer:usage.inputTokens")}</span>
+                <strong>{number(summary.tokenUsage?.totals.inputTokens ?? 0)}</strong>
+                <span className="summary-card__detail">
+                  {t("renderer:usage.cachedTokens", {
+                    count: summary.tokenUsage?.totals.cachedInputTokens ?? 0,
+                    formattedCount: number(summary.tokenUsage?.totals.cachedInputTokens ?? 0),
+                  })}
+                </span>
+              </article>
+              <article className="summary-card">
+                <span className="summary-card__label">{t("renderer:usage.outputTokens")}</span>
+                <strong>{number(summary.tokenUsage?.totals.outputTokens ?? 0)}</strong>
+                <span className="summary-card__detail">
+                  {t("renderer:usage.reasoningTokens", {
+                    count: summary.tokenUsage?.totals.reasoningOutputTokens ?? 0,
+                    formattedCount: number(summary.tokenUsage?.totals.reasoningOutputTokens ?? 0),
+                  })}
+                </span>
+              </article>
+              <article className="summary-card">
+                <span className="summary-card__label">{t("renderer:usage.totalTokens")}</span>
+                <strong>{number(summary.tokenUsage?.totals.totalTokens ?? 0)}</strong>
+                <span className="summary-card__detail">
+                  {t("renderer:usage.responsesCount", {
+                    count: summary.tokenUsage?.totals.responseCount ?? 0,
+                    formattedCount: number(summary.tokenUsage?.totals.responseCount ?? 0),
+                  })}
+                </span>
+              </article>
+            </div>
+          </section>
 
           <section className="usage-chart" aria-labelledby="usage-chart-title">
             <div>
@@ -159,6 +272,17 @@ export function UsageScreen() {
   const { t } = useAppLocalization();
   const [summary, setSummary] = useState<UsageSummaryResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [range, setRange] = useState<UsageRange>("7d");
+  const localDate = (date: Date) =>
+    `${String(date.getFullYear())}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
+      date.getDate(),
+    ).padStart(2, "0")}`;
+  const [customStart, setCustomStart] = useState(() => {
+    const date = new Date();
+    date.setDate(date.getDate() - 7);
+    return localDate(date);
+  });
+  const [customEnd, setCustomEnd] = useState(() => localDate(new Date()));
 
   useEffect(() => {
     let active = true;
@@ -173,8 +297,9 @@ export function UsageScreen() {
         return;
       }
       inFlight = true;
+      const interval = usageInterval(range, customStart, customEnd);
       void window.codexSwitcher
-        .getUsageSummary()
+        .getUsageSummary(interval.startAt, interval.endAt)
         .then((response) => {
           if (!active) return;
           setSummary(response);
@@ -204,7 +329,18 @@ export function UsageScreen() {
       unsubscribe();
       if (timer !== null) clearTimeout(timer);
     };
-  }, [t]);
+  }, [customEnd, customStart, range, t]);
 
-  return <UsagePanel error={error} summary={summary} />;
+  return (
+    <UsagePanel
+      customEnd={customEnd}
+      customStart={customStart}
+      error={error}
+      onCustomEndChange={setCustomEnd}
+      onCustomStartChange={setCustomStart}
+      onRangeChange={setRange}
+      range={range}
+      summary={summary}
+    />
+  );
 }

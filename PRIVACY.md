@@ -9,14 +9,17 @@ The application may store:
 
 - account email/display/workspace metadata and enabled/health state;
 - OAuth access, refresh, and identity tokens in an encrypted vault;
+- in native-manual mode, one OS-encrypted rollback copy of the pre-mode Codex file credential;
 - normalized quota snapshots;
-- a bounded history of up to 10,000 routing events and aggregate usage state;
+- a bounded history of up to 10,000 routing events and persistent numeric response-token totals;
 - routing, notification, launch-at-login, and compatibility preferences;
 - a private local-router identity;
 - reversible Codex configuration backups and binding state;
 - bounded, secret-redacted application logs and local Electron crash files.
 
-Prompts, responses, source files, and raw upstream payloads are not stored in usage history.
+Prompts, responses, source files, upstream response identifiers, and raw upstream payloads are not
+stored in usage history. Token totals cover only automatic-router traffic; native-manual Codex
+traffic is not observable by Switcher.
 
 Default data locations:
 

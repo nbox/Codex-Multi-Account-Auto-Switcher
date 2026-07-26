@@ -5,9 +5,11 @@ export {
 } from "./database/metadata-database.js";
 export { MigrationError, type MigrationErrorCode } from "./database/migration-runner.js";
 export { SqliteAccountRepository } from "./repositories/sqlite-account-repository.js";
+export { SqliteAutomaticRoutingPolicyRepository } from "./repositories/sqlite-automatic-routing-policy-repository.js";
 export { SqliteQuotaSnapshotRepository } from "./repositories/sqlite-quota-snapshot-repository.js";
 export { SqliteRoutingHistoryRepository } from "./repositories/sqlite-routing-history-repository.js";
 export { SqliteRuntimeSessionRepository } from "./repositories/sqlite-runtime-session-repository.js";
+export { SqliteTokenUsageRepository } from "./repositories/sqlite-token-usage-repository.js";
 export {
   openEncryptedCredentialVault,
   type OpenEncryptedVaultOptions,

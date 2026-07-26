@@ -37,6 +37,7 @@ export interface RoutingPanelProps {
   readonly error: string | null;
   readonly message: string | null;
   readonly onAutomatic: () => void;
+  readonly onStrategy: (strategy: RoutingStatusResponse["automaticStrategy"]) => void;
   readonly onPin: (accountId: string) => void;
 }
 
@@ -48,6 +49,7 @@ export function RoutingPanel({
   error,
   message,
   onAutomatic,
+  onStrategy,
   onPin,
 }: RoutingPanelProps) {
   const { t } = useAppLocalization();
@@ -132,6 +134,21 @@ export function RoutingPanel({
               ? t("common:status.active")
               : t("common:actions.useAutomatic")}
           </button>
+          <label className="field">
+            <span>{t("renderer:routing.strategyLabel")}</span>
+            <select
+              disabled={pending !== null}
+              onChange={(event) =>
+                onStrategy(event.target.value as RoutingStatusResponse["automaticStrategy"])
+              }
+              value={routing.automaticStrategy}
+            >
+              <option value="active-first">{t("renderer:routing.strategy.activeFirst")}</option>
+              <option value="quota-aware">{t("renderer:routing.strategy.quotaAware")}</option>
+              <option value="round-robin">{t("renderer:routing.strategy.roundRobin")}</option>
+            </select>
+            <small>{t(`renderer:routing.strategyDescription.${routing.automaticStrategy}`)}</small>
+          </label>
         </article>
 
         <article className="routing-mode-card">
@@ -266,6 +283,9 @@ export function RoutingScreen() {
       error={error}
       message={message}
       onAutomatic={() => void mutate("automatic", () => window.codexSwitcher.clearGlobalPin())}
+      onStrategy={(strategy) =>
+        void mutate("strategy", () => window.codexSwitcher.setAutomaticRoutingStrategy(strategy))
+      }
       onPin={(accountId) =>
         void mutate(accountId, () => window.codexSwitcher.setGlobalPin(accountId))
       }

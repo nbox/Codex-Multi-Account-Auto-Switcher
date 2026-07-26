@@ -365,6 +365,29 @@ h1 {
   gap: 14px;
 }
 
+.integration-mode {
+  align-items: center;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  display: flex;
+  gap: 24px;
+  justify-content: space-between;
+  margin-bottom: 18px;
+  padding: 20px;
+}
+
+.integration-mode h2,
+.integration-mode p {
+  margin: 0;
+}
+
+.integration-mode__tabs {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
 .integration-summary-card,
 .integration-actions,
 .integration-safety {
@@ -1512,6 +1535,20 @@ h1 {
   border: 1px solid #252d39;
   border-radius: 15px;
   background: linear-gradient(145deg, rgb(24 30 40 / 94%), rgb(17 21 29 / 94%));
+}
+
+.usage-range {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.usage-custom-range {
+  display: flex;
+  gap: 12px;
+  justify-content: flex-end;
+  margin-bottom: 16px;
 }
 
 .usage-intro h2,

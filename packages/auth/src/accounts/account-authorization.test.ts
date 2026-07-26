@@ -215,4 +215,36 @@ describe("AccountAuthorizationService", () => {
     expect(callbackServer.close).toHaveBeenCalledTimes(1);
     await service.dispose();
   });
+
+  it("cancels every pending flow before credential ownership changes", async () => {
+    const callbackServer = {
+      callbackUrl: "http://localhost:1455/auth/callback",
+      result: new Promise<never>(() => undefined),
+      close: vi.fn(() => Promise.resolve()),
+    };
+    const repository = new MemoryRepository();
+    const vault = new MemoryVault();
+    const enrollment = new AccountEnrollmentService({
+      accountIdFactory: () => IDS[0]!,
+      clock: { now: () => new Date("2026-07-22T00:00:00.000Z") },
+      repository,
+      vault,
+    });
+    const service = new AccountAuthorizationService({
+      browser: { open: vi.fn(() => Promise.resolve()) },
+      enrollment,
+      startCallbackServer: vi.fn(() => Promise.resolve(callbackServer)),
+      exchange: () => Promise.resolve(credential("cancelled")),
+      extractIdentity: () => identity("cancelled@example.com", "workspace-cancelled"),
+    });
+
+    const [first, second] = await Promise.all([service.start(), service.start()]);
+    expect(service.pendingCount).toBe(2);
+    expect(service.cancelAll()).toBe(2);
+    await expect(first.result).rejects.toMatchObject({ code: "AUTHORIZATION_CANCELLED" });
+    await expect(second.result).rejects.toMatchObject({ code: "AUTHORIZATION_CANCELLED" });
+    expect(service.pendingCount).toBe(0);
+    expect(callbackServer.close).toHaveBeenCalledTimes(1);
+    await service.dispose();
+  });
 });

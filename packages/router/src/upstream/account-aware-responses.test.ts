@@ -87,6 +87,49 @@ describe("account-aware response handler", () => {
     expect(JSON.stringify(result)).not.toContain(ACCESS_TOKEN);
   });
 
+  it("records exact completed token usage without retaining response content", async () => {
+    const state = ports();
+    const record = vi.fn().mockResolvedValue(true);
+    state.upstreamMock.mockResolvedValueOnce({
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+      body: `data: ${JSON.stringify({
+        type: "response.completed",
+        response: {
+          id: "resp_usage",
+          output: [],
+          usage: {
+            input_tokens: 120,
+            input_tokens_details: { cached_tokens: 20 },
+            output_tokens: 40,
+            output_tokens_details: { reasoning_tokens: 10 },
+            total_tokens: 160,
+          },
+        },
+      })}\n\n`,
+    });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      tokenUsage: { record },
+      now: () => new Date("2026-07-26T00:00:00.000Z"),
+    });
+
+    await handler(request());
+
+    expect(record).toHaveBeenCalledWith({
+      requestId: REQUEST_ID,
+      accountId: ACCOUNT_ID,
+      model: "gpt-5.6-sol",
+      capturedAt: "2026-07-26T00:00:00.000Z",
+      inputTokens: 120,
+      cachedInputTokens: 20,
+      outputTokens: 40,
+      reasoningOutputTokens: 10,
+      totalTokens: 160,
+    });
+    expect(JSON.stringify(record.mock.calls)).not.toContain("access-token-must-stay-main");
+  });
+
   it("passes a one-run stable account ID only to selection, never upstream headers", async () => {
     const state = ports();
     const recordAccepted = vi.fn();

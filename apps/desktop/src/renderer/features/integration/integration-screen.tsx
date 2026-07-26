@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 
 import type {
+  AccountDto,
+  IntegrationModeStatusResponse,
   IntegrationMutationResponse,
   IntegrationStatusResponse,
   RestartCodexResponse,
@@ -505,6 +507,9 @@ export function IntegrationScreen() {
     storedRecoveryFailure(t),
   );
   const [message, setMessage] = useState<string | null>(null);
+  const [mode, setMode] = useState<IntegrationModeStatusResponse | null>(null);
+  const [accounts, setAccounts] = useState<readonly AccountDto[]>([]);
+  const [previewNative, setPreviewNative] = useState(false);
 
   const rememberRecoveryFailure = (
     message: string,
@@ -537,6 +542,18 @@ export function IntegrationScreen() {
       })
       .catch(() => {
         if (active) setError(t("renderer:integration.loadError"));
+      });
+    void Promise.all([
+      window.codexSwitcher.getIntegrationMode(),
+      window.codexSwitcher.listAccounts(),
+    ])
+      .then(([nextMode, accountResponse]) => {
+        if (!active) return;
+        setMode(nextMode);
+        setAccounts(accountResponse.accounts);
+      })
+      .catch(() => {
+        if (active) setError(t("renderer:integration.mode.loadError"));
       });
     void window.codexSwitcher
       .getSessionHistoryStatus()
@@ -744,7 +761,35 @@ export function IntegrationScreen() {
     }
   };
 
-  if (status === null) {
+  const changeMode = async (
+    key: string,
+    operation: () => ReturnType<
+      | typeof window.codexSwitcher.activateAutomaticIntegration
+      | typeof window.codexSwitcher.activateNativeAccount
+    >,
+  ) => {
+    setPending(key);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await operation();
+      setMode(result.status);
+      if (result.errorCode === null) {
+        setPreviewNative(false);
+        setMessage(t("renderer:integration.mode.changed"));
+        setStatus(await window.codexSwitcher.getIntegrationStatus());
+        void refreshHistory();
+      } else {
+        setError(t("renderer:integration.mode.operationFailed"));
+      }
+    } catch {
+      setError(t("renderer:integration.mode.operationFailed"));
+    } finally {
+      setPending(null);
+    }
+  };
+
+  if (status === null || mode === null) {
     return (
       <section className="integration-panel integration-panel--loading">
         {error ?? t("renderer:integration.loading")}
@@ -752,40 +797,148 @@ export function IntegrationScreen() {
     );
   }
 
+  const modeChooser = (
+    <section className="integration-mode" aria-labelledby="integration-mode-title">
+      <div>
+        <p className="section-kicker">{t("renderer:integration.mode.kicker")}</p>
+        <h2 id="integration-mode-title">{t("renderer:integration.mode.title")}</h2>
+        <p>
+          {t(
+            `renderer:integration.mode.description.${previewNative ? "native-manual" : mode.mode}`,
+          )}
+        </p>
+      </div>
+      <div className="integration-mode__tabs" role="tablist">
+        <button
+          aria-selected={mode.mode === "automatic-router" && !previewNative}
+          className={`button${
+            mode.mode === "automatic-router" && !previewNative ? " button--primary" : ""
+          }`}
+          disabled={
+            pending !== null ||
+            (mode.mode === "automatic-router" &&
+              !previewNative &&
+              mode.errorCode !== "recovery-required")
+          }
+          onClick={() =>
+            mode.mode === "automatic-router" && mode.errorCode !== "recovery-required"
+              ? setPreviewNative(false)
+              : void changeMode("automatic-mode", () =>
+                  window.codexSwitcher.activateAutomaticIntegration(),
+                )
+          }
+          role="tab"
+          title={t("renderer:integration.mode.description.automatic-router")}
+          type="button"
+        >
+          {t("renderer:integration.mode.automatic")}
+        </button>
+        <button
+          aria-selected={mode.mode === "native-manual" || previewNative}
+          className={`button${
+            mode.mode === "native-manual" || previewNative ? " button--primary" : ""
+          }`}
+          disabled={pending !== null || mode.mode === "native-manual" || previewNative}
+          onClick={() => setPreviewNative(true)}
+          role="tab"
+          title={t("renderer:integration.mode.nativeHint")}
+          type="button"
+        >
+          {t("renderer:integration.mode.native")}
+        </button>
+      </div>
+    </section>
+  );
+
+  if (mode.mode === "native-manual" || previewNative) {
+    return (
+      <section className="integration-panel">
+        {modeChooser}
+        {error === null ? null : <div className="notice notice--error">{error}</div>}
+        {message === null ? null : <div className="notice notice--success">{message}</div>}
+        <section className="routing-accounts">
+          <div>
+            <p className="section-kicker">{t("renderer:integration.mode.native")}</p>
+            <h2>{t("renderer:integration.mode.chooseAccount")}</h2>
+            <p>{t("renderer:integration.mode.nativeWarning")}</p>
+          </div>
+          <ul className="routing-account-list">
+            {accounts.map((account) => {
+              const active = mode.activeAccountId === account.id;
+              return (
+                <li
+                  className={`routing-account${active ? " routing-account--selected" : ""}`}
+                  key={account.id}
+                >
+                  <div>
+                    <strong>{account.displayName ?? account.email}</strong>
+                    <span>{account.email}</span>
+                  </div>
+                  <span className="routing-eligibility routing-eligibility--ready">
+                    {active
+                      ? t("renderer:integration.mode.inUse")
+                      : t("renderer:routing.availability.eligible")}
+                  </span>
+                  <button
+                    className="button"
+                    disabled={active || pending !== null || !mode.available}
+                    onClick={() =>
+                      void changeMode(account.id, () =>
+                        window.codexSwitcher.activateNativeAccount(account.id),
+                      )
+                    }
+                    type="button"
+                  >
+                    {pending === account.id
+                      ? t("renderer:integration.mode.switching")
+                      : t("renderer:integration.mode.useAndRestart")}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      </section>
+    );
+  }
+
   return (
-    <IntegrationPanel
-      error={error}
-      recoveryFailure={recoveryFailure}
-      history={history}
-      historyError={historyError}
-      historyLoading={historyLoading}
-      message={message}
-      onConnect={() =>
-        void mutate(
-          "connect",
-          () => window.codexSwitcher.connectIntegration(true),
-          t("renderer:integration.connected"),
-        )
-      }
-      onDisconnect={() =>
-        void mutate(
-          "disconnect",
-          () => window.codexSwitcher.disconnectIntegration(),
-          t("renderer:integration.restored"),
-        )
-      }
-      onRepair={(strategy) =>
-        void mutate(
-          "repair",
-          () => window.codexSwitcher.repairIntegration(strategy),
-          t("renderer:integration.repaired"),
-        )
-      }
-      onAdoptHistory={() => void adoptHistory()}
-      onRestoreHistory={() => void restoreHistory()}
-      onRestartCodex={(migrateChats) => void restartCodex(migrateChats)}
-      pending={pending}
-      status={status}
-    />
+    <>
+      {modeChooser}
+      <IntegrationPanel
+        error={error}
+        recoveryFailure={recoveryFailure}
+        history={history}
+        historyError={historyError}
+        historyLoading={historyLoading}
+        message={message}
+        onConnect={() =>
+          void mutate(
+            "connect",
+            () => window.codexSwitcher.connectIntegration(true),
+            t("renderer:integration.connected"),
+          )
+        }
+        onDisconnect={() =>
+          void mutate(
+            "disconnect",
+            () => window.codexSwitcher.disconnectIntegration(),
+            t("renderer:integration.restored"),
+          )
+        }
+        onRepair={(strategy) =>
+          void mutate(
+            "repair",
+            () => window.codexSwitcher.repairIntegration(strategy),
+            t("renderer:integration.repaired"),
+          )
+        }
+        onAdoptHistory={() => void adoptHistory()}
+        onRestoreHistory={() => void restoreHistory()}
+        onRestartCodex={(migrateChats) => void restartCodex(migrateChats)}
+        pending={pending}
+        status={status}
+      />
+    </>
   );
 }

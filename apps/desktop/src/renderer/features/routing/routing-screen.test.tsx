@@ -50,9 +50,16 @@ describe("RoutingPanel", () => {
         error={null}
         message={null}
         onAutomatic={() => undefined}
+        onStrategy={() => undefined}
         onPin={() => undefined}
         pending={null}
-        routing={{ apiVersion: 1, mode: "automatic", globalPinAccountId: null }}
+        routing={{
+          apiVersion: 1,
+          mode: "automatic",
+          globalPinAccountId: null,
+          automaticStrategy: "active-first",
+          activeAccountId: ACCOUNT.id,
+        }}
       />,
     );
     expect(markup).toContain("Automatic routing");
@@ -70,9 +77,16 @@ describe("RoutingPanel", () => {
         error={null}
         message={null}
         onAutomatic={() => undefined}
+        onStrategy={() => undefined}
         onPin={() => undefined}
         pending={null}
-        routing={{ apiVersion: 1, mode: "manual", globalPinAccountId: ACCOUNT.id }}
+        routing={{
+          apiVersion: 1,
+          mode: "manual",
+          globalPinAccountId: ACCOUNT.id,
+          automaticStrategy: "active-first",
+          activeAccountId: ACCOUNT.id,
+        }}
       />,
     );
     expect(markup).toContain("The pinned account is unavailable");
@@ -88,9 +102,16 @@ describe("RoutingPanel", () => {
         error={null}
         message={null}
         onAutomatic={() => undefined}
+        onStrategy={() => undefined}
         onPin={() => undefined}
         pending={null}
-        routing={{ apiVersion: 1, mode: "automatic", globalPinAccountId: null }}
+        routing={{
+          apiVersion: 1,
+          mode: "automatic",
+          globalPinAccountId: null,
+          automaticStrategy: "active-first",
+          activeAccountId: ACCOUNT.id,
+        }}
       />,
     );
     expect(markup).toContain("No eligible account is available");

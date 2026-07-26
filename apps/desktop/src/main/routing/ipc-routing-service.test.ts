@@ -22,19 +22,37 @@ describe("IpcRoutingService", () => {
       apiVersion: IPC_API_VERSION,
       mode: "automatic",
       globalPinAccountId: null,
+      automaticStrategy: "active-first",
+      activeAccountId: null,
     });
     const setGlobalPin = vi.fn().mockResolvedValue({
       apiVersion: IPC_API_VERSION,
       mode: "manual",
       globalPinAccountId: ACCOUNT_ID,
+      automaticStrategy: "active-first",
+      activeAccountId: ACCOUNT_ID,
     });
     const clearGlobalPin = vi.fn().mockResolvedValue({
       apiVersion: IPC_API_VERSION,
       mode: "automatic",
       globalPinAccountId: null,
+      automaticStrategy: "active-first",
+      activeAccountId: ACCOUNT_ID,
+    });
+    const setAutomaticStrategy = vi.fn().mockResolvedValue({
+      apiVersion: IPC_API_VERSION,
+      mode: "automatic",
+      globalPinAccountId: null,
+      automaticStrategy: "quota-aware",
+      activeAccountId: ACCOUNT_ID,
     });
     const endpoint = new TestEndpoint();
-    const service = new IpcRoutingService(endpoint, { status, setGlobalPin, clearGlobalPin });
+    const service = new IpcRoutingService(endpoint, {
+      status,
+      setGlobalPin,
+      clearGlobalPin,
+      setAutomaticStrategy,
+    });
     service.start();
 
     await expect(
@@ -49,6 +67,12 @@ describe("IpcRoutingService", () => {
     await expect(
       endpoint.handlers.get(ipcChannels.clearGlobalPin)?.({ apiVersion: 1 }),
     ).resolves.toMatchObject({ mode: "automatic" });
+    await expect(
+      endpoint.handlers.get(ipcChannels.setAutomaticRoutingStrategy)?.({
+        apiVersion: 1,
+        strategy: "quota-aware",
+      }),
+    ).resolves.toMatchObject({ automaticStrategy: "quota-aware" });
     await expect(
       endpoint.handlers.get(ipcChannels.setGlobalPin)?.({
         apiVersion: 1,

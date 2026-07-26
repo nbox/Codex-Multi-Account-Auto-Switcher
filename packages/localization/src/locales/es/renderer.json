@@ -3,6 +3,11 @@
     "skipToContent": "Ir al contenido principal",
     "routerOffline": "Enrutador sin conexión",
     "localService": "Servicio local",
+    "accountsCount": "{{count}} cuentas",
+    "integrationMode": {
+      "automatic-router": "Integración automática",
+      "native-manual": "Modo nativo manual"
+    },
     "screen": {
       "dashboard": {
         "eyebrow": "Resumen",
@@ -190,6 +195,17 @@
     "default": "Predeterminado",
     "automaticTitle": "Enrutamiento automático",
     "automaticDescription": "Selecciona una cuenta disponible para cada sesión nueva, salvo que haya una fijación manual.",
+    "strategyLabel": "Estrategia automática",
+    "strategy": {
+      "activeFirst": "Primero la cuenta activa",
+      "quotaAware": "Mayor límite disponible",
+      "roundRobin": "Turnos rotativos"
+    },
+    "strategyDescription": {
+      "active-first": "Usa la cuenta activa hasta que deje de estar disponible y entonces cambia.",
+      "quota-aware": "Elige la cuenta disponible con el mayor límite restante verificado.",
+      "round-robin": "Distribuye las nuevas solicitudes aceptadas por turnos entre las cuentas disponibles."
+    },
     "perLaunch": "Por inicio",
     "oneRunTitle": "Fijación para una ejecución",
     "oneRunDescription": "Solo reemplaza la fijación global para el proceso de CLI elegido y no modifica los accesos directos.",
@@ -217,7 +233,20 @@
     "history": "Historial local",
     "title": "Uso de solicitudes",
     "privacy": "Solo agrega eventos locales de enrutamiento. No muestra instrucciones, respuestas, credenciales ni contenidos remotos.",
-    "retention": "Últimos 10.000 eventos",
+    "retention": "Enrutamiento: últimos 10.000 eventos",
+    "period": "Periodo de uso",
+    "range": { "today": "Hoy", "7d": "7 días", "30d": "30 días", "custom": "Personalizado" },
+    "fromDate": "Desde",
+    "toDate": "Hasta",
+    "tokens": "Unidades de token",
+    "tokenTitle": "Uso de tokens observado",
+    "tokenCoverage": "Totales exactos de solicitudes enrutadas por la integración automática. El modo nativo manual no es observable.",
+    "inputTokens": "Tokens de entrada",
+    "cachedTokens": "{{formattedCount}} en caché",
+    "outputTokens": "Tokens de salida",
+    "reasoningTokens": "{{formattedCount}} de razonamiento",
+    "totalTokens": "Tokens totales",
+    "responsesCount": "{{formattedCount}} respuestas",
     "summary": "Resumen de uso",
     "requests": "Solicitudes",
     "eventsObserved": "{{formattedCount}} eventos observados",
@@ -225,8 +254,8 @@
     "completedDetail": "Grupos de solicitudes completados",
     "failed": "Fallidas",
     "failedDetail": "Fallos e interrupciones",
-    "switched": "Con cambio",
-    "switchedDetail": "Solicitudes que usaron más de una cuenta",
+    "switched": "Solicitudes con conmutación",
+    "switchedDetail": "Solicitudes reintentadas con otra cuenta antes de mostrar una respuesta",
     "trend": "Tendencia",
     "chartTitle": "Solicitudes a lo largo del tiempo",
     "chartDescription": "Días UTC del historial local limitado.",
@@ -239,6 +268,25 @@
     "account": "Cuenta"
   },
   "integration": {
+    "mode": {
+      "kicker": "Modo de integración",
+      "title": "Elige cómo usa Codex las cuentas",
+      "description": {
+        "automatic-router": "Cambio continuo en segundo plano sin reiniciar Codex.",
+        "native-manual": "Usa una cuenta con la autenticación nativa de Codex y reinicia al cambiar."
+      },
+      "automatic": "Cambio automático",
+      "native": "Nativo manual",
+      "nativeHint": "Elige una cuenta manualmente; Codex se reinicia después de cada cambio.",
+      "loadError": "El modo de integración no está disponible temporalmente.",
+      "changed": "Modo de integración actualizado.",
+      "chooseAccount": "Elige la cuenta nativa de Codex",
+      "nativeWarning": "Codex se cerrará correctamente, las credenciales se sustituirán de forma atómica y Codex volverá a abrirse. Las estadísticas de tokens no están disponibles en este modo.",
+      "inUse": "En uso",
+      "switching": "Cambiando…",
+      "useAndRestart": "Usar y reiniciar Codex",
+      "operationFailed": "No se pudo cambiar el modo de integración. Se conservó la configuración anterior o se marcó para recuperación."
+    },
     "loadError": "El estado de integración con Codex no está disponible temporalmente.",
     "loading": "Cargando integración con Codex…",
     "bindingStatus": "Estado de vinculación",

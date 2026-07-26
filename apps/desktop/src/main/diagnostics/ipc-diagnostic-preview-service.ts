@@ -10,6 +10,7 @@ import {
   type DiagnosticPreviewResponse,
   type ExportDiagnosticBundleResponse,
   type IntegrationStatusResponse,
+  type IntegrationModeStatusResponse,
 } from "@codex-switcher/shared-ipc";
 import {
   createDiagnosticPreview,
@@ -39,6 +40,7 @@ export interface DesktopDiagnosticPreviewActionsOptions {
   readonly platform: NodeJS.Platform;
   readonly router: { readonly status: LoopbackServerStatus };
   readonly integrationStatus: () => Promise<IntegrationStatusResponse>;
+  readonly integrationModeStatus?: () => Promise<IntegrationModeStatusResponse>;
   readonly storage: {
     readonly databaseSchemaVersion: number;
     readonly vaultSchemaVersion: number;
@@ -197,7 +199,10 @@ export class DesktopDiagnosticPreviewActions implements DiagnosticPreviewActions
       mode: "standard" as const,
       features: DEFAULT_PROTOCOL_FEATURE_FLAGS,
     };
-    const integration = await this.options.integrationStatus();
+    const [integration, integrationMode] = await Promise.all([
+      this.options.integrationStatus(),
+      this.options.integrationModeStatus?.() ?? Promise.resolve(null),
+    ]);
     const lastMutationCode = lastIntegrationMutationCode(this.options.logs);
     return createDiagnosticPreview({
       generatedAt: (this.options.now ?? (() => new Date()))().toISOString(),
@@ -224,6 +229,7 @@ export class DesktopDiagnosticPreviewActions implements DiagnosticPreviewActions
         ...(lastMutationCode === undefined
           ? {}
           : { lastIntegrationMutationCode: lastMutationCode }),
+        ...(integrationMode === null ? {} : { integrationMode: integrationMode.mode }),
       },
       compatibility: {
         profileVersion: PROTOCOL_FEATURE_PROFILE_VERSION,

@@ -1,5 +1,7 @@
 import {
   adoptSessionHistoryRequestSchema,
+  activateAutomaticIntegrationRequestSchema,
+  activateNativeAccountRequestSchema,
   accountMutationResponseSchema,
   appStatusRequestSchema,
   appStatusResponseSchema,
@@ -25,11 +27,15 @@ import {
   refreshAllQuotasResponseSchema,
   routingStatusRequestSchema,
   routingStatusResponseSchema,
+  setAutomaticRoutingStrategyRequestSchema,
   setGlobalPinRequestSchema,
   clearGlobalPinRequestSchema,
   connectIntegrationRequestSchema,
   disconnectIntegrationRequestSchema,
   integrationMutationResponseSchema,
+  integrationModeMutationResponseSchema,
+  integrationModeStatusRequestSchema,
+  integrationModeStatusResponseSchema,
   integrationStatusRequestSchema,
   integrationStatusResponseSchema,
   manualUpgradeRequestSchema,
@@ -66,6 +72,7 @@ import {
   recordRendererTraceResponseSchema,
   type RendererTraceSample,
   type RendererApi,
+  type AutomaticRoutingStrategy,
 } from "@codex-switcher/shared-ipc";
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 
@@ -180,6 +187,17 @@ const rendererApi: RendererApi = Object.freeze({
     const response: unknown = await ipcRenderer.invoke(ipcChannels.clearGlobalPin, request);
     return routingStatusResponseSchema.parse(response);
   },
+  async setAutomaticRoutingStrategy(strategy: AutomaticRoutingStrategy) {
+    const request = setAutomaticRoutingStrategyRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      strategy,
+    });
+    const response: unknown = await ipcRenderer.invoke(
+      ipcChannels.setAutomaticRoutingStrategy,
+      request,
+    );
+    return routingStatusResponseSchema.parse(response);
+  },
   async getIntegrationStatus() {
     const request = integrationStatusRequestSchema.parse({ apiVersion: IPC_API_VERSION });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.getIntegrationStatus, request);
@@ -240,8 +258,35 @@ const rendererApi: RendererApi = Object.freeze({
     const response: unknown = await ipcRenderer.invoke(ipcChannels.restartCodex, request);
     return restartCodexResponseSchema.parse(response);
   },
-  async getUsageSummary() {
-    const request = usageSummaryRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+  async getIntegrationMode() {
+    const request = integrationModeStatusRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.getIntegrationMode, request);
+    return integrationModeStatusResponseSchema.parse(response);
+  },
+  async activateNativeAccount(accountId: string) {
+    const request = activateNativeAccountRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      accountId,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.activateNativeAccount, request);
+    return integrationModeMutationResponseSchema.parse(response);
+  },
+  async activateAutomaticIntegration() {
+    const request = activateAutomaticIntegrationRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+    });
+    const response: unknown = await ipcRenderer.invoke(
+      ipcChannels.activateAutomaticIntegration,
+      request,
+    );
+    return integrationModeMutationResponseSchema.parse(response);
+  },
+  async getUsageSummary(startAt: string, endAt: string) {
+    const request = usageSummaryRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      startAt,
+      endAt,
+    });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.getUsageSummary, request);
     return usageSummaryResponseSchema.parse(response);
   },

@@ -8,6 +8,17 @@ export const replayBarrierKinds = [
 
 export type ReplayBarrier = (typeof replayBarrierKinds)[number];
 export type RoutingStrategy = "manual" | "sticky" | "quota-aware" | "round-robin" | "active-first";
+export type AutomaticRoutingStrategy = Extract<
+  RoutingStrategy,
+  "quota-aware" | "round-robin" | "active-first"
+>;
+
+export interface AutomaticRoutingPolicy {
+  readonly strategy: AutomaticRoutingStrategy;
+  readonly activeAccountId: AccountId | null;
+  readonly roundRobinCursorAccountId: AccountId | null;
+  readonly updatedAt: string;
+}
 
 export interface RuntimeSession {
   readonly id: RuntimeSessionId;

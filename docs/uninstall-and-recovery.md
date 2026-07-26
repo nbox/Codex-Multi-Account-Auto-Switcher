@@ -130,11 +130,12 @@ configuration atomically but leaves chat metadata unchanged. The Integration scr
 exact desktop outcome and keeps the chat-only recovery action available. Fully close Codex, retry
 that action, and then reopen Codex; Switcher never force-quits the application.
 
-Restoring the native provider does not transfer the currently selected Switcher account into
-Codex. The Switcher pool and Codex Desktop native sign-in are independent, and Switcher does not
-read or write Codex `auth.json`. If Codex opens with a different account, rejects messages, or
-cannot transcribe voice after restoration, sign in again from Codex and retry before changing the
-binding.
+Restoring the native provider from automatic mode does not transfer the currently routed account.
+The explicit **Native manual** mode is different: while Codex is fully stopped, Switcher stores the
+original file credential as an OS-encrypted rollback value and atomically writes the selected
+complete credential. Returning to automatic mode restores the exact original bytes. If the mode
+panel reports that recovery is required, choose **Automatic switching** to run that encrypted
+rollback before attempting any manual edit.
 
 If `history-status` reports `repairRequired`, do not edit JSONL or SQLite manually. First run the
 read-only `codex-routerctl history-assess`. If it reports `adoptable: true`, fully close Codex and

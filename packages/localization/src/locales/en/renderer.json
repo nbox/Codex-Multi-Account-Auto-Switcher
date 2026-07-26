@@ -3,6 +3,11 @@
     "skipToContent": "Skip to main content",
     "routerOffline": "Router offline",
     "localService": "Local service",
+    "accountsCount": "{{count}} accounts",
+    "integrationMode": {
+      "automatic-router": "Automatic integration",
+      "native-manual": "Native manual mode"
+    },
     "screen": {
       "dashboard": {
         "eyebrow": "Overview",
@@ -188,6 +193,17 @@
     "default": "Default",
     "automaticTitle": "Automatic routing",
     "automaticDescription": "Select an eligible account for each new session while preserving explicit manual ownership when a pin is active.",
+    "strategyLabel": "Automatic strategy",
+    "strategy": {
+      "activeFirst": "Active account first",
+      "quotaAware": "Highest available quota",
+      "roundRobin": "Round robin"
+    },
+    "strategyDescription": {
+      "active-first": "Keep using the active account until it becomes unavailable, then fail over.",
+      "quota-aware": "Choose the eligible account with the highest verified remaining quota.",
+      "round-robin": "Rotate new accepted requests across eligible accounts."
+    },
     "perLaunch": "Per launch",
     "oneRunTitle": "One-run account pin",
     "oneRunDescription": "A one-run pin overrides the global pin only for the selected CLI process and never rewrites system shortcuts.",
@@ -215,7 +231,20 @@
     "history": "Local history",
     "title": "Request usage",
     "privacy": "Aggregates local routing events only. Prompts, responses, credentials, and upstream payloads are not shown here.",
-    "retention": "Last 10,000 events",
+    "retention": "Routing: last 10,000 events",
+    "period": "Usage period",
+    "range": { "today": "Today", "7d": "7 days", "30d": "30 days", "custom": "Custom" },
+    "fromDate": "From",
+    "toDate": "To",
+    "tokens": "Tokens",
+    "tokenTitle": "Observed token usage",
+    "tokenCoverage": "Exact totals from requests routed through automatic integration. Native manual mode is not observable.",
+    "inputTokens": "Input tokens",
+    "cachedTokens": "{{formattedCount}} cached",
+    "outputTokens": "Output tokens",
+    "reasoningTokens": "{{formattedCount}} reasoning",
+    "totalTokens": "Total tokens",
+    "responsesCount": "{{formattedCount}} responses",
     "summary": "Usage summary",
     "requests": "Requests",
     "eventsObserved": "{{formattedCount}} events observed",
@@ -223,8 +252,8 @@
     "completedDetail": "Completed request groups",
     "failed": "Failed",
     "failedDetail": "Failures and interruptions",
-    "switched": "Switched",
-    "switchedDetail": "Requests using more than one account",
+    "switched": "Requests with failover",
+    "switchedDetail": "Requests retried on another account before visible output",
     "trend": "Trend",
     "chartTitle": "Requests over time",
     "chartDescription": "UTC day buckets from the bounded local event history.",
@@ -237,6 +266,25 @@
     "account": "Account"
   },
   "integration": {
+    "mode": {
+      "kicker": "Integration mode",
+      "title": "Choose how Codex uses accounts",
+      "description": {
+        "automatic-router": "Seamless background failover without restarting Codex.",
+        "native-manual": "Use one account through native Codex authentication and restart when switching."
+      },
+      "automatic": "Automatic switching",
+      "native": "Native manual",
+      "nativeHint": "Choose an account manually; Codex restarts after each switch.",
+      "loadError": "Integration mode is temporarily unavailable.",
+      "changed": "Integration mode updated.",
+      "chooseAccount": "Choose the native Codex account",
+      "nativeWarning": "Codex will close gracefully, credentials will be replaced atomically, and Codex will reopen. Token statistics are unavailable in this mode.",
+      "inUse": "In use",
+      "switching": "Switching…",
+      "useAndRestart": "Use and restart Codex",
+      "operationFailed": "The integration mode could not be changed. The previous configuration was preserved or marked for recovery."
+    },
     "loadError": "Codex integration status is temporarily unavailable.",
     "loading": "Loading Codex integration…",
     "bindingStatus": "Binding status",

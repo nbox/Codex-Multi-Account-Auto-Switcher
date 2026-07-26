@@ -80,6 +80,37 @@ describe("IpcIntegrationService", () => {
         outcome: "restarted",
         historyOutcome: "not-requested",
       }),
+      modeStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        mode: "automatic-router",
+        activeAccountId: null,
+        available: true,
+        errorCode: null,
+      }),
+      activateNativeAccount: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        status: {
+          apiVersion: 1,
+          mode: "native-manual",
+          activeAccountId: "00000000-0000-4000-8000-000000000081",
+          available: true,
+          errorCode: null,
+        },
+        outcome: "restarted",
+        errorCode: null,
+      }),
+      activateAutomaticIntegration: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        status: {
+          apiVersion: 1,
+          mode: "automatic-router",
+          activeAccountId: null,
+          available: true,
+          errorCode: null,
+        },
+        outcome: "restarted",
+        errorCode: null,
+      }),
     };
     const service = new IpcIntegrationService(endpoint, actions);
     service.start();

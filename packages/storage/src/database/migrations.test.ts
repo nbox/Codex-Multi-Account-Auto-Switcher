@@ -40,12 +40,14 @@ describe("metadata migrations", () => {
   it("creates the complete current secret-free schema", async () => {
     const database = await open();
 
-    expect(database.schemaVersion).toBe(4);
+    expect(database.schemaVersion).toBe(5);
     expect(tableNames(database)).toEqual([
       "accounts",
+      "automatic_routing_policy",
       "integration_backups",
       "quota_snapshots",
       "request_events",
+      "response_token_usage",
       "routing_decisions",
       "runtime_sessions",
       "schema_migrations",
@@ -83,6 +85,11 @@ describe("metadata migrations", () => {
         name: "unique-response-anchor-owner",
         applied_at: "2026-07-21T00:00:00.000Z",
       },
+      {
+        version: 5,
+        name: "routing-policy-and-response-token-usage",
+        applied_at: "2026-07-21T00:00:00.000Z",
+      },
     ]);
   });
 
@@ -112,8 +119,8 @@ describe("metadata migrations", () => {
     expect(database.schemaVersion).toBe(0);
     expect(tableNames(database)).toEqual(["schema_migrations"]);
 
-    database.migrateTo(4);
-    expect(database.schemaVersion).toBe(4);
+    database.migrateTo(5);
+    expect(database.schemaVersion).toBe(5);
     expect(tableNames(database)).toContain("accounts");
   });
 

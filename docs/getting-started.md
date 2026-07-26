@@ -31,7 +31,10 @@ English for stable support and automation.
 
 Open **Routing** and select one of these modes:
 
-- **Automatic routing** selects an eligible account for each new session. Disabled,
+- **Active account first** (the automatic default) keeps the accepted active account until it is
+  unavailable or an eligible pre-visible failure safely moves the request.
+- **Highest available quota** chooses by verified remaining quota; **Round robin** rotates new
+  sessions. Disabled,
   re-authentication-required, cooling-down, and quota-exhausted accounts are excluded. The
   selected account remains preferred for that session.
 - **Manual pin** uses the selected account for new sessions. It fails hard if that account becomes
@@ -52,7 +55,19 @@ effect has occurred, and the request contains no account-scoped file reference. 
 anchors stay on their recorded owner. Missing or ambiguous proof fails locally instead of moving
 the request to another account.
 
-## 3. Connect Codex
+## 3. Choose a Codex integration mode
+
+At the top of **Integration**, choose:
+
+- **Automatic switching** for seamless background routing and failover. This uses the managed
+  loopback provider described below.
+- **Native manual** to place one selected account in Codex's native file-backed credential store.
+  Codex is stopped before every atomic switch and restarted afterward. Switcher pauses token
+  refresh ownership, synchronizes a rotated native credential back into its encrypted vault before
+  another switch, and restores the exact pre-mode native authorization when automatic mode resumes.
+  Unsupported keyring ownership fails closed.
+
+Then, for automatic mode:
 
 1. Open **Integration**.
 2. Confirm that **Codex CLI** is detected and **Router** is healthy.
@@ -79,8 +94,9 @@ in the tray; choose **Quit** from the tray when you want to stop it.
 - **Dashboard** shows account, router, and quota state.
 - **Accounts** manages authorization, availability, and quota refresh.
 - **Routing** changes automatic/manual selection.
-- **Usage** shows bounded local routing-event aggregates. It does not store prompt or response
-  content.
+- **Usage** shows failover outcomes plus persistent exact input, cached-input, output, reasoning,
+  and total token counts for today, 7 days, 30 days, or a custom interval. It does not store prompt
+  or response content. Native-manual traffic bypasses Switcher and is explicitly not counted.
 - **Diagnostics** shows redacted health information and can save a local diagnostic JSON file.
 - **Settings** controls launch at login, notifications, compatibility mode, and manual update
   checks.
@@ -98,9 +114,9 @@ exists, the same action is labeled **Restore native configuration and chats** an
 tags before restoring the native configuration. Confirm that the status becomes **Not connected**
 before quitting or uninstalling the application.
 
-Switcher accounts and the account shown by Codex Desktop are separate sign-ins. Disconnecting does
-not copy a Switcher credential into Codex or change Codex `auth.json`; Codex resumes its existing
-native sign-in. If native messages or voice transcription fail after disconnecting, sign in again
-inside Codex and retry.
+In automatic mode, Switcher accounts and the account shown by native Codex are separate sign-ins.
+Disconnecting restores the pre-integration native sign-in. Native-manual mode is the only explicit
+exception: it transfers the selected complete credential while Codex is stopped and retains an
+encrypted rollback value.
 
 If the UI cannot start, follow [Uninstall and recovery](uninstall-and-recovery.md).

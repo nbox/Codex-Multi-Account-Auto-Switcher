@@ -78,12 +78,22 @@ export {
 } from "./health/health-score.js";
 export {
   replayBarrierKinds,
+  type AutomaticRoutingPolicy,
+  type AutomaticRoutingStrategy,
   type ReplayBarrier,
   type RoutingDecision,
   type RoutingEvent,
   type RoutingStrategy,
   type RuntimeSession,
 } from "./domain/routing.js";
+export {
+  type ResponseTokenUsage,
+  type TokenUsageAccountAggregate,
+  type TokenUsageAggregate,
+  type TokenUsageDayAggregate,
+  type TokenUsageModelAggregate,
+  type TokenUsageTotals,
+} from "./domain/token-usage.js";
 export {
   selectManualAccount,
   type ManualAccountPin,
@@ -169,12 +179,14 @@ export {
 } from "./errors/domain-error.js";
 export {
   type AccountRepository,
+  type AutomaticRoutingPolicyRepository,
   type ManualPinRepository,
   type MetadataStore,
   type MetadataTransaction,
   type QuotaSnapshotRepository,
   type RoutingHistoryRepository,
   type RuntimeSessionRepository,
+  type TokenUsageRepository,
   type VersionedEntity,
 } from "./ports/repositories.js";
 export {

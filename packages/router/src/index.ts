@@ -55,6 +55,7 @@ export {
   type AccountUpstreamPort,
   type AccountUpstreamRequest,
   type RoutingEventSink,
+  type ResponseTokenUsageSink,
   type ResponseAnchorOwnershipPort,
   type SelectedAccount,
 } from "./upstream/account-aware-responses.js";

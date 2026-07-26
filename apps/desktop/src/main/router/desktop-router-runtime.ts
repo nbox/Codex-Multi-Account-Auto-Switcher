@@ -11,6 +11,7 @@ import {
   type AccountWebSocketUpstreamPort,
   type RequestBodyEvent,
   type ResponseAnchorOwnershipPort,
+  type ResponseTokenUsageSink,
   type RouterProtocolTraceSink,
   type RoutingEventSink,
 } from "@codex-switcher/router";
@@ -208,6 +209,7 @@ export interface DesktopRouterRuntimeOptions {
   readonly credentials: AccountCredentialPort;
   readonly events: RoutingEventSink;
   readonly responseAnchors: ResponseAnchorOwnershipPort;
+  readonly tokenUsage?: ResponseTokenUsageSink;
   readonly features?: ProtocolFeatureFlags;
   readonly upstream?: AccountUpstreamPort;
   readonly websocketUpstream?: AccountWebSocketUpstreamPort;
@@ -238,6 +240,7 @@ export class DesktopRouterRuntime implements LifecycleService {
       upstream: options.upstream ?? new FetchAccountUpstream(),
       events: options.events,
       responseAnchors: options.responseAnchors,
+      ...(options.tokenUsage === undefined ? {} : { tokenUsage: options.tokenUsage }),
       ...(options.protocolTrace === undefined ? {} : { protocolTrace: options.protocolTrace }),
     });
     const models = createModelCatalogProvider(() => Promise.resolve(LOCAL_MODELS));

@@ -1,7 +1,13 @@
 import type { ManagedAccount } from "../domain/account.js";
 import type { AccountId, RequestId, RuntimeSessionId } from "../domain/ids.js";
 import type { AccountQuotaSnapshot } from "../domain/quota.js";
-import type { RoutingDecision, RoutingEvent, RuntimeSession } from "../domain/routing.js";
+import type {
+  AutomaticRoutingPolicy,
+  RoutingDecision,
+  RoutingEvent,
+  RuntimeSession,
+} from "../domain/routing.js";
+import type { ResponseTokenUsage, TokenUsageAggregate } from "../domain/token-usage.js";
 
 export interface AccountRepository {
   list(): Promise<readonly VersionedEntity<ManagedAccount>[]>;
@@ -18,6 +24,17 @@ export interface AccountRepository {
 export interface ManualPinRepository {
   getGlobalManualPin(): Promise<AccountId | null>;
   setGlobalManualPin(accountId: AccountId | null, updatedAt: string): Promise<void>;
+}
+
+export interface AutomaticRoutingPolicyRepository {
+  get(): Promise<AutomaticRoutingPolicy>;
+  save(policy: AutomaticRoutingPolicy): Promise<void>;
+}
+
+export interface TokenUsageRepository {
+  record(usage: ResponseTokenUsage): Promise<boolean>;
+  summarize(startAt: string, endAt: string): Promise<TokenUsageAggregate>;
+  clear(): Promise<number>;
 }
 
 export interface VersionedEntity<T> {

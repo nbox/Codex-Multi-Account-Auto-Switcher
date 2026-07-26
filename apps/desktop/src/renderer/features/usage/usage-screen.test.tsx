@@ -11,6 +11,9 @@ describe("UsagePanel", () => {
         error={null}
         summary={{
           apiVersion: 1,
+          startAt: "2026-07-23T00:00:00.000Z",
+          endAt: "2026-07-24T00:00:00.000Z",
+          coverage: "automatic-router-only",
           observedEventCount: 5,
           requestCount: 2,
           completedCount: 1,
@@ -33,11 +36,24 @@ describe("UsagePanel", () => {
               switchedRequestCount: 1,
             },
           ],
+          tokenUsage: {
+            totals: {
+              responseCount: 1,
+              inputTokens: 100,
+              cachedInputTokens: 20,
+              outputTokens: 50,
+              reasoningOutputTokens: 10,
+              totalTokens: 150,
+            },
+            accounts: [],
+            models: [],
+            days: [],
+          },
         }}
       />,
     );
     expect(markup).toContain("Request usage");
-    expect(markup).toContain("Last 10,000 events");
+    expect(markup).toContain("Routing: last 10,000 events");
     expect(markup).toContain("Account activity");
     expect(markup).not.toContain("accessToken");
     expect(markup).not.toContain("authorization");
@@ -49,6 +65,9 @@ describe("UsagePanel", () => {
         error={null}
         summary={{
           apiVersion: 1,
+          startAt: "2026-07-23T00:00:00.000Z",
+          endAt: "2026-07-24T00:00:00.000Z",
+          coverage: "automatic-router-only",
           observedEventCount: 0,
           requestCount: 0,
           completedCount: 0,
@@ -56,6 +75,19 @@ describe("UsagePanel", () => {
           switchedRequestCount: 0,
           accounts: [],
           timeline: [],
+          tokenUsage: {
+            totals: {
+              responseCount: 0,
+              inputTokens: 0,
+              cachedInputTokens: 0,
+              outputTokens: 0,
+              reasoningOutputTokens: 0,
+              totalTokens: 0,
+            },
+            accounts: [],
+            models: [],
+            days: [],
+          },
         }}
       />,
     );

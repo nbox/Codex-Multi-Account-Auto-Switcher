@@ -55,6 +55,15 @@ test("opens the desktop shell, keeps the service alive when hidden, and shuts do
       apiVersion: 1,
       mode: "automatic",
       globalPinAccountId: null,
+      automaticStrategy: "active-first",
+      activeAccountId: null,
+    });
+    await expect(
+      page.evaluate(() => window.codexSwitcher.getIntegrationMode()),
+    ).resolves.toMatchObject({
+      apiVersion: 1,
+      mode: "automatic-router",
+      activeAccountId: null,
     });
 
     const safeStorageRoundTrip = await electronApplication.evaluate(({ safeStorage }) => {

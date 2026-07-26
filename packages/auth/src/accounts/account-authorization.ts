@@ -199,6 +199,18 @@ export class AccountAuthorizationService {
     return true;
   }
 
+  public cancelAll(): number {
+    let cancelled = 0;
+    for (const flowId of [...this.#pending.keys()]) {
+      if (this.cancel(flowId)) cancelled += 1;
+    }
+    return cancelled;
+  }
+
+  public get pendingCount(): number {
+    return this.#pending.size;
+  }
+
   async #complete(
     flow: OAuthFlowStart,
     callback: Promise<OAuthCallbackResult>,

@@ -50,6 +50,7 @@ export interface DesktopAccountActionsOptions {
   readonly clock: Clock;
   readonly bulkQuotaRefreshDelayMs?: number;
   readonly bulkQuotaRefreshSleep?: (delayMs: number) => Promise<void>;
+  readonly credentialMutationAllowed?: () => boolean;
 }
 
 export interface QuotaRefreshPort {
@@ -177,6 +178,7 @@ export class DesktopAccountActions implements AccountActions {
   readonly #clock: Clock;
   readonly #bulkQuotaRefreshDelayMs: number;
   readonly #bulkQuotaRefreshSleep: (delayMs: number) => Promise<void>;
+  readonly #credentialMutationAllowed: () => boolean;
   readonly #authorizationSessions = new Map<string, PendingAuthorizationSession>();
   #bulkQuotaRefresh: Promise<RefreshAllQuotasResponse> | undefined;
 
@@ -200,6 +202,7 @@ export class DesktopAccountActions implements AccountActions {
     this.#clock = options.clock;
     this.#bulkQuotaRefreshDelayMs = bulkRefreshDelay(options.bulkQuotaRefreshDelayMs);
     this.#bulkQuotaRefreshSleep = options.bulkQuotaRefreshSleep ?? sleep;
+    this.#credentialMutationAllowed = options.credentialMutationAllowed ?? (() => true);
   }
 
   public async list(): Promise<ListAccountsResponse> {
@@ -219,6 +222,7 @@ export class DesktopAccountActions implements AccountActions {
   }
 
   public async authorize(targetAccountId?: string): Promise<AuthorizeAccountResponse> {
+    this.#assertCredentialMutationAllowed();
     const result = await this.#authorization.authorize({
       ...(targetAccountId === undefined ? {} : { targetAccountId: accountId(targetAccountId) }),
     });
@@ -239,6 +243,7 @@ export class DesktopAccountActions implements AccountActions {
   }
 
   public async startAuthorization(targetAccountId?: string): Promise<StartAuthorizationResponse> {
+    this.#assertCredentialMutationAllowed();
     const started = await this.#authorization.start({
       ...(targetAccountId === undefined ? {} : { targetAccountId: accountId(targetAccountId) }),
     });
@@ -302,6 +307,7 @@ export class DesktopAccountActions implements AccountActions {
     rawAccountId: string,
     enabled: boolean,
   ): Promise<AccountMutationResponse> {
+    this.#assertCredentialMutationAllowed();
     const id = accountId(rawAccountId);
     const current = await this.#requireAccount(id);
     const now = this.#clock.now().toISOString();
@@ -331,6 +337,7 @@ export class DesktopAccountActions implements AccountActions {
   }
 
   public async test(rawAccountId: string): Promise<TestAccountResponse> {
+    this.#assertCredentialMutationAllowed();
     const id = accountId(rawAccountId);
     const result = await this.#refresh.refresh(id);
     const current = await this.#requireAccount(id);
@@ -431,6 +438,7 @@ export class DesktopAccountActions implements AccountActions {
   }
 
   public async remove(rawAccountId: string): Promise<RemoveAccountResponse> {
+    this.#assertCredentialMutationAllowed();
     const id = accountId(rawAccountId);
     const current = await this.#requireAccount(id);
     const previousCredential = await this.#vault.get(id);
@@ -449,6 +457,14 @@ export class DesktopAccountActions implements AccountActions {
         }
       }
       throw error;
+    }
+  }
+
+  #assertCredentialMutationAllowed(): void {
+    if (!this.#credentialMutationAllowed()) {
+      throw new Error(
+        "Account credentials are owned by native Codex mode; switch to automatic integration first",
+      );
     }
   }
 

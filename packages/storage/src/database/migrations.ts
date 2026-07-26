@@ -143,4 +143,50 @@ export const metadataMigrations: readonly SchemaMigration[] = [
       database.exec("DROP INDEX IF EXISTS runtime_sessions_previous_response");
     },
   },
+  {
+    version: 5,
+    name: "routing-policy-and-response-token-usage",
+    up(database) {
+      database.exec(`
+        CREATE TABLE automatic_routing_policy (
+          singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+          strategy TEXT NOT NULL CHECK (strategy IN ('active-first', 'quota-aware', 'round-robin')),
+          active_account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+          round_robin_cursor_account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+          updated_at TEXT NOT NULL
+        ) STRICT;
+        INSERT INTO automatic_routing_policy
+          (singleton_id, strategy, active_account_id, round_robin_cursor_account_id, updated_at)
+        VALUES (1, 'active-first', NULL, NULL, '1970-01-01T00:00:00.000Z');
+
+        CREATE TABLE response_token_usage (
+          request_id TEXT PRIMARY KEY,
+          account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+          model TEXT NOT NULL,
+          captured_at TEXT NOT NULL,
+          input_tokens INTEGER NOT NULL CHECK (input_tokens >= 0),
+          cached_input_tokens INTEGER NOT NULL CHECK (
+            cached_input_tokens >= 0 AND cached_input_tokens <= input_tokens
+          ),
+          output_tokens INTEGER NOT NULL CHECK (output_tokens >= 0),
+          reasoning_output_tokens INTEGER NOT NULL CHECK (
+            reasoning_output_tokens >= 0 AND reasoning_output_tokens <= output_tokens
+          ),
+          total_tokens INTEGER NOT NULL CHECK (
+            total_tokens >= input_tokens + output_tokens
+          )
+        ) STRICT;
+        CREATE INDEX response_token_usage_time
+          ON response_token_usage(captured_at, request_id);
+        CREATE INDEX response_token_usage_account_time
+          ON response_token_usage(account_id, captured_at);
+      `);
+    },
+    down(database) {
+      database.exec(`
+        DROP TABLE IF EXISTS response_token_usage;
+        DROP TABLE IF EXISTS automatic_routing_policy;
+      `);
+    },
+  },
 ];

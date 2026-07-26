@@ -3,13 +3,14 @@ import {
   usageSummaryRequestSchema,
   usageSummaryResponseSchema,
   type UsageSummaryResponse,
+  type UsageSummaryRequest,
 } from "@codex-switcher/shared-ipc";
 
 import type { IpcEndpoint } from "../bootstrap/ipc-endpoint.js";
 import type { LifecycleService } from "../bootstrap/service-lifecycle.js";
 
 export interface UsageActions {
-  summary(): Promise<UsageSummaryResponse>;
+  summary(request: UsageSummaryRequest): Promise<UsageSummaryResponse>;
 }
 
 export class IpcUsageService implements LifecycleService {
@@ -22,8 +23,8 @@ export class IpcUsageService implements LifecycleService {
 
   public start(): void {
     this.endpoint.register(ipcChannels.getUsageSummary, async (request) => {
-      usageSummaryRequestSchema.parse(request);
-      return usageSummaryResponseSchema.parse(await this.actions.summary());
+      const parsed = usageSummaryRequestSchema.parse(request);
+      return usageSummaryResponseSchema.parse(await this.actions.summary(parsed));
     });
   }
 

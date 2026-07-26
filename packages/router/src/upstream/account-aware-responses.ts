@@ -5,6 +5,7 @@ import {
   requestId,
   type AccountId,
   type HttpFailure,
+  type ResponseTokenUsage,
   type RoutingEvent,
 } from "@codex-switcher/core";
 
@@ -90,6 +91,10 @@ export interface RoutingEventSink {
   append(event: RoutingEvent): void | Promise<void>;
 }
 
+export interface ResponseTokenUsageSink {
+  record(usage: ResponseTokenUsage): void | Promise<void>;
+}
+
 function appendEvent(
   sink: RoutingEventSink | undefined,
   now: () => Date,
@@ -118,6 +123,51 @@ function appendEvent(
 interface ObservedResponseEvent {
   readonly responseId: string;
   readonly completedOutput: readonly unknown[] | null;
+  readonly tokenUsage: Omit<
+    ResponseTokenUsage,
+    "requestId" | "accountId" | "model" | "capturedAt"
+  > | null;
+}
+
+function nonnegativeTokenCount(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function tokenUsageFromResponse(
+  response: Record<string, unknown>,
+): ObservedResponseEvent["tokenUsage"] {
+  const usage = response["usage"];
+  if (typeof usage !== "object" || usage === null || Array.isArray(usage)) return null;
+  const record = usage as Record<string, unknown>;
+  const inputTokens = nonnegativeTokenCount(record["input_tokens"]);
+  const outputTokens = nonnegativeTokenCount(record["output_tokens"]);
+  const totalTokens = nonnegativeTokenCount(record["total_tokens"]);
+  if (
+    inputTokens === null ||
+    outputTokens === null ||
+    totalTokens === null ||
+    totalTokens < inputTokens + outputTokens
+  ) {
+    return null;
+  }
+  const inputDetails = record["input_tokens_details"];
+  const outputDetails = record["output_tokens_details"];
+  const cachedInputTokens =
+    typeof inputDetails === "object" && inputDetails !== null && !Array.isArray(inputDetails)
+      ? (nonnegativeTokenCount((inputDetails as Record<string, unknown>)["cached_tokens"]) ?? 0)
+      : 0;
+  const reasoningOutputTokens =
+    typeof outputDetails === "object" && outputDetails !== null && !Array.isArray(outputDetails)
+      ? (nonnegativeTokenCount((outputDetails as Record<string, unknown>)["reasoning_tokens"]) ?? 0)
+      : 0;
+  if (cachedInputTokens > inputTokens || reasoningOutputTokens > outputTokens) return null;
+  return {
+    inputTokens,
+    cachedInputTokens,
+    outputTokens,
+    reasoningOutputTokens,
+    totalTokens,
+  };
 }
 
 function responseEventFromPayload(payload: unknown): ObservedResponseEvent | null {
@@ -145,6 +195,10 @@ function responseEventFromPayload(payload: unknown): ObservedResponseEvent | nul
     completedOutput:
       (record["type"] === "response.completed" || isCompleteResponse) && Array.isArray(output)
         ? output
+        : null,
+    tokenUsage:
+      record["type"] === "response.completed" || isCompleteResponse
+        ? tokenUsageFromResponse(responseRecord)
         : null,
   };
 }
@@ -572,6 +626,7 @@ export function createAccountAwareResponsesHandler(options: {
   readonly responseAnchors?: ResponseAnchorOwnershipPort;
   readonly freshReplayContinuity?: FreshReplayContinuityPort;
   readonly events?: RoutingEventSink;
+  readonly tokenUsage?: ResponseTokenUsageSink;
   readonly protocolTrace?: RouterProtocolTraceSink;
   readonly now?: () => Date;
 }): (request: ResponsesProxyRequest) => Promise<ResponsesProxyResponse> {
@@ -909,6 +964,7 @@ export function createAccountAwareResponsesHandler(options: {
             },
           };
           const observedOwners = new Set<string>();
+          let usageRecorded = false;
           const completeBodyForContinuity = freshReplayBody;
           const observeResponseEvent = async (event: ObservedResponseEvent) => {
             if (!observedOwners.has(event.responseId) && options.responseAnchors !== undefined) {
@@ -921,6 +977,20 @@ export function createAccountAwareResponsesHandler(options: {
                 });
               } catch {
                 // A later anchored continuation fails closed if ownership was not persisted.
+              }
+            }
+            if (!usageRecorded && event.tokenUsage !== null && options.tokenUsage !== undefined) {
+              usageRecorded = true;
+              try {
+                await options.tokenUsage.record({
+                  requestId: requestId(request.requestId),
+                  accountId: currentSelection.accountId,
+                  model,
+                  capturedAt: now().toISOString(),
+                  ...event.tokenUsage,
+                });
+              } catch {
+                // Usage persistence is observability and cannot affect a valid response.
               }
             }
             if (

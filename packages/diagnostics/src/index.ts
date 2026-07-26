@@ -124,6 +124,7 @@ export interface DiagnosticSnapshotInput {
     readonly lastQuotaProbeCode?: string;
     readonly lastIntegrationVerificationCode?: string;
     readonly lastIntegrationMutationCode?: string;
+    readonly integrationMode?: string;
   };
   readonly compatibility?: {
     readonly profileVersion?: string;
@@ -200,6 +201,7 @@ export interface DiagnosticBundle {
     readonly lastQuotaProbeCode?: string;
     readonly lastIntegrationVerificationCode?: string;
     readonly lastIntegrationMutationCode?: string;
+    readonly integrationMode?: string;
   };
   readonly compatibility: {
     readonly profileVersion?: string;
@@ -324,6 +326,9 @@ export function createDiagnosticBundle(input: DiagnosticSnapshotInput): Diagnost
         : {
             lastIntegrationMutationCode: text(input.operations.lastIntegrationMutationCode, home),
           }),
+      ...(input.operations?.integrationMode === undefined
+        ? {}
+        : { integrationMode: text(input.operations.integrationMode, home) }),
     },
     compatibility: {
       ...(profileVersion === undefined ? {} : { profileVersion }),

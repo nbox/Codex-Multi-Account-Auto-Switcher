@@ -3,6 +3,11 @@
     "skipToContent": "Zum Hauptinhalt springen",
     "routerOffline": "Router offline",
     "localService": "Lokaler Dienst",
+    "accountsCount": "{{count}} Konten",
+    "integrationMode": {
+      "automatic-router": "Automatische Integration",
+      "native-manual": "Nativer manueller Modus"
+    },
     "screen": {
       "dashboard": {
         "eyebrow": "Übersicht",
@@ -188,6 +193,17 @@
     "default": "Standard",
     "automaticTitle": "Automatisches Routing",
     "automaticDescription": "Für jede neue Sitzung ein verfügbares Konto auswählen, sofern kein Konto manuell angeheftet ist.",
+    "strategyLabel": "Automatische Strategie",
+    "strategy": {
+      "activeFirst": "Aktives Konto zuerst",
+      "quotaAware": "Höchstes verfügbares Kontingent",
+      "roundRobin": "Reihum"
+    },
+    "strategyDescription": {
+      "active-first": "Das aktive Konto verwenden, bis es nicht mehr verfügbar ist, und dann wechseln.",
+      "quota-aware": "Das verfügbare Konto mit dem höchsten bestätigten Restkontingent wählen.",
+      "round-robin": "Neue angenommene Anfragen reihum auf verfügbare Konten verteilen."
+    },
     "perLaunch": "Pro Start",
     "oneRunTitle": "Konto für einen Lauf anheften",
     "oneRunDescription": "Überschreibt die globale Auswahl nur für den gewählten CLI-Prozess und ändert keine Systemverknüpfungen.",
@@ -215,7 +231,20 @@
     "history": "Lokaler Verlauf",
     "title": "Anfragenutzung",
     "privacy": "Nur lokale Routing-Ereignisse werden zusammengefasst. Prompts, Antworten, Anmeldedaten und Inhalte werden nicht angezeigt.",
-    "retention": "Letzte 10.000 Ereignisse",
+    "retention": "Routing: letzte 10.000 Ereignisse",
+    "period": "Nutzungszeitraum",
+    "range": { "today": "Heute", "7d": "7 Tage", "30d": "30 Tage", "custom": "Benutzerdefiniert" },
+    "fromDate": "Von",
+    "toDate": "Bis",
+    "tokens": "Token",
+    "tokenTitle": "Erfasster Tokenverbrauch",
+    "tokenCoverage": "Exakte Summen für Anfragen über die automatische Integration. Der native manuelle Modus ist nicht beobachtbar.",
+    "inputTokens": "Eingabetoken",
+    "cachedTokens": "{{formattedCount}} im Cache",
+    "outputTokens": "Ausgabetoken",
+    "reasoningTokens": "{{formattedCount}} Reasoning",
+    "totalTokens": "Token insgesamt",
+    "responsesCount": "{{formattedCount}} Antworten",
     "summary": "Nutzungsübersicht",
     "requests": "Anfragen",
     "eventsObserved": "{{formattedCount}} Ereignisse erfasst",
@@ -223,8 +252,8 @@
     "completedDetail": "Abgeschlossene Anfragegruppen",
     "failed": "Fehlgeschlagen",
     "failedDetail": "Fehler und Unterbrechungen",
-    "switched": "Gewechselt",
-    "switchedDetail": "Anfragen mit mehreren Konten",
+    "switched": "Anfragen mit Failover",
+    "switchedDetail": "Vor sichtbarer Ausgabe mit einem anderen Konto wiederholte Anfragen",
     "trend": "Verlauf",
     "chartTitle": "Anfragen im Zeitverlauf",
     "chartDescription": "UTC-Tage aus dem begrenzten lokalen Ereignisverlauf.",
@@ -237,6 +266,25 @@
     "account": "Konto"
   },
   "integration": {
+    "mode": {
+      "kicker": "Integrationsmodus",
+      "title": "Kontonutzung durch Codex wählen",
+      "description": {
+        "automatic-router": "Nahtloser Wechsel im Hintergrund ohne Codex-Neustart.",
+        "native-manual": "Ein Konto über die native Codex-Anmeldung verwenden und beim Wechsel neu starten."
+      },
+      "automatic": "Automatischer Wechsel",
+      "native": "Nativ manuell",
+      "nativeHint": "Konto manuell wählen; Codex startet nach jedem Wechsel neu.",
+      "loadError": "Der Integrationsmodus ist vorübergehend nicht verfügbar.",
+      "changed": "Integrationsmodus aktualisiert.",
+      "chooseAccount": "Natives Codex-Konto wählen",
+      "nativeWarning": "Codex wird ordnungsgemäß beendet, die Anmeldedaten werden atomar ersetzt und Codex wird neu geöffnet. Tokenstatistiken sind in diesem Modus nicht verfügbar.",
+      "inUse": "In Verwendung",
+      "switching": "Wechsel…",
+      "useAndRestart": "Verwenden und Codex neu starten",
+      "operationFailed": "Der Integrationsmodus konnte nicht geändert werden. Die vorherige Konfiguration wurde beibehalten oder zur Wiederherstellung markiert."
+    },
     "loadError": "Der Codex-Integrationsstatus ist vorübergehend nicht verfügbar.",
     "loading": "Codex-Integration wird geladen…",
     "bindingStatus": "Bindungsstatus",

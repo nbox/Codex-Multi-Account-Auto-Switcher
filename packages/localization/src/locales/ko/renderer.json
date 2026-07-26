@@ -3,6 +3,8 @@
     "skipToContent": "주요 콘텐츠로 이동",
     "routerOffline": "라우터 오프라인",
     "localService": "로컬 서비스",
+    "accountsCount": "계정 {{count}}개",
+    "integrationMode": { "automatic-router": "자동 연동", "native-manual": "네이티브 수동 모드" },
     "screen": {
       "dashboard": {
         "eyebrow": "개요",
@@ -186,6 +188,17 @@
     "default": "기본값",
     "automaticTitle": "자동 라우팅",
     "automaticDescription": "새 세션마다 사용 가능한 계정을 선택하며, 계정이 고정된 경우에는 명시적인 수동 선택을 유지합니다.",
+    "strategyLabel": "자동 전략",
+    "strategy": {
+      "activeFirst": "활성 계정 우선",
+      "quotaAware": "가장 높은 사용 가능 한도",
+      "roundRobin": "순환 배정"
+    },
+    "strategyDescription": {
+      "active-first": "활성 계정을 사용할 수 없게 될 때까지 사용한 뒤 전환합니다.",
+      "quota-aware": "확인된 잔여 한도가 가장 높은 사용 가능 계정을 선택합니다.",
+      "round-robin": "새로 수락된 요청을 사용 가능한 계정에 순서대로 배정합니다."
+    },
     "perLaunch": "실행별",
     "oneRunTitle": "한 번 실행할 계정 고정",
     "oneRunDescription": "일회성 고정은 선택한 CLI 프로세스에서만 전역 고정을 재정의하며 시스템 바로 가기를 변경하지 않습니다.",
@@ -213,7 +226,20 @@
     "history": "로컬 기록",
     "title": "요청 사용량",
     "privacy": "로컬 라우팅 이벤트만 집계합니다. 프롬프트, 응답, 인증 정보 및 업스트림 내용은 표시되지 않습니다.",
-    "retention": "최근 이벤트 10,000개",
+    "retention": "라우팅: 최근 이벤트 10,000개",
+    "period": "사용 기간",
+    "range": { "today": "오늘", "7d": "7일", "30d": "30일", "custom": "직접 설정" },
+    "fromDate": "시작",
+    "toDate": "종료",
+    "tokens": "토큰",
+    "tokenTitle": "관측된 토큰 사용량",
+    "tokenCoverage": "자동 연동을 통해 라우팅된 요청의 정확한 합계입니다. 네이티브 수동 모드는 관측할 수 없습니다.",
+    "inputTokens": "입력 토큰",
+    "cachedTokens": "캐시됨 {{formattedCount}}",
+    "outputTokens": "출력 토큰",
+    "reasoningTokens": "추론 {{formattedCount}}",
+    "totalTokens": "전체 토큰",
+    "responsesCount": "응답 {{formattedCount}}개",
     "summary": "사용량 요약",
     "requests": "요청",
     "eventsObserved": "이벤트 {{formattedCount}}개 관찰됨",
@@ -221,8 +247,8 @@
     "completedDetail": "완료된 요청 그룹",
     "failed": "실패",
     "failedDetail": "실패 및 중단",
-    "switched": "전환",
-    "switchedDetail": "두 개 이상의 계정을 사용한 요청",
+    "switched": "페일오버 요청",
+    "switchedDetail": "표시되는 출력 전에 다른 계정으로 재시도한 요청",
     "trend": "추이",
     "chartTitle": "시간대별 요청",
     "chartDescription": "제한된 로컬 이벤트 기록을 UTC 날짜별로 집계합니다.",
@@ -235,6 +261,25 @@
     "account": "계정"
   },
   "integration": {
+    "mode": {
+      "kicker": "연동 모드",
+      "title": "Codex의 계정 사용 방식 선택",
+      "description": {
+        "automatic-router": "Codex를 다시 시작하지 않고 백그라운드에서 원활하게 전환합니다.",
+        "native-manual": "Codex 네이티브 인증으로 한 계정을 사용하고 전환할 때 다시 시작합니다."
+      },
+      "automatic": "자동 전환",
+      "native": "네이티브 수동",
+      "nativeHint": "계정을 직접 선택하며 전환할 때마다 Codex가 다시 시작됩니다.",
+      "loadError": "연동 모드를 일시적으로 사용할 수 없습니다.",
+      "changed": "연동 모드가 업데이트되었습니다.",
+      "chooseAccount": "네이티브 Codex 계정 선택",
+      "nativeWarning": "Codex가 정상 종료되고 인증 정보가 원자적으로 교체된 뒤 다시 열립니다. 이 모드에서는 토큰 통계를 확인할 수 없습니다.",
+      "inUse": "사용 중",
+      "switching": "전환 중…",
+      "useAndRestart": "사용하고 Codex 다시 시작",
+      "operationFailed": "연동 모드를 변경하지 못했습니다. 이전 구성이 유지되었거나 복구 대상으로 표시되었습니다."
+    },
     "loadError": "Codex 연동 상태를 일시적으로 사용할 수 없습니다.",
     "loading": "Codex 연동 불러오는 중…",
     "bindingStatus": "바인딩 상태",

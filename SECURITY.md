@@ -30,6 +30,9 @@ requested and safe.
 
 - OAuth credentials are encrypted at rest with operating-system secure storage.
 - Decrypted credentials remain in the desktop main process and never cross renderer IPC.
+- Native-manual switching is file-store-only, requires Codex to be stopped, uses atomic replacement
+  plus an OS-encrypted rollback value, pauses Switcher refresh ownership, and fails closed on
+  keyring, identity drift, or an incomplete operation journal.
 - OAuth callbacks and the Codex router bind only to loopback.
 - Router access requires a per-installation bearer value stored with private permissions.
 - The application preserves unrelated Codex configuration and keeps reversible binding backups.

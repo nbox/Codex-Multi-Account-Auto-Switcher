@@ -1,8 +1,13 @@
 import {
   adoptSessionHistoryRequestSchema,
+  activateAutomaticIntegrationRequestSchema,
+  activateNativeAccountRequestSchema,
   connectIntegrationRequestSchema,
   disconnectIntegrationRequestSchema,
   integrationMutationResponseSchema,
+  integrationModeMutationResponseSchema,
+  integrationModeStatusRequestSchema,
+  integrationModeStatusResponseSchema,
   integrationStatusRequestSchema,
   integrationStatusResponseSchema,
   ipcChannels,
@@ -13,6 +18,8 @@ import {
   sessionHistoryStatusRequestSchema,
   sessionHistoryStatusResponseSchema,
   type IntegrationMutationResponse,
+  type IntegrationModeMutationResponse,
+  type IntegrationModeStatusResponse,
   type IntegrationStatusResponse,
   type RestartCodexResponse,
   type SessionHistoryStatusResponse,
@@ -30,6 +37,9 @@ export interface IntegrationActions {
   adoptSessionHistory(): Promise<RestartCodexResponse>;
   restoreSessionHistory(): Promise<RestartCodexResponse>;
   restartCodex(migrateChats: boolean): Promise<RestartCodexResponse>;
+  modeStatus(): Promise<IntegrationModeStatusResponse>;
+  activateNativeAccount(accountId: string): Promise<IntegrationModeMutationResponse>;
+  activateAutomaticIntegration(): Promise<IntegrationModeMutationResponse>;
 }
 
 export class IpcIntegrationService implements LifecycleService {
@@ -75,9 +85,28 @@ export class IpcIntegrationService implements LifecycleService {
       const parsed = restartCodexRequestSchema.parse(request);
       return restartCodexResponseSchema.parse(await this.actions.restartCodex(parsed.migrateChats));
     });
+    this.endpoint.register(ipcChannels.getIntegrationMode, async (request) => {
+      integrationModeStatusRequestSchema.parse(request);
+      return integrationModeStatusResponseSchema.parse(await this.actions.modeStatus());
+    });
+    this.endpoint.register(ipcChannels.activateNativeAccount, async (request) => {
+      const parsed = activateNativeAccountRequestSchema.parse(request);
+      return integrationModeMutationResponseSchema.parse(
+        await this.actions.activateNativeAccount(parsed.accountId),
+      );
+    });
+    this.endpoint.register(ipcChannels.activateAutomaticIntegration, async (request) => {
+      activateAutomaticIntegrationRequestSchema.parse(request);
+      return integrationModeMutationResponseSchema.parse(
+        await this.actions.activateAutomaticIntegration(),
+      );
+    });
   }
 
   public stop(): void {
+    this.endpoint.unregister(ipcChannels.activateAutomaticIntegration);
+    this.endpoint.unregister(ipcChannels.activateNativeAccount);
+    this.endpoint.unregister(ipcChannels.getIntegrationMode);
     this.endpoint.unregister(ipcChannels.restartCodex);
     this.endpoint.unregister(ipcChannels.restoreSessionHistory);
     this.endpoint.unregister(ipcChannels.adoptSessionHistory);

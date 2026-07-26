@@ -20,6 +20,7 @@ export const ipcChannels = {
   getRoutingStatus: "codex-switcher:routing:status",
   setGlobalPin: "codex-switcher:routing:set-global-pin",
   clearGlobalPin: "codex-switcher:routing:clear-global-pin",
+  setAutomaticRoutingStrategy: "codex-switcher:routing:set-automatic-strategy",
   getIntegrationStatus: "codex-switcher:integration:status",
   connectIntegration: "codex-switcher:integration:connect",
   disconnectIntegration: "codex-switcher:integration:disconnect",
@@ -28,6 +29,9 @@ export const ipcChannels = {
   adoptSessionHistory: "codex-switcher:integration:session-history:adopt",
   restoreSessionHistory: "codex-switcher:integration:session-history:restore",
   restartCodex: "codex-switcher:integration:restart-codex",
+  getIntegrationMode: "codex-switcher:integration:mode:status",
+  activateNativeAccount: "codex-switcher:integration:mode:native-account",
+  activateAutomaticIntegration: "codex-switcher:integration:mode:automatic",
   getUsageSummary: "codex-switcher:usage:summary",
   usageChanged: "codex-switcher:usage:changed",
   getNotificationPreferences: "codex-switcher:notifications:preferences:get",
@@ -307,18 +311,31 @@ export const removeAccountResponseSchema = z
   .strict();
 
 const routingSelectionModeSchema = z.enum(["automatic", "manual"]);
+export const automaticRoutingStrategySchema = z.enum([
+  "active-first",
+  "quota-aware",
+  "round-robin",
+]);
 export const routingStatusRequestSchema = appStatusRequestSchema;
 export const routingStatusResponseSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
     mode: routingSelectionModeSchema,
     globalPinAccountId: accountIdSchema.nullable(),
+    automaticStrategy: automaticRoutingStrategySchema,
+    activeAccountId: accountIdSchema.nullable(),
   })
   .strict();
 export const setGlobalPinRequestSchema = z
   .object({ apiVersion: z.literal(IPC_API_VERSION), accountId: accountIdSchema })
   .strict();
 export const clearGlobalPinRequestSchema = appStatusRequestSchema;
+export const setAutomaticRoutingStrategyRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    strategy: automaticRoutingStrategySchema,
+  })
+  .strict();
 
 const integrationStatusCodeSchema = z.enum([
   "not-connected",
@@ -529,6 +546,7 @@ export type RefreshQuotaResponse = z.infer<typeof refreshQuotaResponseSchema>;
 export type RefreshAllQuotasResponse = z.infer<typeof refreshAllQuotasResponseSchema>;
 export type ConsumeQuotaResetResponse = z.infer<typeof consumeQuotaResetResponseSchema>;
 export type RemoveAccountResponse = z.infer<typeof removeAccountResponseSchema>;
+export type AutomaticRoutingStrategy = z.infer<typeof automaticRoutingStrategySchema>;
 export type RoutingStatusResponse = z.infer<typeof routingStatusResponseSchema>;
 
 const usageAccountSummarySchema = z
@@ -548,11 +566,37 @@ const usageTimelinePointSchema = z
     switchedRequestCount: z.number().int().nonnegative(),
   })
   .strict();
-export const usageSummaryRequestSchema = appStatusRequestSchema;
+export const usageSummaryRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    startAt: timestampSchema,
+    endAt: timestampSchema,
+  })
+  .strict()
+  .refine((value) => Date.parse(value.startAt) < Date.parse(value.endAt), {
+    message: "Usage interval must be increasing",
+  })
+  .refine(
+    (value) => Date.parse(value.endAt) - Date.parse(value.startAt) <= 366 * 24 * 60 * 60_000,
+    { message: "Usage interval is too large" },
+  );
 export const usageChangedEventSchema = appStatusRequestSchema;
+const tokenTotalsSchema = z
+  .object({
+    responseCount: z.number().int().nonnegative(),
+    inputTokens: z.number().int().nonnegative(),
+    cachedInputTokens: z.number().int().nonnegative(),
+    outputTokens: z.number().int().nonnegative(),
+    reasoningOutputTokens: z.number().int().nonnegative(),
+    totalTokens: z.number().int().nonnegative(),
+  })
+  .strict();
 export const usageSummaryResponseSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
+    startAt: timestampSchema,
+    endAt: timestampSchema,
+    coverage: z.literal("automatic-router-only"),
     observedEventCount: z.number().int().nonnegative(),
     requestCount: z.number().int().nonnegative(),
     completedCount: z.number().int().nonnegative(),
@@ -560,6 +604,22 @@ export const usageSummaryResponseSchema = z
     switchedRequestCount: z.number().int().nonnegative(),
     accounts: z.array(usageAccountSummarySchema).max(1_024),
     timeline: z.array(usageTimelinePointSchema).max(366),
+    tokenUsage: z
+      .object({
+        totals: tokenTotalsSchema,
+        accounts: z
+          .array(tokenTotalsSchema.extend({ accountId: accountIdSchema }).strict())
+          .max(1_024),
+        models: z
+          .array(tokenTotalsSchema.extend({ model: z.string().min(1).max(256) }).strict())
+          .max(1_024),
+        days: z
+          .array(
+            tokenTotalsSchema.extend({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u) }).strict(),
+          )
+          .max(366),
+      })
+      .strict(),
   })
   .strict();
 
@@ -567,7 +627,46 @@ export type IntegrationStatusResponse = z.infer<typeof integrationStatusResponse
 export type IntegrationMutationResponse = z.infer<typeof integrationMutationResponseSchema>;
 export type SessionHistoryStatusResponse = z.infer<typeof sessionHistoryStatusResponseSchema>;
 export type RestartCodexResponse = z.infer<typeof restartCodexResponseSchema>;
+const integrationModeErrorCodeSchema = z
+  .enum([
+    "account-not-found",
+    "credential-incomplete",
+    "credential-store-unsupported",
+    "native-auth-missing",
+    "native-auth-drift",
+    "secure-storage-unavailable",
+    "recovery-required",
+    "operation-failed",
+    "integration-disconnect-failed",
+    "router-unavailable",
+  ])
+  .nullable();
+export const integrationModeStatusRequestSchema = appStatusRequestSchema;
+export const integrationModeStatusResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    mode: z.enum(["automatic-router", "native-manual"]),
+    activeAccountId: accountIdSchema.nullable(),
+    available: z.boolean(),
+    errorCode: integrationModeErrorCodeSchema,
+  })
+  .strict();
+export const activateNativeAccountRequestSchema = z
+  .object({ apiVersion: z.literal(IPC_API_VERSION), accountId: accountIdSchema })
+  .strict();
+export const activateAutomaticIntegrationRequestSchema = appStatusRequestSchema;
+export const integrationModeMutationResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    status: integrationModeStatusResponseSchema,
+    outcome: codexDesktopOutcomeSchema.nullable(),
+    errorCode: integrationModeErrorCodeSchema,
+  })
+  .strict();
+export type IntegrationModeStatusResponse = z.infer<typeof integrationModeStatusResponseSchema>;
+export type IntegrationModeMutationResponse = z.infer<typeof integrationModeMutationResponseSchema>;
 export type UsageSummaryResponse = z.infer<typeof usageSummaryResponseSchema>;
+export type UsageSummaryRequest = z.infer<typeof usageSummaryRequestSchema>;
 export type UsageChangedEvent = z.infer<typeof usageChangedEventSchema>;
 export const notificationPreferencesRequestSchema = appStatusRequestSchema;
 export const notificationPreferencesResponseSchema = z
@@ -743,6 +842,9 @@ export interface RendererApi {
   getRoutingStatus(): Promise<RoutingStatusResponse>;
   setGlobalPin(accountId: string): Promise<RoutingStatusResponse>;
   clearGlobalPin(): Promise<RoutingStatusResponse>;
+  setAutomaticRoutingStrategy(
+    strategy: z.infer<typeof automaticRoutingStrategySchema>,
+  ): Promise<RoutingStatusResponse>;
   getIntegrationStatus(): Promise<IntegrationStatusResponse>;
   connectIntegration(consent: true): Promise<IntegrationMutationResponse>;
   disconnectIntegration(): Promise<IntegrationMutationResponse>;
@@ -751,7 +853,10 @@ export interface RendererApi {
   adoptSessionHistory(): Promise<RestartCodexResponse>;
   restoreSessionHistory(): Promise<RestartCodexResponse>;
   restartCodex(migrateChats: boolean): Promise<RestartCodexResponse>;
-  getUsageSummary(): Promise<UsageSummaryResponse>;
+  getIntegrationMode(): Promise<IntegrationModeStatusResponse>;
+  activateNativeAccount(accountId: string): Promise<IntegrationModeMutationResponse>;
+  activateAutomaticIntegration(): Promise<IntegrationModeMutationResponse>;
+  getUsageSummary(startAt: string, endAt: string): Promise<UsageSummaryResponse>;
   onUsageChanged(listener: () => void): () => void;
   getNotificationPreferences(): Promise<NotificationPreferencesResponse>;
   setNotificationQuietMode(enabled: boolean): Promise<NotificationPreferencesResponse>;

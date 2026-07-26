@@ -2,6 +2,8 @@ import {
   accountId,
   type AccountId,
   type AccountRepository,
+  type AutomaticRoutingPolicy,
+  type AutomaticRoutingPolicyRepository,
   type ManagedAccount,
   type ManualPinRepository,
   type VersionedEntity,
@@ -56,6 +58,24 @@ class MemoryPins implements ManualPinRepository {
   }
 }
 
+class MemoryAutomaticPolicy implements AutomaticRoutingPolicyRepository {
+  value: AutomaticRoutingPolicy = {
+    strategy: "active-first",
+    activeAccountId: ID,
+    roundRobinCursorAccountId: null,
+    updatedAt: "2026-07-22T00:00:00.000Z",
+  };
+
+  public get(): Promise<AutomaticRoutingPolicy> {
+    return Promise.resolve(this.value);
+  }
+
+  public save(policy: AutomaticRoutingPolicy): Promise<void> {
+    this.value = policy;
+    return Promise.resolve();
+  }
+}
+
 describe("DesktopRoutingActions", () => {
   it("switches between automatic and a persisted global pin", async () => {
     const pins = new MemoryPins();
@@ -68,6 +88,8 @@ describe("DesktopRoutingActions", () => {
       apiVersion: 1,
       mode: "automatic",
       globalPinAccountId: null,
+      automaticStrategy: "active-first",
+      activeAccountId: null,
     });
     await expect(actions.setGlobalPin(ID)).resolves.toMatchObject({
       mode: "manual",
@@ -89,5 +111,30 @@ describe("DesktopRoutingActions", () => {
     await expect(
       actions.setGlobalPin("00000000-0000-4000-8000-000000000099"),
     ).rejects.toMatchObject({ code: "ENTITY_NOT_FOUND" });
+  });
+
+  it("persists an automatic strategy and clears a manual pin", async () => {
+    const pins = new MemoryPins();
+    pins.pin = ID;
+    const automaticPolicy = new MemoryAutomaticPolicy();
+    const actions = new DesktopRoutingActions({
+      accounts: new MemoryAccounts(),
+      manualPins: pins,
+      automaticPolicy,
+      clock: { now: () => new Date("2026-07-22T00:05:00.000Z") },
+    });
+
+    await expect(actions.setAutomaticStrategy("round-robin")).resolves.toMatchObject({
+      mode: "automatic",
+      automaticStrategy: "round-robin",
+      activeAccountId: ID,
+    });
+    expect(automaticPolicy.value).toEqual({
+      strategy: "round-robin",
+      activeAccountId: ID,
+      roundRobinCursorAccountId: null,
+      updatedAt: "2026-07-22T00:05:00.000Z",
+    });
+    expect(pins.pin).toBeNull();
   });
 });

@@ -3,6 +3,8 @@
     "skipToContent": "メインコンテンツへ移動",
     "routerOffline": "ルーターはオフラインです",
     "localService": "ローカルサービス",
+    "accountsCount": "{{count}} アカウント",
+    "integrationMode": { "automatic-router": "自動連携", "native-manual": "ネイティブ手動モード" },
     "screen": {
       "dashboard": {
         "eyebrow": "概要",
@@ -186,6 +188,17 @@
     "default": "既定",
     "automaticTitle": "自動ルーティング",
     "automaticDescription": "新しいセッションごとに利用可能なアカウントを選択し、固定中は明示的な手動選択を維持します。",
+    "strategyLabel": "自動ストラテジー",
+    "strategy": {
+      "activeFirst": "アクティブなアカウントを優先",
+      "quotaAware": "残り上限が最大",
+      "roundRobin": "ラウンドロビン"
+    },
+    "strategyDescription": {
+      "active-first": "アクティブなアカウントが利用できなくなるまで使用し、その後に切り替えます。",
+      "quota-aware": "確認済みの残り上限が最も多い利用可能なアカウントを選びます。",
+      "round-robin": "新しく受理されたリクエストを利用可能なアカウントへ順番に割り当てます。"
+    },
     "perLaunch": "起動ごと",
     "oneRunTitle": "1 回の起動用アカウント固定",
     "oneRunDescription": "1 回限りの固定は、選択した CLI プロセスでのみ全体設定を上書きし、システムショートカットは変更しません。",
@@ -213,7 +226,20 @@
     "history": "ローカル履歴",
     "title": "リクエスト使用状況",
     "privacy": "ローカルのルーティングイベントだけを集計します。プロンプト、回答、認証情報、送信先の内容は表示されません。",
-    "retention": "直近 10,000 件のイベント",
+    "retention": "ルーティング：直近 10,000 件のイベント",
+    "period": "利用期間",
+    "range": { "today": "今日", "7d": "7 日", "30d": "30 日", "custom": "カスタム" },
+    "fromDate": "開始",
+    "toDate": "終了",
+    "tokens": "トークン",
+    "tokenTitle": "観測されたトークン使用量",
+    "tokenCoverage": "自動連携でルーティングされたリクエストの正確な合計です。ネイティブ手動モードは観測できません。",
+    "inputTokens": "入力トークン",
+    "cachedTokens": "キャッシュ {{formattedCount}}",
+    "outputTokens": "出力トークン",
+    "reasoningTokens": "推論 {{formattedCount}}",
+    "totalTokens": "合計トークン",
+    "responsesCount": "{{formattedCount}} 件のレスポンス",
     "summary": "使用状況の概要",
     "requests": "リクエスト",
     "eventsObserved": "{{formattedCount}} 件のイベント",
@@ -221,8 +247,8 @@
     "completedDetail": "完了したリクエストグループ",
     "failed": "失敗",
     "failedDetail": "失敗と中断",
-    "switched": "切り替え",
-    "switchedDetail": "複数のアカウントを使用したリクエスト",
+    "switched": "フェイルオーバーしたリクエスト",
+    "switchedDetail": "表示出力の前に別アカウントで再試行したリクエスト",
     "trend": "推移",
     "chartTitle": "リクエストの推移",
     "chartDescription": "件数制限されたローカルイベント履歴を UTC 日別に集計しています。",
@@ -235,6 +261,25 @@
     "account": "アカウント"
   },
   "integration": {
+    "mode": {
+      "kicker": "連携モード",
+      "title": "Codex でのアカウント利用方法",
+      "description": {
+        "automatic-router": "Codex を再起動せず、バックグラウンドでシームレスに切り替えます。",
+        "native-manual": "Codex のネイティブ認証で 1 つのアカウントを使い、切り替え時に再起動します。"
+      },
+      "automatic": "自動切り替え",
+      "native": "ネイティブ手動",
+      "nativeHint": "アカウントを手動で選びます。切り替えるたびに Codex が再起動します。",
+      "loadError": "連携モードは一時的に利用できません。",
+      "changed": "連携モードを更新しました。",
+      "chooseAccount": "ネイティブ Codex アカウントを選択",
+      "nativeWarning": "Codex を正常終了し、認証情報をアトミックに置き換えてから再度開きます。このモードではトークン統計を取得できません。",
+      "inUse": "使用中",
+      "switching": "切り替え中…",
+      "useAndRestart": "使用して Codex を再起動",
+      "operationFailed": "連携モードを変更できませんでした。以前の構成は保持されたか、復旧対象として記録されています。"
+    },
     "loadError": "Codex 連携の状態は一時的に利用できません。",
     "loading": "Codex 連携を読み込み中…",
     "bindingStatus": "バインド状態",

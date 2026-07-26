@@ -1,5 +1,14 @@
-import type { AccountId, RoutingEvent, RoutingHistoryRepository } from "@codex-switcher/core";
-import { IPC_API_VERSION, type UsageSummaryResponse } from "@codex-switcher/shared-ipc";
+import type {
+  AccountId,
+  RoutingEvent,
+  RoutingHistoryRepository,
+  TokenUsageRepository,
+} from "@codex-switcher/core";
+import {
+  IPC_API_VERSION,
+  type UsageSummaryRequest,
+  type UsageSummaryResponse,
+} from "@codex-switcher/shared-ipc";
 
 import type { UsageActions } from "./ipc-usage-service.js";
 
@@ -40,10 +49,39 @@ function applyEvent(summary: RequestSummary, event: RoutingEvent): void {
 }
 
 export class DesktopUsageActions implements UsageActions {
-  public constructor(private readonly history: RoutingHistoryRepository) {}
+  public constructor(
+    private readonly history: RoutingHistoryRepository,
+    private readonly tokenUsage?: TokenUsageRepository,
+  ) {}
 
-  public async summary(): Promise<UsageSummaryResponse> {
-    const events = await this.history.listRecentEvents(USAGE_EVENT_LIMIT);
+  public async summary(
+    request: UsageSummaryRequest = {
+      apiVersion: IPC_API_VERSION,
+      startAt: "1970-01-01T00:00:00.000Z",
+      endAt: "9999-12-31T23:59:59.999Z",
+    },
+  ): Promise<UsageSummaryResponse> {
+    const emptyTokenUsage = {
+      totals: {
+        responseCount: 0,
+        inputTokens: 0,
+        cachedInputTokens: 0,
+        outputTokens: 0,
+        reasoningOutputTokens: 0,
+        totalTokens: 0,
+      },
+      accounts: [],
+      models: [],
+      days: [],
+    };
+    const [recentEvents, tokenUsage] = await Promise.all([
+      this.history.listRecentEvents(USAGE_EVENT_LIMIT),
+      this.tokenUsage?.summarize(request.startAt, request.endAt) ??
+        Promise.resolve(emptyTokenUsage),
+    ]);
+    const events = recentEvents.filter(
+      (event) => event.occurredAt >= request.startAt && event.occurredAt < request.endAt,
+    );
     const requests = new Map<string, RequestSummary>();
     for (const event of events) {
       const summary = requests.get(event.requestId) ?? requestSummary();
@@ -97,6 +135,9 @@ export class DesktopUsageActions implements UsageActions {
 
     return {
       apiVersion: IPC_API_VERSION,
+      startAt: request.startAt,
+      endAt: request.endAt,
+      coverage: "automatic-router-only",
       observedEventCount: events.length,
       requestCount: requests.size,
       completedCount,
@@ -108,6 +149,12 @@ export class DesktopUsageActions implements UsageActions {
       timeline: [...timeline.entries()]
         .sort(([left], [right]) => left.localeCompare(right))
         .map(([date, point]) => ({ date, ...point })),
+      tokenUsage: {
+        totals: tokenUsage.totals,
+        accounts: [...tokenUsage.accounts],
+        models: [...tokenUsage.models],
+        days: [...tokenUsage.days],
+      },
     };
   }
 }

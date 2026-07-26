@@ -14,14 +14,19 @@ import {
   DEFAULT_PROTOCOL_FEATURE_FLAGS,
   probeCodexUsage,
   QuotaProbeError,
+  resolveCodexHome,
   type ProtocolFeatureFlags,
 } from "@codex-switcher/codex-integration";
 import {
   runtimeSessionId,
+  selectActiveFirstAccount,
   selectManualAccount,
   selectQuotaAwareAccount,
+  selectRoundRobinAccount,
   type AccountId,
+  type AutomaticRoutingPolicyRepository,
   type Clock,
+  type TokenUsageRepository,
 } from "@codex-switcher/core";
 import {
   SessionAffinitySelector,
@@ -38,9 +43,11 @@ import {
   openEncryptedCredentialVault,
   openMetadataDatabase,
   SqliteAccountRepository,
+  SqliteAutomaticRoutingPolicyRepository,
   SqliteQuotaSnapshotRepository,
   SqliteRoutingHistoryRepository,
   SqliteRuntimeSessionRepository,
+  SqliteTokenUsageRepository,
   VAULT_SCHEMA_VERSION,
   type CredentialVault,
   type MetadataDatabase,
@@ -62,6 +69,10 @@ import { MetadataResetNotificationSource } from "../notifications/reset-notifica
 import type { ResetNotificationSource } from "../notifications/reset-notification-service.js";
 import { RoutingHistoryAccountSwitchSource } from "../notifications/account-switch-notification-service.js";
 import type { AccountSwitchNotificationSource } from "../notifications/account-switch-notification-service.js";
+import {
+  NativeAuthModeManager,
+  type AccountBackgroundWorkControl,
+} from "../integration/native-auth-mode.js";
 
 class RequiredCredentialVaultAdapter implements OAuthCredentialVaultPort {
   public constructor(private readonly vault: CredentialVault) {}
@@ -100,23 +111,73 @@ class AccountRuntimeLifecycle implements LifecycleService {
 
   public constructor(
     private readonly authorization: AccountAuthorizationService,
-    private readonly refresh: RefreshCoordinator,
-    private readonly quotaRefresh: QuotaRefreshCoordinator,
+    private readonly background: AccountBackgroundWorkController,
+    private readonly nativeAuthMode: NativeAuthModeManager,
     private readonly vault: CredentialVault,
     private readonly database: MetadataDatabase,
   ) {}
 
   public start(): void {
-    this.refresh.start();
-    this.quotaRefresh.start();
+    if (!this.nativeAuthMode.isNativeManual()) this.background.resume();
   }
 
   public async stop(): Promise<void> {
     await this.authorization.dispose();
-    await this.quotaRefresh.dispose();
-    await this.refresh.dispose();
+    await this.background.dispose();
     await this.vault.close();
     this.database.close();
+  }
+}
+
+class AccountBackgroundWorkController implements AccountBackgroundWorkControl {
+  #disposed = false;
+
+  public constructor(
+    private readonly accounts: SqliteAccountRepository,
+    private readonly authorization: AccountAuthorizationService,
+    private readonly refresh: RefreshCoordinator,
+    private readonly quotaRefresh: QuotaRefreshCoordinator,
+  ) {}
+
+  public resume(): void {
+    if (this.#disposed) return;
+    this.refresh.start();
+    this.quotaRefresh.start();
+  }
+
+  public async pause(): Promise<void> {
+    this.authorization.cancelAll();
+    this.refresh.stop();
+    this.quotaRefresh.stop();
+    for (const { entity } of await this.accounts.list()) {
+      this.refresh.cancel(entity.id);
+      this.quotaRefresh.cancel(entity.id);
+    }
+    const deadline = Date.now() + 10_000;
+    while (
+      (this.refresh.activeCount > 0 ||
+        this.refresh.pendingCount > 0 ||
+        this.quotaRefresh.activeCount > 0 ||
+        this.quotaRefresh.pendingCount > 0) &&
+      Date.now() < deadline
+    ) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 25));
+    }
+    if (
+      this.refresh.activeCount > 0 ||
+      this.refresh.pendingCount > 0 ||
+      this.quotaRefresh.activeCount > 0 ||
+      this.quotaRefresh.pendingCount > 0
+    ) {
+      throw new Error("Account background work did not stop in time");
+    }
+  }
+
+  public async dispose(): Promise<void> {
+    if (this.#disposed) return;
+    this.#disposed = true;
+    await this.quotaRefresh.dispose();
+    await this.refresh.dispose();
   }
 }
 
@@ -169,11 +230,13 @@ export interface AccountRuntime {
   readonly usageActions: UsageActions;
   readonly resetNotificationSource: ResetNotificationSource;
   readonly accountSwitchNotificationSource: AccountSwitchNotificationSource;
+  readonly nativeAuthMode: NativeAuthModeManager;
   readonly routerPorts: {
     readonly selector: AccountSelectionPort;
     readonly credentials: AccountCredentialPort;
     readonly events: RoutingEventSink;
     readonly responseAnchors: ResponseAnchorOwnershipPort;
+    readonly tokenUsage: TokenUsageRepository;
   };
   readonly dataDirectory: string;
   readonly storageDiagnostics: {
@@ -188,6 +251,7 @@ class DesktopRouterAccountSelector implements AccountSelectionPort {
     private readonly repository: SqliteAccountRepository,
     private readonly manualPins: SqliteAccountRepository,
     private readonly quotaSnapshots: SqliteQuotaSnapshotRepository,
+    private readonly automaticPolicy: AutomaticRoutingPolicyRepository,
     private readonly clock: Clock,
   ) {}
 
@@ -219,15 +283,46 @@ class DesktopRouterAccountSelector implements AccountSelectionPort {
       return { accountId: manual.accountId, providerAccountId: String(manual.accountId) };
     }
 
-    const quotaCandidates = await Promise.all(
-      records.map(async ({ entity }) => ({
-        account: { id: entity.id, enabled: entity.enabled, status: entity.status },
-        snapshot: await this.quotaSnapshots.latestForAccount(entity.id),
-      })),
-    );
-    const automatic = selectQuotaAwareAccount(quotaCandidates, this.clock.now());
+    const policy = await this.automaticPolicy.get();
+    let automatic:
+      ReturnType<typeof selectQuotaAwareAccount> | ReturnType<typeof selectActiveFirstAccount>;
+    if (policy.strategy === "quota-aware") {
+      const quotaCandidates = await Promise.all(
+        records.map(async ({ entity }) => ({
+          account: { id: entity.id, enabled: entity.enabled, status: entity.status },
+          snapshot: await this.quotaSnapshots.latestForAccount(entity.id),
+        })),
+      );
+      automatic = selectQuotaAwareAccount(quotaCandidates, this.clock.now());
+    } else if (policy.strategy === "round-robin") {
+      automatic = selectRoundRobinAccount(
+        candidates,
+        policy.roundRobinCursorAccountId ?? undefined,
+      );
+    } else {
+      automatic = selectActiveFirstAccount(candidates, policy.activeAccountId ?? undefined);
+    }
     if (automatic.kind === "unavailable") return null;
     return { accountId: automatic.accountId, providerAccountId: String(automatic.accountId) };
+  }
+
+  public recordAccepted(
+    acceptance: Parameters<NonNullable<AccountSelectionPort["recordAccepted"]>>[0],
+  ): void {
+    void this.automaticPolicy
+      .get()
+      .then((current) =>
+        this.automaticPolicy.save({
+          ...current,
+          activeAccountId: acceptance.accountId,
+          roundRobinCursorAccountId:
+            current.strategy === "round-robin"
+              ? acceptance.accountId
+              : current.roundRobinCursorAccountId,
+          updatedAt: this.clock.now().toISOString(),
+        }),
+      )
+      .catch(() => undefined);
   }
 }
 
@@ -305,6 +400,8 @@ export async function createAccountRuntime(
   const quotaSnapshots = new SqliteQuotaSnapshotRepository(database);
   const routingHistory = new SqliteRoutingHistoryRepository(database);
   const runtimeSessions = new SqliteRuntimeSessionRepository(database);
+  const automaticPolicy = new SqliteAutomaticRoutingPolicyRepository(database);
+  const tokenUsage = new SqliteTokenUsageRepository(database);
   const vault = new RequiredCredentialVaultAdapter(vaultResult.vault);
   const enrollment = new AccountEnrollmentService({ repository, vault, clock });
   const authorization = new AccountAuthorizationService({
@@ -324,6 +421,23 @@ export async function createAccountRuntime(
     probe: createQuotaRefreshProbe(clock, features.quotaProbes),
     clock,
   });
+  const background = new AccountBackgroundWorkController(
+    repository,
+    authorization,
+    refresh,
+    quotaRefresh,
+  );
+  const nativeAuthMode = await NativeAuthModeManager.open({
+    dataDirectory,
+    codexHome: resolveCodexHome({
+      platform: process.platform,
+      homeDirectory: electronApp.getPath("home"),
+      environment: process.env,
+    }).codexHome,
+    accounts: repository,
+    vault: vaultResult.vault,
+    background,
+  });
   const actions = new DesktopAccountActions({
     repository,
     quotaSnapshots,
@@ -335,17 +449,20 @@ export async function createAccountRuntime(
       consume: (input) => consumeCodexQuotaReset(input),
     },
     copyText: (value) => clipboard.writeText(value),
+    credentialMutationAllowed: () => !nativeAuthMode.isNativeManual(),
     clock,
   });
   const routingActions = new DesktopRoutingActions({
     accounts: repository,
     manualPins: repository,
+    automaticPolicy,
     clock,
   });
   const automaticSelector = new DesktopRouterAccountSelector(
     repository,
     repository,
     quotaSnapshots,
+    automaticPolicy,
     clock,
   );
   const sessionSelector = new SessionAffinitySelector({
@@ -359,13 +476,15 @@ export async function createAccountRuntime(
   return {
     actions,
     routingActions,
-    usageActions: new DesktopUsageActions(routingHistory),
+    usageActions: new DesktopUsageActions(routingHistory, tokenUsage),
     resetNotificationSource: new MetadataResetNotificationSource(repository, quotaSnapshots),
     accountSwitchNotificationSource: new RoutingHistoryAccountSwitchSource(routingHistory),
+    nativeAuthMode,
     routerPorts: {
       selector: sessionSelector,
       credentials: new DesktopRouterCredentialPort(vaultResult.vault),
       events: { append: (event) => routingHistory.appendEvent(event) },
+      tokenUsage,
       responseAnchors: new DesktopResponseAnchorOwnership(runtimeSessions, clock),
     },
     dataDirectory,
@@ -375,8 +494,8 @@ export async function createAccountRuntime(
     },
     lifecycle: new AccountRuntimeLifecycle(
       authorization,
-      refresh,
-      quotaRefresh,
+      background,
+      nativeAuthMode,
       vaultResult.vault,
       database,
     ),

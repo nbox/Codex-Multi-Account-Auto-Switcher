@@ -3,6 +3,11 @@
     "skipToContent": "Aller au contenu principal",
     "routerOffline": "Routeur hors ligne",
     "localService": "Service local",
+    "accountsCount": "{{count}} comptes",
+    "integrationMode": {
+      "automatic-router": "Intégration automatique",
+      "native-manual": "Mode natif manuel"
+    },
     "screen": {
       "dashboard": {
         "eyebrow": "Vue d’ensemble",
@@ -190,6 +195,17 @@
     "default": "Par défaut",
     "automaticTitle": "Routage automatique",
     "automaticDescription": "Sélectionne un compte disponible pour chaque nouvelle session tout en respectant le choix manuel lorsqu’un compte est épinglé.",
+    "strategyLabel": "Stratégie automatique",
+    "strategy": {
+      "activeFirst": "Compte actif en priorité",
+      "quotaAware": "Quota disponible maximal",
+      "roundRobin": "Rotation"
+    },
+    "strategyDescription": {
+      "active-first": "Utiliser le compte actif tant qu’il est disponible, puis basculer.",
+      "quota-aware": "Choisir le compte disponible dont le quota restant vérifié est le plus élevé.",
+      "round-robin": "Répartir à tour de rôle les nouvelles requêtes acceptées entre les comptes disponibles."
+    },
     "perLaunch": "Par lancement",
     "oneRunTitle": "Compte épinglé pour un lancement",
     "oneRunDescription": "Ce choix remplace le compte global uniquement pour le processus CLI sélectionné et ne modifie jamais les raccourcis système.",
@@ -217,7 +233,25 @@
     "history": "Historique local",
     "title": "Utilisation des requêtes",
     "privacy": "Seuls les événements locaux de routage sont agrégés. Les requêtes, réponses, identifiants et contenus transmis en amont ne sont pas affichés ici.",
-    "retention": "10 000 derniers événements",
+    "retention": "Routage : 10 000 derniers événements",
+    "period": "Période d’utilisation",
+    "range": {
+      "today": "Aujourd’hui",
+      "7d": "7 jours",
+      "30d": "30 jours",
+      "custom": "Personnalisé"
+    },
+    "fromDate": "Du",
+    "toDate": "Au",
+    "tokens": "Jetons",
+    "tokenTitle": "Consommation de jetons observée",
+    "tokenCoverage": "Totaux exacts des requêtes passant par l’intégration automatique. Le mode natif manuel n’est pas observable.",
+    "inputTokens": "Jetons d’entrée",
+    "cachedTokens": "{{formattedCount}} en cache",
+    "outputTokens": "Jetons de sortie",
+    "reasoningTokens": "{{formattedCount}} de raisonnement",
+    "totalTokens": "Total des jetons",
+    "responsesCount": "{{formattedCount}} réponses",
     "summary": "Résumé de l’utilisation",
     "requests": "Requêtes",
     "eventsObserved": "{{formattedCount}} événements observés",
@@ -225,8 +259,8 @@
     "completedDetail": "Groupes de requêtes terminés",
     "failed": "Échecs",
     "failedDetail": "Échecs et interruptions",
-    "switched": "Comptes changés",
-    "switchedDetail": "Requêtes ayant utilisé plusieurs comptes",
+    "switched": "Requêtes avec basculement",
+    "switchedDetail": "Requêtes réessayées sur un autre compte avant toute sortie visible",
     "trend": "Tendance",
     "chartTitle": "Requêtes au fil du temps",
     "chartDescription": "Périodes journalières UTC issues de l’historique local limité.",
@@ -239,6 +273,25 @@
     "account": "Compte"
   },
   "integration": {
+    "mode": {
+      "kicker": "Mode d’intégration",
+      "title": "Choisir comment Codex utilise les comptes",
+      "description": {
+        "automatic-router": "Basculement transparent en arrière-plan sans redémarrer Codex.",
+        "native-manual": "Utiliser un compte avec l’authentification native de Codex et redémarrer lors du changement."
+      },
+      "automatic": "Basculement automatique",
+      "native": "Natif manuel",
+      "nativeHint": "Choisissez un compte manuellement ; Codex redémarre après chaque changement.",
+      "loadError": "Le mode d’intégration est temporairement indisponible.",
+      "changed": "Mode d’intégration mis à jour.",
+      "chooseAccount": "Choisir le compte Codex natif",
+      "nativeWarning": "Codex se fermera proprement, les identifiants seront remplacés de manière atomique, puis Codex rouvrira. Les statistiques de jetons sont indisponibles dans ce mode.",
+      "inUse": "Utilisé",
+      "switching": "Basculement…",
+      "useAndRestart": "Utiliser et redémarrer Codex",
+      "operationFailed": "Le mode d’intégration n’a pas pu être modifié. La configuration précédente a été conservée ou marquée pour récupération."
+    },
     "loadError": "L’état de l’intégration Codex est temporairement indisponible.",
     "loading": "Chargement de l’intégration Codex…",
     "bindingStatus": "État de la liaison",

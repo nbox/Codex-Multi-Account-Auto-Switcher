@@ -49,7 +49,7 @@ describe("SessionAffinitySelector", () => {
     expect(await state.selector.select(input())).toEqual(selected(ACCOUNT_B));
     expect(state.fallback).toHaveBeenCalledTimes(1);
 
-    state.selector.recordAccepted({
+    await state.selector.recordAccepted({
       requestId: "request-a",
       accountId: ACCOUNT_B,
       sessionKey: "session-a",
@@ -74,15 +74,15 @@ describe("SessionAffinitySelector", () => {
     expect(state.store.getPreferredAccountId("session-a")).toBeNull();
   });
 
-  it("does not bind non-success responses or requests without a usable session key", () => {
+  it("does not bind non-success responses or requests without a usable session key", async () => {
     const state = setup();
-    state.selector.recordAccepted({
+    await state.selector.recordAccepted({
       requestId: "request-a",
       accountId: ACCOUNT_A,
       sessionKey: "session-a",
       responseStatus: 429,
     });
-    state.selector.recordAccepted({
+    await state.selector.recordAccepted({
       requestId: "request-b",
       accountId: ACCOUNT_B,
       responseStatus: 200,
@@ -99,7 +99,7 @@ describe("SessionAffinitySelector", () => {
     expect(state.resolveEligible).not.toHaveBeenCalled();
     expect(state.fallback).toHaveBeenCalledWith(pinnedInput);
 
-    state.selector.recordAccepted({
+    await state.selector.recordAccepted({
       requestId: "request-a",
       accountId: ACCOUNT_B,
       sessionKey: "session-a",
@@ -126,5 +126,26 @@ describe("SessionAffinitySelector", () => {
     expect(state.resolveEligible).not.toHaveBeenCalled();
     expect(state.fallback).toHaveBeenCalledWith(failoverInput);
     expect(state.store.getPreferredAccountId("session-a")).toBeNull();
+  });
+
+  it("forwards circuit feedback without mutating affinity directly", () => {
+    const store = new SessionAffinityStore();
+    store.remember("session-a", ACCOUNT_A);
+    const recordFailure = vi.fn();
+    const selector = new SessionAffinitySelector({
+      store,
+      fallback: { select: vi.fn().mockResolvedValue(null), recordFailure },
+      eligibleAccounts: { resolveEligible: vi.fn().mockResolvedValue(null) },
+    });
+
+    selector.recordFailure({
+      requestId: "request-a",
+      accountId: ACCOUNT_A,
+      reason: "rate-limit",
+      cooldownMs: 2_000,
+    });
+
+    expect(recordFailure).toHaveBeenCalledOnce();
+    expect(store.getPreferredAccountId("session-a")).toBe(ACCOUNT_A);
   });
 });

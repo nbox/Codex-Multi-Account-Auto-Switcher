@@ -24,7 +24,8 @@ import type {
   CodexDesktopRestarter,
   CodexDesktopRestartOutcome,
 } from "./codex-desktop-restarter.js";
-import { NativeAuthModeError, type NativeAuthModeManager } from "./native-auth-mode.js";
+import type { NativeAuthModeManager } from "./native-auth-mode.js";
+import { IntegrationModeTransitionCoordinator } from "./integration-mode-transition-coordinator.js";
 
 export interface DesktopIntegrationActionsOptions {
   readonly service: Pick<
@@ -48,7 +49,7 @@ export interface DesktopIntegrationActionsOptions {
   >;
   readonly nativeAuthMode?: Pick<
     NativeAuthModeManager,
-    "status" | "activateAccountWhileStopped" | "restoreAutomaticWhileStopped"
+    "status" | "preflightAccount" | "activateAccountWhileStopped" | "restoreAutomaticWhileStopped"
   >;
 }
 
@@ -132,7 +133,20 @@ function historyMutationWasDeferred(outcome: CodexDesktopRestartOutcome): boolea
 }
 
 export class DesktopIntegrationActions implements IntegrationActions {
-  public constructor(private readonly options: DesktopIntegrationActionsOptions) {}
+  readonly #modeTransitions: IntegrationModeTransitionCoordinator | null;
+
+  public constructor(private readonly options: DesktopIntegrationActionsOptions) {
+    this.#modeTransitions =
+      options.nativeAuthMode === undefined
+        ? null
+        : new IntegrationModeTransitionCoordinator({
+            service: options.service,
+            router: options.router,
+            desktopRestarter: options.desktopRestarter,
+            sessionRetag: options.sessionRetag,
+            nativeAuthMode: options.nativeAuthMode,
+          });
+  }
 
   public async reconcileManagedBinding(): Promise<
     "not-managed" | "router-unavailable" | "unchanged" | "updated"
@@ -181,89 +195,49 @@ export class DesktopIntegrationActions implements IntegrationActions {
 
   public async activateNativeAccount(
     rawAccountId: string,
+    restoreChatVisibility: boolean,
   ): Promise<IntegrationModeMutationResponse> {
-    if (this.options.nativeAuthMode === undefined) {
+    if (this.#modeTransitions === null) {
       return {
         apiVersion: IPC_API_VERSION,
         status: await this.modeStatus(),
         outcome: null,
         errorCode: "operation-failed",
+        failurePhase: "preflight",
       };
     }
-    const nativeAuthMode = this.options.nativeAuthMode;
-    const integration = await this.status();
-    if (integration.managed) {
-      const disconnected = await this.disconnect(true);
-      if (disconnected.errorCode !== null || disconnected.status.managed) {
-        return {
-          apiVersion: IPC_API_VERSION,
-          status: await this.modeStatus(),
-          outcome: disconnected.desktopOutcome ?? null,
-          errorCode: "integration-disconnect-failed",
-        };
-      }
-    }
-    let workflowError: unknown;
-    const outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
-      try {
-        await nativeAuthMode.activateAccountWhileStopped(rawAccountId);
-      } catch (error) {
-        workflowError = error;
-        throw error;
-      }
-    });
+    const result = await this.#modeTransitions.activateNativeAccount(
+      rawAccountId,
+      restoreChatVisibility,
+    );
     return {
       apiVersion: IPC_API_VERSION,
       status: await this.modeStatus(),
-      outcome,
-      errorCode:
-        restartSucceeded(outcome) && workflowError === undefined
-          ? null
-          : workflowError instanceof NativeAuthModeError
-            ? workflowError.code
-            : "operation-failed",
+      outcome: result.outcome,
+      errorCode: result.errorCode,
+      failurePhase: result.failurePhase,
     };
   }
 
-  public async activateAutomaticIntegration(): Promise<IntegrationModeMutationResponse> {
-    if (this.options.nativeAuthMode === undefined) {
+  public async activateAutomaticIntegration(
+    migrateChatVisibility: boolean,
+  ): Promise<IntegrationModeMutationResponse> {
+    if (this.#modeTransitions === null) {
       return {
         apiVersion: IPC_API_VERSION,
         status: await this.modeStatus(),
         outcome: null,
         errorCode: "operation-failed",
+        failurePhase: "preflight",
       };
     }
-    const nativeAuthMode = this.options.nativeAuthMode;
-    const connection = this.options.router.connection();
-    if (connection === null) {
-      return {
-        apiVersion: IPC_API_VERSION,
-        status: await this.modeStatus(),
-        outcome: null,
-        errorCode: "router-unavailable",
-      };
-    }
-    let workflowError: unknown;
-    const outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
-      try {
-        await nativeAuthMode.restoreAutomaticWhileStopped();
-        await this.options.service.connect({ consent: true, connection });
-      } catch (error) {
-        workflowError = error;
-        throw error;
-      }
-    });
+    const result = await this.#modeTransitions.activateAutomaticIntegration(migrateChatVisibility);
     return {
       apiVersion: IPC_API_VERSION,
       status: await this.modeStatus(),
-      outcome,
-      errorCode:
-        restartSucceeded(outcome) && workflowError === undefined
-          ? null
-          : workflowError instanceof NativeAuthModeError
-            ? workflowError.code
-            : "operation-failed",
+      outcome: result.outcome,
+      errorCode: result.errorCode,
+      failurePhase: result.failurePhase,
     };
   }
 

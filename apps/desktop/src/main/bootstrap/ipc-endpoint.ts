@@ -62,6 +62,27 @@ export function observeIpcResult(result: unknown): {
       ? { outcome: "success", resultCode }
       : { outcome: "error", resultCode };
   }
+  if (
+    typeof record["status"] === "object" &&
+    record["status"] !== null &&
+    Object.hasOwn(record, "errorCode") &&
+    Object.hasOwn(record, "failurePhase")
+  ) {
+    const errorCode = boundedResultCode(record["errorCode"]);
+    const restartOutcome = boundedResultCode(record["outcome"]);
+    const failurePhase = boundedResultCode(record["failurePhase"]);
+    const successfulRestart = restartOutcome === "restarted" || restartOutcome === "started";
+    const resultCode = [
+      errorCode ?? (successfulRestart ? "ok" : "operation-failed"),
+      restartOutcome,
+      failurePhase,
+    ]
+      .filter((value): value is string => value !== undefined)
+      .join(":");
+    return errorCode === undefined && successfulRestart
+      ? { outcome: "success", resultCode }
+      : { outcome: "error", resultCode };
+  }
   const restartOutcome = boundedResultCode(record["outcome"]);
   const historyOutcome = boundedResultCode(record["historyOutcome"]);
   if (restartOutcome !== undefined && historyOutcome !== undefined) {

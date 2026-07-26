@@ -57,6 +57,9 @@ describe("IpcIntegrationService", () => {
     const repair = vi
       .fn<IntegrationActions["repair"]>()
       .mockResolvedValue({ apiVersion: 1, changed: false, status, errorCode: null });
+    const activateNativeAccount = vi.fn<IntegrationActions["activateNativeAccount"]>();
+    const activateAutomaticIntegration =
+      vi.fn<IntegrationActions["activateAutomaticIntegration"]>();
     const actions: IntegrationActions = {
       status: vi.fn().mockResolvedValue(status),
       connect: vi.fn().mockResolvedValue({ apiVersion: 1, changed: true, status, errorCode: null }),
@@ -87,7 +90,7 @@ describe("IpcIntegrationService", () => {
         available: true,
         errorCode: null,
       }),
-      activateNativeAccount: vi.fn().mockResolvedValue({
+      activateNativeAccount: activateNativeAccount.mockResolvedValue({
         apiVersion: 1,
         status: {
           apiVersion: 1,
@@ -99,7 +102,7 @@ describe("IpcIntegrationService", () => {
         outcome: "restarted",
         errorCode: null,
       }),
-      activateAutomaticIntegration: vi.fn().mockResolvedValue({
+      activateAutomaticIntegration: activateAutomaticIntegration.mockResolvedValue({
         apiVersion: 1,
         status: {
           apiVersion: 1,
@@ -157,6 +160,33 @@ describe("IpcIntegrationService", () => {
       outcome: "restarted",
       historyOutcome: "restored",
     });
+    await expect(
+      endpoint.handlers.get(ipcChannels.getIntegrationMode)?.({ apiVersion: 1 }),
+    ).resolves.toMatchObject({ mode: "automatic-router" });
+    await expect(
+      endpoint.handlers.get(ipcChannels.activateNativeAccount)?.({
+        apiVersion: 1,
+        accountId: "00000000-0000-4000-8000-000000000081",
+        restoreChatVisibility: true,
+      }),
+    ).resolves.toMatchObject({ status: { mode: "native-manual" } });
+    expect(activateNativeAccount).toHaveBeenCalledWith(
+      "00000000-0000-4000-8000-000000000081",
+      true,
+    );
+    await expect(
+      endpoint.handlers.get(ipcChannels.activateAutomaticIntegration)?.({
+        apiVersion: 1,
+        migrateChatVisibility: true,
+      }),
+    ).resolves.toMatchObject({ status: { mode: "automatic-router" } });
+    expect(activateAutomaticIntegration).toHaveBeenCalledWith(true);
+    await expect(
+      endpoint.handlers.get(ipcChannels.activateNativeAccount)?.({
+        apiVersion: 1,
+        accountId: "00000000-0000-4000-8000-000000000081",
+      }),
+    ).rejects.toThrow();
     await expect(
       endpoint.handlers.get(ipcChannels.disconnectIntegration)?.({
         apiVersion: 1,

@@ -32,6 +32,7 @@ const intentionalEnglishLiteralKeys = new Set([
   "renderer:settings.notificationsTitle",
   "renderer:settings.port",
   "renderer:settings.updatesTitle",
+  "renderer:usage.date",
 ]);
 
 const errors = [];

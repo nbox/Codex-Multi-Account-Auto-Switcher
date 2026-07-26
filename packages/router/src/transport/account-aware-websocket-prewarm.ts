@@ -1,6 +1,7 @@
 import {
   requestId as routingRequestId,
   type AccountId,
+  type CircuitFailureReason,
   type RoutingEvent,
 } from "@codex-switcher/core";
 
@@ -80,6 +81,31 @@ function isRetryableBeforeVisible(error: unknown): boolean {
     error.code === "upstream_unavailable" ||
     error.code === "upstream_websocket_error"
   );
+}
+
+function prewarmCircuitFailure(error: unknown): CircuitFailureReason | null {
+  if (!(error instanceof PrewarmFailure)) return "network";
+  return error.code.startsWith("upstream_connect_") ||
+    error.code.startsWith("upstream_receive_") ||
+    error.code === "upstream_closed_before_terminal" ||
+    error.code === "upstream_unavailable" ||
+    error.code === "upstream_websocket_error"
+    ? "network"
+    : "upstream";
+}
+
+function recordSelectionFailure(
+  selector: AccountSelectionPort,
+  requestId: string,
+  accountId: AccountId,
+  reason: CircuitFailureReason | null,
+): void {
+  if (reason === null) return;
+  try {
+    selector.recordFailure?.({ requestId, accountId, reason });
+  } catch {
+    // Circuit feedback is an optimization and cannot replace a valid protocol outcome.
+  }
 }
 
 function appendEvent(
@@ -543,7 +569,16 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
         return;
       }
 
-      const prepared = preparedPayload(prewarm, selected.accountId);
+      let prepared: ReturnType<typeof preparedPayload>;
+      try {
+        prepared = preparedPayload(prewarm, selected.accountId);
+      } catch (error) {
+        const code = error instanceof PrewarmFailure ? error.code : "invalid_client_metadata";
+        trace("terminal", { attempt, failureCode: code });
+        record("request-failed", code, selected.accountId);
+        await closeWithFailure(downstream, code);
+        return;
+      }
       const upstreamRequest: AccountWebSocketUpstreamRequest = {
         requestId,
         accountId: selected.accountId,
@@ -587,6 +622,7 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
             ...(event.sequenceNumber === undefined ? {} : { sequenceNumber: event.sequenceNumber }),
           });
           if (event.type === "error") {
+            recordSelectionFailure(options.selector, requestId, selected.accountId, "upstream");
             await downstream.sendText(message.text);
             eventForwarded = true;
             trace("terminal", {
@@ -610,18 +646,22 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
           await downstream.sendText(message.text);
           eventForwarded = true;
           if (progression === "terminal") {
-            try {
-              options.selector.recordAccepted?.({
-                requestId,
-                accountId: selected.accountId,
-                ...(prewarm.sessionKey === undefined ? {} : { sessionKey: prewarm.sessionKey }),
-                ...(downstream.oneRunAccountId === undefined
-                  ? {}
-                  : { oneRunAccountId: downstream.oneRunAccountId }),
-                responseStatus: 200,
-              });
-            } catch {
-              // Affinity is an optimization and cannot replace a valid terminal event.
+            if (event.type === "response.completed") {
+              try {
+                await options.selector.recordAccepted?.({
+                  requestId,
+                  accountId: selected.accountId,
+                  ...(prewarm.sessionKey === undefined ? {} : { sessionKey: prewarm.sessionKey }),
+                  ...(downstream.oneRunAccountId === undefined
+                    ? {}
+                    : { oneRunAccountId: downstream.oneRunAccountId }),
+                  responseStatus: 200,
+                });
+              } catch {
+                // Affinity is an optimization and cannot replace a valid terminal event.
+              }
+            } else {
+              recordSelectionFailure(options.selector, requestId, selected.accountId, "upstream");
             }
             trace("terminal", {
               attempt,
@@ -648,6 +688,12 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
           record("request-cancelled", "request-cancelled", selected.accountId);
           return;
         }
+        recordSelectionFailure(
+          options.selector,
+          requestId,
+          selected.accountId,
+          prewarmCircuitFailure(error),
+        );
         if (!eventForwarded && attempt < maxAttempts && isRetryableBeforeVisible(error)) {
           trace("fallback", {
             attempt,
@@ -676,18 +722,22 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
               ...(options.protocolTrace === undefined ? {} : { trace: options.protocolTrace }),
               attempt: attempt + 1,
             });
-            try {
-              options.selector.recordAccepted?.({
-                requestId,
-                accountId: selected.accountId,
-                ...(prewarm.sessionKey === undefined ? {} : { sessionKey: prewarm.sessionKey }),
-                ...(downstream.oneRunAccountId === undefined
-                  ? {}
-                  : { oneRunAccountId: downstream.oneRunAccountId }),
-                responseStatus: 200,
-              });
-            } catch {
-              // Affinity is an optimization and cannot replace a valid terminal event.
+            if (terminal === "response.completed") {
+              try {
+                await options.selector.recordAccepted?.({
+                  requestId,
+                  accountId: selected.accountId,
+                  ...(prewarm.sessionKey === undefined ? {} : { sessionKey: prewarm.sessionKey }),
+                  ...(downstream.oneRunAccountId === undefined
+                    ? {}
+                    : { oneRunAccountId: downstream.oneRunAccountId }),
+                  responseStatus: 200,
+                });
+              } catch {
+                // Affinity is an optimization and cannot replace a valid terminal event.
+              }
+            } else {
+              recordSelectionFailure(options.selector, requestId, selected.accountId, "upstream");
             }
             trace("terminal", {
               attempt: attempt + 1,
@@ -705,6 +755,12 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
             );
             return;
           } catch (replayError) {
+            recordSelectionFailure(
+              options.selector,
+              requestId,
+              selected.accountId,
+              prewarmCircuitFailure(replayError),
+            );
             const code =
               replayError instanceof PrewarmFailure
                 ? replayError.code

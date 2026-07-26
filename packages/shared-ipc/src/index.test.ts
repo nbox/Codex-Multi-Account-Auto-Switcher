@@ -5,10 +5,13 @@ import {
   accountDtoSchema,
   appStatusRequestSchema,
   appStatusResponseSchema,
+  activateAutomaticIntegrationRequestSchema,
+  activateNativeAccountRequestSchema,
   authorizeAccountRequestSchema,
   listAccountsResponseSchema,
   IPC_API_VERSION,
   integrationMutationResponseSchema,
+  integrationModeMutationResponseSchema,
   integrationStatusResponseSchema,
   ipcChannels,
   restartCodexResponseSchema,
@@ -321,6 +324,7 @@ describe("shared IPC contract", () => {
       completedCount: 1,
       failedCount: 1,
       switchedRequestCount: 1,
+      activeAccountSwitchCount: 1,
       accounts: [{ accountId, requestCount: 2, completedCount: 1, failedCount: 1 }],
       timeline: [
         {
@@ -329,6 +333,7 @@ describe("shared IPC contract", () => {
           completedCount: 1,
           failedCount: 1,
           switchedRequestCount: 1,
+          activeAccountSwitchCount: 1,
         },
       ],
       tokenUsage: {
@@ -349,6 +354,45 @@ describe("shared IPC contract", () => {
     expect(JSON.stringify(summary)).not.toMatch(/credential|authorization/iu);
     expect(() =>
       usageSummaryResponseSchema.parse({ ...summary, accessToken: "must-not-cross-ipc" }),
+    ).toThrow();
+  });
+
+  it("requires an explicit chat-history choice for every integration mode transition", () => {
+    const accountId = "00000000-0000-4000-8000-000000000081";
+    expect(
+      activateNativeAccountRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        accountId,
+        restoreChatVisibility: false,
+      }),
+    ).toMatchObject({ accountId, restoreChatVisibility: false });
+    expect(
+      activateAutomaticIntegrationRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        migrateChatVisibility: true,
+      }).migrateChatVisibility,
+    ).toBe(true);
+    expect(() =>
+      activateNativeAccountRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        accountId,
+      }),
+    ).toThrow();
+    expect(() =>
+      integrationModeMutationResponseSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        status: {
+          apiVersion: IPC_API_VERSION,
+          mode: "automatic-router",
+          activeAccountId: null,
+          available: true,
+          errorCode: null,
+        },
+        outcome: "stopped-action-failed",
+        errorCode: "compensation-failed",
+        failurePhase: "compensation",
+        authPath: "/secret",
+      }),
     ).toThrow();
   });
 

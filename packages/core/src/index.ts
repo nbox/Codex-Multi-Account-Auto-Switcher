@@ -95,6 +95,12 @@ export {
   type TokenUsageTotals,
 } from "./domain/token-usage.js";
 export {
+  type RoutingUsageAccountAggregate,
+  type RoutingUsageAggregate,
+  type RoutingUsageDayAggregate,
+  type RoutingUsageTotals,
+} from "./domain/routing-usage.js";
+export {
   selectManualAccount,
   type ManualAccountPin,
   type ManualAccountPins,
@@ -187,6 +193,7 @@ export {
   type RoutingHistoryRepository,
   type RuntimeSessionRepository,
   type TokenUsageRepository,
+  type RoutingUsageRepository,
   type VersionedEntity,
 } from "./ports/repositories.js";
 export {

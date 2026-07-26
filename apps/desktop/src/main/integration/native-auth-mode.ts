@@ -52,8 +52,9 @@ export class NativeAuthModeError extends Error {
   public constructor(
     public readonly code: NativeAuthModeErrorCode,
     message: string,
+    options: ErrorOptions = {},
   ) {
-    super(message);
+    super(message, options);
     this.name = "NativeAuthModeError";
   }
 }
@@ -192,6 +193,7 @@ export class NativeAuthModeManager {
       readonly secureStorage: NativeAuthSecureStorage;
       readonly platform: NodeJS.Platform;
       readonly now: () => Date;
+      readonly writeFile: typeof atomicWriteFile;
     },
     state: NativeAuthModeState,
   ) {
@@ -207,6 +209,7 @@ export class NativeAuthModeManager {
     readonly secureStorage?: NativeAuthSecureStorage;
     readonly platform?: NodeJS.Platform;
     readonly now?: () => Date;
+    readonly writeFile?: typeof atomicWriteFile;
   }): Promise<NativeAuthModeManager> {
     const now = options.now ?? (() => new Date());
     const statePath = path.join(options.dataDirectory, "native-auth-mode.json");
@@ -233,6 +236,7 @@ export class NativeAuthModeManager {
         secureStorage: options.secureStorage ?? safeStorage,
         platform: options.platform ?? process.platform,
         now,
+        writeFile: options.writeFile ?? atomicWriteFile,
       },
       state,
     );
@@ -267,6 +271,74 @@ export class NativeAuthModeManager {
   }
 
   public async activateAccountWhileStopped(rawAccountId: string): Promise<void> {
+    const prepared = await this.#prepareAccount(rawAccountId);
+    const beforeState = this.#state;
+    let beforeAuth: string | null = null;
+    await this.options.background.pause();
+    try {
+      beforeAuth = await this.#readAuth();
+      let originalAuthCiphertext = this.#state.originalAuthCiphertext;
+      if (this.#state.mode === "native-manual") await this.#synchronizeCurrentCredential();
+      else {
+        parseNativeCredential(beforeAuth);
+        originalAuthCiphertext = this.options.secureStorage
+          .encryptString(beforeAuth)
+          .toString("base64");
+      }
+      await this.#writeState({
+        ...this.#state,
+        originalAuthCiphertext,
+        operation: "installing",
+        updatedAt: this.options.now().toISOString(),
+      });
+      await this.options.writeFile(this.options.authPath, prepared.nextAuth, {
+        platform: this.options.platform,
+      });
+      await this.#writeState({
+        schemaVersion: STATE_SCHEMA_VERSION,
+        mode: "native-manual",
+        activeAccountId: prepared.id,
+        originalAuthCiphertext,
+        installedAuthSha256: sha256(prepared.nextAuth),
+        operation: null,
+        updatedAt: this.options.now().toISOString(),
+      });
+    } catch (error) {
+      if (beforeAuth !== null && this.#state.operation !== null) {
+        try {
+          await this.options.writeFile(this.options.authPath, beforeAuth, {
+            platform: this.options.platform,
+          });
+          await this.#writeState(beforeState);
+        } catch (compensationError) {
+          throw new NativeAuthModeError("recovery-required", "Native auth compensation failed", {
+            cause: new AggregateError(
+              [
+                error instanceof Error ? error : new Error("Native auth activation failed"),
+                compensationError instanceof Error
+                  ? compensationError
+                  : new Error("Native auth compensation failed"),
+              ],
+              "Native auth activation and compensation failed",
+            ),
+          });
+        }
+      }
+      if (beforeState.mode === "automatic-router" && this.#state.operation === null) {
+        this.options.background.resume();
+      }
+      throw error;
+    }
+  }
+
+  public async preflightAccount(rawAccountId: string): Promise<void> {
+    await this.#prepareAccount(rawAccountId);
+  }
+
+  async #prepareAccount(rawAccountId: string): Promise<{
+    readonly id: AccountId;
+    readonly nextAuth: string;
+  }> {
     if (this.#state.operation !== null) {
       throw new NativeAuthModeError("recovery-required", "Native mode recovery is required");
     }
@@ -290,40 +362,8 @@ export class NativeAuthModeManager {
     if (selected === null) {
       throw new NativeAuthModeError("credential-incomplete", "Account credential is missing");
     }
-    const nextAuth = nativeAuthDocument(selected);
-    await this.options.background.pause();
-    try {
-      let originalAuthCiphertext = this.#state.originalAuthCiphertext;
-      if (this.#state.mode === "native-manual") await this.#synchronizeCurrentCredential();
-      else {
-        const original = await this.#readAuth();
-        parseNativeCredential(original);
-        originalAuthCiphertext = this.options.secureStorage
-          .encryptString(original)
-          .toString("base64");
-      }
-      await this.#writeState({
-        ...this.#state,
-        originalAuthCiphertext,
-        operation: "installing",
-        updatedAt: this.options.now().toISOString(),
-      });
-      await atomicWriteFile(this.options.authPath, nextAuth, {
-        platform: this.options.platform,
-      });
-      await this.#writeState({
-        schemaVersion: STATE_SCHEMA_VERSION,
-        mode: "native-manual",
-        activeAccountId: id,
-        originalAuthCiphertext,
-        installedAuthSha256: sha256(nextAuth),
-        operation: null,
-        updatedAt: this.options.now().toISOString(),
-      });
-    } catch (error) {
-      if (this.#state.operation === null) this.options.background.resume();
-      throw error;
-    }
+    await this.#readAuth().then(parseNativeCredential);
+    return { id, nextAuth: nativeAuthDocument(selected) };
   }
 
   public async restoreAutomaticWhileStopped(): Promise<void> {
@@ -338,21 +378,51 @@ export class NativeAuthModeManager {
         "Original native credential backup is unavailable",
       );
     }
-    if (this.#state.mode === "native-manual" && this.#state.operation === null) {
-      await this.#synchronizeCurrentCredential();
+    const beforeState = this.#state;
+    const beforeAuth = await this.#readAuth();
+    try {
+      if (this.#state.mode === "native-manual" && this.#state.operation === null) {
+        await this.#synchronizeCurrentCredential();
+      }
+      await this.#writeState({
+        ...this.#state,
+        operation: "restoring",
+        updatedAt: this.options.now().toISOString(),
+      });
+      const original = this.options.secureStorage.decryptString(Buffer.from(encrypted, "base64"));
+      parseNativeCredential(original);
+      await this.options.writeFile(this.options.authPath, original, {
+        platform: this.options.platform,
+      });
+      await this.#writeState(initialState(this.options.now));
+      this.options.background.resume();
+    } catch (error) {
+      if (this.#state.operation !== null) {
+        try {
+          await this.options.writeFile(this.options.authPath, beforeAuth, {
+            platform: this.options.platform,
+          });
+          await this.#writeState(beforeState);
+        } catch (compensationError) {
+          throw new NativeAuthModeError(
+            "recovery-required",
+            "Native auth restoration compensation failed",
+            {
+              cause: new AggregateError(
+                [
+                  error instanceof Error ? error : new Error("Native auth restoration failed"),
+                  compensationError instanceof Error
+                    ? compensationError
+                    : new Error("Native auth restoration compensation failed"),
+                ],
+                "Native auth restoration and compensation failed",
+              ),
+            },
+          );
+        }
+      }
+      throw error;
     }
-    await this.#writeState({
-      ...this.#state,
-      operation: "restoring",
-      updatedAt: this.options.now().toISOString(),
-    });
-    const original = this.options.secureStorage.decryptString(Buffer.from(encrypted, "base64"));
-    parseNativeCredential(original);
-    await atomicWriteFile(this.options.authPath, original, {
-      platform: this.options.platform,
-    });
-    await this.#writeState(initialState(this.options.now));
-    this.options.background.resume();
   }
 
   async #synchronizeCurrentCredential(): Promise<void> {
@@ -429,7 +499,7 @@ export class NativeAuthModeManager {
   }
 
   async #writeState(state: NativeAuthModeState): Promise<void> {
-    await atomicWriteFile(this.options.statePath, `${JSON.stringify(state, null, 2)}\n`, {
+    await this.options.writeFile(this.options.statePath, `${JSON.stringify(state, null, 2)}\n`, {
       platform: this.options.platform,
     });
     this.#state = state;

@@ -564,6 +564,7 @@ const usageTimelinePointSchema = z
     completedCount: z.number().int().nonnegative(),
     failedCount: z.number().int().nonnegative(),
     switchedRequestCount: z.number().int().nonnegative(),
+    activeAccountSwitchCount: z.number().int().nonnegative(),
   })
   .strict();
 export const usageSummaryRequestSchema = z
@@ -602,6 +603,7 @@ export const usageSummaryResponseSchema = z
     completedCount: z.number().int().nonnegative(),
     failedCount: z.number().int().nonnegative(),
     switchedRequestCount: z.number().int().nonnegative(),
+    activeAccountSwitchCount: z.number().int().nonnegative(),
     accounts: z.array(usageAccountSummarySchema).max(1_024),
     timeline: z.array(usageTimelinePointSchema).max(366),
     tokenUsage: z
@@ -638,9 +640,21 @@ const integrationModeErrorCodeSchema = z
     "recovery-required",
     "operation-failed",
     "integration-disconnect-failed",
+    "integration-connect-failed",
+    "integration-repair-required",
+    "history-repair-required",
+    "history-operation-failed",
+    "compensation-failed",
     "router-unavailable",
   ])
   .nullable();
+const integrationModeFailurePhaseSchema = z.enum([
+  "preflight",
+  "history",
+  "binding",
+  "credential",
+  "compensation",
+]);
 export const integrationModeStatusRequestSchema = appStatusRequestSchema;
 export const integrationModeStatusResponseSchema = z
   .object({
@@ -652,15 +666,25 @@ export const integrationModeStatusResponseSchema = z
   })
   .strict();
 export const activateNativeAccountRequestSchema = z
-  .object({ apiVersion: z.literal(IPC_API_VERSION), accountId: accountIdSchema })
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    accountId: accountIdSchema,
+    restoreChatVisibility: z.boolean(),
+  })
   .strict();
-export const activateAutomaticIntegrationRequestSchema = appStatusRequestSchema;
+export const activateAutomaticIntegrationRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    migrateChatVisibility: z.boolean(),
+  })
+  .strict();
 export const integrationModeMutationResponseSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
     status: integrationModeStatusResponseSchema,
     outcome: codexDesktopOutcomeSchema.nullable(),
     errorCode: integrationModeErrorCodeSchema,
+    failurePhase: integrationModeFailurePhaseSchema.nullable().optional(),
   })
   .strict();
 export type IntegrationModeStatusResponse = z.infer<typeof integrationModeStatusResponseSchema>;
@@ -854,8 +878,13 @@ export interface RendererApi {
   restoreSessionHistory(): Promise<RestartCodexResponse>;
   restartCodex(migrateChats: boolean): Promise<RestartCodexResponse>;
   getIntegrationMode(): Promise<IntegrationModeStatusResponse>;
-  activateNativeAccount(accountId: string): Promise<IntegrationModeMutationResponse>;
-  activateAutomaticIntegration(): Promise<IntegrationModeMutationResponse>;
+  activateNativeAccount(
+    accountId: string,
+    restoreChatVisibility: boolean,
+  ): Promise<IntegrationModeMutationResponse>;
+  activateAutomaticIntegration(
+    migrateChatVisibility: boolean,
+  ): Promise<IntegrationModeMutationResponse>;
   getUsageSummary(startAt: string, endAt: string): Promise<UsageSummaryResponse>;
   onUsageChanged(listener: () => void): () => void;
   getNotificationPreferences(): Promise<NotificationPreferencesResponse>;

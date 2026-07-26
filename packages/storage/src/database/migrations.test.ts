@@ -40,7 +40,7 @@ describe("metadata migrations", () => {
   it("creates the complete current secret-free schema", async () => {
     const database = await open();
 
-    expect(database.schemaVersion).toBe(5);
+    expect(database.schemaVersion).toBe(6);
     expect(tableNames(database)).toEqual([
       "accounts",
       "automatic_routing_policy",
@@ -90,6 +90,11 @@ describe("metadata migrations", () => {
         name: "routing-policy-and-response-token-usage",
         applied_at: "2026-07-21T00:00:00.000Z",
       },
+      {
+        version: 6,
+        name: "routing-usage-interval-index",
+        applied_at: "2026-07-21T00:00:00.000Z",
+      },
     ]);
   });
 
@@ -119,8 +124,8 @@ describe("metadata migrations", () => {
     expect(database.schemaVersion).toBe(0);
     expect(tableNames(database)).toEqual(["schema_migrations"]);
 
-    database.migrateTo(5);
-    expect(database.schemaVersion).toBe(5);
+    database.migrateTo(6);
+    expect(database.schemaVersion).toBe(6);
     expect(tableNames(database)).toContain("accounts");
   });
 

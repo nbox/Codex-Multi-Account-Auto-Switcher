@@ -6,6 +6,7 @@ import {
   type VersionedEntity,
 } from "@codex-switcher/core";
 import type { CredentialVault, OAuthCredentialSecret } from "@codex-switcher/storage";
+import { atomicWriteFile } from "@codex-switcher/platform-node";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -128,6 +129,14 @@ describe("NativeAuthModeManager", () => {
     expect(JSON.parse(await fs.readFile(path.join(codexHome, "auth.json"), "utf8"))).toMatchObject({
       tokens: { account_id: "provider-a" },
     });
+    const persistedModeState = await fs.readFile(
+      path.join(dataDirectory, "native-auth-mode.json"),
+      "utf8",
+    );
+    expect(persistedModeState).not.toContain("access.original.token");
+    expect(persistedModeState).not.toContain("refresh-original");
+    expect(persistedModeState).not.toContain("access.a.token");
+    expect(persistedModeState).not.toContain("refresh-a");
     await fs.writeFile(path.join(codexHome, "auth.json"), auth("provider-a", "rotated"), {
       mode: 0o600,
     });
@@ -222,5 +231,149 @@ describe("NativeAuthModeManager", () => {
       code: "credential-store-unsupported",
     });
     await expect(fs.readFile(path.join(codexHome, "auth.json"), "utf8")).resolves.toBe(original);
+  });
+
+  it.each([1, 2, 3])(
+    "restores exact auth and mode when activation write %i fails",
+    async (failedWrite) => {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-rollback-"));
+      tempDirectories.push(root);
+      const dataDirectory = path.join(root, "data");
+      const codexHome = path.join(root, ".codex");
+      await fs.mkdir(codexHome, { recursive: true });
+      const original = auth("native-original", "original");
+      await fs.writeFile(path.join(codexHome, "auth.json"), original, { mode: 0o600 });
+      const vault: CredentialVault = {
+        has: () => true,
+        get: () => Promise.resolve(credential("provider-a", "a")),
+        put: () => Promise.resolve(),
+        remove: () => Promise.resolve(false),
+        close: () => Promise.resolve(),
+      };
+      let writes = 0;
+      const writeFile: typeof atomicWriteFile = async (...arguments_) => {
+        writes += 1;
+        if (writes === failedWrite) throw new Error("injected activation write failure");
+        await atomicWriteFile(...arguments_);
+      };
+      const background = { pause: vi.fn().mockResolvedValue(undefined), resume: vi.fn() };
+      const manager = await NativeAuthModeManager.open({
+        dataDirectory,
+        codexHome,
+        accounts: accounts(),
+        vault,
+        background,
+        secureStorage,
+        platform: "darwin",
+        writeFile,
+      });
+
+      await expect(manager.activateAccountWhileStopped(ACCOUNT_A)).rejects.toThrow(
+        "injected activation write failure",
+      );
+      await expect(fs.readFile(path.join(codexHome, "auth.json"), "utf8")).resolves.toBe(original);
+      await expect(manager.status()).resolves.toMatchObject({
+        mode: "automatic-router",
+        activeAccountId: null,
+        errorCode: null,
+      });
+      expect(background.resume).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([4, 5, 6])(
+    "preserves the installed native account when automatic-restore write %i fails",
+    async (failedWrite) => {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-restore-rollback-"));
+      tempDirectories.push(root);
+      const dataDirectory = path.join(root, "data");
+      const codexHome = path.join(root, ".codex");
+      await fs.mkdir(codexHome, { recursive: true });
+      await fs.writeFile(path.join(codexHome, "auth.json"), auth("native-original", "original"), {
+        mode: 0o600,
+      });
+      const vault: CredentialVault = {
+        has: () => true,
+        get: () => Promise.resolve(credential("provider-a", "a")),
+        put: () => Promise.resolve(),
+        remove: () => Promise.resolve(false),
+        close: () => Promise.resolve(),
+      };
+      let writes = 0;
+      const writeFile: typeof atomicWriteFile = async (...arguments_) => {
+        writes += 1;
+        if (writes === failedWrite) throw new Error("injected restore write failure");
+        await atomicWriteFile(...arguments_);
+      };
+      const background = { pause: vi.fn().mockResolvedValue(undefined), resume: vi.fn() };
+      const manager = await NativeAuthModeManager.open({
+        dataDirectory,
+        codexHome,
+        accounts: accounts(),
+        vault,
+        background,
+        secureStorage,
+        platform: "darwin",
+        writeFile,
+      });
+      await manager.activateAccountWhileStopped(ACCOUNT_A);
+
+      await expect(manager.restoreAutomaticWhileStopped()).rejects.toThrow(
+        "injected restore write failure",
+      );
+      expect(
+        JSON.parse(await fs.readFile(path.join(codexHome, "auth.json"), "utf8")),
+      ).toMatchObject({ tokens: { account_id: "provider-a" } });
+      await expect(manager.status()).resolves.toMatchObject({
+        mode: "native-manual",
+        activeAccountId: ACCOUNT_A,
+        errorCode: null,
+      });
+      expect(background.resume).not.toHaveBeenCalled();
+    },
+  );
+
+  it("marks recovery required and keeps background work paused when compensation fails", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-recovery-"));
+    tempDirectories.push(root);
+    const dataDirectory = path.join(root, "data");
+    const codexHome = path.join(root, ".codex");
+    await fs.mkdir(codexHome, { recursive: true });
+    await fs.writeFile(path.join(codexHome, "auth.json"), auth("native-original", "original"), {
+      mode: 0o600,
+    });
+    const vault: CredentialVault = {
+      has: () => true,
+      get: () => Promise.resolve(credential("provider-a", "a")),
+      put: () => Promise.resolve(),
+      remove: () => Promise.resolve(false),
+      close: () => Promise.resolve(),
+    };
+    let writes = 0;
+    const writeFile: typeof atomicWriteFile = async (...arguments_) => {
+      writes += 1;
+      if (writes === 3 || writes === 4) throw new Error("injected write failure");
+      await atomicWriteFile(...arguments_);
+    };
+    const background = { pause: vi.fn().mockResolvedValue(undefined), resume: vi.fn() };
+    const manager = await NativeAuthModeManager.open({
+      dataDirectory,
+      codexHome,
+      accounts: accounts(),
+      vault,
+      background,
+      secureStorage,
+      platform: "darwin",
+      writeFile,
+    });
+
+    await expect(manager.activateAccountWhileStopped(ACCOUNT_A)).rejects.toMatchObject({
+      code: "recovery-required",
+    });
+    await expect(manager.status()).resolves.toMatchObject({
+      available: false,
+      errorCode: "recovery-required",
+    });
+    expect(background.resume).not.toHaveBeenCalled();
   });
 });

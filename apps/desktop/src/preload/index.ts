@@ -263,17 +263,19 @@ const rendererApi: RendererApi = Object.freeze({
     const response: unknown = await ipcRenderer.invoke(ipcChannels.getIntegrationMode, request);
     return integrationModeStatusResponseSchema.parse(response);
   },
-  async activateNativeAccount(accountId: string) {
+  async activateNativeAccount(accountId: string, restoreChatVisibility: boolean) {
     const request = activateNativeAccountRequestSchema.parse({
       apiVersion: IPC_API_VERSION,
       accountId,
+      restoreChatVisibility,
     });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.activateNativeAccount, request);
     return integrationModeMutationResponseSchema.parse(response);
   },
-  async activateAutomaticIntegration() {
+  async activateAutomaticIntegration(migrateChatVisibility: boolean) {
     const request = activateAutomaticIntegrationRequestSchema.parse({
       apiVersion: IPC_API_VERSION,
+      migrateChatVisibility,
     });
     const response: unknown = await ipcRenderer.invoke(
       ipcChannels.activateAutomaticIntegration,

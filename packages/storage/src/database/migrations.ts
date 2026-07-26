@@ -189,4 +189,17 @@ export const metadataMigrations: readonly SchemaMigration[] = [
       `);
     },
   },
+  {
+    version: 6,
+    name: "routing-usage-interval-index",
+    up(database) {
+      database.exec(`
+        CREATE INDEX request_events_kind_time_request
+          ON request_events(kind, occurred_at, request_id);
+      `);
+    },
+    down(database) {
+      database.exec("DROP INDEX IF EXISTS request_events_kind_time_request");
+    },
+  },
 ];

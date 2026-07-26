@@ -10,6 +10,7 @@ import { IntegrationScreen } from "./features/integration/integration-screen.js"
 import { UsageScreen } from "./features/usage/usage-screen.js";
 import { DiagnosticsScreen } from "./features/diagnostics/diagnostics-screen.js";
 import { SettingsScreen } from "./features/settings/settings-screen.js";
+import { APP_SUMMARY_CHANGED_EVENT } from "./app-summary-events.js";
 import { OnboardingPanel } from "./features/onboarding/onboarding-panel.js";
 import { useAppLocalization } from "./localization.js";
 
@@ -122,9 +123,11 @@ function SidebarRouterStatus() {
     };
     refresh();
     window.addEventListener("focus", refresh);
+    window.addEventListener(APP_SUMMARY_CHANGED_EVENT, refresh);
     return () => {
       active = false;
       window.removeEventListener("focus", refresh);
+      window.removeEventListener(APP_SUMMARY_CHANGED_EVENT, refresh);
     };
   }, []);
 

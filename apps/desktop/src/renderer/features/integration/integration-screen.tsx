@@ -10,6 +10,7 @@ import type {
 } from "@codex-switcher/shared-ipc";
 import type { TranslationKey } from "@codex-switcher/localization";
 import { useAppLocalization } from "../../localization.js";
+import { notifyAppSummaryChanged } from "../../app-summary-events.js";
 
 function actionError(
   errorCode: IntegrationMutationResponse["errorCode"],
@@ -510,6 +511,7 @@ export function IntegrationScreen() {
   const [mode, setMode] = useState<IntegrationModeStatusResponse | null>(null);
   const [accounts, setAccounts] = useState<readonly AccountDto[]>([]);
   const [previewNative, setPreviewNative] = useState(false);
+  const [transitionChats, setTransitionChats] = useState(false);
 
   const rememberRecoveryFailure = (
     message: string,
@@ -774,13 +776,23 @@ export function IntegrationScreen() {
     try {
       const result = await operation();
       setMode(result.status);
+      notifyAppSummaryChanged();
       if (result.errorCode === null) {
         setPreviewNative(false);
+        setTransitionChats(false);
+        clearRecoveryFailure();
         setMessage(t("renderer:integration.mode.changed"));
         setStatus(await window.codexSwitcher.getIntegrationStatus());
         void refreshHistory();
       } else {
-        setError(t("renderer:integration.mode.operationFailed"));
+        const failureMessage = t("renderer:integration.mode.operationFailed");
+        setError(failureMessage);
+        rememberRecoveryFailure(failureMessage, [
+          "mode-transition",
+          result.errorCode,
+          result.failurePhase,
+          result.outcome,
+        ]);
       }
     } catch {
       setError(t("renderer:integration.mode.operationFailed"));
@@ -808,14 +820,19 @@ export function IntegrationScreen() {
           )}
         </p>
       </div>
-      <div className="integration-mode__tabs" role="tablist">
+      <div
+        aria-label={t("renderer:integration.mode.title")}
+        className="integration-mode__tabs"
+        role="group"
+      >
         <button
-          aria-selected={mode.mode === "automatic-router" && !previewNative}
+          aria-pressed={mode.mode === "automatic-router" && !previewNative}
           className={`button${
             mode.mode === "automatic-router" && !previewNative ? " button--primary" : ""
           }`}
           disabled={
             pending !== null ||
+            historyLoading ||
             (mode.mode === "automatic-router" &&
               !previewNative &&
               mode.errorCode !== "recovery-required")
@@ -824,23 +841,27 @@ export function IntegrationScreen() {
             mode.mode === "automatic-router" && mode.errorCode !== "recovery-required"
               ? setPreviewNative(false)
               : void changeMode("automatic-mode", () =>
-                  window.codexSwitcher.activateAutomaticIntegration(),
+                  window.codexSwitcher.activateAutomaticIntegration(
+                    transitionChats &&
+                      history !== null &&
+                      history.forward.jsonlRecordsMatched + history.forward.sqliteRowsMatched > 0,
+                  ),
                 )
           }
-          role="tab"
           title={t("renderer:integration.mode.description.automatic-router")}
           type="button"
         >
           {t("renderer:integration.mode.automatic")}
         </button>
         <button
-          aria-selected={mode.mode === "native-manual" || previewNative}
+          aria-pressed={mode.mode === "native-manual" || previewNative}
           className={`button${
             mode.mode === "native-manual" || previewNative ? " button--primary" : ""
           }`}
-          disabled={pending !== null || mode.mode === "native-manual" || previewNative}
+          disabled={
+            pending !== null || historyLoading || mode.mode === "native-manual" || previewNative
+          }
           onClick={() => setPreviewNative(true)}
-          role="tab"
           title={t("renderer:integration.mode.nativeHint")}
           type="button"
         >
@@ -851,11 +872,28 @@ export function IntegrationScreen() {
   );
 
   if (mode.mode === "native-manual" || previewNative) {
+    const transitionHistoryAvailable =
+      history !== null &&
+      (mode.mode === "native-manual"
+        ? history.forward.jsonlRecordsMatched + history.forward.sqliteRowsMatched
+        : history.reverse.jsonlRecordsMatched + history.reverse.sqliteRowsMatched) > 0 &&
+      !history.repairRequired;
     return (
       <section className="integration-panel">
         {modeChooser}
         {error === null ? null : <div className="notice notice--error">{error}</div>}
         {message === null ? null : <div className="notice notice--success">{message}</div>}
+        {transitionHistoryAvailable ? (
+          <label className="integration-consent integration-history__choice">
+            <input
+              checked={transitionChats}
+              disabled={pending !== null || historyLoading}
+              onChange={(event) => setTransitionChats(event.target.checked)}
+              type="checkbox"
+            />
+            <span>{t("renderer:integration.migrateOption")}</span>
+          </label>
+        ) : null}
         <section className="routing-accounts">
           <div>
             <p className="section-kicker">{t("renderer:integration.mode.native")}</p>
@@ -881,10 +919,15 @@ export function IntegrationScreen() {
                   </span>
                   <button
                     className="button"
-                    disabled={active || pending !== null || !mode.available}
+                    disabled={active || pending !== null || historyLoading || !mode.available}
                     onClick={() =>
                       void changeMode(account.id, () =>
-                        window.codexSwitcher.activateNativeAccount(account.id),
+                        window.codexSwitcher.activateNativeAccount(
+                          account.id,
+                          mode.mode === "automatic-router" &&
+                            transitionChats &&
+                            transitionHistoryAvailable,
+                        ),
                       )
                     }
                     type="button"

@@ -55,6 +55,27 @@ describe("Electron IPC endpoint", () => {
         historyOutcome: "not-requested",
       }),
     ).toEqual({ outcome: "error", resultCode: "codex-cli-running:not-requested" });
+    expect(
+      observeIpcResult({
+        apiVersion: 1,
+        status: { mode: "native-manual" },
+        outcome: "restarted",
+        errorCode: null,
+        failurePhase: null,
+      }),
+    ).toEqual({ outcome: "success", resultCode: "ok:restarted" });
+    expect(
+      observeIpcResult({
+        apiVersion: 1,
+        status: { mode: "automatic-router" },
+        outcome: null,
+        errorCode: "history-repair-required",
+        failurePhase: "history",
+      }),
+    ).toEqual({
+      outcome: "error",
+      resultCode: "history-repair-required:history",
+    });
     expect(observeIpcResult({ errorCode: "secret with spaces" })).toEqual({
       outcome: "success",
     });

@@ -2,6 +2,7 @@ import type { AccountId } from "@codex-switcher/core";
 
 import type {
   AccountSelectionAcceptance,
+  AccountSelectionFailure,
   AccountSelectionPort,
   SelectedAccount,
 } from "../upstream/account-aware-responses.js";
@@ -58,11 +59,15 @@ export class SessionAffinitySelector implements AccountSelectionPort {
     return this.#fallback.select(input);
   }
 
-  public recordAccepted(acceptance: AccountSelectionAcceptance): void {
+  public async recordAccepted(acceptance: AccountSelectionAcceptance): Promise<void> {
     if (acceptance.responseStatus < 200 || acceptance.responseStatus >= 300) return;
     if (acceptance.oneRunAccountId === undefined) {
       this.#store.remember(acceptance.sessionKey, acceptance.accountId);
     }
-    this.#fallback.recordAccepted?.(acceptance);
+    await this.#fallback.recordAccepted?.(acceptance);
+  }
+
+  public recordFailure(failure: AccountSelectionFailure): void {
+    this.#fallback.recordFailure?.(failure);
   }
 }

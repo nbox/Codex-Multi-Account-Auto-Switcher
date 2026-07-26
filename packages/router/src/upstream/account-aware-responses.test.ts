@@ -233,6 +233,8 @@ describe("account-aware response handler", () => {
 
   it("retries one pre-visible rate limit on a different automatic account", async () => {
     const state = ports();
+    const recordFailure = vi.fn();
+    state.selector = { select: state.selectorMock, recordFailure };
     state.selectorMock.mockImplementation((input) =>
       Promise.resolve(
         input.excludeAccountIds?.includes(ACCOUNT_ID) === true
@@ -276,6 +278,12 @@ describe("account-aware response handler", () => {
       ACCOUNT_ID,
       ACCOUNT_ID_B,
     ]);
+    expect(recordFailure).toHaveBeenCalledWith({
+      requestId: REQUEST_ID,
+      accountId: ACCOUNT_ID,
+      reason: "rate-limit",
+      cooldownMs: 1_000,
+    });
     expect(state.selectorMock).toHaveBeenLastCalledWith(
       expect.objectContaining({ excludeAccountIds: [ACCOUNT_ID] }),
     );
@@ -758,6 +766,39 @@ describe("account-aware response handler", () => {
       occurredAt: "2026-07-23T10:00:00.000Z",
     });
     expect(JSON.stringify(events)).not.toContain(ACCESS_TOKEN);
+  });
+
+  it("records an HTTP-200 response.failed event as an upstream failure", async () => {
+    const state = ports();
+    const recordFailure = vi.fn();
+    state.selector = { select: state.selectorMock, recordFailure };
+    state.upstreamMock.mockResolvedValueOnce({
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+      body: `data: ${JSON.stringify({
+        type: "response.failed",
+        response: { id: "resp_failed", status: "failed" },
+      })}\n\n`,
+    });
+    const events: RoutingEvent[] = [];
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      events: {
+        append: (event) => {
+          events.push(event);
+        },
+      },
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({ status: 200 });
+
+    expect(events.at(-1)?.kind).toBe("request-failed");
+    expect(events.some(({ kind }) => kind === "request-completed")).toBe(false);
+    expect(recordFailure).toHaveBeenCalledWith({
+      requestId: REQUEST_ID,
+      accountId: ACCOUNT_ID,
+      reason: "upstream",
+    });
   });
 
   it("records streamed completion only after the response body is consumed", async () => {

@@ -80,6 +80,7 @@ function selector(): {
   readonly value: AccountSelectionPort;
   readonly select: ReturnType<typeof vi.fn>;
   readonly accepted: ReturnType<typeof vi.fn>;
+  readonly failed: ReturnType<typeof vi.fn>;
 } {
   const select = vi.fn((input: { readonly excludeAccountIds?: readonly AccountId[] }) =>
     Promise.resolve(
@@ -89,7 +90,13 @@ function selector(): {
     ),
   );
   const accepted = vi.fn();
-  return { value: { select, recordAccepted: accepted }, select, accepted };
+  const failed = vi.fn();
+  return {
+    value: { select, recordAccepted: accepted, recordFailure: failed },
+    select,
+    accepted,
+    failed,
+  };
 }
 
 function requestPayload(): string {
@@ -262,6 +269,12 @@ describe("createAccountAwareWebSocketPrewarmHandler", () => {
 
     expect(state.sent).toHaveLength(3);
     expect(state.closed).toEqual([]);
+    expect(selected.accepted).not.toHaveBeenCalled();
+    expect(selected.failed).toHaveBeenCalledWith({
+      requestId: "11111111-1111-4111-8111-111111111117",
+      accountId: FIRST_ACCOUNT,
+      reason: "upstream",
+    });
     expect(events.at(-1)?.reasonCode).toBe("websocket-prewarm-failed");
   });
 
@@ -470,7 +483,63 @@ describe("createAccountAwareWebSocketPrewarmHandler", () => {
       },
     ]);
     expect(state.closed).toEqual([]);
+    expect(selected.accepted).toHaveBeenCalledOnce();
     expect(events.at(-1)?.reasonCode).toBe("websocket-prewarm-recovered");
+  });
+
+  it("does not accept a created-only replay that ends in response.failed", async () => {
+    const state = downstream();
+    const selected = selector();
+    const connect = vi
+      .fn<AccountWebSocketUpstreamPort["connect"]>()
+      .mockResolvedValueOnce(
+        queuedConnection([
+          {
+            kind: "text",
+            text: JSON.stringify({
+              type: "response.created",
+              sequence_number: 0,
+              response: { id: "resp_visible" },
+            }),
+          },
+          { kind: "error", code: "upstream_websocket_error" },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        queuedConnection([
+          {
+            kind: "text",
+            text: JSON.stringify({
+              type: "response.created",
+              sequence_number: 0,
+              response: { id: "resp_hidden" },
+            }),
+          },
+          {
+            kind: "text",
+            text: JSON.stringify({
+              type: "response.failed",
+              sequence_number: 1,
+              response: { id: "resp_hidden" },
+            }),
+          },
+        ]),
+      );
+    const handler = createAccountAwareWebSocketPrewarmHandler({
+      selector: selected.value,
+      credentials: {
+        get: () =>
+          Promise.resolve({ accessToken: "ephemeral-token", providerAccountId: "provider-1" }),
+      },
+      upstream: { connect },
+    });
+
+    await handler(state.value, requestPayload(), "11111111-1111-4111-8111-111111111117");
+
+    expect(selected.accepted).not.toHaveBeenCalled();
+    expect(selected.failed).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: FIRST_ACCOUNT, reason: "upstream" }),
+    );
   });
 
   it("sends one bounded terminal error and closes after an upstream protocol failure", async () => {
@@ -504,5 +573,37 @@ describe("createAccountAwareWebSocketPrewarmHandler", () => {
       }),
     ]);
     expect(state.closed).toEqual([{ code: 1011, reason: "upstream failure" }]);
+    expect(selected.failed).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: FIRST_ACCOUNT, reason: "upstream" }),
+    );
+  });
+
+  it("rejects malformed client metadata before opening an upstream circuit", async () => {
+    const state = downstream();
+    const selected = selector();
+    const connect = vi.fn<AccountWebSocketUpstreamPort["connect"]>();
+    const handler = createAccountAwareWebSocketPrewarmHandler({
+      selector: selected.value,
+      credentials: {
+        get: () =>
+          Promise.resolve({ accessToken: "ephemeral-token", providerAccountId: "provider-1" }),
+      },
+      upstream: { connect },
+    });
+
+    await handler(
+      state.value,
+      JSON.stringify({
+        type: "response.create",
+        generate: false,
+        model: "gpt-5.6-sol",
+        client_metadata: "invalid",
+      }),
+      "11111111-1111-4111-8111-111111111118",
+    );
+
+    expect(connect).not.toHaveBeenCalled();
+    expect(selected.failed).not.toHaveBeenCalled();
+    expect(state.sent[0]).toContain("invalid_client_metadata");
   });
 });

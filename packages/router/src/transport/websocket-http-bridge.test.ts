@@ -161,6 +161,67 @@ describe("createWebSocketHttpBridge", () => {
     );
   });
 
+  it("records terminal token usage when generation arrives through the WebSocket bridge", async () => {
+    const state = connection(new AbortController(), undefined);
+    const record = vi.fn().mockResolvedValue(true);
+    const responses = createAccountAwareResponsesHandler({
+      selector: {
+        select: () =>
+          Promise.resolve({
+            accountId: ONE_RUN_ACCOUNT,
+            providerAccountId: "provider-1",
+          }),
+      },
+      credentials: {
+        get: () =>
+          Promise.resolve({
+            accessToken: "ephemeral-test-token",
+            providerAccountId: "provider-1",
+          }),
+      },
+      upstream: {
+        send: () =>
+          Promise.resolve({
+            status: 200,
+            body: `data: ${JSON.stringify({
+              type: "response.completed",
+              response: {
+                id: "resp_ws_usage",
+                output: [],
+                usage: {
+                  input_tokens: 90,
+                  input_tokens_details: { cached_tokens: 30 },
+                  output_tokens: 20,
+                  output_tokens_details: { reasoning_tokens: 5 },
+                  total_tokens: 110,
+                },
+              },
+            })}\n\n`,
+          }),
+      },
+      tokenUsage: { record },
+      now: () => new Date("2026-07-26T00:00:00.000Z"),
+    });
+    const bridge = createWebSocketHttpBridge({
+      responses,
+      createRequestId: () => "11111111-1111-4111-8111-111111111119",
+    });
+
+    await bridge(state.value, JSON.stringify({ type: "response.create", model: "gpt-test" }));
+
+    expect(record).toHaveBeenCalledWith({
+      requestId: "11111111-1111-4111-8111-111111111119",
+      accountId: ONE_RUN_ACCOUNT,
+      model: "gpt-test",
+      capturedAt: "2026-07-26T00:00:00.000Z",
+      inputTokens: 90,
+      cachedInputTokens: 30,
+      outputTokens: 20,
+      reasoningOutputTokens: 5,
+      totalTokens: 110,
+    });
+  });
+
   it("returns typed local errors for unsupported messages and upstream failures", async () => {
     const invalidState = connection();
     const upstreamState = connection();

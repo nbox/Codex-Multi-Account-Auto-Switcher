@@ -8,6 +8,7 @@ export { SqliteAccountRepository } from "./repositories/sqlite-account-repositor
 export { SqliteAutomaticRoutingPolicyRepository } from "./repositories/sqlite-automatic-routing-policy-repository.js";
 export { SqliteQuotaSnapshotRepository } from "./repositories/sqlite-quota-snapshot-repository.js";
 export { SqliteRoutingHistoryRepository } from "./repositories/sqlite-routing-history-repository.js";
+export { SqliteRoutingUsageRepository } from "./repositories/sqlite-routing-usage-repository.js";
 export { SqliteRuntimeSessionRepository } from "./repositories/sqlite-runtime-session-repository.js";
 export { SqliteTokenUsageRepository } from "./repositories/sqlite-token-usage-repository.js";
 export {

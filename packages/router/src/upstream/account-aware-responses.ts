@@ -4,6 +4,7 @@ import {
   evaluateHttpFailover,
   requestId,
   type AccountId,
+  type CircuitFailureReason,
   type HttpFailure,
   type ResponseTokenUsage,
   type RoutingEvent,
@@ -42,6 +43,13 @@ export interface AccountSelectionAcceptance {
   readonly responseStatus: number;
 }
 
+export interface AccountSelectionFailure {
+  readonly requestId: string;
+  readonly accountId: AccountId;
+  readonly reason: CircuitFailureReason;
+  readonly cooldownMs?: number;
+}
+
 export interface AccountSelectionPort {
   select(input: {
     readonly requestId: string;
@@ -52,7 +60,8 @@ export interface AccountSelectionPort {
     readonly excludeAccountIds?: readonly AccountId[];
     readonly signal: AbortSignal;
   }): Promise<SelectedAccount | null>;
-  recordAccepted?(acceptance: AccountSelectionAcceptance): void;
+  recordAccepted?(acceptance: AccountSelectionAcceptance): void | Promise<void>;
+  recordFailure?(failure: AccountSelectionFailure): void;
 }
 
 export interface ResponseAnchorOwnershipPort {
@@ -120,8 +129,40 @@ function appendEvent(
   }
 }
 
+function recordSelectionFailure(
+  selector: AccountSelectionPort,
+  requestIdValue: string,
+  accountIdValue: AccountId,
+  failure: HttpFailure,
+  decision: {
+    readonly cooldownMs: number | null;
+    readonly markRateLimited: boolean;
+    readonly recordCircuitFailure: boolean;
+  },
+): void {
+  if (!decision.markRateLimited && !decision.recordCircuitFailure) return;
+  const reason: CircuitFailureReason = decision.markRateLimited
+    ? "rate-limit"
+    : failure.kind === "network"
+      ? "network"
+      : "upstream";
+  try {
+    selector.recordFailure?.({
+      requestId: requestIdValue,
+      accountId: accountIdValue,
+      reason,
+      ...(decision.cooldownMs !== null && decision.cooldownMs > 0
+        ? { cooldownMs: decision.cooldownMs }
+        : {}),
+    });
+  } catch {
+    // Circuit feedback is an optimization and cannot replace the upstream outcome.
+  }
+}
+
 interface ObservedResponseEvent {
   readonly responseId: string;
+  readonly terminal: "completed" | "failed" | null;
   readonly completedOutput: readonly unknown[] | null;
   readonly tokenUsage: Omit<
     ResponseTokenUsage,
@@ -173,7 +214,10 @@ function tokenUsageFromResponse(
 function responseEventFromPayload(payload: unknown): ObservedResponseEvent | null {
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return null;
   const record = payload as Record<string, unknown>;
-  const isEvent = record["type"] === "response.created" || record["type"] === "response.completed";
+  const isEvent =
+    record["type"] === "response.created" ||
+    record["type"] === "response.completed" ||
+    record["type"] === "response.failed";
   const isCompleteResponse = record["object"] === "response";
   if (!isEvent && !isCompleteResponse) return null;
   const response = isEvent ? record["response"] : record;
@@ -190,16 +234,18 @@ function responseEventFromPayload(payload: unknown): ObservedResponseEvent | nul
       : null;
   if (responseId === null) return null;
   const output = responseRecord["output"];
+  const failed =
+    record["type"] === "response.failed" ||
+    (isCompleteResponse &&
+      (responseRecord["status"] === "failed" ||
+        responseRecord["status"] === "incomplete" ||
+        responseRecord["status"] === "cancelled"));
+  const completed = !failed && (record["type"] === "response.completed" || isCompleteResponse);
   return {
     responseId,
-    completedOutput:
-      (record["type"] === "response.completed" || isCompleteResponse) && Array.isArray(output)
-        ? output
-        : null,
-    tokenUsage:
-      record["type"] === "response.completed" || isCompleteResponse
-        ? tokenUsageFromResponse(responseRecord)
-        : null,
+    terminal: failed ? "failed" : completed ? "completed" : null,
+    completedOutput: completed && Array.isArray(output) ? output : null,
+    tokenUsage: completed ? tokenUsageFromResponse(responseRecord) : null,
   };
 }
 
@@ -267,9 +313,13 @@ async function* observedStream(
   observeResponseEvent?: (event: ObservedResponseEvent) => void | Promise<void>,
 ): AsyncGenerator<Uint8Array | string> {
   let outcomeRecorded = false;
+  let failedEventObserved = false;
   const responseEvents = new ResponseEventObserver();
   const observe = async (chunk: Uint8Array | string) => {
-    for (const event of responseEvents.observe(chunk)) await observeResponseEvent?.(event);
+    for (const event of responseEvents.observe(chunk)) {
+      failedEventObserved ||= event.terminal === "failed";
+      await observeResponseEvent?.(event);
+    }
   };
   try {
     if (typeof (body as ReadableStream<Uint8Array>).getReader === "function") {
@@ -309,7 +359,8 @@ async function* observedStream(
       }
     }
     outcomeRecorded = true;
-    terminal.completed();
+    if (failedEventObserved) terminal.failed();
+    else terminal.completed();
   } catch (error) {
     outcomeRecorded = true;
     if (signal.aborted) terminal.cancelled();
@@ -933,7 +984,7 @@ export function createAccountAwareResponsesHandler(options: {
             upstreamStatus: responseStatus,
           });
           try {
-            options.selector.recordAccepted?.({
+            await options.selector.recordAccepted?.({
               requestId: request.requestId,
               accountId: currentSelection.accountId,
               ...(request.sessionKey === undefined ? {} : { sessionKey: request.sessionKey }),
@@ -959,6 +1010,15 @@ export function createAccountAwareResponsesHandler(options: {
               record("request-interrupted", "stream-interrupted", currentSelection.accountId);
             },
             failed: () => {
+              try {
+                options.selector.recordFailure?.({
+                  requestId: request.requestId,
+                  accountId: currentSelection.accountId,
+                  reason: "upstream",
+                });
+              } catch {
+                // Circuit feedback cannot replace a valid upstream response.
+              }
               trace("terminal", { attempt, failureCode: "stream-failed" });
               record("request-failed", "stream-failed", currentSelection.accountId);
             },
@@ -1013,8 +1073,14 @@ export function createAccountAwareResponsesHandler(options: {
             response.body instanceof Uint8Array
           ) {
             if (response.body !== undefined) {
+              let failedEventObserved = false;
               for (const event of responseEventsFromMaterializedBody(response.body)) {
+                failedEventObserved ||= event.terminal === "failed";
                 await observeResponseEvent(event);
+              }
+              if (failedEventObserved) {
+                terminal.failed();
+                return response;
               }
             }
             terminal.completed();
@@ -1085,6 +1151,13 @@ export function createAccountAwareResponsesHandler(options: {
         hasAlternateAccount: alternate !== null,
         allowAuthenticationReplay,
       });
+      recordSelectionFailure(
+        options.selector,
+        request.requestId,
+        currentSelection.accountId,
+        failure,
+        decision,
+      );
       if (decision.action === "retry-next-account" && alternate !== null) {
         trace("fallback", {
           attempt,

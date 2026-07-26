@@ -45,6 +45,7 @@ export interface RoutingEvent {
   readonly kind:
     | "request-accepted"
     | "account-selected"
+    | "active-account-changed"
     | "upstream-started"
     | "visible-output"
     | "tool-observed"

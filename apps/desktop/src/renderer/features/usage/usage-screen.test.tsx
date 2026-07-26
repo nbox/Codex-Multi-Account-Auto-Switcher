@@ -19,6 +19,7 @@ describe("UsagePanel", () => {
           completedCount: 1,
           failedCount: 1,
           switchedRequestCount: 1,
+          activeAccountSwitchCount: 1,
           accounts: [
             {
               accountId: "00000000-0000-4000-8000-000000000081",
@@ -34,6 +35,7 @@ describe("UsagePanel", () => {
               completedCount: 1,
               failedCount: 1,
               switchedRequestCount: 1,
+              activeAccountSwitchCount: 1,
             },
           ],
           tokenUsage: {
@@ -45,15 +47,50 @@ describe("UsagePanel", () => {
               reasoningOutputTokens: 10,
               totalTokens: 150,
             },
-            accounts: [],
-            models: [],
-            days: [],
+            accounts: [
+              {
+                accountId: "00000000-0000-4000-8000-000000000081",
+                responseCount: 1,
+                inputTokens: 100,
+                cachedInputTokens: 20,
+                outputTokens: 50,
+                reasoningOutputTokens: 10,
+                totalTokens: 150,
+              },
+            ],
+            models: [
+              {
+                model: "gpt-5",
+                responseCount: 1,
+                inputTokens: 100,
+                cachedInputTokens: 20,
+                outputTokens: 50,
+                reasoningOutputTokens: 10,
+                totalTokens: 150,
+              },
+            ],
+            days: [
+              {
+                date: "2026-07-23",
+                responseCount: 1,
+                inputTokens: 100,
+                cachedInputTokens: 20,
+                outputTokens: 50,
+                reasoningOutputTokens: 10,
+                totalTokens: 150,
+              },
+            ],
           },
         }}
       />,
     );
     expect(markup).toContain("Request usage");
-    expect(markup).toContain("Routing: last 10,000 events");
+    expect(markup).toContain("Routing: complete selected interval");
+    expect(markup).toContain("Token usage by account");
+    expect(markup).toContain("Token usage by model");
+    expect(markup).toContain("Token usage by day");
+    expect(markup).toContain("Active account changes");
+    expect(markup).toContain("gpt-5");
     expect(markup).toContain("Account activity");
     expect(markup).not.toContain("accessToken");
     expect(markup).not.toContain("authorization");
@@ -73,6 +110,7 @@ describe("UsagePanel", () => {
           completedCount: 0,
           failedCount: 0,
           switchedRequestCount: 0,
+          activeAccountSwitchCount: 0,
           accounts: [],
           timeline: [],
           tokenUsage: {

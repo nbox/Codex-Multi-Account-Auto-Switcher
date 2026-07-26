@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 
-import type { AccountDto } from "@codex-switcher/shared-ipc";
+import type { AccountDto, IntegrationModeStatusResponse } from "@codex-switcher/shared-ipc";
 
 import { formatCompactAccountId } from "./format-account-id.js";
 import { QuotaCard } from "../quota/quota-card.js";
 import { useAppLocalization } from "../../localization.js";
+import { notifyAppSummaryChanged } from "../../app-summary-events.js";
 
 type Notice = {
   readonly kind: "success" | "error";
@@ -30,6 +31,9 @@ export function AccountsScreen() {
   const [pending, setPending] = useState<string | null>(null);
   const [authorization, setAuthorization] = useState<AuthorizationState | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [integrationMode, setIntegrationMode] = useState<IntegrationModeStatusResponse | null>(
+    null,
+  );
 
   const load = useCallback(async () => {
     const response = await window.codexSwitcher.listAccounts();
@@ -49,6 +53,12 @@ export function AccountsScreen() {
       .finally(() => {
         if (active) setLoading(false);
       });
+    void window.codexSwitcher
+      .getIntegrationMode()
+      .then((response) => {
+        if (active) setIntegrationMode(response);
+      })
+      .catch(() => undefined);
     return () => {
       active = false;
     };
@@ -60,6 +70,7 @@ export function AccountsScreen() {
     try {
       const result = await operation();
       await load();
+      notifyAppSummaryChanged();
       if (result !== undefined) {
         setNotice({
           kind: result.success ? "success" : "error",
@@ -99,6 +110,7 @@ export function AccountsScreen() {
         const status = await window.codexSwitcher.getAuthorizationStatus(authorization.flowId);
         if (!active || status.state === "pending") return;
         await load();
+        notifyAppSummaryChanged();
         if (status.state === "completed") {
           const kind = status.result?.kind;
           setNotice({
@@ -270,6 +282,9 @@ export function AccountsScreen() {
         <ul className="account-list">
           {accounts.map((account) => {
             const actionBusy = pending?.endsWith(account.id) ?? false;
+            const nativeActive =
+              integrationMode?.mode === "native-manual" &&
+              integrationMode.activeAccountId === account.id;
             return (
               <li className="account-card" key={account.id}>
                 <div className="account-card__identity">
@@ -296,6 +311,43 @@ export function AccountsScreen() {
                   <QuotaCard compact quota={account.quota} />
                 </div>
                 <div className="account-card__actions">
+                  {integrationMode?.mode === "native-manual" ? (
+                    <button
+                      className={`button${nativeActive ? " button--primary" : ""}`}
+                      disabled={
+                        nativeActive ||
+                        actionBusy ||
+                        busy ||
+                        !account.enabled ||
+                        !integrationMode.available
+                      }
+                      onClick={() =>
+                        void run(`native:${account.id}`, async () => {
+                          const result = await window.codexSwitcher.activateNativeAccount(
+                            account.id,
+                            false,
+                          );
+                          setIntegrationMode(result.status);
+                          return {
+                            message:
+                              result.errorCode === null
+                                ? t("renderer:integration.mode.changed")
+                                : t("renderer:integration.mode.operationFailed"),
+                            success: result.errorCode === null,
+                          };
+                        })
+                      }
+                      type="button"
+                    >
+                      {pending === `native:${account.id}`
+                        ? t("renderer:integration.mode.switching")
+                        : t(
+                            nativeActive
+                              ? "renderer:integration.mode.inUse"
+                              : "renderer:integration.mode.useAndRestart",
+                          )}
+                    </button>
+                  ) : null}
                   {account.quota?.resetCredits?.availableCount &&
                   account.quota.resetCredits.availableCount > 0 ? (
                     <button

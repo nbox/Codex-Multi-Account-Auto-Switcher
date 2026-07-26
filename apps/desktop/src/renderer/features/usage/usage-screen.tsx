@@ -15,6 +15,7 @@ export interface UsagePanelProps {
   readonly customEnd?: string;
   readonly onCustomStartChange?: (value: string) => void;
   readonly onCustomEndChange?: (value: string) => void;
+  readonly accountLabels?: Readonly<Record<string, string>>;
 }
 
 type UsageRange = "today" | "7d" | "30d" | "custom";
@@ -50,6 +51,7 @@ export function UsagePanel({
   customEnd,
   onCustomStartChange = () => undefined,
   onCustomEndChange = () => undefined,
+  accountLabels = {},
 }: UsagePanelProps) {
   const { locale, t } = useAppLocalization();
   const number = (value: number) => formatNumber(locale.formatLocale, value);
@@ -148,6 +150,15 @@ export function UsagePanel({
               <strong>{number(summary.switchedRequestCount)}</strong>
               <span className="summary-card__detail">{t("renderer:usage.switchedDetail")}</span>
             </article>
+            <article className="summary-card">
+              <span className="summary-card__label">
+                {t("renderer:usage.activeAccountSwitches")}
+              </span>
+              <strong>{number(summary.activeAccountSwitchCount)}</strong>
+              <span className="summary-card__detail">
+                {t("renderer:usage.activeAccountSwitchesDetail")}
+              </span>
+            </article>
           </div>
 
           <section className="usage-chart" aria-labelledby="token-usage-title">
@@ -187,6 +198,89 @@ export function UsagePanel({
                   })}
                 </span>
               </article>
+            </div>
+            {summary.tokenUsage.accounts.length === 0 ? null : (
+              <div className="usage-table-wrap">
+                <table className="usage-table">
+                  <caption>{t("renderer:usage.tokenByAccount")}</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">{t("renderer:usage.account")}</th>
+                      <th scope="col">{t("renderer:usage.inputTokens")}</th>
+                      <th scope="col">{t("renderer:usage.outputTokens")}</th>
+                      <th scope="col">{t("renderer:usage.totalTokens")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {summary.tokenUsage.accounts.map((account) => (
+                      <tr key={account.accountId}>
+                        <th scope="row">
+                          {accountLabels[account.accountId] ?? (
+                            <code>{formatCompactAccountId(account.accountId)}</code>
+                          )}
+                        </th>
+                        <td>{number(account.inputTokens)}</td>
+                        <td>{number(account.outputTokens)}</td>
+                        <td>{number(account.totalTokens)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div className="usage-token-breakdowns">
+              {summary.tokenUsage.models.length === 0 ? null : (
+                <div className="usage-table-wrap">
+                  <table className="usage-table">
+                    <caption>{t("renderer:usage.tokenByModel")}</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">{t("renderer:usage.model")}</th>
+                        <th scope="col">{t("renderer:usage.inputTokens")}</th>
+                        <th scope="col">{t("renderer:usage.outputTokens")}</th>
+                        <th scope="col">{t("renderer:usage.totalTokens")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {summary.tokenUsage.models.map((model) => (
+                        <tr key={model.model}>
+                          <th scope="row">
+                            <code>{model.model}</code>
+                          </th>
+                          <td>{number(model.inputTokens)}</td>
+                          <td>{number(model.outputTokens)}</td>
+                          <td>{number(model.totalTokens)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {summary.tokenUsage.days.length === 0 ? null : (
+                <div className="usage-table-wrap">
+                  <table className="usage-table">
+                    <caption>{t("renderer:usage.tokenByDay")}</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">{t("renderer:usage.date")}</th>
+                        <th scope="col">{t("renderer:usage.inputTokens")}</th>
+                        <th scope="col">{t("renderer:usage.outputTokens")}</th>
+                        <th scope="col">{t("renderer:usage.totalTokens")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {summary.tokenUsage.days.map((day) => (
+                        <tr key={day.date}>
+                          <th scope="row">{day.date}</th>
+                          <td>{number(day.inputTokens)}</td>
+                          <td>{number(day.outputTokens)}</td>
+                          <td>{number(day.totalTokens)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </section>
 
@@ -250,7 +344,9 @@ export function UsagePanel({
                     {summary.accounts.map((account) => (
                       <tr key={account.accountId}>
                         <th scope="row">
-                          <code>{formatCompactAccountId(account.accountId)}</code>
+                          {accountLabels[account.accountId] ?? (
+                            <code>{formatCompactAccountId(account.accountId)}</code>
+                          )}
                         </th>
                         <td>{number(account.requestCount)}</td>
                         <td>{number(account.completedCount)}</td>
@@ -272,6 +368,7 @@ export function UsageScreen() {
   const { t } = useAppLocalization();
   const [summary, setSummary] = useState<UsageSummaryResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [accountLabels, setAccountLabels] = useState<Readonly<Record<string, string>>>({});
   const [range, setRange] = useState<UsageRange>("7d");
   const localDate = (date: Date) =>
     `${String(date.getFullYear())}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
@@ -331,8 +428,27 @@ export function UsageScreen() {
     };
   }, [customEnd, customStart, range, t]);
 
+  useEffect(() => {
+    let active = true;
+    void window.codexSwitcher
+      .listAccounts()
+      .then((response) => {
+        if (!active) return;
+        setAccountLabels(
+          Object.fromEntries(
+            response.accounts.map((account) => [account.id, account.displayName ?? account.email]),
+          ),
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
     <UsagePanel
+      accountLabels={accountLabels}
       customEnd={customEnd}
       customStart={customStart}
       error={error}

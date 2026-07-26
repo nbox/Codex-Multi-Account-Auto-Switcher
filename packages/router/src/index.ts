@@ -51,6 +51,7 @@ export {
   createAccountAwareResponsesHandler,
   type AccountCredentialPort,
   type AccountSelectionAcceptance,
+  type AccountSelectionFailure,
   type AccountSelectionPort,
   type AccountUpstreamPort,
   type AccountUpstreamRequest,

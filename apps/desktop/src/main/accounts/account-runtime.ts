@@ -18,14 +18,22 @@ import {
   type ProtocolFeatureFlags,
 } from "@codex-switcher/codex-integration";
 import {
+  AccountCircuitBreaker,
+  createAsyncMutex,
+  requestId,
   runtimeSessionId,
   selectActiveFirstAccount,
   selectManualAccount,
   selectQuotaAwareAccount,
   selectRoundRobinAccount,
   type AccountId,
+  type AsyncMutex,
   type AutomaticRoutingPolicyRepository,
+  type CircuitFailureReason,
   type Clock,
+  type ManualPinRepository,
+  type AccountRepository,
+  type QuotaSnapshotRepository,
   type TokenUsageRepository,
 } from "@codex-switcher/core";
 import {
@@ -46,6 +54,7 @@ import {
   SqliteAutomaticRoutingPolicyRepository,
   SqliteQuotaSnapshotRepository,
   SqliteRoutingHistoryRepository,
+  SqliteRoutingUsageRepository,
   SqliteRuntimeSessionRepository,
   SqliteTokenUsageRepository,
   VAULT_SCHEMA_VERSION,
@@ -246,12 +255,16 @@ export interface AccountRuntime {
   readonly lifecycle: LifecycleService;
 }
 
-class DesktopRouterAccountSelector implements AccountSelectionPort {
+export class DesktopRouterAccountSelector implements AccountSelectionPort {
+  readonly #circuits = new Map<AccountId, AccountCircuitBreaker>();
+  readonly #acceptanceMutex: AsyncMutex = createAsyncMutex();
+
   public constructor(
-    private readonly repository: SqliteAccountRepository,
-    private readonly manualPins: SqliteAccountRepository,
-    private readonly quotaSnapshots: SqliteQuotaSnapshotRepository,
+    private readonly repository: AccountRepository,
+    private readonly manualPins: ManualPinRepository,
+    private readonly quotaSnapshots: QuotaSnapshotRepository,
     private readonly automaticPolicy: AutomaticRoutingPolicyRepository,
+    private readonly events: RoutingEventSink,
     private readonly clock: Clock,
   ) {}
 
@@ -280,49 +293,101 @@ class DesktopRouterAccountSelector implements AccountSelectionPort {
     });
     if (manual.kind === "unavailable") return null;
     if (manual.kind === "selected") {
-      return { accountId: manual.accountId, providerAccountId: String(manual.accountId) };
+      return this.#trySelect(manual.accountId);
     }
 
     const policy = await this.automaticPolicy.get();
-    let automatic:
-      ReturnType<typeof selectQuotaAwareAccount> | ReturnType<typeof selectActiveFirstAccount>;
-    if (policy.strategy === "quota-aware") {
-      const quotaCandidates = await Promise.all(
-        records.map(async ({ entity }) => ({
-          account: { id: entity.id, enabled: entity.enabled, status: entity.status },
-          snapshot: await this.quotaSnapshots.latestForAccount(entity.id),
-        })),
-      );
-      automatic = selectQuotaAwareAccount(quotaCandidates, this.clock.now());
-    } else if (policy.strategy === "round-robin") {
-      automatic = selectRoundRobinAccount(
-        candidates,
-        policy.roundRobinCursorAccountId ?? undefined,
-      );
-    } else {
-      automatic = selectActiveFirstAccount(candidates, policy.activeAccountId ?? undefined);
+    let eligibleRecords = records.filter(
+      ({ entity }) => this.#circuit(entity.id).getSnapshot().state !== "open",
+    );
+    while (eligibleRecords.length > 0) {
+      const eligibleCandidates = eligibleRecords.map(({ entity }) => ({
+        id: entity.id,
+        enabled: entity.enabled,
+        status: entity.status,
+      }));
+      let automatic:
+        ReturnType<typeof selectQuotaAwareAccount> | ReturnType<typeof selectActiveFirstAccount>;
+      if (policy.strategy === "quota-aware") {
+        const quotaCandidates = await Promise.all(
+          eligibleRecords.map(async ({ entity }) => ({
+            account: { id: entity.id, enabled: entity.enabled, status: entity.status },
+            snapshot: await this.quotaSnapshots.latestForAccount(entity.id),
+          })),
+        );
+        automatic = selectQuotaAwareAccount(quotaCandidates, this.clock.now());
+      } else if (policy.strategy === "round-robin") {
+        automatic = selectRoundRobinAccount(
+          eligibleCandidates,
+          policy.roundRobinCursorAccountId ?? undefined,
+        );
+      } else {
+        automatic = selectActiveFirstAccount(
+          eligibleCandidates,
+          policy.activeAccountId ?? undefined,
+        );
+      }
+      if (automatic.kind === "unavailable") return null;
+      const selected = this.#trySelect(automatic.accountId);
+      if (selected !== null) return selected;
+      eligibleRecords = eligibleRecords.filter(({ entity }) => entity.id !== automatic.accountId);
     }
-    if (automatic.kind === "unavailable") return null;
-    return { accountId: automatic.accountId, providerAccountId: String(automatic.accountId) };
+    return null;
   }
 
-  public recordAccepted(
+  public async recordAccepted(
     acceptance: Parameters<NonNullable<AccountSelectionPort["recordAccepted"]>>[0],
+  ): Promise<void> {
+    this.#circuit(acceptance.accountId).recordSuccess();
+    await this.#acceptanceMutex.runExclusive(async () => {
+      const current = await this.automaticPolicy.get();
+      const changed =
+        current.activeAccountId !== null && current.activeAccountId !== acceptance.accountId;
+      await this.automaticPolicy.save({
+        ...current,
+        activeAccountId: acceptance.accountId,
+        roundRobinCursorAccountId:
+          current.strategy === "round-robin"
+            ? acceptance.accountId
+            : current.roundRobinCursorAccountId,
+        updatedAt: this.clock.now().toISOString(),
+      });
+      if (changed) {
+        await this.events.append({
+          requestId: requestId(acceptance.requestId),
+          kind: "active-account-changed",
+          accountId: acceptance.accountId,
+          occurredAt: this.clock.now().toISOString(),
+          reasonCode: "confirmed-account-transition",
+        });
+      }
+    });
+  }
+
+  public recordFailure(
+    failure: Parameters<NonNullable<AccountSelectionPort["recordFailure"]>>[0],
   ): void {
-    void this.automaticPolicy
-      .get()
-      .then((current) =>
-        this.automaticPolicy.save({
-          ...current,
-          activeAccountId: acceptance.accountId,
-          roundRobinCursorAccountId:
-            current.strategy === "round-robin"
-              ? acceptance.accountId
-              : current.roundRobinCursorAccountId,
-          updatedAt: this.clock.now().toISOString(),
-        }),
-      )
-      .catch(() => undefined);
+    const options =
+      failure.cooldownMs === undefined || failure.cooldownMs <= 0
+        ? {}
+        : { cooldownMs: failure.cooldownMs };
+    this.#circuit(failure.accountId).recordFailure(
+      failure.reason satisfies CircuitFailureReason,
+      options,
+    );
+  }
+
+  #circuit(id: AccountId): AccountCircuitBreaker {
+    const existing = this.#circuits.get(id);
+    if (existing !== undefined) return existing;
+    const created = new AccountCircuitBreaker(id, this.clock);
+    this.#circuits.set(id, created);
+    return created;
+  }
+
+  #trySelect(id: AccountId): SelectedAccount | null {
+    if (!this.#circuit(id).tryAcquire().allowed) return null;
+    return { accountId: id, providerAccountId: String(id) };
   }
 }
 
@@ -399,6 +464,7 @@ export async function createAccountRuntime(
   const repository = new SqliteAccountRepository(database);
   const quotaSnapshots = new SqliteQuotaSnapshotRepository(database);
   const routingHistory = new SqliteRoutingHistoryRepository(database);
+  const routingUsage = new SqliteRoutingUsageRepository(database);
   const runtimeSessions = new SqliteRuntimeSessionRepository(database);
   const automaticPolicy = new SqliteAutomaticRoutingPolicyRepository(database);
   const tokenUsage = new SqliteTokenUsageRepository(database);
@@ -463,6 +529,7 @@ export async function createAccountRuntime(
     repository,
     quotaSnapshots,
     automaticPolicy,
+    { append: (event) => routingHistory.appendEvent(event) },
     clock,
   );
   const sessionSelector = new SessionAffinitySelector({
@@ -476,7 +543,7 @@ export async function createAccountRuntime(
   return {
     actions,
     routingActions,
-    usageActions: new DesktopUsageActions(routingHistory, tokenUsage),
+    usageActions: new DesktopUsageActions(routingUsage, tokenUsage),
     resetNotificationSource: new MetadataResetNotificationSource(repository, quotaSnapshots),
     accountSwitchNotificationSource: new RoutingHistoryAccountSwitchSource(routingHistory),
     nativeAuthMode,

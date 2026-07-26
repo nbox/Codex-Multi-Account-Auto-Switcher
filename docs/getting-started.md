@@ -92,11 +92,16 @@ in the tray; choose **Quit** from the tray when you want to stop it.
 ## Daily use
 
 - **Dashboard** shows account, router, and quota state.
-- **Accounts** manages authorization, availability, and quota refresh.
+- **Accounts** manages authorization, availability, and quota refresh. In native-manual mode it
+  also marks the account currently used by Codex and can switch accounts with one confirmed
+  restart.
 - **Routing** changes automatic/manual selection.
-- **Usage** shows failover outcomes plus persistent exact input, cached-input, output, reasoning,
-  and total token counts for today, 7 days, 30 days, or a custom interval. It does not store prompt
-  or response content. Native-manual traffic bypasses Switcher and is explicitly not counted.
+- **Usage** separately shows requests with pre-visible failover and confirmed active-account
+  changes. It also shows persistent exact input, cached-input, output, reasoning, and total token
+  counts by account, model, and UTC day for today, 7 days, 30 days, or a custom interval. The
+  complete selected interval is read from SQLite rather than a recent-event sample. It does not
+  store prompt or response content. Native-manual traffic bypasses Switcher and is explicitly not
+  counted.
 - **Diagnostics** shows redacted health information and can save a local diagnostic JSON file.
 - **Settings** controls launch at login, notifications, compatibility mode, and manual update
   checks.

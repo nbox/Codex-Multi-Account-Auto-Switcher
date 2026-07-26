@@ -8,6 +8,7 @@ import type {
   RuntimeSession,
 } from "../domain/routing.js";
 import type { ResponseTokenUsage, TokenUsageAggregate } from "../domain/token-usage.js";
+import type { RoutingUsageAggregate } from "../domain/routing-usage.js";
 
 export interface AccountRepository {
   list(): Promise<readonly VersionedEntity<ManagedAccount>[]>;
@@ -35,6 +36,10 @@ export interface TokenUsageRepository {
   record(usage: ResponseTokenUsage): Promise<boolean>;
   summarize(startAt: string, endAt: string): Promise<TokenUsageAggregate>;
   clear(): Promise<number>;
+}
+
+export interface RoutingUsageRepository {
+  summarize(startAt: string, endAt: string): Promise<RoutingUsageAggregate>;
 }
 
 export interface VersionedEntity<T> {

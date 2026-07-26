@@ -31,6 +31,7 @@ const ROUTING_STRATEGIES = new Set<RoutingStrategy>([
 const ROUTING_EVENT_KINDS = new Set<RoutingEvent["kind"]>([
   "request-accepted",
   "account-selected",
+  "active-account-changed",
   "upstream-started",
   "visible-output",
   "tool-observed",

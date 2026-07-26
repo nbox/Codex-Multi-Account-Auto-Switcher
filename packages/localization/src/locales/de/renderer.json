@@ -77,7 +77,7 @@
   "onboarding": {
     "kicker": "Erster Start",
     "title": "Lokales Kontorouting einrichten",
-    "description": "Diese drei lokalen Schritte abschließen. Die Autorisierung öffnet sich nur im Systembrowser.",
+    "description": "Diese zwei lokalen Schritte abschließen. Die Autorisierung öffnet sich nur im Systembrowser.",
     "accountTitle": "Erstes Konto hinzufügen",
     "accountDescription": "ChatGPT/Codex-Konto im Systembrowser autorisieren.",
     "accountAction": "Konto hinzufügen",
@@ -137,7 +137,28 @@
     },
     "resetQuotaConfirm": "Eine verfügbare Zurücksetzung für {{email}} verwenden? Diese Kontoaktion ist begrenzt.",
     "quotaResetApplied": "Limits wurden zurückgesetzt.",
-    "quotaResetUnavailable": "Limits konnten nicht zurückgesetzt werden."
+    "quotaResetUnavailable": "Limits konnten nicht zurückgesetzt werden.",
+    "routing": {
+      "kicker": "Codex-Kontoauswahl",
+      "disconnectedTitle": "Automatischer Wechsel ist nicht verbunden",
+      "disconnectedDescription": "Automatischen Modus wählen und Codex unter Integration verbinden, um neue Chats auf Konten zu verteilen.",
+      "unknownAccount": "Unbekanntes Konto",
+      "pinnedTitle": "Nur {{account}} wird verwendet",
+      "pinnedDescription": "Neue Chats wechseln nicht zu einem anderen Konto. Ist dieses Konto nicht verfügbar, schlägt die Anfrage fehl.",
+      "automaticTitle": "Automatische Kontoauswahl ist aktiv",
+      "automaticDescription": "{{strategy}}. Aktuelles Konto: {{account}}.",
+      "awaitingFirstRequest": "Warten auf die erste Anfrage",
+      "openIntegration": "Codex-Integration öffnen",
+      "automaticRestored": "Automatische Auswahl wiederhergestellt.",
+      "restoringAutomatic": "Automatische Auswahl wird wiederhergestellt…",
+      "restoreAutomatic": "Automatische Auswahl wiederherstellen",
+      "configureStrategy": "Auswahl konfigurieren",
+      "onlyAccount": "Einziges Konto",
+      "activeAccount": "Aktuelles Konto",
+      "useOnlyAccount": "Nur dieses Konto verwenden",
+      "accountPinned": "Konto wurde festgelegt.",
+      "pinning": "Wird festgelegt…"
+    }
   },
   "quota": {
     "title": "Kontingent",
@@ -195,14 +216,14 @@
     "automaticDescription": "Für jede neue Sitzung ein verfügbares Konto auswählen, sofern kein Konto manuell angeheftet ist.",
     "strategyLabel": "Automatische Strategie",
     "strategy": {
-      "activeFirst": "Aktives Konto zuerst",
-      "quotaAware": "Höchstes verfügbares Kontingent",
-      "roundRobin": "Reihum"
+      "activeFirst": "Bis zur Nichtverfügbarkeit verwenden",
+      "quotaAware": "Höchstes bestätigtes Restkontingent",
+      "roundRobin": "Gleichmäßig verteilen"
     },
     "strategyDescription": {
-      "active-first": "Das aktive Konto verwenden, bis es nicht mehr verfügbar ist, und dann wechseln.",
-      "quota-aware": "Das verfügbare Konto mit dem höchsten bestätigten Restkontingent wählen.",
-      "round-robin": "Neue angenommene Anfragen reihum auf verfügbare Konten verteilen."
+      "active-first": "Neue Chats verwenden dasselbe Konto, bis sein Kontingent endet oder der Server es ablehnt; erst dann wird gewechselt.",
+      "quota-aware": "Jeder neue Chat verwendet das Konto mit dem höchsten bestätigten Restkontingent.",
+      "round-robin": "Jeder neue Chat verwendet das nächste verfügbare Konto, damit sich die Nutzung gleichmäßig verteilt."
     },
     "perLaunch": "Pro Start",
     "oneRunTitle": "Konto für einen Lauf anheften",
@@ -291,6 +312,28 @@
       "switching": "Wechsel…",
       "useAndRestart": "Verwenden und Codex neu starten",
       "operationFailed": "Der Integrationsmodus konnte nicht geändert werden. Die vorherige Konfiguration wurde beibehalten oder zur Wiederherstellung markiert."
+    },
+    "routing": {
+      "kicker": "Automatischer Modus",
+      "title": "Wie neue Chats ein Konto auswählen",
+      "description": "Bestehende Chats bleiben bei ihrem ursprünglichen Konto. Alle Strategien unterstützen einen sicheren Wechsel vor Beginn der Antwort.",
+      "recommended": "Empfohlen",
+      "strategyLegend": "Verhalten der Kontoauswahl",
+      "otherStrategies": "Weitere Verteilungsoptionen",
+      "managePin": "Unter Konten verwalten",
+      "saving": "Auswahl wird gespeichert…",
+      "strategyChanged": "Automatische Auswahl wurde gespeichert.",
+      "strategyError": "Automatische Auswahl konnte nicht gespeichert werden.",
+      "status": {
+        "active": "Jetzt aktiv",
+        "saved": "Gespeichert, nicht aktiv",
+        "pinned": "Durch Kontofestlegung pausiert"
+      },
+      "statusDetail": {
+        "active": "Codex ist über Switcher verbunden; diese Auswahl gilt für neue Chats.",
+        "saved": "Codex verbinden, damit diese Einstellung Anfragen verteilen kann.",
+        "pinned": "Neue Chats sind auf ein Konto festgelegt. Nach Aufhebung gilt diese Auswahl wieder."
+      }
     },
     "loadError": "Der Codex-Integrationsstatus ist vorübergehend nicht verfügbar.",
     "loading": "Codex-Integration wird geladen…",

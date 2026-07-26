@@ -72,7 +72,7 @@
   "onboarding": {
     "kicker": "初回起動",
     "title": "ローカルアカウントルーティングを設定",
-    "description": "3 つのローカル手順を完了してください。アカウント認証はシステムブラウザでのみ開きます。",
+    "description": "2 つのローカル手順を完了してください。アカウント認証はシステムブラウザでのみ開きます。",
     "accountTitle": "最初のアカウントを追加",
     "accountDescription": "システムブラウザで ChatGPT/Codex アカウントを認証します。",
     "accountAction": "アカウントを追加",
@@ -132,7 +132,28 @@
     },
     "resetQuotaConfirm": "{{email}} で利用可能なリセットを1つ使いますか？アカウントの限られた操作です。",
     "quotaResetApplied": "制限をリセットしました。",
-    "quotaResetUnavailable": "制限をリセットできませんでした。"
+    "quotaResetUnavailable": "制限をリセットできませんでした。",
+    "routing": {
+      "kicker": "Codex のアカウント選択",
+      "disconnectedTitle": "自動切り替えは未接続です",
+      "disconnectedDescription": "新しいチャットをアカウント間で振り分けるには、連携画面で自動モードを選び、Codex を接続してください。",
+      "unknownAccount": "不明なアカウント",
+      "pinnedTitle": "{{account}} のみを使用",
+      "pinnedDescription": "新しいチャットは別のアカウントへ切り替わりません。このアカウントが利用できない場合、リクエストは失敗します。",
+      "automaticTitle": "アカウントの自動選択が動作中です",
+      "automaticDescription": "{{strategy}}。現在のアカウント：{{account}}。",
+      "awaitingFirstRequest": "最初のリクエストを待機中",
+      "openIntegration": "Codex 連携を開く",
+      "automaticRestored": "自動選択に戻しました。",
+      "restoringAutomatic": "自動選択に戻しています…",
+      "restoreAutomatic": "自動選択に戻す",
+      "configureStrategy": "選択方法を設定",
+      "onlyAccount": "固定中",
+      "activeAccount": "現在のアカウント",
+      "useOnlyAccount": "このアカウントだけを使用",
+      "accountPinned": "アカウントを固定しました。",
+      "pinning": "固定中…"
+    }
   },
   "quota": {
     "title": "クォータ",
@@ -190,14 +211,14 @@
     "automaticDescription": "新しいセッションごとに利用可能なアカウントを選択し、固定中は明示的な手動選択を維持します。",
     "strategyLabel": "自動ストラテジー",
     "strategy": {
-      "activeFirst": "アクティブなアカウントを優先",
-      "quotaAware": "残り上限が最大",
-      "roundRobin": "ラウンドロビン"
+      "activeFirst": "利用不可になるまで使用",
+      "quotaAware": "確認済み残量が最大",
+      "roundRobin": "均等に分配"
     },
     "strategyDescription": {
-      "active-first": "アクティブなアカウントが利用できなくなるまで使用し、その後に切り替えます。",
-      "quota-aware": "確認済みの残り上限が最も多い利用可能なアカウントを選びます。",
-      "round-robin": "新しく受理されたリクエストを利用可能なアカウントへ順番に割り当てます。"
+      "active-first": "新しいチャットは、上限到達またはサーバー拒否まで同じアカウントを使い、その後に切り替えます。",
+      "quota-aware": "新しいチャットごとに、確認済み残量が最も多いアカウントを使います。",
+      "round-robin": "新しいチャットごとに次の利用可能なアカウントを使い、消費を均等にします。"
     },
     "perLaunch": "起動ごと",
     "oneRunTitle": "1 回の起動用アカウント固定",
@@ -286,6 +307,28 @@
       "switching": "切り替え中…",
       "useAndRestart": "使用して Codex を再起動",
       "operationFailed": "連携モードを変更できませんでした。以前の構成は保持されたか、復旧対象として記録されています。"
+    },
+    "routing": {
+      "kicker": "自動モード",
+      "title": "新しいチャットのアカウント選択",
+      "description": "既存のチャットは元のアカウントを維持します。どの方式でも、応答開始前の安全なフェイルオーバーを利用できます。",
+      "recommended": "推奨",
+      "strategyLegend": "アカウント選択の動作",
+      "otherStrategies": "その他の分配方法",
+      "managePin": "アカウント画面で管理",
+      "saving": "選択方法を保存中…",
+      "strategyChanged": "自動選択の方法を保存しました。",
+      "strategyError": "自動選択の方法を保存できませんでした。",
+      "status": {
+        "active": "現在動作中",
+        "saved": "保存済み・停止中",
+        "pinned": "アカウント固定により停止中"
+      },
+      "statusDetail": {
+        "active": "Codex は Switcher 経由で接続され、この選択方法が新しいチャットに適用されます。",
+        "saved": "この設定でリクエストを振り分けるには Codex を接続してください。",
+        "pinned": "新しいチャットは 1 つのアカウントに固定されています。固定解除後にこの設定へ戻ります。"
+      }
     },
     "loadError": "Codex 連携の状態は一時的に利用できません。",
     "loading": "Codex 連携を読み込み中…",

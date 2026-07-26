@@ -5,7 +5,7 @@ import { readRouteFromHash, routeToHash } from "./navigation.js";
 describe("renderer navigation", () => {
   it("resolves every supported hash route", () => {
     expect(readRouteFromHash("#/accounts")).toBe("accounts");
-    expect(readRouteFromHash("#routing")).toBe("routing");
+    expect(readRouteFromHash("#routing")).toBe("integration");
     expect(readRouteFromHash("#/settings?section=updates")).toBe("settings");
   });
 

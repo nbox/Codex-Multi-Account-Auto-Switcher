@@ -3,7 +3,7 @@ import { useAppLocalization } from "../../localization.js";
 
 interface OnboardingStep {
   readonly number: string;
-  readonly key: "account" | "routing" | "connect";
+  readonly key: "account" | "connect";
   readonly href: string;
 }
 
@@ -15,11 +15,6 @@ const steps: readonly OnboardingStep[] = [
   },
   {
     number: "2",
-    key: "routing",
-    href: "#/routing",
-  },
-  {
-    number: "3",
     key: "connect",
     href: "#/integration",
   },

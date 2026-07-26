@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
 
-import type { AccountDto, IntegrationModeStatusResponse } from "@codex-switcher/shared-ipc";
+import type {
+  AccountDto,
+  IntegrationModeStatusResponse,
+  IntegrationStatusResponse,
+  RoutingStatusResponse,
+} from "@codex-switcher/shared-ipc";
 
 import { formatCompactAccountId } from "./format-account-id.js";
 import { QuotaCard } from "../quota/quota-card.js";
 import { useAppLocalization } from "../../localization.js";
 import { notifyAppSummaryChanged } from "../../app-summary-events.js";
+import { ROUTING_STRATEGY_TITLE_KEYS } from "../routing/automatic-routing-settings.js";
 
 type Notice = {
   readonly kind: "success" | "error";
@@ -24,6 +30,10 @@ type AuthorizationState = {
   readonly targetAccountId?: string;
 };
 
+function isRoutingEligible(account: AccountDto): boolean {
+  return account.enabled && (account.status === "ready" || account.status === "refreshing");
+}
+
 export function AccountsScreen() {
   const { t } = useAppLocalization();
   const [accounts, setAccounts] = useState<readonly AccountDto[]>([]);
@@ -34,6 +44,10 @@ export function AccountsScreen() {
   const [integrationMode, setIntegrationMode] = useState<IntegrationModeStatusResponse | null>(
     null,
   );
+  const [integrationStatus, setIntegrationStatus] = useState<IntegrationStatusResponse | null>(
+    null,
+  );
+  const [routing, setRouting] = useState<RoutingStatusResponse | null>(null);
 
   const load = useCallback(async () => {
     const response = await window.codexSwitcher.listAccounts();
@@ -53,10 +67,16 @@ export function AccountsScreen() {
       .finally(() => {
         if (active) setLoading(false);
       });
-    void window.codexSwitcher
-      .getIntegrationMode()
-      .then((response) => {
-        if (active) setIntegrationMode(response);
+    void Promise.all([
+      window.codexSwitcher.getIntegrationMode(),
+      window.codexSwitcher.getIntegrationStatus(),
+      window.codexSwitcher.getRoutingStatus(),
+    ])
+      .then(([modeResponse, integrationResponse, routingResponse]) => {
+        if (!active) return;
+        setIntegrationMode(modeResponse);
+        setIntegrationStatus(integrationResponse);
+        setRouting(routingResponse);
       })
       .catch(() => undefined);
     return () => {
@@ -162,6 +182,15 @@ export function AccountsScreen() {
 
   const busy = pending !== null || authorization !== null;
   const hasEnabledAccounts = accounts.some((account) => account.enabled);
+  const automaticMode = integrationMode?.mode === "automatic-router";
+  const automaticConnected =
+    automaticMode &&
+    integrationStatus?.code === "connected-and-healthy" &&
+    integrationStatus.managed &&
+    integrationStatus.bound &&
+    integrationStatus.router === "healthy";
+  const pinnedAccount = accounts.find((account) => account.id === routing?.globalPinAccountId);
+  const activeRoutingAccount = accounts.find((account) => account.id === routing?.activeAccountId);
 
   if (loading) {
     return (
@@ -262,6 +291,79 @@ export function AccountsScreen() {
         </div>
       )}
 
+      {!automaticMode ||
+      accounts.length === 0 ||
+      routing === null ||
+      integrationStatus === null ? null : (
+        <section
+          className={`accounts-routing-state${
+            automaticConnected
+              ? routing.globalPinAccountId === null
+                ? " accounts-routing-state--active"
+                : " accounts-routing-state--pinned"
+              : " accounts-routing-state--inactive"
+          }`}
+          aria-labelledby="accounts-routing-title"
+        >
+          <div>
+            <p className="section-kicker">{t("renderer:accounts.routing.kicker")}</p>
+            <h3 id="accounts-routing-title">
+              {!automaticConnected
+                ? t("renderer:accounts.routing.disconnectedTitle")
+                : routing.globalPinAccountId !== null
+                  ? t("renderer:accounts.routing.pinnedTitle", {
+                      account:
+                        pinnedAccount?.displayName ??
+                        pinnedAccount?.email ??
+                        t("renderer:accounts.routing.unknownAccount"),
+                    })
+                  : t("renderer:accounts.routing.automaticTitle")}
+            </h3>
+            <p>
+              {!automaticConnected
+                ? t("renderer:accounts.routing.disconnectedDescription")
+                : routing.globalPinAccountId !== null
+                  ? t("renderer:accounts.routing.pinnedDescription")
+                  : t("renderer:accounts.routing.automaticDescription", {
+                      strategy: t(ROUTING_STRATEGY_TITLE_KEYS[routing.automaticStrategy]),
+                      account:
+                        activeRoutingAccount?.displayName ??
+                        activeRoutingAccount?.email ??
+                        t("renderer:accounts.routing.awaitingFirstRequest"),
+                    })}
+            </p>
+          </div>
+          {!automaticConnected ? (
+            <a className="button button--primary" href="#/integration">
+              {t("renderer:accounts.routing.openIntegration")}
+            </a>
+          ) : routing.globalPinAccountId !== null ? (
+            <button
+              className="button button--primary"
+              disabled={busy}
+              onClick={() =>
+                void run("routing:clear", async () => {
+                  setRouting(await window.codexSwitcher.clearGlobalPin());
+                  return {
+                    message: t("renderer:accounts.routing.automaticRestored"),
+                    success: true,
+                  };
+                })
+              }
+              type="button"
+            >
+              {pending === "routing:clear"
+                ? t("renderer:accounts.routing.restoringAutomatic")
+                : t("renderer:accounts.routing.restoreAutomatic")}
+            </button>
+          ) : (
+            <a className="button" href="#/integration">
+              {t("renderer:accounts.routing.configureStrategy")}
+            </a>
+          )}
+        </section>
+      )}
+
       {accounts.length === 0 ? (
         <div className="accounts-empty">
           <span className="accounts-empty__icon" aria-hidden="true">
@@ -285,6 +387,11 @@ export function AccountsScreen() {
             const nativeActive =
               integrationMode?.mode === "native-manual" &&
               integrationMode.activeAccountId === account.id;
+            const globallyPinned = automaticMode && routing?.globalPinAccountId === account.id;
+            const automaticallyActive =
+              automaticMode &&
+              routing?.globalPinAccountId === null &&
+              routing.activeAccountId === account.id;
             return (
               <li className="account-card" key={account.id}>
                 <div className="account-card__identity">
@@ -301,6 +408,19 @@ export function AccountsScreen() {
                   <span className={`account-status account-status--${account.status}`}>
                     {t(`renderer:accounts.status.${account.status}`)}
                   </span>
+                  {globallyPinned || automaticallyActive ? (
+                    <span
+                      className={`account-routing-role account-routing-role--${
+                        globallyPinned ? "pinned" : "active"
+                      }`}
+                    >
+                      {t(
+                        globallyPinned
+                          ? "renderer:accounts.routing.onlyAccount"
+                          : "renderer:accounts.routing.activeAccount",
+                      )}
+                    </span>
+                  ) : null}
                   <span>
                     {account.workspaceName ??
                       account.plan ??
@@ -311,6 +431,30 @@ export function AccountsScreen() {
                   <QuotaCard compact quota={account.quota} />
                 </div>
                 <div className="account-card__actions">
+                  {automaticConnected && routing !== null ? (
+                    <button
+                      className={`button${globallyPinned ? " button--primary" : ""}`}
+                      disabled={globallyPinned || actionBusy || busy || !isRoutingEligible(account)}
+                      onClick={() =>
+                        void run(`routing:${account.id}`, async () => {
+                          setRouting(await window.codexSwitcher.setGlobalPin(account.id));
+                          return {
+                            message: t("renderer:accounts.routing.accountPinned"),
+                            success: true,
+                          };
+                        })
+                      }
+                      type="button"
+                    >
+                      {pending === `routing:${account.id}`
+                        ? t("renderer:accounts.routing.pinning")
+                        : t(
+                            globallyPinned
+                              ? "renderer:accounts.routing.onlyAccount"
+                              : "renderer:accounts.routing.useOnlyAccount",
+                          )}
+                    </button>
+                  ) : null}
                   {integrationMode?.mode === "native-manual" ? (
                     <button
                       className={`button${nativeActive ? " button--primary" : ""}`}

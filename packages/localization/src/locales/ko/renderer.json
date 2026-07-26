@@ -72,7 +72,7 @@
   "onboarding": {
     "kicker": "처음 실행",
     "title": "로컬 계정 라우팅 설정",
-    "description": "세 가지 로컬 단계를 완료하세요. 계정 인증은 시스템 브라우저에서만 열립니다.",
+    "description": "두 가지 로컬 단계를 완료하세요. 계정 인증은 시스템 브라우저에서만 열립니다.",
     "accountTitle": "첫 번째 계정 추가",
     "accountDescription": "시스템 브라우저에서 ChatGPT/Codex 계정을 인증합니다.",
     "accountAction": "계정 추가",
@@ -132,7 +132,28 @@
     },
     "resetQuotaConfirm": "{{email}}에 사용 가능한 재설정을 하나 사용할까요? 계정의 제한된 작업입니다.",
     "quotaResetApplied": "한도를 재설정했습니다.",
-    "quotaResetUnavailable": "한도를 재설정할 수 없습니다."
+    "quotaResetUnavailable": "한도를 재설정할 수 없습니다.",
+    "routing": {
+      "kicker": "Codex 계정 선택",
+      "disconnectedTitle": "자동 전환이 연결되지 않음",
+      "disconnectedDescription": "새 채팅을 계정 간에 배분하려면 연동 화면에서 자동 모드를 선택하고 Codex를 연결하세요.",
+      "unknownAccount": "알 수 없는 계정",
+      "pinnedTitle": "{{account}} 계정만 사용",
+      "pinnedDescription": "새 채팅은 다른 계정으로 전환되지 않습니다. 이 계정을 사용할 수 없으면 요청이 실패합니다.",
+      "automaticTitle": "자동 계정 선택 실행 중",
+      "automaticDescription": "{{strategy}}. 현재 계정: {{account}}.",
+      "awaitingFirstRequest": "첫 요청 대기 중",
+      "openIntegration": "Codex 연동 열기",
+      "automaticRestored": "자동 선택을 복원했습니다.",
+      "restoringAutomatic": "자동 선택 복원 중…",
+      "restoreAutomatic": "자동 선택 복원",
+      "configureStrategy": "선택 방식 설정",
+      "onlyAccount": "단일 계정",
+      "activeAccount": "현재 계정",
+      "useOnlyAccount": "이 계정만 사용",
+      "accountPinned": "계정을 고정했습니다.",
+      "pinning": "고정 중…"
+    }
   },
   "quota": {
     "title": "할당량",
@@ -190,14 +211,14 @@
     "automaticDescription": "새 세션마다 사용 가능한 계정을 선택하며, 계정이 고정된 경우에는 명시적인 수동 선택을 유지합니다.",
     "strategyLabel": "자동 전략",
     "strategy": {
-      "activeFirst": "활성 계정 우선",
-      "quotaAware": "가장 높은 사용 가능 한도",
-      "roundRobin": "순환 배정"
+      "activeFirst": "사용 불가할 때까지 사용",
+      "quotaAware": "가장 많은 확인된 잔여량",
+      "roundRobin": "고르게 배분"
     },
     "strategyDescription": {
-      "active-first": "활성 계정을 사용할 수 없게 될 때까지 사용한 뒤 전환합니다.",
-      "quota-aware": "확인된 잔여 한도가 가장 높은 사용 가능 계정을 선택합니다.",
-      "round-robin": "새로 수락된 요청을 사용 가능한 계정에 순서대로 배정합니다."
+      "active-first": "새 채팅은 한도 소진 또는 서버 거부 전까지 같은 계정을 사용하고, 그 이후에 전환합니다.",
+      "quota-aware": "새 채팅마다 확인된 잔여량이 가장 많은 계정을 사용합니다.",
+      "round-robin": "새 채팅마다 다음 사용 가능 계정을 사용해 소비를 고르게 배분합니다."
     },
     "perLaunch": "실행별",
     "oneRunTitle": "한 번 실행할 계정 고정",
@@ -286,6 +307,28 @@
       "switching": "전환 중…",
       "useAndRestart": "사용하고 Codex 다시 시작",
       "operationFailed": "연동 모드를 변경하지 못했습니다. 이전 구성이 유지되었거나 복구 대상으로 표시되었습니다."
+    },
+    "routing": {
+      "kicker": "자동 모드",
+      "title": "새 채팅의 계정 선택 방식",
+      "description": "기존 채팅은 원래 계정을 유지합니다. 모든 방식에서 응답 시작 전 안전한 장애 조치를 사용할 수 있습니다.",
+      "recommended": "권장",
+      "strategyLegend": "계정 선택 동작",
+      "otherStrategies": "기타 배분 방식",
+      "managePin": "계정에서 관리",
+      "saving": "선택 방식 저장 중…",
+      "strategyChanged": "자동 선택 방식을 저장했습니다.",
+      "strategyError": "자동 선택 방식을 저장할 수 없습니다.",
+      "status": {
+        "active": "현재 실행 중",
+        "saved": "저장됨, 실행 안 함",
+        "pinned": "계정 고정으로 일시 중지됨"
+      },
+      "statusDetail": {
+        "active": "Codex가 Switcher를 통해 연결되어 이 선택 방식이 새 채팅에 적용됩니다.",
+        "saved": "이 설정으로 요청을 배분하려면 Codex를 연결하세요.",
+        "pinned": "새 채팅이 한 계정에 고정되어 있습니다. 고정을 해제하면 이 설정이 다시 적용됩니다."
+      }
     },
     "loadError": "Codex 연동 상태를 일시적으로 사용할 수 없습니다.",
     "loading": "Codex 연동 불러오는 중…",

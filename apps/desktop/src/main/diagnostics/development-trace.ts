@@ -18,19 +18,24 @@ const ACTION_CHANNELS = new Set<string>([
   ipcChannels.authorizeAccount,
   ipcChannels.startAuthorization,
   ipcChannels.cancelAuthorization,
+  ipcChannels.copyAuthorizationUrl,
   ipcChannels.setAccountEnabled,
   ipcChannels.testAccount,
   ipcChannels.refreshQuota,
   ipcChannels.refreshAllQuotas,
+  ipcChannels.consumeQuotaReset,
   ipcChannels.removeAccount,
   ipcChannels.setGlobalPin,
   ipcChannels.clearGlobalPin,
+  ipcChannels.setAutomaticRoutingStrategy,
   ipcChannels.connectIntegration,
   ipcChannels.disconnectIntegration,
   ipcChannels.repairIntegration,
   ipcChannels.adoptSessionHistory,
   ipcChannels.restoreSessionHistory,
   ipcChannels.restartCodex,
+  ipcChannels.activateNativeAccount,
+  ipcChannels.activateAutomaticIntegration,
   ipcChannels.setNotificationQuietMode,
   ipcChannels.setLaunchAtLogin,
   ipcChannels.setCompatibilityMode,
@@ -117,6 +122,13 @@ function roundedDuration(value: number): number {
   return Math.round(Math.max(0, value) * 100) / 100;
 }
 
+function diagnosticChannel(channel: string): string {
+  // `authorization:<value>` is intentionally treated as a possible secret
+  // assignment by the central redactor. IPC channels are fixed metadata, so
+  // use a safe semantic segment without weakening global secret redaction.
+  return channel.replace(":authorization:", ":auth-flow:");
+}
+
 function elapsedMilliseconds(first: string, last: string): number {
   const firstTime = Date.parse(first);
   const lastTime = Date.parse(last);
@@ -174,7 +186,7 @@ export class DevelopmentTrace implements IpcInvocationObserver {
     if (ACTION_CHANNELS.has(input.channel)) {
       this.#options.logger.info("DEV_IPC_ACTION", "Renderer action completed", {
         sessionId: this.#sessionId,
-        channel: input.channel,
+        channel: diagnosticChannel(input.channel),
         outcome: input.outcome,
         ...(input.resultCode === undefined ? {} : { resultCode: input.resultCode }),
         durationMs: roundedDuration(input.durationMs),
@@ -325,7 +337,7 @@ export class DevelopmentTrace implements IpcInvocationObserver {
       const channels = [...this.#ipcReads.entries()]
         .sort(([left], [right]) => left.localeCompare(right))
         .map(([channel, aggregate]) => ({
-          channel,
+          channel: diagnosticChannel(channel),
           count: aggregate.count,
           errorCount: aggregate.errorCount,
           totalDurationMs: roundedDuration(aggregate.totalDurationMs),

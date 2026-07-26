@@ -69,7 +69,6 @@ export class DesktopRoutingActions implements RoutingActions {
         strategy === "round-robin" ? current.roundRobinCursorAccountId : null,
       updatedAt: this.options.clock.now().toISOString(),
     });
-    await this.options.manualPins.setGlobalManualPin(null, this.options.clock.now().toISOString());
     return this.status();
   }
 }

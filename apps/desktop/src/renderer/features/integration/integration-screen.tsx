@@ -6,11 +6,13 @@ import type {
   IntegrationMutationResponse,
   IntegrationStatusResponse,
   RestartCodexResponse,
+  RoutingStatusResponse,
   SessionHistoryStatusResponse,
 } from "@codex-switcher/shared-ipc";
 import type { TranslationKey } from "@codex-switcher/localization";
 import { useAppLocalization } from "../../localization.js";
 import { notifyAppSummaryChanged } from "../../app-summary-events.js";
+import { AutomaticRoutingSettings } from "../routing/automatic-routing-settings.js";
 
 function actionError(
   errorCode: IntegrationMutationResponse["errorCode"],
@@ -510,6 +512,7 @@ export function IntegrationScreen() {
   const [message, setMessage] = useState<string | null>(null);
   const [mode, setMode] = useState<IntegrationModeStatusResponse | null>(null);
   const [accounts, setAccounts] = useState<readonly AccountDto[]>([]);
+  const [routing, setRouting] = useState<RoutingStatusResponse | null>(null);
   const [previewNative, setPreviewNative] = useState(false);
   const [transitionChats, setTransitionChats] = useState(false);
 
@@ -548,11 +551,13 @@ export function IntegrationScreen() {
     void Promise.all([
       window.codexSwitcher.getIntegrationMode(),
       window.codexSwitcher.listAccounts(),
+      window.codexSwitcher.getRoutingStatus(),
     ])
-      .then(([nextMode, accountResponse]) => {
+      .then(([nextMode, accountResponse, nextRouting]) => {
         if (!active) return;
         setMode(nextMode);
         setAccounts(accountResponse.accounts);
+        setRouting(nextRouting);
       })
       .catch(() => {
         if (active) setError(t("renderer:integration.mode.loadError"));
@@ -801,7 +806,21 @@ export function IntegrationScreen() {
     }
   };
 
-  if (status === null || mode === null) {
+  const changeRoutingStrategy = async (strategy: RoutingStatusResponse["automaticStrategy"]) => {
+    setPending("routing-strategy");
+    setError(null);
+    setMessage(null);
+    try {
+      setRouting(await window.codexSwitcher.setAutomaticRoutingStrategy(strategy));
+      setMessage(t("renderer:integration.routing.strategyChanged"));
+    } catch {
+      setError(t("renderer:integration.routing.strategyError"));
+    } finally {
+      setPending(null);
+    }
+  };
+
+  if (status === null || mode === null || routing === null) {
     return (
       <section className="integration-panel integration-panel--loading">
         {error ?? t("renderer:integration.loading")}
@@ -948,6 +967,19 @@ export function IntegrationScreen() {
   return (
     <>
       {modeChooser}
+      {mode.mode === "automatic-router" ? (
+        <AutomaticRoutingSettings
+          connected={
+            status.code === "connected-and-healthy" &&
+            status.managed &&
+            status.bound &&
+            status.router === "healthy"
+          }
+          onStrategy={(strategy) => void changeRoutingStrategy(strategy)}
+          pending={pending !== null}
+          routing={routing}
+        />
+      ) : null}
       <IntegrationPanel
         error={error}
         recoveryFailure={recoveryFailure}

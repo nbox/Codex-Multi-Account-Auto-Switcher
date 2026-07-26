@@ -1,0 +1,53 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import * as React from "react";
+import { describe, expect, it } from "vitest";
+
+import { AutomaticRoutingSettings } from "./automatic-routing-settings.js";
+
+describe("AutomaticRoutingSettings", () => {
+  it("distinguishes a saved preference from operational routing", () => {
+    const markup = renderToStaticMarkup(
+      <AutomaticRoutingSettings
+        connected={false}
+        onStrategy={() => undefined}
+        pending={false}
+        routing={{
+          apiVersion: 1,
+          mode: "automatic",
+          globalPinAccountId: null,
+          automaticStrategy: "active-first",
+          activeAccountId: null,
+        }}
+      />,
+    );
+
+    expect(markup).toContain("Saved, not running");
+    expect(markup).toContain("Connect Codex before this setting can route requests");
+    expect(markup).toContain("Use until unavailable");
+    expect(markup).toContain("Recommended");
+    expect(markup).toMatch(/<fieldset[^>]*disabled=""/u);
+  });
+
+  it("shows an explicit paused state when one account is locked", () => {
+    const markup = renderToStaticMarkup(
+      <AutomaticRoutingSettings
+        connected
+        onStrategy={() => undefined}
+        pending={false}
+        routing={{
+          apiVersion: 1,
+          mode: "manual",
+          globalPinAccountId: "00000000-0000-4000-8000-000000000081",
+          automaticStrategy: "quota-aware",
+          activeAccountId: "00000000-0000-4000-8000-000000000082",
+        }}
+      />,
+    );
+
+    expect(markup).toContain("Paused by account lock");
+    expect(markup).toContain("Manage in Accounts");
+    expect(markup).toContain("Use the largest verified balance");
+    expect(markup).toContain("Other distribution options");
+    expect(markup).not.toMatch(/<fieldset[^>]*disabled=""/u);
+  });
+});

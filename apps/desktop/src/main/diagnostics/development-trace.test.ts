@@ -167,6 +167,46 @@ describe("DevelopmentTrace", () => {
     expect(store.search({ query: "", limit: 10 })).toEqual([]);
   });
 
+  it("records routing, mode, quota-reset and authorization-link mutations as actions", () => {
+    const { store, subject } = trace();
+    subject.start();
+    for (const channel of [
+      ipcChannels.copyAuthorizationUrl,
+      ipcChannels.consumeQuotaReset,
+      ipcChannels.setAutomaticRoutingStrategy,
+      ipcChannels.activateNativeAccount,
+      ipcChannels.activateAutomaticIntegration,
+    ]) {
+      subject.completed({
+        channel,
+        durationMs: 1,
+        outcome: "success",
+        resultCode: "ok",
+      });
+    }
+    subject.completed({
+      channel: ipcChannels.getAuthorizationStatus,
+      durationMs: 1,
+      outcome: "success",
+    });
+    subject.finish();
+
+    const actions = store.search({ query: "DEV_IPC_ACTION", limit: 10 });
+    expect(actions).toHaveLength(5);
+    expect(actions.map((entry) => (entry.details as { channel?: string }).channel)).toEqual(
+      expect.arrayContaining([
+        "codex-switcher:accounts:auth-flow:copy-url",
+        ipcChannels.consumeQuotaReset,
+        ipcChannels.setAutomaticRoutingStrategy,
+        ipcChannels.activateNativeAccount,
+        ipcChannels.activateAutomaticIntegration,
+      ]),
+    );
+    expect(JSON.stringify(store.search({ query: "DEV_IPC_READ_SUMMARY", limit: 10 }))).toContain(
+      "codex-switcher:accounts:auth-flow:status",
+    );
+  });
+
   it("preserves the routing persistence result while tracing the event", async () => {
     const { subject } = trace();
     subject.start();

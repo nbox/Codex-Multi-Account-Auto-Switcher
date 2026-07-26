@@ -72,7 +72,7 @@
   "onboarding": {
     "kicker": "首次运行",
     "title": "设置本地账户路由",
-    "description": "完成以下三个本地步骤。账户授权只会在系统浏览器中打开。",
+    "description": "完成以下两个本地步骤。账户授权只会在系统浏览器中打开。",
     "accountTitle": "添加第一个账户",
     "accountDescription": "在系统浏览器中授权 ChatGPT/Codex 账户。",
     "accountAction": "添加账户",
@@ -132,7 +132,28 @@
     },
     "resetQuotaConfirm": "要为 {{email}} 使用一个可用的限额重置吗？这是账户的有限操作。",
     "quotaResetApplied": "限额已重置。",
-    "quotaResetUnavailable": "无法应用限额重置。"
+    "quotaResetUnavailable": "无法应用限额重置。",
+    "routing": {
+      "kicker": "Codex 账号选择",
+      "disconnectedTitle": "自动切换尚未连接",
+      "disconnectedDescription": "在“Codex 集成”中选择自动模式并连接 Codex，即可在账号之间路由新对话。",
+      "unknownAccount": "未知账号",
+      "pinnedTitle": "仅使用 {{account}}",
+      "pinnedDescription": "新对话不会切换到其他账号。若此账号不可用，请求会直接失败。",
+      "automaticTitle": "自动选择账号正在运行",
+      "automaticDescription": "{{strategy}}。当前账号：{{account}}。",
+      "awaitingFirstRequest": "等待首个请求",
+      "openIntegration": "打开 Codex 集成",
+      "automaticRestored": "已恢复自动选择。",
+      "restoringAutomatic": "正在恢复自动选择…",
+      "restoreAutomatic": "恢复自动选择",
+      "configureStrategy": "配置选择方式",
+      "onlyAccount": "唯一账号",
+      "activeAccount": "当前账号",
+      "useOnlyAccount": "仅使用此账号",
+      "accountPinned": "已固定该账号。",
+      "pinning": "正在固定…"
+    }
   },
   "quota": {
     "title": "额度",
@@ -190,14 +211,14 @@
     "automaticDescription": "为每个新会话选择可用账户；明确固定的账户仍然优先。",
     "strategyLabel": "自动策略",
     "strategy": {
-      "activeFirst": "优先使用当前账号",
-      "quotaAware": "可用额度最高",
-      "roundRobin": "轮询"
+      "activeFirst": "使用至不可用",
+      "quotaAware": "选择最大已验证余额",
+      "roundRobin": "均匀分配"
     },
     "strategyDescription": {
-      "active-first": "持续使用当前账号，直到不可用后再切换。",
-      "quota-aware": "选择已验证剩余额度最高的可用账号。",
-      "round-robin": "在可用账号之间依次分配新接受的请求。"
+      "active-first": "新对话持续使用同一账号，直到额度耗尽或服务端拒绝，再切换账号。",
+      "quota-aware": "每个新对话选择当前已验证剩余额度最高的账号。",
+      "round-robin": "每个新对话使用下一个可用账号，以均匀消耗额度。"
     },
     "perLaunch": "单次启动",
     "oneRunTitle": "单次运行账户固定",
@@ -286,6 +307,28 @@
       "switching": "正在切换…",
       "useAndRestart": "使用并重启 Codex",
       "operationFailed": "无法更改集成模式。已保留先前配置或将其标记为需要恢复。"
+    },
+    "routing": {
+      "kicker": "自动模式",
+      "title": "新对话如何选择账号",
+      "description": "现有对话始终保留原账号。所有自动策略都支持在回复开始前安全故障转移。",
+      "recommended": "推荐",
+      "strategyLegend": "账号选择方式",
+      "otherStrategies": "其他分配方式",
+      "managePin": "在“账号”中管理",
+      "saving": "正在保存选择方式…",
+      "strategyChanged": "已保存自动选择方式。",
+      "strategyError": "无法保存自动选择方式。",
+      "status": {
+        "active": "正在运行",
+        "saved": "已保存，未运行",
+        "pinned": "因账号锁定而暂停"
+      },
+      "statusDetail": {
+        "active": "Codex 已通过 Switcher 连接，此方式将用于新对话。",
+        "saved": "连接 Codex 后，此设置才能路由请求。",
+        "pinned": "新对话已锁定到一个账号。解除锁定后将恢复此设置。"
+      }
     },
     "loadError": "Codex 集成状态暂时不可用。",
     "loading": "正在加载 Codex 集成…",

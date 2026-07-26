@@ -79,7 +79,7 @@
   "onboarding": {
     "kicker": "Premier lancement",
     "title": "Configurer le routage local des comptes",
-    "description": "Effectuez ces trois étapes locales. L’autorisation du compte s’ouvre uniquement dans votre navigateur système.",
+    "description": "Effectuez ces deux étapes locales. L’autorisation du compte s’ouvre uniquement dans votre navigateur système.",
     "accountTitle": "Ajouter votre premier compte",
     "accountDescription": "Autorisez un compte ChatGPT/Codex dans votre navigateur système.",
     "accountAction": "Ajouter un compte",
@@ -139,7 +139,28 @@
     },
     "resetQuotaConfirm": "Utiliser une réinitialisation disponible pour {{email}} ? Cette action est limitée pour ce compte.",
     "quotaResetApplied": "Les limites ont été réinitialisées.",
-    "quotaResetUnavailable": "Impossible d’appliquer la réinitialisation des limites."
+    "quotaResetUnavailable": "Impossible d’appliquer la réinitialisation des limites.",
+    "routing": {
+      "kicker": "Sélection du compte Codex",
+      "disconnectedTitle": "Le basculement automatique n’est pas connecté",
+      "disconnectedDescription": "Choisissez le mode automatique et connectez Codex dans Intégration pour répartir les nouveaux chats entre vos comptes.",
+      "unknownAccount": "Compte inconnu",
+      "pinnedTitle": "Seul {{account}} est utilisé",
+      "pinnedDescription": "Les nouveaux chats ne basculeront pas vers un autre compte. Si ce compte est indisponible, la requête échouera.",
+      "automaticTitle": "La sélection automatique est active",
+      "automaticDescription": "{{strategy}}. Compte actuel : {{account}}.",
+      "awaitingFirstRequest": "En attente de la première requête",
+      "openIntegration": "Ouvrir l’intégration Codex",
+      "automaticRestored": "Sélection automatique rétablie.",
+      "restoringAutomatic": "Rétablissement de la sélection automatique…",
+      "restoreAutomatic": "Rétablir la sélection automatique",
+      "configureStrategy": "Configurer la sélection",
+      "onlyAccount": "Compte unique",
+      "activeAccount": "Compte actuel",
+      "useOnlyAccount": "Utiliser uniquement ce compte",
+      "accountPinned": "Le compte a été fixé.",
+      "pinning": "Fixation…"
+    }
   },
   "quota": {
     "title": "Quota",
@@ -197,14 +218,14 @@
     "automaticDescription": "Sélectionne un compte disponible pour chaque nouvelle session tout en respectant le choix manuel lorsqu’un compte est épinglé.",
     "strategyLabel": "Stratégie automatique",
     "strategy": {
-      "activeFirst": "Compte actif en priorité",
-      "quotaAware": "Quota disponible maximal",
-      "roundRobin": "Rotation"
+      "activeFirst": "Utiliser jusqu’à indisponibilité",
+      "quotaAware": "Solde vérifié maximal",
+      "roundRobin": "Répartir uniformément"
     },
     "strategyDescription": {
-      "active-first": "Utiliser le compte actif tant qu’il est disponible, puis basculer.",
-      "quota-aware": "Choisir le compte disponible dont le quota restant vérifié est le plus élevé.",
-      "round-robin": "Répartir à tour de rôle les nouvelles requêtes acceptées entre les comptes disponibles."
+      "active-first": "Les nouveaux chats utilisent le même compte jusqu’à épuisement de son quota ou refus du serveur, puis basculent.",
+      "quota-aware": "Chaque nouveau chat utilise le compte dont le solde restant vérifié est le plus élevé.",
+      "round-robin": "Chaque nouveau chat utilise le prochain compte disponible afin de répartir la consommation."
     },
     "perLaunch": "Par lancement",
     "oneRunTitle": "Compte épinglé pour un lancement",
@@ -298,6 +319,28 @@
       "switching": "Basculement…",
       "useAndRestart": "Utiliser et redémarrer Codex",
       "operationFailed": "Le mode d’intégration n’a pas pu être modifié. La configuration précédente a été conservée ou marquée pour récupération."
+    },
+    "routing": {
+      "kicker": "Mode automatique",
+      "title": "Comment les nouveaux chats choisissent un compte",
+      "description": "Les chats existants conservent leur compte d’origine. Toutes les stratégies permettent un basculement sûr avant le début de la réponse.",
+      "recommended": "Recommandé",
+      "strategyLegend": "Comportement de sélection",
+      "otherStrategies": "Autres options de répartition",
+      "managePin": "Gérer dans Comptes",
+      "saving": "Enregistrement de la sélection…",
+      "strategyChanged": "La sélection automatique a été enregistrée.",
+      "strategyError": "Impossible d’enregistrer la sélection automatique.",
+      "status": {
+        "active": "Actif maintenant",
+        "saved": "Enregistré, inactif",
+        "pinned": "Suspendu par le compte fixé"
+      },
+      "statusDetail": {
+        "active": "Codex est connecté via Switcher et cette sélection s’applique aux nouveaux chats.",
+        "saved": "Connectez Codex pour que ce réglage puisse répartir les requêtes.",
+        "pinned": "Les nouveaux chats sont fixés à un compte. Cette sélection reprendra une fois la fixation retirée."
+      }
     },
     "loadError": "L’état de l’intégration Codex est temporairement indisponible.",
     "loading": "Chargement de l’intégration Codex…",

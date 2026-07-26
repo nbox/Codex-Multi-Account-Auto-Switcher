@@ -31,6 +31,12 @@ textarea {
   font: inherit;
 }
 
+input,
+select,
+textarea {
+  color-scheme: dark;
+}
+
 a {
   color: inherit;
 }
@@ -388,6 +394,183 @@ h1 {
   gap: 8px;
 }
 
+.automatic-routing-settings {
+  display: grid;
+  gap: 16px;
+  padding: 22px;
+  margin-bottom: 18px;
+  border: 1px solid #252d39;
+  border-radius: 15px;
+  background: linear-gradient(145deg, rgb(24 30 40 / 94%), rgb(17 21 29 / 94%));
+}
+
+.automatic-routing-settings__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.automatic-routing-settings h2,
+.automatic-routing-settings p {
+  margin: 0;
+}
+
+.automatic-routing-settings__header > div > p:last-child {
+  max-width: 720px;
+  margin-top: 7px;
+  color: #8793a5;
+  font-size: 0.78rem;
+  line-height: 1.55;
+}
+
+.automatic-routing-state {
+  display: inline-flex;
+  min-height: 29px;
+  flex: 0 0 auto;
+  align-items: center;
+  padding: 0 10px;
+  border: 1px solid #344050;
+  border-radius: 999px;
+  color: #a8b3c3;
+  background: #151b24;
+  font-size: 0.66rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.automatic-routing-state--active {
+  border-color: #2a5e4b;
+  color: #91d8bb;
+  background: #14271f;
+}
+
+.automatic-routing-state--pinned {
+  border-color: #67532e;
+  color: #e2c483;
+  background: #271f13;
+}
+
+.automatic-routing-state-detail {
+  padding: 11px 13px;
+  border: 1px solid #303949;
+  border-radius: 10px;
+  color: #99a5b6;
+  background: rgb(15 21 30 / 70%);
+  font-size: 0.73rem;
+  line-height: 1.5;
+}
+
+.automatic-routing-state-detail--active {
+  border-color: rgb(55 135 102 / 42%);
+}
+
+.automatic-routing-state-detail--pinned {
+  border-color: rgb(161 126 59 / 42%);
+}
+
+.automatic-routing-state-detail a {
+  color: #8fd4ef;
+  font-weight: 650;
+}
+
+.routing-strategy-fieldset {
+  display: grid;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+
+.routing-strategy-fieldset > legend {
+  margin-bottom: 9px;
+  color: #aeb8c8;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.routing-strategy-fieldset:disabled {
+  opacity: 0.62;
+}
+
+.routing-strategy-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: flex-start;
+  gap: 11px;
+  padding: 13px 14px;
+  border: 1px solid #2b3543;
+  border-radius: 11px;
+  cursor: pointer;
+  background: #121821;
+}
+
+.routing-strategy-option--selected {
+  border-color: rgb(79 174 215 / 58%);
+  background: rgb(27 75 98 / 24%);
+}
+
+.routing-strategy-option:has(input:disabled) {
+  cursor: not-allowed;
+}
+
+.routing-strategy-option input {
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: #4faed7;
+}
+
+.routing-strategy-option > span {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+}
+
+.routing-strategy-option strong {
+  color: #e8eef6;
+  font-size: 0.78rem;
+}
+
+.routing-strategy-option small {
+  grid-column: 1 / -1;
+  color: #7f8b9e;
+  font-size: 0.69rem;
+  line-height: 1.45;
+}
+
+.routing-strategy-option .routing-strategy-option__recommended {
+  grid-column: auto;
+  align-self: center;
+  color: #87cfb0;
+  font-size: 0.62rem;
+  font-weight: 700;
+}
+
+.routing-strategy-fieldset details {
+  display: grid;
+  gap: 10px;
+}
+
+.routing-strategy-fieldset summary {
+  width: fit-content;
+  cursor: pointer;
+  color: #91a0b2;
+  font-size: 0.72rem;
+  font-weight: 650;
+}
+
+.routing-strategy-options {
+  display: grid;
+  gap: 9px;
+  margin-top: 10px;
+}
+
+.automatic-routing-settings__saving {
+  color: #8fd4ef;
+  font-size: 0.68rem;
+}
+
 .integration-summary-card,
 .integration-actions,
 .integration-safety {
@@ -642,94 +825,21 @@ h1 {
   color: #a8d6c4;
 }
 
-.routing-panel {
-  display: grid;
-  gap: 22px;
-  margin-top: 40px;
-}
-
-.routing-panel--loading {
-  min-height: 220px;
-  place-items: center;
-  color: #8995a8;
-}
-
-.routing-summary-grid,
-.routing-mode-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.routing-summary-card,
-.routing-mode-card,
 .routing-accounts {
   border: 1px solid #252d39;
   border-radius: 15px;
   background: linear-gradient(145deg, rgb(24 30 40 / 94%), rgb(17 21 29 / 94%));
 }
 
-.routing-summary-card {
-  display: flex;
-  min-height: 126px;
-  flex-direction: column;
-  justify-content: center;
-  padding: 20px;
-}
-
-.routing-summary-card span,
-.routing-summary-card small,
 .routing-account span {
   color: #7f8b9e;
 }
 
-.routing-summary-card span {
-  margin-bottom: 10px;
-  font-size: 0.7rem;
-  font-weight: 650;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
-
-.routing-summary-card strong {
-  color: #f0f4fa;
-  font-size: 1.08rem;
-}
-
-.routing-summary-card small {
-  margin-top: 7px;
-  overflow: hidden;
-  font-size: 0.7rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.routing-mode-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.routing-mode-card {
-  display: flex;
-  min-height: 220px;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 22px;
-  padding: 25px;
-}
-
-.routing-mode-card--active {
-  border-color: rgb(102 191 233 / 40%);
-  box-shadow: inset 0 0 0 1px rgb(102 191 233 / 10%);
-}
-
-.routing-mode-card h2,
 .routing-accounts h2 {
   margin-bottom: 8px;
   color: #f2f6fb;
 }
 
-.routing-mode-card p,
 .routing-accounts > div > p:last-child {
   margin-bottom: 0;
   color: #8793a5;
@@ -737,7 +847,6 @@ h1 {
   line-height: 1.6;
 }
 
-.routing-scope-badge,
 .routing-eligibility {
   display: inline-flex;
   align-items: center;
@@ -748,24 +857,10 @@ h1 {
   font-weight: 650;
 }
 
-.routing-scope-badge {
-  border: 1px solid #344050;
-  color: #a8b3c3;
-  background: #151b24;
-}
-
 .routing-accounts {
   display: grid;
   gap: 20px;
   padding: 26px;
-}
-
-.routing-accounts__empty {
-  padding: 24px;
-  border: 1px dashed #303949;
-  border-radius: 12px;
-  color: #7e899b;
-  text-align: center;
 }
 
 .routing-account-list {
@@ -1092,6 +1187,37 @@ h1 {
   list-style: none;
 }
 
+.accounts-routing-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 20px;
+  border: 1px solid #303949;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #151b24, #11161e);
+}
+
+.accounts-routing-state--active {
+  border-color: rgb(55 135 102 / 42%);
+}
+
+.accounts-routing-state--pinned {
+  border-color: rgb(161 126 59 / 48%);
+}
+
+.accounts-routing-state h3,
+.accounts-routing-state p {
+  margin: 0;
+}
+
+.accounts-routing-state p:last-child {
+  margin-top: 7px;
+  color: #8793a5;
+  font-size: 0.74rem;
+  line-height: 1.5;
+}
+
 .account-card {
   display: grid;
   grid-template-columns: minmax(250px, 1fr) minmax(180px, auto);
@@ -1154,6 +1280,23 @@ h1 {
   background: #19212c;
   font-size: 0.66rem;
   font-weight: 650;
+}
+
+.account-routing-role {
+  display: inline-flex;
+  padding: 5px 8px;
+  border: 1px solid #315d73;
+  border-radius: 999px;
+  color: #9ed8ee;
+  background: #142b39;
+  font-size: 0.64rem;
+  font-weight: 700;
+}
+
+.account-routing-role--pinned {
+  border-color: #67532e;
+  color: #e2c483;
+  background: #271f13;
 }
 
 .account-status--ready {
@@ -1549,6 +1692,60 @@ h1 {
   gap: 12px;
   justify-content: flex-end;
   margin-bottom: 16px;
+}
+
+.field {
+  display: grid;
+  min-width: 180px;
+  gap: 7px;
+  color: #a8b3c3;
+  font-size: 0.7rem;
+  font-weight: 650;
+}
+
+.field select,
+.field input[type="date"] {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 38px 0 11px;
+  border: 1px solid #344050;
+  border-radius: 9px;
+  color: #e5ecf5;
+  background-color: #151b24;
+  box-shadow: 0 1px 0 rgb(255 255 255 / 3%) inset;
+}
+
+.field select {
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, #8fa0b4 50%),
+    linear-gradient(135deg, #8fa0b4 50%, transparent 50%);
+  background-position:
+    calc(100% - 16px) 16px,
+    calc(100% - 11px) 16px;
+  background-repeat: no-repeat;
+  background-size: 5px 5px;
+}
+
+.field input[type="date"] {
+  padding-inline-end: 10px;
+}
+
+.field input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  filter: invert(84%) sepia(8%) saturate(506%) hue-rotate(174deg) brightness(88%);
+  opacity: 0.85;
+}
+
+.field select:hover,
+.field input[type="date"]:hover {
+  border-color: #466078;
+}
+
+.field select:disabled,
+.field input[type="date"]:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .usage-intro h2,
@@ -2073,8 +2270,6 @@ h1 {
     grid-template-columns: 1fr;
   }
 
-  .routing-summary-grid,
-  .routing-mode-grid,
   .integration-summary,
   .diagnostics-grid,
   .usage-summary-grid {
@@ -2083,13 +2278,20 @@ h1 {
 
   .usage-intro,
   .diagnostics-intro,
-  .diagnostic-logs__header {
+  .diagnostic-logs__header,
+  .automatic-routing-settings__header,
+  .accounts-routing-state {
     display: block;
   }
 
   .usage-retention,
   .diagnostics-intro .privacy-badge {
     margin-top: 18px;
+  }
+
+  .automatic-routing-state,
+  .accounts-routing-state .button {
+    margin-top: 16px;
   }
 
   .routing-account {
@@ -2137,7 +2339,7 @@ h1 {
   }
 
   .navigation-list {
-    grid-template-columns: repeat(7, 1fr);
+    grid-template-columns: repeat(6, 1fr);
     gap: 3px;
     margin: 0;
   }

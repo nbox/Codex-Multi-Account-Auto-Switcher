@@ -27,18 +27,30 @@ Russian, Simplified Chinese, Spanish, German, French, Brazilian Portuguese, Hind
 Korean. Documentation, machine-readable logs, recovery CLI output, and release notes remain in
 English for stable support and automation.
 
-## 2. Choose routing
+## 2. Choose a Codex integration mode
 
-Open **Routing** and select one of these modes:
+At the top of **Integration**, choose:
 
-- **Active account first** (the automatic default) keeps the accepted active account until it is
-  unavailable or an eligible pre-visible failure safely moves the request.
-- **Highest available quota** chooses by verified remaining quota; **Round robin** rotates new
-  sessions. Disabled,
-  re-authentication-required, cooling-down, and quota-exhausted accounts are excluded. The
-  selected account remains preferred for that session.
-- **Manual pin** uses the selected account for new sessions. It fails hard if that account becomes
-  unavailable; there is no silent cross-account fallback.
+- **Automatic switching** for seamless background routing and failover. This uses the managed
+  loopback provider described below.
+- **Native manual** to use one selected account through Codex's native authentication. Codex is
+  stopped before an atomic account switch and restarted afterward.
+
+Automatic mode keeps account-selection behavior on the same screen:
+
+- **Use until unavailable** (recommended) keeps the accepted active account until its limit is
+  exhausted or the upstream rejects it, then safely moves a new request.
+- **Highest verified balance** chooses the eligible account with the highest verified remaining
+  capacity for each new chat.
+- **Distribute evenly** assigns each new chat to the next eligible account.
+
+Disabled, re-authentication-required, cooling-down, and quota-exhausted accounts are excluded. A
+chat stays with the account that accepted it.
+
+To force all new chats through one account, open **Accounts** and choose **Use only this account**
+on the card where its current limits are visible. This is an explicit fail-hard lock: if the
+account becomes unavailable, Switcher does not silently use another account. Choose **Restore
+automatic selection** to remove the lock.
 
 Before an unanchored request produces output, Automatic can make one retry on another eligible
 account after a rate-limit, network, timeout, or server failure. A continuation carrying an
@@ -55,19 +67,13 @@ effect has occurred, and the request contains no account-scoped file reference. 
 anchors stay on their recorded owner. Missing or ambiguous proof fails locally instead of moving
 the request to another account.
 
-## 3. Choose a Codex integration mode
+In native manual mode, **Accounts** shows which account Codex currently uses and provides **Use and
+restart Codex** on every eligible account. Switcher pauses token refresh ownership, synchronizes a
+rotated native credential back into its encrypted vault before another switch, and restores the
+exact pre-mode native authorization when automatic mode resumes. Unsupported keyring ownership
+fails closed.
 
-At the top of **Integration**, choose:
-
-- **Automatic switching** for seamless background routing and failover. This uses the managed
-  loopback provider described below.
-- **Native manual** to place one selected account in Codex's native file-backed credential store.
-  Codex is stopped before every atomic switch and restarted afterward. Switcher pauses token
-  refresh ownership, synchronizes a rotated native credential back into its encrypted vault before
-  another switch, and restores the exact pre-mode native authorization when automatic mode resumes.
-  Unsupported keyring ownership fails closed.
-
-Then, for automatic mode:
+For automatic mode:
 
 1. Open **Integration**.
 2. Confirm that **Codex CLI** is detected and **Router** is healthy.
@@ -94,8 +100,10 @@ in the tray; choose **Quit** from the tray when you want to stop it.
 - **Dashboard** shows account, router, and quota state.
 - **Accounts** manages authorization, availability, and quota refresh. In native-manual mode it
   also marks the account currently used by Codex and can switch accounts with one confirmed
-  restart.
-- **Routing** changes automatic/manual selection.
+  restart. In automatic mode it shows the active account and provides an explicit one-account
+  lock next to current quota data.
+- **Integration** selects automatic or native-manual operation. Automatic account-selection
+  behavior is configured there as part of the same workflow.
 - **Usage** separately shows requests with pre-visible failover and confirmed active-account
   changes. It also shows persistent exact input, cached-input, output, reasoning, and total token
   counts by account, model, and UTC day for today, 7 days, 30 days, or a custom interval. The

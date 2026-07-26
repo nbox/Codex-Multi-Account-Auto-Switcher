@@ -79,7 +79,7 @@
   "onboarding": {
     "kicker": "Primer inicio",
     "title": "Configura el enrutamiento local de cuentas",
-    "description": "Completa estos tres pasos locales. La autorización solo se abre en el navegador del sistema.",
+    "description": "Completa estos dos pasos locales. La autorización solo se abre en el navegador del sistema.",
     "accountTitle": "Añade tu primera cuenta",
     "accountDescription": "Autoriza una cuenta de ChatGPT/Codex en el navegador del sistema.",
     "accountAction": "Añadir cuenta",
@@ -139,7 +139,28 @@
     },
     "resetQuotaConfirm": "¿Usar un reinicio disponible para {{email}}? Esta acción de la cuenta es limitada.",
     "quotaResetApplied": "Límites reiniciados.",
-    "quotaResetUnavailable": "No se pudo aplicar el reinicio de límites."
+    "quotaResetUnavailable": "No se pudo aplicar el reinicio de límites.",
+    "routing": {
+      "kicker": "Selección de cuenta de Codex",
+      "disconnectedTitle": "El cambio automático no está conectado",
+      "disconnectedDescription": "Elige el modo automático y conecta Codex en Integración para distribuir los chats nuevos entre tus cuentas.",
+      "unknownAccount": "Cuenta desconocida",
+      "pinnedTitle": "Solo se usa {{account}}",
+      "pinnedDescription": "Los chats nuevos no cambiarán a otra cuenta. Si esta cuenta no está disponible, la solicitud fallará.",
+      "automaticTitle": "La selección automática está activa",
+      "automaticDescription": "{{strategy}}. Cuenta actual: {{account}}.",
+      "awaitingFirstRequest": "Esperando la primera solicitud",
+      "openIntegration": "Abrir Integración con Codex",
+      "automaticRestored": "Se restauró la selección automática.",
+      "restoringAutomatic": "Restaurando selección automática…",
+      "restoreAutomatic": "Restaurar selección automática",
+      "configureStrategy": "Configurar selección",
+      "onlyAccount": "Única cuenta",
+      "activeAccount": "Cuenta actual",
+      "useOnlyAccount": "Usar solo esta cuenta",
+      "accountPinned": "La cuenta quedó fijada.",
+      "pinning": "Fijando…"
+    }
   },
   "quota": {
     "title": "Cuota",
@@ -197,14 +218,14 @@
     "automaticDescription": "Selecciona una cuenta disponible para cada sesión nueva, salvo que haya una fijación manual.",
     "strategyLabel": "Estrategia automática",
     "strategy": {
-      "activeFirst": "Primero la cuenta activa",
-      "quotaAware": "Mayor límite disponible",
-      "roundRobin": "Turnos rotativos"
+      "activeFirst": "Usar hasta que no esté disponible",
+      "quotaAware": "Mayor saldo verificado",
+      "roundRobin": "Repartir uniformemente"
     },
     "strategyDescription": {
-      "active-first": "Usa la cuenta activa hasta que deje de estar disponible y entonces cambia.",
-      "quota-aware": "Elige la cuenta disponible con el mayor límite restante verificado.",
-      "round-robin": "Distribuye las nuevas solicitudes aceptadas por turnos entre las cuentas disponibles."
+      "active-first": "Los chats nuevos usan la misma cuenta hasta agotar su límite o recibir un rechazo; entonces se cambia de cuenta.",
+      "quota-aware": "Cada chat nuevo usa la cuenta con el mayor saldo restante verificado.",
+      "round-robin": "Cada chat nuevo usa la siguiente cuenta disponible para repartir el consumo."
     },
     "perLaunch": "Por inicio",
     "oneRunTitle": "Fijación para una ejecución",
@@ -293,6 +314,28 @@
       "switching": "Cambiando…",
       "useAndRestart": "Usar y reiniciar Codex",
       "operationFailed": "No se pudo cambiar el modo de integración. Se conservó la configuración anterior o se marcó para recuperación."
+    },
+    "routing": {
+      "kicker": "Modo automático",
+      "title": "Cómo eligen cuenta los chats nuevos",
+      "description": "Los chats existentes conservan su cuenta original. Todas las estrategias permiten una conmutación segura antes de que empiece la respuesta.",
+      "recommended": "Recomendado",
+      "strategyLegend": "Comportamiento de selección",
+      "otherStrategies": "Otras opciones de distribución",
+      "managePin": "Gestionar en Cuentas",
+      "saving": "Guardando selección…",
+      "strategyChanged": "Se guardó la selección automática.",
+      "strategyError": "No se pudo guardar la selección automática.",
+      "status": {
+        "active": "Activo ahora",
+        "saved": "Guardado, no activo",
+        "pinned": "Pausado por cuenta fijada"
+      },
+      "statusDetail": {
+        "active": "Codex está conectado mediante Switcher y esta selección se aplica a los chats nuevos.",
+        "saved": "Conecta Codex para que esta opción pueda distribuir solicitudes.",
+        "pinned": "Los chats nuevos están fijados a una cuenta. Esta selección se reanudará al quitar la fijación."
+      }
     },
     "loadError": "El estado de integración con Codex no está disponible temporalmente.",
     "loading": "Cargando integración con Codex…",

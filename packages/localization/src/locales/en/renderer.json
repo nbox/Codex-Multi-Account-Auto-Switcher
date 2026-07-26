@@ -77,7 +77,7 @@
   "onboarding": {
     "kicker": "First run",
     "title": "Set up local account routing",
-    "description": "Complete these three local steps. Account authorization opens only in your system browser.",
+    "description": "Complete these two local steps. Account authorization opens only in your system browser.",
     "accountTitle": "Add your first account",
     "accountDescription": "Authorize a ChatGPT/Codex account in your system browser.",
     "accountAction": "Add account",
@@ -137,7 +137,28 @@
     },
     "resetQuotaConfirm": "Use one available reset credit for {{email}}? This is a limited account action.",
     "quotaResetApplied": "Quota reset applied.",
-    "quotaResetUnavailable": "No quota reset could be applied."
+    "quotaResetUnavailable": "No quota reset could be applied.",
+    "routing": {
+      "kicker": "Codex account selection",
+      "disconnectedTitle": "Automatic switching is not connected",
+      "disconnectedDescription": "Connect Codex before account-selection controls can affect requests.",
+      "unknownAccount": "Unknown account",
+      "pinnedTitle": "Only {{account}} is used",
+      "pinnedDescription": "New unowned chats fail if this account is unavailable; Switcher will not silently use another account.",
+      "automaticTitle": "Automatic account selection is running",
+      "automaticDescription": "{{strategy}}. Current account: {{account}}.",
+      "awaitingFirstRequest": "chosen on the first new chat",
+      "openIntegration": "Open Codex integration",
+      "automaticRestored": "Automatic account selection restored.",
+      "restoringAutomatic": "Restoring automatic selection…",
+      "restoreAutomatic": "Resume automatic selection",
+      "configureStrategy": "Configure selection",
+      "onlyAccount": "Only account",
+      "activeAccount": "Active for new chats",
+      "useOnlyAccount": "Use only this account",
+      "accountPinned": "Account locked for new chats.",
+      "pinning": "Locking account…"
+    }
   },
   "quota": {
     "title": "Quota",
@@ -195,14 +216,14 @@
     "automaticDescription": "Select an eligible account for each new session while preserving explicit manual ownership when a pin is active.",
     "strategyLabel": "Automatic strategy",
     "strategy": {
-      "activeFirst": "Active account first",
-      "quotaAware": "Highest available quota",
-      "roundRobin": "Round robin"
+      "activeFirst": "Use until unavailable",
+      "quotaAware": "Use the largest verified balance",
+      "roundRobin": "Distribute evenly"
     },
     "strategyDescription": {
-      "active-first": "Keep using the active account until it becomes unavailable, then fail over.",
-      "quota-aware": "Choose the eligible account with the highest verified remaining quota.",
-      "round-robin": "Rotate new accepted requests across eligible accounts."
+      "active-first": "Keep one account for new chats until its quota is exhausted or the backend rejects it, then switch.",
+      "quota-aware": "Choose the account with the largest current verified balance for each new chat.",
+      "round-robin": "Use the next available account for each new chat so capacity is consumed evenly."
     },
     "perLaunch": "Per launch",
     "oneRunTitle": "One-run account pin",
@@ -291,6 +312,28 @@
       "switching": "Switching…",
       "useAndRestart": "Use and restart Codex",
       "operationFailed": "The integration mode could not be changed. The previous configuration was preserved or marked for recovery."
+    },
+    "routing": {
+      "kicker": "Automatic mode",
+      "title": "How new chats choose an account",
+      "description": "Existing chats stay with their original account. Safe pre-response failover remains available for every automatic strategy.",
+      "recommended": "Recommended",
+      "strategyLegend": "Account selection behavior",
+      "otherStrategies": "Other distribution options",
+      "managePin": "Manage in Accounts",
+      "saving": "Saving selection behavior…",
+      "strategyChanged": "Automatic selection behavior saved.",
+      "strategyError": "Automatic selection behavior could not be saved.",
+      "status": {
+        "active": "Running now",
+        "saved": "Saved, not running",
+        "pinned": "Paused by account lock"
+      },
+      "statusDetail": {
+        "active": "Codex is connected through Switcher and this behavior applies to new chats.",
+        "saved": "Connect Codex before this setting can route requests.",
+        "pinned": "One account is locked for new chats. This behavior is saved and resumes after the lock is removed."
+      }
     },
     "loadError": "Codex integration status is temporarily unavailable.",
     "loading": "Loading Codex integration…",

@@ -38,10 +38,11 @@ instructions and checksum verification.
 1. Start **Codex Multi-Account Auto-Switcher**.
 2. Open **Accounts**, choose **Add account**, and finish authorization in your system browser.
 3. Repeat for every account you own.
-4. Open **Routing**, keep the default **Active account first** strategy, or choose another
-   automatic strategy/manual pin.
-5. Open **Integration** and choose **Automatic switching** or **Native manual**. Automatic mode
-   connects the local router; native mode selects one account and restarts Codex when it changes.
+4. Open **Integration** and choose **Automatic switching** or **Native manual**. Automatic mode
+   also contains its account-selection behavior; the recommended default uses the current account
+   until it becomes unavailable.
+5. To force one account, use **Use only this account** on its **Accounts** card next to its current
+   limits. Native-manual mode exposes **Use and restart Codex** in the same place.
 6. Start a new Codex session. Keep the application running; closing its window keeps it available
    in the tray.
 
@@ -54,15 +55,15 @@ Simplified Chinese, Spanish, German, French, Brazilian Portuguese, Hindi, Japane
 
 ## Routing behavior
 
-- **Active account first** is the default automatic strategy. It keeps one eligible account until
+- **Use until unavailable** is the default automatic strategy. It keeps one eligible account until
   verified exhaustion or a safe pre-visible failover moves work to a replacement.
-- **Highest available quota** selects the eligible account with the greatest verified remaining
-  quota; **Round robin** rotates new sessions.
+- **Highest verified balance** selects the eligible account with the greatest verified remaining
+  quota; **Distribute evenly** rotates new sessions.
 - An accepted session stays on its account. If an unanchored request fails with a retryable
   rate-limit, network, timeout, or server error before any output, the router makes at most one
   attempt on another eligible account and then keeps that session on the replacement.
-- **Manual pin** uses only the selected account. If it is unavailable, the request fails instead
-  of silently switching identities.
+- **Use only this account** on an Accounts card locks new chats to that account. If it is
+  unavailable, the request fails instead of silently switching identities.
 - Account ownership is preserved for account-bound continuations, after output becomes visible,
   or when a tool may have had a side effect. Ambiguous requests are not replayed on another
   account. Response ownership is stored as secret-free local metadata so it survives a Switcher

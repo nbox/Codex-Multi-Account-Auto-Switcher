@@ -5,7 +5,6 @@ import type { AccountDto, AppStatusResponse } from "@codex-switcher/shared-ipc";
 import { navigationItems, readRouteFromHash, routeToHash, type AppRoute } from "./navigation.js";
 import { AccountsScreen } from "./features/accounts/accounts-screen.js";
 import { QuotaCard } from "./features/quota/quota-card.js";
-import { RoutingScreen } from "./features/routing/routing-screen.js";
 import { IntegrationScreen } from "./features/integration/integration-screen.js";
 import { UsageScreen } from "./features/usage/usage-screen.js";
 import { DiagnosticsScreen } from "./features/diagnostics/diagnostics-screen.js";
@@ -21,14 +20,6 @@ function NavigationIcon({ route }: { route: AppRoute }): ReactNode {
       <>
         <circle cx="9" cy="8" r="3" />
         <path d="M3.5 19a5.5 5.5 0 0 1 11 0M17 7v6m-3-3h6" />
-      </>
-    ),
-    routing: (
-      <>
-        <circle cx="5" cy="6" r="2" />
-        <circle cx="19" cy="6" r="2" />
-        <circle cx="12" cy="18" r="2" />
-        <path d="M7 6h10M6.5 7.5l4.2 8.6m6.8-8.6-4.2 8.6" />
       </>
     ),
     usage: (
@@ -264,13 +255,6 @@ function Dashboard() {
             <li>
               <span>2</span>
               <div>
-                <strong>{t("renderer:dashboard.stepRoutingTitle")}</strong>
-                <small>{t("renderer:dashboard.stepRoutingDescription")}</small>
-              </div>
-            </li>
-            <li>
-              <span>3</span>
-              <div>
                 <strong>{t("renderer:dashboard.stepConnectTitle")}</strong>
                 <small>{t("renderer:dashboard.stepConnectDescription")}</small>
               </div>
@@ -343,12 +327,10 @@ export function App() {
           <Dashboard />
         ) : activeRoute === "accounts" ? (
           <AccountsScreen />
-        ) : activeRoute === "routing" ? (
-          <RoutingScreen />
-        ) : activeRoute === "usage" ? (
-          <UsageScreen />
         ) : activeRoute === "integration" ? (
           <IntegrationScreen />
+        ) : activeRoute === "usage" ? (
+          <UsageScreen />
         ) : activeRoute === "diagnostics" ? (
           <DiagnosticsScreen />
         ) : activeRoute === "settings" ? (

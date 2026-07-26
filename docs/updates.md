@@ -13,8 +13,7 @@ brew update
 brew upgrade --cask codex-multi-account-auto-switcher
 ```
 
-Quit the application before upgrading, then start it and verify **Accounts**, **Routing**, and
-**Integration**.
+Quit the application before upgrading, then start it and verify **Accounts** and **Integration**.
 
 ## Upgrade from a direct download
 
@@ -24,7 +23,7 @@ Quit the application before upgrading, then start it and verify **Accounts**, **
    system and architecture.
 4. Verify it against `SHA256SUMS.txt`.
 5. Replace the macOS application or run the Windows installer.
-6. Start the application and check **Accounts**, **Routing**, and **Integration**.
+6. Start the application and check **Accounts** and **Integration**.
 
 Account metadata, encrypted credentials, quota history, routing history, preferences, and the
 managed Codex binding live outside the application bundle. A normal upgrade does not delete them.

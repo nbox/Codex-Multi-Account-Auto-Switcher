@@ -113,7 +113,7 @@ describe("DesktopRoutingActions", () => {
     ).rejects.toMatchObject({ code: "ENTITY_NOT_FOUND" });
   });
 
-  it("persists an automatic strategy and clears a manual pin", async () => {
+  it("persists an automatic strategy without silently clearing a manual pin", async () => {
     const pins = new MemoryPins();
     pins.pin = ID;
     const automaticPolicy = new MemoryAutomaticPolicy();
@@ -125,7 +125,8 @@ describe("DesktopRoutingActions", () => {
     });
 
     await expect(actions.setAutomaticStrategy("round-robin")).resolves.toMatchObject({
-      mode: "automatic",
+      mode: "manual",
+      globalPinAccountId: ID,
       automaticStrategy: "round-robin",
       activeAccountId: ID,
     });
@@ -135,6 +136,6 @@ describe("DesktopRoutingActions", () => {
       roundRobinCursorAccountId: null,
       updatedAt: "2026-07-22T00:05:00.000Z",
     });
-    expect(pins.pin).toBeNull();
+    expect(pins.pin).toBe(ID);
   });
 });

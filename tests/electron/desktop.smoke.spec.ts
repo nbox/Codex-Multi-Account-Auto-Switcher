@@ -47,10 +47,15 @@ test("opens the desktop shell, keeps the service alive when hidden, and shuts do
     await page.locator('nav a[href="#/accounts"]').click();
     await expect(page.locator("#accounts-list-title")).toBeVisible();
     await expect(page.locator(".account-list, .accounts-empty")).toBeVisible();
-    await page.locator('nav a[href="#/routing"]').click();
-    await expect(page.locator("#routing-mode-title")).toBeVisible();
-    await expect(page.locator(".routing-accounts")).toBeVisible();
-    await expect(page.locator(".routing-mode-card")).toHaveCount(2);
+    await page.locator('nav a[href="#/integration"]').click();
+    await expect(page.locator("#integration-mode-title")).toBeVisible();
+    await expect(page.locator("#automatic-routing-title")).toBeVisible();
+    await expect(page.locator(".routing-strategy-option")).toHaveCount(3);
+    await page.locator('nav a[href="#/accounts"]').click();
+    await page.evaluate(() => {
+      window.location.hash = "#/routing";
+    });
+    await expect(page.locator("#integration-mode-title")).toBeVisible();
     await expect(page.evaluate(() => window.codexSwitcher.getRoutingStatus())).resolves.toEqual({
       apiVersion: 1,
       mode: "automatic",

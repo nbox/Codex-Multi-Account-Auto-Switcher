@@ -301,6 +301,15 @@
     "migrationSucceeded": "Die Chat-Metadaten wurden migriert und Codex wurde neu gestartet.",
     "migrationUnchanged": "Es mussten keine Chat-Metadaten migriert werden; Codex wurde neu gestartet.",
     "migrationFailed": "Die Chat-Metadaten konnten nicht sicher migriert werden.",
+    "recoveryTitle": "Der letzte Wiederherstellungsversuch ist fehlgeschlagen",
+    "recoveryPreviousFailure": "Ein vorheriger Versuch zur Wiederherstellung der Integration ist fehlgeschlagen. Prüfen Sie vor einem neuen Versuch den Supportcode und die Wiederherstellungsschritte.",
+    "recoverySupportCode": "Supportcode",
+    "recoveryDiagnostics": "Diagnose öffnen",
+    "recoveryInstructions": "Anleitung zur manuellen Wiederherstellung anzeigen",
+    "recoveryStepClose": "Beenden Sie Codex Desktop und alle Codex-CLI-Prozesse vollständig.",
+    "recoveryStepCommands": "Führen Sie mit dem mitgelieferten Wiederherstellungswerkzeug diese Befehle aus:",
+    "recoveryStepReopen": "Öffnen Sie Codex erneut und prüfen Sie die native Anmeldung und die Sichtbarkeit der Chats.",
+    "recoveryNoReinstall": "Eine Neuinstallation von Codex ist nicht erforderlich. Diese Befehle ändern nur die von Switcher verwaltete Konfiguration und die Metadaten des Chat-Anbieters.",
     "consent": "Ich verstehe, dass die Verbindung meine Codex-Konfiguration aktualisiert.",
     "connecting": "Verbindung wird hergestellt…",
     "connect": "Codex verbinden",
@@ -342,6 +351,7 @@
       "codex-processes-running": "Codex wurde nicht verbunden, weil andere Codex-Prozesse den lokalen Sitzungsspeicher verwenden. Beenden Sie Codex-Aufgaben in VS Code, Terminals und anderen Werkzeugen und versuchen Sie es erneut.",
       "history-processes-running": "Die native Codex-Konfiguration wurde wiederhergestellt, aber die Chatmetadaten wurden nicht geändert, weil andere Codex-Prozesse den Sitzungsspeicher verwenden. Beenden Sie Codex-Aufgaben in VS Code, Terminals und anderen Werkzeugen, bevor Sie die Chatwiederherstellung erneut versuchen.",
       "history-stop-failed": "Die native Codex-Konfiguration wurde wiederhergestellt, aber die Wiederherstellung der Chatmetadaten wurde zurückgestellt.",
+      "history-operation-failed": "Der Chatverlauf konnte nicht sicher wiederhergestellt werden. Ungeprüfte Änderungen wurden nicht übernommen.",
       "unknown": "Der Integrationsvorgang konnte nicht abgeschlossen werden."
     }
   },

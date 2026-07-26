@@ -89,6 +89,14 @@ commands refuse to run unless the exact detected Codex Desktop and Codex CLI exe
 closed. They update only `model_provider` metadata, create a private backup first, verify JSONL and
 SQLite results, and roll back automatically on failure.
 
+Switcher retains one verified rollback snapshot because only the latest snapshot can be restored.
+Session JSONL files are snapshotted with filesystem links before their paths are atomically
+replaced, avoiding duplicate multi-gigabyte copies; SQLite files and sidecars are copied because
+SQLite updates them in place. Before a history mutation, Switcher removes only its own strictly
+identified incomplete snapshots, prunes older verified snapshots, and checks that enough space
+remains for the largest rewrite plus a safety reserve. An `insufficient-storage` failure happens
+before chat metadata is changed.
+
 The CLI `connect` command is intended for a running managed router and requires explicit consent
 plus process-environment connection credentials. Prefer **Integration → Connect Codex** for normal
 use.
@@ -134,6 +142,16 @@ run `codex-routerctl history-adopt --yes`; this preserves chats appended after t
 `history-restore --yes` only when safe adoption is unavailable and you accept that post-backup
 local history can be replaced. Recheck `history-status` before choosing apply or reverse again. An
 invalid journal or missing referenced backup fails closed instead of guessing another backup.
+
+When the Integration screen reports a recovery failure, keep the displayed support code and save
+the redacted diagnostic bundle from **Diagnostics** before retrying. The expandable manual-recovery
+panel repeats the safe command order. Reinstalling Codex is not a recovery step: Switcher does not
+modify the Codex executable, and reinstalling it does not restore provider metadata or the managed
+configuration.
+
+If the support code ends in `backup:insufficient-storage`, free disk space and retry. Do not delete
+`~/.codex/sessions`. Old verified Switcher snapshots are pruned automatically before the next
+confirmed history mutation; incomplete product-owned snapshots are also removed automatically.
 
 ### Router stopped
 

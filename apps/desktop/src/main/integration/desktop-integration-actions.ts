@@ -67,8 +67,8 @@ function statusDto(
 
 function errorCode(error: unknown): IntegrationMutationResponse["errorCode"] {
   if (error instanceof CodexIntegrationError) return error.code;
-  if (error instanceof CodexSessionRetagError && error.code === "repair-required") {
-    return "repair-required";
+  if (error instanceof CodexSessionRetagError) {
+    return error.code === "repair-required" ? "repair-required" : "history-operation-failed";
   }
   return "unknown";
 }
@@ -240,10 +240,15 @@ export class DesktopIntegrationActions implements IntegrationActions {
       let outcome: CodexDesktopRestartOutcome;
       try {
         outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
-          await this.options.sessionRetag.reverse({
-            confirmed: true,
-            codexClosed: true,
-          });
+          try {
+            await this.options.sessionRetag.reverse({
+              confirmed: true,
+              codexClosed: true,
+            });
+          } catch (error) {
+            workflowError = error;
+            throw error;
+          }
           try {
             resultHolder.current = await this.options.service.disconnect();
           } catch (error) {
@@ -312,11 +317,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
         apiVersion: IPC_API_VERSION,
         changed: false,
         status: await this.status(),
-        errorCode:
-          workflowError instanceof CodexSessionRetagError &&
-          workflowError.code === "repair-required"
-            ? "repair-required"
-            : "unknown",
+        errorCode: workflowError === undefined ? "unknown" : errorCode(workflowError),
         desktopOutcome: outcome,
         ...mutationFailure(workflowError),
       };

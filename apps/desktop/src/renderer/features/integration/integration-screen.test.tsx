@@ -384,4 +384,36 @@ describe("IntegrationPanel", () => {
     expect(markup).toContain(">Connect Codex</button>");
     expect(markup).not.toContain("integration-history__spinner");
   });
+
+  it("keeps a bounded recovery code, diagnostics link and manual instructions visible", () => {
+    const markup = renderToStaticMarkup(
+      <IntegrationPanel
+        error={null}
+        history={HISTORY}
+        historyError={null}
+        historyLoading={false}
+        message={null}
+        onConnect={() => undefined}
+        onDisconnect={() => undefined}
+        onRepair={() => undefined}
+        onRestoreHistory={() => undefined}
+        onRestartCodex={() => undefined}
+        pending={null}
+        recoveryFailure={{
+          message: "Chat history could not be restored safely.",
+          supportCode: "history-operation-failed:stopped-action-failed:backup:insufficient-storage",
+        }}
+        status={HEALTHY}
+      />,
+    );
+
+    expect(markup).toContain("The last recovery attempt failed");
+    expect(markup).toContain(
+      "history-operation-failed:stopped-action-failed:backup:insufficient-storage",
+    );
+    expect(markup).toContain('href="#/diagnostics"');
+    expect(markup).toContain("codex-routerctl history-reverse --yes");
+    expect(markup).toContain("codex-routerctl disconnect");
+    expect(markup).toContain("Reinstalling Codex is not required");
+  });
 });

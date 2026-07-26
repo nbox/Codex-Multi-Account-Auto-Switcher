@@ -123,6 +123,7 @@ export interface DiagnosticSnapshotInput {
     readonly lastTokenRefreshCode?: string;
     readonly lastQuotaProbeCode?: string;
     readonly lastIntegrationVerificationCode?: string;
+    readonly lastIntegrationMutationCode?: string;
   };
   readonly compatibility?: {
     readonly profileVersion?: string;
@@ -198,6 +199,7 @@ export interface DiagnosticBundle {
     readonly lastTokenRefreshCode?: string;
     readonly lastQuotaProbeCode?: string;
     readonly lastIntegrationVerificationCode?: string;
+    readonly lastIntegrationMutationCode?: string;
   };
   readonly compatibility: {
     readonly profileVersion?: string;
@@ -316,6 +318,11 @@ export function createDiagnosticBundle(input: DiagnosticSnapshotInput): Diagnost
               input.operations.lastIntegrationVerificationCode,
               home,
             ),
+          }),
+      ...(input.operations?.lastIntegrationMutationCode === undefined
+        ? {}
+        : {
+            lastIntegrationMutationCode: text(input.operations.lastIntegrationMutationCode, home),
           }),
     },
     compatibility: {

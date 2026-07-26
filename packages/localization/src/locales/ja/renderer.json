@@ -299,6 +299,15 @@
     "migrationSucceeded": "チャットメタデータを移行し、Codex を再起動しました。",
     "migrationUnchanged": "移行が必要なチャットメタデータはありませんでした。Codex を再起動しました。",
     "migrationFailed": "チャットメタデータを安全に移行できませんでした。",
+    "recoveryTitle": "直前の復旧処理に失敗しました",
+    "recoveryPreviousFailure": "以前の連携復旧処理に失敗しました。再試行する前に、サポートコードと復旧手順を確認してください。",
+    "recoverySupportCode": "サポートコード",
+    "recoveryDiagnostics": "診断を開く",
+    "recoveryInstructions": "手動復旧の手順を表示",
+    "recoveryStepClose": "Codex Desktop とすべての Codex CLI プロセスを完全に終了します。",
+    "recoveryStepCommands": "同梱の復旧ツールで次のコマンドを実行します：",
+    "recoveryStepReopen": "Codex を再度開き、ネイティブのサインインとチャットの表示を確認します。",
+    "recoveryNoReinstall": "Codex の再インストールは不要です。これらのコマンドが変更するのは、Switcher が管理する構成とチャットプロバイダーのメタデータだけです。",
     "consent": "接続すると Codex の設定が更新されることを理解しました。",
     "connecting": "接続中…",
     "connect": "Codex を接続",
@@ -340,6 +349,7 @@
       "codex-processes-running": "ほかの Codex プロセスがローカルのセッションストレージを使用しているため、Codex は接続されませんでした。VS Code、ターミナル、その他のツールで実行中の Codex タスクを終了してから、もう一度お試しください。",
       "history-processes-running": "Codex のネイティブ構成は復元されましたが、ほかの Codex プロセスがセッションストレージを使用しているため、チャットのメタデータは変更されませんでした。VS Code、ターミナル、その他のツールで実行中の Codex タスクを終了してから、チャットの復元を再試行してください。",
       "history-stop-failed": "Codex のネイティブ構成は復元されましたが、チャットメタデータの復旧は延期されました。",
+      "history-operation-failed": "チャット履歴を安全に復元できませんでした。未検証の変更は適用されていません。",
       "unknown": "連携操作を完了できませんでした。"
     }
   },

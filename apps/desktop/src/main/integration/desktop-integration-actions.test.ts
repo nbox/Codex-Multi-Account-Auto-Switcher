@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { CodexSessionRetagError } from "@codex-switcher/codex-integration";
 
 import { DesktopIntegrationActions } from "./desktop-integration-actions.js";
 
@@ -406,6 +407,49 @@ describe("DesktopIntegrationActions", () => {
     });
     expect(order).toEqual(["reverse", "disconnect"]);
     expect(retag.reverse).toHaveBeenCalledWith({ confirmed: true, codexClosed: true });
+  });
+
+  it("preserves the typed chat-history failure returned from a stopped workflow", async () => {
+    const service = {
+      inspect: vi.fn().mockResolvedValue(status),
+      verify: vi.fn(),
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      repair: vi.fn(),
+    };
+    const retag = sessionRetag();
+    retag.status.mockResolvedValue({
+      ...historyStatus,
+      reverse: {
+        ...historyStatus.reverse,
+        jsonlFilesScanned: 1,
+        jsonlFilesMatched: 1,
+        jsonlRecordsMatched: 1,
+      },
+    });
+    retag.reverse.mockRejectedValue(
+      new CodexSessionRetagError(
+        "operation-failed",
+        "Insufficient storage for a reversible chat-history update",
+        { stage: "backup", causeCode: "insufficient-storage" },
+      ),
+    );
+    const actions = new DesktopIntegrationActions({
+      service,
+      discover: () => ({ status: "not-found", searchedPaths: [] }),
+      router: { connection: () => null },
+      desktopRestarter: restarter(),
+      sessionRetag: retag,
+    });
+
+    await expect(actions.disconnect(true)).resolves.toMatchObject({
+      changed: false,
+      errorCode: "history-operation-failed",
+      desktopOutcome: "stopped-action-failed",
+      failureStage: "backup",
+      failureCause: "insufficient-storage",
+    });
+    expect(service.disconnect).not.toHaveBeenCalled();
   });
 
   it("restores the native binding even when another Codex process defers chat restoration", async () => {

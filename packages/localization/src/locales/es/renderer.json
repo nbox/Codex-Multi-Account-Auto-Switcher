@@ -303,6 +303,15 @@
     "migrationSucceeded": "Se migraron los metadatos de los chats y se reinició Codex.",
     "migrationUnchanged": "No era necesario migrar metadatos de chats; Codex se reinició.",
     "migrationFailed": "No se pudieron migrar de forma segura los metadatos de los chats.",
+    "recoveryTitle": "El último intento de recuperación falló",
+    "recoveryPreviousFailure": "Un intento anterior de recuperar la integración falló. Revisa el código de soporte y los pasos de recuperación antes de volver a intentarlo.",
+    "recoverySupportCode": "Código de soporte",
+    "recoveryDiagnostics": "Abrir diagnóstico",
+    "recoveryInstructions": "Mostrar instrucciones de recuperación manual",
+    "recoveryStepClose": "Cierra por completo Codex Desktop y todos los procesos de Codex CLI.",
+    "recoveryStepCommands": "Ejecuta estos comandos con la herramienta de recuperación incluida:",
+    "recoveryStepReopen": "Vuelve a abrir Codex y comprueba el inicio de sesión nativo y la visibilidad de los chats.",
+    "recoveryNoReinstall": "No es necesario reinstalar Codex. Estos comandos solo cambian la configuración administrada por Switcher y los metadatos del proveedor de chats.",
     "consent": "Entiendo que la conexión actualizará mi configuración de Codex.",
     "connecting": "Conectando…",
     "connect": "Conectar Codex",
@@ -344,6 +353,7 @@
       "codex-processes-running": "Codex no se conectó porque otros procesos de Codex están usando el almacén local de sesiones. Cierra las tareas de Codex en VS Code, terminales y otras herramientas, e inténtalo de nuevo.",
       "history-processes-running": "Se restauró la configuración nativa de Codex, pero no se modificaron los metadatos de los chats porque otros procesos de Codex están usando el almacén de sesiones. Cierra las tareas de Codex en VS Code, terminales y otras herramientas antes de volver a restaurar los chats.",
       "history-stop-failed": "Se restauró la configuración nativa de Codex, pero se aplazó la recuperación de los metadatos de los chats.",
+      "history-operation-failed": "No se pudo restaurar de forma segura el historial de chats. No se aplicaron cambios sin verificar.",
       "unknown": "No se pudo completar la operación de integración."
     }
   },

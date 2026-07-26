@@ -299,6 +299,15 @@
     "migrationSucceeded": "채팅 메타데이터를 마이그레이션하고 Codex를 다시 시작했습니다.",
     "migrationUnchanged": "마이그레이션할 채팅 메타데이터가 없어 Codex만 다시 시작했습니다.",
     "migrationFailed": "채팅 메타데이터를 안전하게 마이그레이션할 수 없습니다.",
+    "recoveryTitle": "마지막 복구 시도가 실패했습니다",
+    "recoveryPreviousFailure": "이전 연동 복구 시도가 실패했습니다. 다시 시도하기 전에 지원 코드와 복구 단계를 확인하세요.",
+    "recoverySupportCode": "지원 코드",
+    "recoveryDiagnostics": "진단 열기",
+    "recoveryInstructions": "수동 복구 안내 보기",
+    "recoveryStepClose": "Codex Desktop과 모든 Codex CLI 프로세스를 완전히 종료하세요.",
+    "recoveryStepCommands": "포함된 복구 도구로 다음 명령을 실행하세요:",
+    "recoveryStepReopen": "Codex를 다시 열고 기본 로그인과 채팅 표시 여부를 확인하세요.",
+    "recoveryNoReinstall": "Codex를 다시 설치할 필요는 없습니다. 이 명령은 Switcher가 관리하는 구성과 채팅 공급자 메타데이터만 변경합니다.",
     "consent": "연결하면 Codex 설정이 업데이트된다는 것을 이해했습니다.",
     "connecting": "연결 중…",
     "connect": "Codex 연결",
@@ -340,6 +349,7 @@
       "codex-processes-running": "다른 Codex 프로세스가 로컬 세션 저장소를 사용 중이어서 Codex를 연결하지 않았습니다. VS Code, 터미널 및 다른 도구에서 실행 중인 Codex 작업을 종료한 후 다시 시도하세요.",
       "history-processes-running": "Codex 기본 구성이 복원되었지만 다른 Codex 프로세스가 세션 저장소를 사용 중이어서 채팅 메타데이터는 변경되지 않았습니다. VS Code, 터미널 및 다른 도구에서 실행 중인 Codex 작업을 종료한 후 채팅 복원을 다시 시도하세요.",
       "history-stop-failed": "Codex 기본 구성은 복원되었지만 채팅 메타데이터 복구는 보류되었습니다.",
+      "history-operation-failed": "채팅 기록을 안전하게 복원하지 못했습니다. 확인되지 않은 변경 사항은 적용되지 않았습니다.",
       "unknown": "연동 작업을 완료할 수 없습니다."
     }
   },

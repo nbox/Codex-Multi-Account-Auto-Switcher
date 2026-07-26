@@ -405,6 +405,7 @@ export const sessionRetagFailureCauseSchema = z.enum([
   "sqlite-integrity-failed",
   "verification-failed",
   "rollback-verification-failed",
+  "insufficient-storage",
   "filesystem-failed",
   "unknown",
 ]);
@@ -500,6 +501,7 @@ export const integrationMutationResponseSchema = z
         "codex-processes-running",
         "history-processes-running",
         "history-stop-failed",
+        "history-operation-failed",
         "unknown",
       ])
       .nullable(),

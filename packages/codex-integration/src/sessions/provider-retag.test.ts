@@ -109,15 +109,22 @@ function service(
     readonly now?: () => Date;
     readonly randomId?: () => string;
     readonly statusCacheTtlMs?: number;
+    readonly availableStorageBytes?: (target: string) => Promise<number>;
   } = {},
 ): CodexSessionRetagService {
+  let generatedId = 111;
   return new CodexSessionRetagService({
     codexHome,
     platform: process.platform,
     leaseManager: leaseManager(),
     ...(sqlite === undefined ? {} : { sqlite }),
     now: identity.now ?? (() => new Date("2026-07-24T06:00:00.000Z")),
-    randomId: identity.randomId ?? (() => "00000000-0000-4000-8000-000000000111"),
+    randomId:
+      identity.randomId ??
+      (() => `00000000-0000-4000-8000-${String(generatedId++).padStart(12, "0")}`),
+    ...(identity.availableStorageBytes === undefined
+      ? {}
+      : { availableStorageBytes: identity.availableStorageBytes }),
     ...(identity.statusCacheTtlMs === undefined
       ? {}
       : { statusCacheTtlMs: identity.statusCacheTtlMs }),
@@ -271,6 +278,7 @@ describe("CodexSessionRetagService", () => {
     const sqlite = new MemorySqliteAdapter();
     sqlite.providers.set(databasePath, ["openai", "codex-switcher"]);
     const retag = service(codexHome, sqlite);
+    const originalSessionStat = await stat(sessionPath);
 
     const applied = await retag.apply({ confirmed: true, codexClosed: true });
     expect(applied).toMatchObject({
@@ -287,16 +295,26 @@ describe("CodexSessionRetagService", () => {
     );
     expect(backupDirectories).toHaveLength(1);
     const backupDirectory = path.join(backupRoot, backupDirectories[0]!);
-    expect(
-      JSON.parse(await readFile(path.join(backupDirectory, "manifest.json"), "utf8")),
-    ).toMatchObject({
+    const manifest = JSON.parse(
+      await readFile(path.join(backupDirectory, "manifest.json"), "utf8"),
+    ) as { readonly entries: readonly { readonly relativePath: string }[] };
+    expect(manifest).toMatchObject({
       state: "complete",
       sourceProvider: "openai",
       targetProvider: "codex-switcher",
     });
+    expect(manifest.entries.map(({ relativePath }) => relativePath)).not.toContain(
+      "session_index.jsonl",
+    );
     if (process.platform !== "win32") {
       expect((await stat(backupDirectory)).mode & 0o777).toBe(0o700);
       expect((await stat(path.join(backupDirectory, "manifest.json"))).mode & 0o777).toBe(0o600);
+      const sourceSnapshot = await stat(sessionPath);
+      const backupSnapshot = await stat(
+        path.join(backupDirectory, "data", "sessions", "2026", "session.jsonl"),
+      );
+      expect(backupSnapshot.ino).toBe(originalSessionStat.ino);
+      expect(backupSnapshot.ino).not.toBe(sourceSnapshot.ino);
     }
 
     await writeFile(
@@ -314,6 +332,80 @@ describe("CodexSessionRetagService", () => {
     expect(reversed.changed).toBe(true);
     expect(await readFile(sessionPath, "utf8")).not.toContain('"model_provider":"codex-switcher"');
     expect(sqlite.providers.get(databasePath)).toEqual(["openai", "openai", "openai"]);
+    expect(
+      (await readdir(backupRoot)).filter((name) => name !== "active-transaction.json"),
+    ).toHaveLength(1);
+  });
+
+  it("removes owned incomplete backups and retains one valid rollback snapshot", async () => {
+    const codexHome = await fixtureRoot();
+    await writeSession(codexHome, [{ model_provider: "openai", id: "thread-1" }]);
+    const backupRoot = path.join(codexHome, "backups", "codex-switcher", "provider-retag");
+    const incomplete = path.join(
+      backupRoot,
+      "2026-07-24T05-00-00-000Z-00000000-0000-4000-8000-000000000099",
+    );
+    await mkdir(path.join(incomplete, "data"), { recursive: true });
+    await writeFile(path.join(incomplete, "data", "partial"), "incomplete");
+
+    await service(codexHome).apply({ confirmed: true, codexClosed: true });
+
+    const directories = await readdir(backupRoot);
+    expect(directories).toHaveLength(1);
+    expect(directories[0]).not.toContain("000000000099");
+    await expect(stat(incomplete)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("fails before backup creation when reversible rewriting would exhaust storage", async () => {
+    const codexHome = await fixtureRoot();
+    await writeSession(codexHome, [{ model_provider: "openai", id: "thread-1" }]);
+    const retag = service(codexHome, undefined, {
+      availableStorageBytes: () => Promise.resolve(0),
+    });
+
+    await expect(retag.apply({ confirmed: true, codexClosed: true })).rejects.toMatchObject({
+      code: "operation-failed",
+      stage: "backup",
+      causeCode: "insufficient-storage",
+    });
+    const backupRoot = path.join(codexHome, "backups", "codex-switcher", "provider-retag");
+    expect(await readdir(backupRoot)).toEqual([]);
+  });
+
+  it("normalizes filesystem exhaustion to the bounded storage failure cause", async () => {
+    const codexHome = await fixtureRoot();
+    await writeSession(codexHome, [{ model_provider: "openai", id: "thread-1" }]);
+    const exhausted = Object.assign(new Error("disk full"), { code: "ENOSPC" });
+    const retag = service(codexHome, undefined, {
+      availableStorageBytes: () => Promise.reject(exhausted),
+    });
+
+    await expect(retag.apply({ confirmed: true, codexClosed: true })).rejects.toMatchObject({
+      code: "operation-failed",
+      stage: "backup",
+      causeCode: "insufficient-storage",
+    });
+  });
+
+  it("removes a partial backup when the scanned session changes before snapshotting", async () => {
+    const codexHome = await fixtureRoot();
+    const sessionPath = await writeSession(codexHome, [
+      { model_provider: "openai", id: "thread-1" },
+    ]);
+    const retag = service(codexHome, undefined, {
+      availableStorageBytes: async () => {
+        await writeFile(sessionPath, '{"model_provider":"openai","id":"changed"}\n');
+        return 10 * 1024 * 1024 * 1024;
+      },
+    });
+
+    await expect(retag.apply({ confirmed: true, codexClosed: true })).rejects.toMatchObject({
+      code: "operation-failed",
+      stage: "backup",
+      causeCode: "concurrent-change",
+    });
+    const backupRoot = path.join(codexHome, "backups", "codex-switcher", "provider-retag");
+    expect(await readdir(backupRoot)).toEqual([]);
   });
 
   it("rolls every changed JSONL file back when a later SQLite write fails", async () => {
@@ -369,14 +461,14 @@ describe("CodexSessionRetagService", () => {
     const sessionPath = await writeSession(codexHome, [
       { type: "session_meta", payload: { id: "thread-1", model_provider: "openai" } },
     ]);
-    const original = await readFile(sessionPath);
     const first = service(codexHome);
-    const firstResult = await first.apply({ confirmed: true, codexClosed: true });
+    await first.apply({ confirmed: true, codexClosed: true });
+    const afterFirstMutation = await readFile(sessionPath);
     const second = service(codexHome, undefined, {
       now: () => new Date("2026-07-24T07:00:00.000Z"),
       randomId: () => "00000000-0000-4000-8000-000000000222",
     });
-    await second.reverse({ confirmed: true, codexClosed: true });
+    const secondResult = await second.reverse({ confirmed: true, codexClosed: true });
     await writeFile(sessionPath, '{"model_provider":"corrupt"}\n');
     const journalPath = path.join(
       codexHome,
@@ -390,17 +482,17 @@ describe("CodexSessionRetagService", () => {
       `${JSON.stringify({
         schemaVersion: 1,
         kind: "codex-switcher-session-retag-transaction",
-        backupId: firstResult.backupId,
-        sourceProvider: "openai",
-        targetProvider: "codex-switcher",
+        backupId: secondResult.backupId,
+        sourceProvider: "codex-switcher",
+        targetProvider: "openai",
         stage: "rollback-required",
       })}\n`,
     );
 
     await expect(
       second.restoreLatest({ confirmed: true, codexClosed: true }),
-    ).resolves.toMatchObject({ restored: true, backupId: firstResult.backupId });
-    expect(await readFile(sessionPath)).toEqual(original);
+    ).resolves.toMatchObject({ restored: true, backupId: secondResult.backupId });
+    expect(await readFile(sessionPath)).toEqual(afterFirstMutation);
   });
 
   it("reports an invalid interrupted journal and refuses to guess a backup", async () => {

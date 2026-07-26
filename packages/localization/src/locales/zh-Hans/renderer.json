@@ -299,6 +299,15 @@
     "migrationSucceeded": "聊天元数据已迁移，Codex 已重新启动。",
     "migrationUnchanged": "没有聊天元数据需要迁移；Codex 已重新启动。",
     "migrationFailed": "无法安全迁移聊天元数据。",
+    "recoveryTitle": "上一次恢复尝试失败",
+    "recoveryPreviousFailure": "先前的集成恢复尝试失败。重试前请查看支持代码和恢复步骤。",
+    "recoverySupportCode": "支持代码",
+    "recoveryDiagnostics": "打开诊断",
+    "recoveryInstructions": "显示手动恢复说明",
+    "recoveryStepClose": "完全退出 Codex Desktop 和所有 Codex CLI 进程。",
+    "recoveryStepCommands": "使用随附的恢复工具运行以下命令：",
+    "recoveryStepReopen": "重新打开 Codex，并检查原生登录和聊天可见性。",
+    "recoveryNoReinstall": "无需重新安装 Codex。这些命令只会更改由 Switcher 管理的配置和聊天提供商元数据。",
     "consent": "我了解连接操作会更新我的 Codex 配置。",
     "connecting": "正在连接…",
     "connect": "连接 Codex",
@@ -340,6 +349,7 @@
       "codex-processes-running": "Codex 未连接，因为其他 Codex 进程正在使用本地会话存储。请关闭 VS Code、终端和其他工具中的 Codex 任务，然后重试。",
       "history-processes-running": "Codex 原生配置已恢复，但由于其他 Codex 进程正在使用会话存储，聊天元数据未更改。请先关闭 VS Code、终端和其他工具中的 Codex 任务，再重试聊天恢复。",
       "history-stop-failed": "Codex 原生配置已恢复，但聊天元数据恢复已推迟。",
+      "history-operation-failed": "无法安全恢复聊天记录。未应用任何未经验证的更改。",
       "unknown": "无法完成集成操作。"
     }
   },

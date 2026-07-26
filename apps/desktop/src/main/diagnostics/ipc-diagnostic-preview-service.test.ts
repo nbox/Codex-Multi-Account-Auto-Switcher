@@ -81,6 +81,15 @@ describe("IpcDiagnosticPreviewService", () => {
         protocolEvents: [{ type: "response.created", count: 1, firstSequence: 0, lastSequence: 0 }],
       },
     );
+    new RedactedLogger(logs, () => "2026-07-23T10:02:00.000Z").info(
+      "DEV_IPC_ACTION",
+      "Renderer action completed",
+      {
+        channel: "codex-switcher:integration:disconnect",
+        outcome: "error",
+        resultCode: "history-operation-failed:stopped-action-failed:backup:insufficient-storage",
+      },
+    );
     const endpoint = new Endpoint();
     const service = new IpcDiagnosticPreviewService(
       endpoint,
@@ -127,6 +136,9 @@ describe("IpcDiagnosticPreviewService", () => {
     expect(response.json).toContain('"mode": "compatibility"');
     expect(response.json).toContain('"webSocketResponses": false');
     expect(response.json).toContain('"databaseSchemaVersion": 4');
+    expect(response.json).toContain(
+      '"lastIntegrationMutationCode": "history-operation-failed:stopped-action-failed:backup:insufficient-storage"',
+    );
     expect(response.json).toContain('"requestKind": "compact-anchored-continuation"');
     expect(response.json).not.toContain("must-not-be-exported");
     service.stop();

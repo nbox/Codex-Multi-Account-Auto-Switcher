@@ -301,6 +301,15 @@
     "migrationSucceeded": "Chat metadata was migrated and Codex restarted.",
     "migrationUnchanged": "No chat metadata needed migration; Codex restarted.",
     "migrationFailed": "Chat metadata could not be migrated safely.",
+    "recoveryTitle": "The last recovery attempt failed",
+    "recoveryPreviousFailure": "A previous integration recovery attempt failed. Review the support code and recovery steps before trying again.",
+    "recoverySupportCode": "Support code",
+    "recoveryDiagnostics": "Open diagnostics",
+    "recoveryInstructions": "Show manual recovery instructions",
+    "recoveryStepClose": "Fully close Codex Desktop and every Codex CLI process.",
+    "recoveryStepCommands": "Run these commands from the bundled recovery tool:",
+    "recoveryStepReopen": "Reopen Codex and verify native sign-in and chat visibility.",
+    "recoveryNoReinstall": "Reinstalling Codex is not required. These commands change only Switcher-managed configuration and chat-provider metadata.",
     "consent": "I understand that connecting will update my Codex configuration.",
     "connecting": "Connecting…",
     "connect": "Connect Codex",
@@ -342,6 +351,7 @@
       "codex-processes-running": "Codex was not connected because other Codex processes are using the local session store. Close Codex tasks in VS Code, terminals, and other tools, then try again.",
       "history-processes-running": "The native Codex configuration was restored, but chat metadata was not changed because other Codex processes are using the session store. Close Codex tasks in VS Code, terminals, and other tools before retrying chat restoration.",
       "history-stop-failed": "The native Codex configuration was restored, but chat metadata recovery was deferred.",
+      "history-operation-failed": "Chat history could not be restored safely. No unverified changes were committed.",
       "unknown": "The integration operation could not be completed."
     }
   },

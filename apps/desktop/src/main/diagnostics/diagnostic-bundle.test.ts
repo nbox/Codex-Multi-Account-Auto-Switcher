@@ -33,6 +33,7 @@ function fixtureInput(): DiagnosticSnapshotInput {
       lastTokenRefreshCode: "TOKEN_REFRESH_OK",
       lastQuotaProbeCode: "QUOTA_OK",
       lastIntegrationVerificationCode: "NOT_RUN",
+      lastIntegrationMutationCode: "history-operation-failed:backup:insufficient-storage",
     },
     compatibility: {
       profileVersion: "1",
@@ -78,6 +79,7 @@ describe("diagnostic bundle", () => {
     expect(serialized).toContain("<home>/Library/state.json");
     expect(serialized).toContain('"mode":"compatibility"');
     expect(serialized).toContain('"webSocketResponses":false');
+    expect(serialized).toContain('"lastIntegrationMutationCode"');
     expect(Object.keys(JSON.parse(serialized) as object)).toEqual([
       "formatVersion",
       "generatedAt",

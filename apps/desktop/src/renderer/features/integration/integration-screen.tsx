@@ -32,11 +32,45 @@ function actionError(
       return translate("renderer:integration.error.history-processes-running");
     case "history-stop-failed":
       return translate("renderer:integration.error.history-stop-failed");
+    case "history-operation-failed":
+      return translate("renderer:integration.error.history-operation-failed");
     case "unknown":
       return translate("renderer:integration.error.unknown");
     case null:
       return "";
   }
+}
+
+interface IntegrationRecoveryFailure {
+  readonly message: string;
+  readonly supportCode: string;
+}
+
+const RECOVERY_FAILURE_STORAGE_KEY = "codex-switcher:last-integration-failure";
+const MANUAL_HISTORY_REVERSE_COMMAND = "codex-routerctl history-reverse --yes";
+const MANUAL_DISCONNECT_COMMAND = "codex-routerctl disconnect";
+
+function storedRecoveryFailure(
+  translate: (key: TranslationKey) => string,
+): IntegrationRecoveryFailure | null {
+  try {
+    const supportCode = window.sessionStorage.getItem(RECOVERY_FAILURE_STORAGE_KEY);
+    return supportCode === null || !/^[A-Za-z0-9._:-]{1,255}$/u.test(supportCode)
+      ? null
+      : {
+          message: translate("renderer:integration.recoveryPreviousFailure"),
+          supportCode,
+        };
+  } catch {
+    return null;
+  }
+}
+
+function boundedSupportCode(parts: readonly (string | null | undefined)[]): string {
+  return parts
+    .filter((part): part is string => part !== null && part !== undefined && part.length > 0)
+    .join(":")
+    .slice(0, 255);
 }
 
 function statusTone(code: IntegrationStatusResponse["code"]): "ready" | "warning" | "idle" {
@@ -114,6 +148,7 @@ export interface IntegrationPanelProps {
   readonly historyError: string | null;
   readonly pending: string | null;
   readonly error: string | null;
+  readonly recoveryFailure?: IntegrationRecoveryFailure | null;
   readonly message: string | null;
   readonly onConnect: () => void;
   readonly onDisconnect: () => void;
@@ -130,6 +165,7 @@ export function IntegrationPanel({
   historyError,
   pending,
   error,
+  recoveryFailure = null,
   message,
   onConnect,
   onDisconnect,
@@ -199,6 +235,34 @@ export function IntegrationPanel({
       {error === null ? null : (
         <div className="notice notice--error" role="alert">
           {error}
+        </div>
+      )}
+      {recoveryFailure === null ? null : (
+        <div className="integration-recovery" role="alert">
+          <strong>{t("renderer:integration.recoveryTitle")}</strong>
+          <span>{recoveryFailure.message}</span>
+          <span>
+            {t("renderer:integration.recoverySupportCode")}:{" "}
+            <code>{recoveryFailure.supportCode}</code>
+          </span>
+          <a className="button integration-recovery__diagnostics" href="#/diagnostics">
+            {t("renderer:integration.recoveryDiagnostics")}
+          </a>
+          <details>
+            <summary>{t("renderer:integration.recoveryInstructions")}</summary>
+            <ol>
+              <li>{t("renderer:integration.recoveryStepClose")}</li>
+              <li>
+                {t("renderer:integration.recoveryStepCommands")}
+                <code className="integration-recovery__command">
+                  {MANUAL_HISTORY_REVERSE_COMMAND}
+                </code>
+                <code className="integration-recovery__command">{MANUAL_DISCONNECT_COMMAND}</code>
+              </li>
+              <li>{t("renderer:integration.recoveryStepReopen")}</li>
+            </ol>
+            <small>{t("renderer:integration.recoveryNoReinstall")}</small>
+          </details>
         </div>
       )}
       {message === null ? null : (
@@ -437,7 +501,32 @@ export function IntegrationScreen() {
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [recoveryFailure, setRecoveryFailure] = useState<IntegrationRecoveryFailure | null>(() =>
+    storedRecoveryFailure(t),
+  );
   const [message, setMessage] = useState<string | null>(null);
+
+  const rememberRecoveryFailure = (
+    message: string,
+    parts: readonly (string | null | undefined)[],
+  ) => {
+    const failure = { message, supportCode: boundedSupportCode(parts) };
+    setRecoveryFailure(failure);
+    try {
+      window.sessionStorage.setItem(RECOVERY_FAILURE_STORAGE_KEY, failure.supportCode);
+    } catch {
+      // The in-memory recovery panel remains available when session storage is blocked.
+    }
+  };
+
+  const clearRecoveryFailure = () => {
+    setRecoveryFailure(null);
+    try {
+      window.sessionStorage.removeItem(RECOVERY_FAILURE_STORAGE_KEY);
+    } catch {
+      // A successful action still clears the in-memory recovery panel.
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -500,18 +589,26 @@ export function IntegrationScreen() {
           result.desktopOutcome === undefined
             ? ""
             : ` ${restartOutcomeMessage(result.desktopOutcome, t).message}`;
-        setError(
+        const failureMessage =
           result.failureStage === undefined || result.failureStage === null
             ? `${failure}${desktopFailure}`
             : `${failure}${desktopFailure} ${t("renderer:integration.historyRecoveryDetails", {
                 stage: result.failureStage,
                 cause: result.failureCause ?? "unknown",
-              })}`,
-        );
-      } else setMessage(successMessage);
+              })}`;
+        rememberRecoveryFailure(failureMessage, [
+          result.errorCode,
+          result.desktopOutcome,
+          result.failureStage,
+          result.failureCause,
+        ]);
+      } else {
+        clearRecoveryFailure();
+        setMessage(successMessage);
+      }
       void refreshHistory();
     } catch {
-      setError(t("renderer:integration.loadError"));
+      rememberRecoveryFailure(t("renderer:integration.loadError"), ["renderer-ipc", key]);
     } finally {
       setPending(null);
     }
@@ -525,6 +622,7 @@ export function IntegrationScreen() {
       const result = await window.codexSwitcher.restartCodex(migrateChats);
       const outcome = restartOutcomeMessage(result.outcome, t);
       if (outcome.kind === "success") {
+        clearRecoveryFailure();
         setStatus((current) =>
           current === null ? current : { ...current, restartRequired: false },
         );
@@ -538,7 +636,7 @@ export function IntegrationScreen() {
         void refreshHistory();
       } else {
         void refreshHistory();
-        setError(
+        rememberRecoveryFailure(
           withRecoveryDetails(
             result.historyOutcome === "failed" || result.historyOutcome === "repair-required"
               ? t("renderer:integration.migrationFailed")
@@ -546,10 +644,20 @@ export function IntegrationScreen() {
             result,
             t,
           ),
+          [
+            "restart",
+            result.outcome,
+            result.historyOutcome,
+            result.failureStage,
+            result.failureCause,
+          ],
         );
       }
     } catch {
-      setError(t("renderer:integration.restartCheckFailed"));
+      rememberRecoveryFailure(t("renderer:integration.restartCheckFailed"), [
+        "renderer-ipc",
+        "restart",
+      ]);
     } finally {
       setPending(null);
     }
@@ -564,14 +672,19 @@ export function IntegrationScreen() {
       const outcome = restartOutcomeMessage(result.outcome, t);
       void refreshHistory();
       if (outcome.kind === "success" && result.historyOutcome === "restored") {
+        clearRecoveryFailure();
         setStatus((current) =>
           current === null ? current : { ...current, restartRequired: false },
         );
         setMessage(t("renderer:integration.historyRestored"));
       } else if (result.historyOutcome === "no-backup") {
-        setError(t("renderer:integration.historyBackupUnavailable"));
+        rememberRecoveryFailure(t("renderer:integration.historyBackupUnavailable"), [
+          "history-restore",
+          result.outcome,
+          result.historyOutcome,
+        ]);
       } else {
-        setError(
+        rememberRecoveryFailure(
           withRecoveryDetails(
             result.historyOutcome === "failed" || result.historyOutcome === "repair-required"
               ? t("renderer:integration.historyRestoreFailed")
@@ -579,10 +692,20 @@ export function IntegrationScreen() {
             result,
             t,
           ),
+          [
+            "history-restore",
+            result.outcome,
+            result.historyOutcome,
+            result.failureStage,
+            result.failureCause,
+          ],
         );
       }
     } catch {
-      setError(t("renderer:integration.historyRestoreFailed"));
+      rememberRecoveryFailure(t("renderer:integration.historyRestoreFailed"), [
+        "renderer-ipc",
+        "history-restore",
+      ]);
     } finally {
       setPending(null);
     }
@@ -597,12 +720,25 @@ export function IntegrationScreen() {
       const outcome = restartOutcomeMessage(result.outcome, t);
       void refreshHistory();
       if (outcome.kind === "success" && result.historyOutcome === "adopted") {
+        clearRecoveryFailure();
         setMessage(t("renderer:integration.historyAdopted"));
       } else {
-        setError(withRecoveryDetails(t("renderer:integration.historyRestoreFailed"), result, t));
+        rememberRecoveryFailure(
+          withRecoveryDetails(t("renderer:integration.historyRestoreFailed"), result, t),
+          [
+            "history-adopt",
+            result.outcome,
+            result.historyOutcome,
+            result.failureStage,
+            result.failureCause,
+          ],
+        );
       }
     } catch {
-      setError(t("renderer:integration.historyRestoreFailed"));
+      rememberRecoveryFailure(t("renderer:integration.historyRestoreFailed"), [
+        "renderer-ipc",
+        "history-adopt",
+      ]);
     } finally {
       setPending(null);
     }
@@ -619,6 +755,7 @@ export function IntegrationScreen() {
   return (
     <IntegrationPanel
       error={error}
+      recoveryFailure={recoveryFailure}
       history={history}
       historyError={historyError}
       historyLoading={historyLoading}

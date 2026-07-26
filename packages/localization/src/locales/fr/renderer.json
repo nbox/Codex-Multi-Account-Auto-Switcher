@@ -303,6 +303,15 @@
     "migrationSucceeded": "Les métadonnées des discussions ont été migrées et Codex a redémarré.",
     "migrationUnchanged": "Aucune métadonnée ne devait être migrée ; Codex a redémarré.",
     "migrationFailed": "Les métadonnées des discussions n’ont pas pu être migrées en toute sécurité.",
+    "recoveryTitle": "La dernière tentative de récupération a échoué",
+    "recoveryPreviousFailure": "Une précédente tentative de récupération de l’intégration a échoué. Vérifiez le code d’assistance et les étapes de récupération avant de réessayer.",
+    "recoverySupportCode": "Code d’assistance",
+    "recoveryDiagnostics": "Ouvrir le diagnostic",
+    "recoveryInstructions": "Afficher les instructions de récupération manuelle",
+    "recoveryStepClose": "Fermez complètement Codex Desktop et tous les processus Codex CLI.",
+    "recoveryStepCommands": "Exécutez ces commandes avec l’outil de récupération inclus :",
+    "recoveryStepReopen": "Rouvrez Codex et vérifiez la connexion native et la visibilité des discussions.",
+    "recoveryNoReinstall": "Il n’est pas nécessaire de réinstaller Codex. Ces commandes modifient uniquement la configuration gérée par Switcher et les métadonnées du fournisseur de discussions.",
     "consent": "Je comprends que la connexion modifiera ma configuration Codex.",
     "connecting": "Connexion…",
     "connect": "Connecter Codex",
@@ -344,6 +353,7 @@
       "codex-processes-running": "Codex n’a pas été connecté, car d’autres processus Codex utilisent le stockage local des sessions. Fermez les tâches Codex dans VS Code, les terminaux et les autres outils, puis réessayez.",
       "history-processes-running": "La configuration Codex native a été restaurée, mais les métadonnées des chats n’ont pas été modifiées, car d’autres processus Codex utilisent le stockage des sessions. Fermez les tâches Codex dans VS Code, les terminaux et les autres outils avant de relancer la restauration des chats.",
       "history-stop-failed": "La configuration Codex native a été restaurée, mais la récupération des métadonnées des chats a été différée.",
+      "history-operation-failed": "L’historique des discussions n’a pas pu être restauré en toute sécurité. Aucune modification non vérifiée n’a été appliquée.",
       "unknown": "L’opération d’intégration n’a pas pu être effectuée."
     }
   },

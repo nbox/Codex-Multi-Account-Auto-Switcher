@@ -176,6 +176,19 @@ function requestDiagnostics(logs: BoundedLogStore): {
   };
 }
 
+function lastIntegrationMutationCode(logs: BoundedLogStore): string | undefined {
+  for (const entry of logs.search({ query: "DEV_IPC_ACTION", limit: 200 })) {
+    if (entry.eventCode !== "DEV_IPC_ACTION") continue;
+    const details = record(entry.details);
+    const channel = label(details?.["channel"]);
+    const resultCode = label(details?.["resultCode"]);
+    if (channel?.startsWith("codex-switcher:integration:") && resultCode !== undefined) {
+      return resultCode;
+    }
+  }
+  return undefined;
+}
+
 export class DesktopDiagnosticPreviewActions implements DiagnosticPreviewActions {
   public constructor(private readonly options: DesktopDiagnosticPreviewActionsOptions) {}
 
@@ -185,6 +198,7 @@ export class DesktopDiagnosticPreviewActions implements DiagnosticPreviewActions
       features: DEFAULT_PROTOCOL_FEATURE_FLAGS,
     };
     const integration = await this.options.integrationStatus();
+    const lastMutationCode = lastIntegrationMutationCode(this.options.logs);
     return createDiagnosticPreview({
       generatedAt: (this.options.now ?? (() => new Date()))().toISOString(),
       applicationVersion: this.options.appVersion,
@@ -205,7 +219,12 @@ export class DesktopDiagnosticPreviewActions implements DiagnosticPreviewActions
         databaseSchemaVersion: this.options.storage.databaseSchemaVersion,
         vaultSchemaVersion: this.options.storage.vaultSchemaVersion,
       },
-      operations: { lastIntegrationVerificationCode: integration.code },
+      operations: {
+        lastIntegrationVerificationCode: integration.code,
+        ...(lastMutationCode === undefined
+          ? {}
+          : { lastIntegrationMutationCode: lastMutationCode }),
+      },
       compatibility: {
         profileVersion: PROTOCOL_FEATURE_PROFILE_VERSION,
         mode: compatibility.mode,

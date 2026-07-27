@@ -83,14 +83,6 @@ export function SetupGuide({ onShowAccounts }: { readonly onShowAccounts: () => 
           <li>
             <span aria-hidden="true">3</span>
             <div>
-              <strong>{t("renderer:onboarding.historyTitle")}</strong>
-              <small>{t("renderer:onboarding.historyDescription")}</small>
-              <a href="#/integration">{t("renderer:onboarding.historyAction")}</a>
-            </div>
-          </li>
-          <li>
-            <span aria-hidden="true">4</span>
-            <div>
               <strong>{t("renderer:onboarding.toolsTitle")}</strong>
               <small>{t("renderer:onboarding.toolsDescription")}</small>
               <span className="setup-guide__links">

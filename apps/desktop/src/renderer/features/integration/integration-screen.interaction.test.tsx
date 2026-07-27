@@ -256,7 +256,7 @@ describe("IntegrationPanel interactions", () => {
     expect(getSessionHistoryStatus.mock.calls.length).toBeGreaterThanOrEqual(3);
   });
 
-  it("scopes native chat migration to the automatic-mode transition, not account switching", async () => {
+  it("clears the automatic chat choice when its mode change is cancelled", async () => {
     const activateNativeAccount = vi.fn<RendererApi["activateNativeAccount"]>().mockResolvedValue({
       apiVersion: 1,
       errorCode: null,
@@ -278,13 +278,24 @@ describe("IntegrationPanel interactions", () => {
     const user = userEvent.setup();
     render(<IntegrationScreen />);
 
-    const migrationOption = await screen.findByRole("checkbox", {
-      name: "When switching to automatic mode, make existing native chats visible through Codex Switcher.",
+    const automaticMode = await screen.findByRole<HTMLButtonElement>("button", {
+      name: "Automatic switching",
     });
-    expect(migrationOption.closest(".integration-mode")).not.toBeNull();
+    await waitFor(() => expect(automaticMode.disabled).toBe(false));
+    await user.click(automaticMode);
+    const migrationOption = await screen.findByRole("checkbox", {
+      name: "Keep existing chats available after switching (recommended).",
+    });
+    expect((migrationOption as HTMLInputElement).checked).toBe(true);
     expect(document.querySelector(".routing-accounts input[type='checkbox']")).toBeNull();
 
-    await user.click(migrationOption);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(
+      screen.queryByRole("checkbox", {
+        name: "Keep existing chats available after switching (recommended).",
+      }),
+    ).toBeNull();
+
     const switchAccount = screen
       .getAllByRole<HTMLButtonElement>("button", { name: "Use and restart Codex" })
       .find((button) => !button.disabled);
@@ -296,7 +307,7 @@ describe("IntegrationPanel interactions", () => {
     );
   });
 
-  it("migrates native chat visibility when automatic mode is selected with consent", async () => {
+  it("requires an explicit confirmation and keeps existing chats available by default", async () => {
     const activateAutomaticIntegration = vi
       .fn<RendererApi["activateAutomaticIntegration"]>()
       .mockResolvedValue({
@@ -320,14 +331,107 @@ describe("IntegrationPanel interactions", () => {
     const user = userEvent.setup();
     render(<IntegrationScreen />);
 
+    const automaticMode = await screen.findByRole<HTMLButtonElement>("button", {
+      name: "Automatic switching",
+    });
+    await waitFor(() => expect(automaticMode.disabled).toBe(false));
+    await user.click(automaticMode);
+    expect(activateAutomaticIntegration).not.toHaveBeenCalled();
+    const migrationOption = screen.getByRole<HTMLInputElement>("checkbox", {
+      name: "Keep existing chats available after switching (recommended).",
+    });
+    expect(migrationOption.checked).toBe(true);
+
     await user.click(
-      await screen.findByRole("checkbox", {
-        name: "When switching to automatic mode, make existing native chats visible through Codex Switcher.",
+      screen.getByRole("button", {
+        name: "Enable automatic switching and restart Codex",
       }),
     );
-    await user.click(screen.getByRole("button", { name: "Automatic switching" }));
 
     await waitFor(() => expect(activateAutomaticIntegration).toHaveBeenCalledWith(true));
+  });
+
+  it("allows automatic switching without changing chat visibility after a clear warning", async () => {
+    const activateAutomaticIntegration = vi
+      .fn<RendererApi["activateAutomaticIntegration"]>()
+      .mockResolvedValue({
+        apiVersion: 1,
+        errorCode: null,
+        failurePhase: null,
+        outcome: "restarted",
+        status: modeStatus("automatic-router", null),
+      });
+    installRendererApi({
+      activateAutomaticIntegration,
+      getIntegrationMode: vi
+        .fn<RendererApi["getIntegrationMode"]>()
+        .mockResolvedValue(modeStatus("native-manual", FIRST_ACCOUNT_ID)),
+      getIntegrationStatus: vi.fn().mockResolvedValue(NOT_CONNECTED),
+      getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+      getSessionHistoryStatus: vi.fn().mockResolvedValue(historyWithMatches("forward")),
+      listAccounts: vi.fn().mockResolvedValue({ accounts: ACCOUNTS, apiVersion: 1 }),
+    });
+
+    const user = userEvent.setup();
+    render(<IntegrationScreen />);
+
+    const automaticMode = await screen.findByRole<HTMLButtonElement>("button", {
+      name: "Automatic switching",
+    });
+    await waitFor(() => expect(automaticMode.disabled).toBe(false));
+    await user.click(automaticMode);
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: "Keep existing chats available after switching (recommended).",
+      }),
+    );
+    expect(
+      screen.getByText(
+        "Your chats will not be deleted, but some existing chats may be hidden until you return to native mode.",
+      ),
+    ).toBeInstanceOf(HTMLElement);
+    await user.click(
+      screen.getByRole("button", {
+        name: "Enable automatic switching and restart Codex",
+      }),
+    );
+
+    await waitFor(() => expect(activateAutomaticIntegration).toHaveBeenCalledWith(false));
+  });
+
+  it("blocks automatic switching when chat analysis fails and offers a retry", async () => {
+    const getSessionHistoryStatus = vi
+      .fn<RendererApi["getSessionHistoryStatus"]>()
+      .mockRejectedValueOnce(new Error("scan failed"))
+      .mockResolvedValueOnce(HISTORY);
+    const activateAutomaticIntegration = vi.fn<RendererApi["activateAutomaticIntegration"]>();
+    installRendererApi({
+      activateAutomaticIntegration,
+      getIntegrationMode: vi
+        .fn<RendererApi["getIntegrationMode"]>()
+        .mockResolvedValue(modeStatus("native-manual", FIRST_ACCOUNT_ID)),
+      getIntegrationStatus: vi.fn().mockResolvedValue(NOT_CONNECTED),
+      getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+      getSessionHistoryStatus,
+      listAccounts: vi.fn().mockResolvedValue({ accounts: ACCOUNTS, apiVersion: 1 }),
+    });
+
+    const user = userEvent.setup();
+    render(<IntegrationScreen />);
+
+    const automaticMode = await screen.findByRole<HTMLButtonElement>("button", {
+      name: "Automatic switching",
+    });
+    await waitFor(() => expect(automaticMode.disabled).toBe(false));
+    await user.click(automaticMode);
+    const apply = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Enable automatic switching and restart Codex",
+    });
+    expect(apply.disabled).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Check chats again" }));
+    await waitFor(() => expect(getSessionHistoryStatus).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(apply.disabled).toBe(false));
+    expect(activateAutomaticIntegration).not.toHaveBeenCalled();
   });
 
   it("restores migrated chat visibility only when leaving automatic mode with consent", async () => {

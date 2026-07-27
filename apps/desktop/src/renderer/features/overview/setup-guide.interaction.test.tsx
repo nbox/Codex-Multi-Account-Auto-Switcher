@@ -25,7 +25,9 @@ describe("SetupGuide interactions", () => {
     expect(screen.getByRole("button", { name: "Collapse first setup" })).toBeInstanceOf(
       HTMLButtonElement,
     );
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
     expect(screen.getByText("Add accounts")).toBeInstanceOf(HTMLElement);
+    expect(screen.queryByText("Choose whether to show existing chats")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Collapse first setup" }));
     expect(screen.getByRole("button", { name: /First setup/ }).getAttribute("aria-expanded")).toBe(
       "false",

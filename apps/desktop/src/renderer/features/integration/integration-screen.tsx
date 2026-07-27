@@ -513,7 +513,7 @@ export function IntegrationScreen() {
   const [mode, setMode] = useState<IntegrationModeStatusResponse | null>(null);
   const [accounts, setAccounts] = useState<readonly AccountDto[]>([]);
   const [routing, setRouting] = useState<RoutingStatusResponse | null>(null);
-  const [previewNative, setPreviewNative] = useState(false);
+  const [draftMode, setDraftMode] = useState<IntegrationModeStatusResponse["mode"] | null>(null);
   const [transitionChats, setTransitionChats] = useState(false);
 
   const rememberRecoveryFailure = (
@@ -783,7 +783,7 @@ export function IntegrationScreen() {
       setMode(result.status);
       notifyAppSummaryChanged();
       if (result.errorCode === null) {
-        setPreviewNative(false);
+        setDraftMode(null);
         setTransitionChats(false);
         clearRecoveryFailure();
         setMessage(t("renderer:integration.mode.changed"));
@@ -833,17 +833,18 @@ export function IntegrationScreen() {
     history !== null &&
     history.forward.jsonlRecordsMatched + history.forward.sqliteRowsMatched > 0 &&
     !history.repairRequired;
+  const selectedMode = draftMode ?? mode.mode;
+  const automaticModeChangePending =
+    mode.mode === "native-manual" && selectedMode === "automatic-router";
+  const automaticHistoryReady =
+    history !== null && historyError === null && !history.repairRequired;
 
   const modeChooser = (
     <section className="integration-mode" aria-labelledby="integration-mode-title">
       <div>
         <p className="section-kicker">{t("renderer:integration.mode.kicker")}</p>
         <h2 id="integration-mode-title">{t("renderer:integration.mode.title")}</h2>
-        <p>
-          {t(
-            `renderer:integration.mode.description.${previewNative ? "native-manual" : mode.mode}`,
-          )}
-        </p>
+        <p>{t(`renderer:integration.mode.description.${selectedMode}`)}</p>
       </div>
       <div
         aria-label={t("renderer:integration.mode.title")}
@@ -851,30 +852,14 @@ export function IntegrationScreen() {
         role="group"
       >
         <button
-          aria-pressed={mode.mode === "automatic-router" && !previewNative}
-          className={`button${
-            mode.mode === "automatic-router" && !previewNative ? " button--primary" : ""
-          }`}
-          disabled={
-            pending !== null ||
-            historyLoading ||
-            (mode.mode === "automatic-router" &&
-              !previewNative &&
-              mode.errorCode !== "recovery-required")
-          }
+          aria-pressed={selectedMode === "automatic-router"}
+          className={`button${selectedMode === "automatic-router" ? " button--primary" : ""}`}
+          disabled={pending !== null || historyLoading || selectedMode === "automatic-router"}
           onClick={() => {
-            if (mode.mode === "automatic-router" && mode.errorCode !== "recovery-required") {
-              setTransitionChats(false);
-              setPreviewNative(false);
-              return;
-            }
-            void changeMode("automatic-mode", () =>
-              window.codexSwitcher.activateAutomaticIntegration(
-                transitionChats &&
-                  history !== null &&
-                  history.forward.jsonlRecordsMatched + history.forward.sqliteRowsMatched > 0,
-              ),
-            );
+            setError(null);
+            setMessage(null);
+            setTransitionChats(nativeToAutomaticHistoryAvailable);
+            setDraftMode(mode.mode === "automatic-router" ? null : "automatic-router");
           }}
           title={t("renderer:integration.mode.description.automatic-router")}
           type="button"
@@ -882,16 +867,14 @@ export function IntegrationScreen() {
           {t("renderer:integration.mode.automatic")}
         </button>
         <button
-          aria-pressed={mode.mode === "native-manual" || previewNative}
-          className={`button${
-            mode.mode === "native-manual" || previewNative ? " button--primary" : ""
-          }`}
-          disabled={
-            pending !== null || historyLoading || mode.mode === "native-manual" || previewNative
-          }
+          aria-pressed={selectedMode === "native-manual"}
+          className={`button${selectedMode === "native-manual" ? " button--primary" : ""}`}
+          disabled={pending !== null || historyLoading || selectedMode === "native-manual"}
           onClick={() => {
+            setError(null);
+            setMessage(null);
             setTransitionChats(false);
-            setPreviewNative(true);
+            setDraftMode(mode.mode === "native-manual" ? null : "native-manual");
           }}
           title={t("renderer:integration.mode.nativeHint")}
           type="button"
@@ -899,21 +882,111 @@ export function IntegrationScreen() {
           {t("renderer:integration.mode.native")}
         </button>
       </div>
-      {nativeToAutomaticHistoryAvailable ? (
-        <label className="integration-consent integration-mode__history-choice">
-          <input
-            checked={transitionChats}
-            disabled={pending !== null || historyLoading}
-            onChange={(event) => setTransitionChats(event.target.checked)}
-            type="checkbox"
-          />
-          <span>{t("renderer:integration.mode.migrateChatsOnAutomatic")}</span>
-        </label>
-      ) : null}
     </section>
   );
 
-  if (mode.mode === "native-manual" || previewNative) {
+  if (automaticModeChangePending) {
+    const historyCheckFailed = historyError !== null || history === null;
+    return (
+      <section className="integration-panel">
+        {modeChooser}
+        {error === null ? null : (
+          <div className="notice notice--error" role="alert">
+            {error}
+          </div>
+        )}
+        <section
+          aria-labelledby="automatic-mode-confirmation-title"
+          className="integration-mode-transition"
+        >
+          <div>
+            <p className="section-kicker">{t("renderer:integration.mode.automatic")}</p>
+            <h2 id="automatic-mode-confirmation-title">
+              {t("renderer:integration.mode.automaticConfirmTitle")}
+            </h2>
+            <p>{t("renderer:integration.mode.automaticConfirmDescription")}</p>
+          </div>
+
+          {historyCheckFailed ? (
+            <div className="integration-history integration-history--warning" role="alert">
+              <strong>{t("renderer:integration.historyTitle")}</strong>
+              <span>{historyError ?? t("renderer:integration.historyLoadError")}</span>
+              <button
+                className="button integration-history__action"
+                disabled={historyLoading || pending !== null}
+                onClick={() => void refreshHistory()}
+                type="button"
+              >
+                {t("renderer:integration.mode.retryHistory")}
+              </button>
+            </div>
+          ) : history.repairRequired ? (
+            <div className="integration-history integration-history--warning" role="alert">
+              <strong>{t("renderer:integration.historyTitle")}</strong>
+              <span>{t("renderer:integration.historyRepairRequired")}</span>
+            </div>
+          ) : nativeToAutomaticHistoryAvailable ? (
+            <div className="integration-mode-transition__history">
+              <label className="integration-consent">
+                <input
+                  checked={transitionChats}
+                  disabled={pending !== null}
+                  onChange={(event) => setTransitionChats(event.target.checked)}
+                  type="checkbox"
+                />
+                <span>{t("renderer:integration.mode.keepChatsVisible")}</span>
+              </label>
+              <small>{t("renderer:integration.mode.keepChatsVisibleHelp")}</small>
+              {transitionChats ? null : (
+                <div className="notice notice--warning" role="note">
+                  {t("renderer:integration.mode.chatsMayHideWarning")}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="notice notice--success" role="status">
+              {t("renderer:integration.mode.noChatChangesNeeded")}
+            </div>
+          )}
+
+          <div className="integration-mode-transition__actions">
+            <button
+              className="button button--primary"
+              disabled={
+                pending !== null || historyLoading || !automaticHistoryReady || !mode.available
+              }
+              onClick={() =>
+                void changeMode("automatic-mode", () =>
+                  window.codexSwitcher.activateAutomaticIntegration(
+                    transitionChats && nativeToAutomaticHistoryAvailable,
+                  ),
+                )
+              }
+              type="button"
+            >
+              {pending === "automatic-mode"
+                ? t("renderer:integration.mode.switching")
+                : t("renderer:integration.mode.applyAutomatic")}
+            </button>
+            <button
+              className="button"
+              disabled={pending !== null}
+              onClick={() => {
+                setDraftMode(null);
+                setTransitionChats(false);
+                setError(null);
+              }}
+              type="button"
+            >
+              {t("common:actions.cancel")}
+            </button>
+          </div>
+        </section>
+      </section>
+    );
+  }
+
+  if (selectedMode === "native-manual") {
     const transitionHistoryAvailable =
       mode.mode === "automatic-router" &&
       history !== null &&

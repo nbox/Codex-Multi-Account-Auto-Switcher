@@ -73,6 +73,12 @@ rotated native credential back into its encrypted vault before another switch, a
 exact pre-mode native authorization when automatic mode resumes. Unsupported keyring ownership
 fails closed.
 
+Changing integration mode is always a two-step action. Selecting **Automatic switching** only opens
+a confirmation; it does not change Codex. Review the chat option and choose **Enable automatic
+switching and restart Codex** to apply it. Selecting **Native manual** likewise requires choosing an
+account with **Use and restart Codex**. You can cancel either preview without changing the current
+configuration.
+
 For automatic mode:
 
 1. Open **Integration**.
@@ -86,10 +92,11 @@ unrelated TOML settings. A recovery backup is kept in the application-data direc
 Codex binary and operating-system shortcuts are never changed.
 
 Current Codex Desktop builds can temporarily hide chats that were indexed under the native model
-provider while the managed provider is active. The chat files are not deleted. Integration shows
-an aggregate read-only preview and can offer **Make existing chats visible and restart Codex**.
-This optional action is unchecked by default, runs only while Codex Desktop and CLI are fully
-closed, and creates a verified private backup before changing provider metadata.
+provider while the managed provider is active. The chat files are not deleted. When existing chats
+need an adjustment, the automatic-mode confirmation offers **Keep existing chats available after
+switching** and enables it by default. You may turn it off after reading the warning. The operation
+runs only while Codex Desktop and CLI are fully closed and creates a verified private recovery
+snapshot before changing provider metadata.
 
 Without that migration, start a new Codex session after connecting. The application must remain
 running so its loopback router can serve requests. Closing the window keeps the service available

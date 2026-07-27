@@ -469,7 +469,7 @@ async function startDesktopApplication(): Promise<void> {
     createTrayService: (getStatus) =>
       new ElectronTrayService({
         getRouterState: () => getStatus().router.state,
-        getAccounts: async () => {
+        getMenuData: async () => {
           const [accountResponse, routingResponse, modeResponse] = await Promise.all([
             accounts.actions.list(),
             accounts.routingActions.status(),
@@ -479,18 +479,32 @@ async function startDesktopApplication(): Promise<void> {
             modeResponse.mode === "native-manual"
               ? modeResponse.activeAccountId
               : (routingResponse.globalPinAccountId ?? routingResponse.activeAccountId);
-          return accountResponse.accounts.map((account) => ({
-            accountId: account.id,
-            label: account.displayName ?? account.email,
-            enabled: account.enabled,
-            selected: routingResponse.globalPinAccountId === account.id,
-            active: activeAccountId === account.id,
-            remainingPercent: effectiveQuotaRemainingPercent(account.quota?.windows),
-          }));
+          return {
+            integrationMode: modeResponse.mode,
+            accounts: accountResponse.accounts.map((account) => ({
+              accountId: account.id,
+              label: account.displayName ?? account.email,
+              enabled: account.enabled,
+              selected:
+                modeResponse.mode === "automatic-router" &&
+                routingResponse.globalPinAccountId === account.id,
+              active: activeAccountId === account.id,
+              remainingPercent: effectiveQuotaRemainingPercent(account.quota?.windows),
+            })),
+          };
         },
         selectAccount: async (accountId) => {
           const startedAt = performance.now();
           try {
+            if ((await integrationActions.modeStatus()).mode !== "automatic-router") {
+              openWindow();
+              developmentTrace.recordUserAction(
+                "tray-routing-selection-redirected",
+                "success",
+                performance.now() - startedAt,
+              );
+              return;
+            }
             await accounts.routingActions.setGlobalPin(accountId);
             developmentTrace.recordUserAction(
               "tray-select-account",
@@ -509,6 +523,15 @@ async function startDesktopApplication(): Promise<void> {
         selectAutomatic: async () => {
           const startedAt = performance.now();
           try {
+            if ((await integrationActions.modeStatus()).mode !== "automatic-router") {
+              openWindow();
+              developmentTrace.recordUserAction(
+                "tray-routing-selection-redirected",
+                "success",
+                performance.now() - startedAt,
+              );
+              return;
+            }
             await accounts.routingActions.clearGlobalPin();
             developmentTrace.recordUserAction(
               "tray-select-automatic",

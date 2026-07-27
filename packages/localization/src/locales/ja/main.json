@@ -4,6 +4,8 @@
     "router": "ルーター：{{state}}",
     "activeAccount": "使用中：{{account}} · 残り {{percent}}%",
     "activeAccountUnknownQuota": "使用中：{{account}} · 上限不明",
+    "nativeAccount": "Codex ネイティブアカウント：{{account}} · 残り {{percent}}%",
+    "nativeAccountUnknownQuota": "Codex ネイティブアカウント：{{account}} · 上限不明",
     "routingAccount": "ルーティングアカウント",
     "automatic": "自動",
     "quit": "終了",

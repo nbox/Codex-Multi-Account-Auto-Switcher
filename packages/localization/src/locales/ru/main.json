@@ -4,6 +4,8 @@
     "router": "Маршрутизатор: {{state}}",
     "activeAccount": "Активен: {{account}} · осталось {{percent}}%",
     "activeAccountUnknownQuota": "Активен: {{account}} · лимит неизвестен",
+    "nativeAccount": "Нативный аккаунт Codex: {{account}} · осталось {{percent}}%",
+    "nativeAccountUnknownQuota": "Нативный аккаунт Codex: {{account}} · лимит неизвестен",
     "routingAccount": "Аккаунт маршрутизации",
     "automatic": "Автоматически",
     "quit": "Выйти",

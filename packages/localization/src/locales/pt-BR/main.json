@@ -4,6 +4,8 @@
     "router": "Roteador: {{state}}",
     "activeAccount": "Ativa: {{account}} · {{percent}}% restante",
     "activeAccountUnknownQuota": "Ativa: {{account}} · limite desconhecido",
+    "nativeAccount": "Conta nativa do Codex: {{account}} · {{percent}}% restante",
+    "nativeAccountUnknownQuota": "Conta nativa do Codex: {{account}} · limite desconhecido",
     "routingAccount": "Conta de roteamento",
     "automatic": "Automático",
     "quit": "Sair",

@@ -4,6 +4,8 @@
     "router": "路由器：{{state}}",
     "activeAccount": "当前：{{account}} · 剩余 {{percent}}%",
     "activeAccountUnknownQuota": "当前：{{account}} · 额度未知",
+    "nativeAccount": "Codex 原生账户：{{account}} · 剩余 {{percent}}%",
+    "nativeAccountUnknownQuota": "Codex 原生账户：{{account}} · 额度未知",
     "routingAccount": "路由账户",
     "automatic": "自动",
     "quit": "退出",

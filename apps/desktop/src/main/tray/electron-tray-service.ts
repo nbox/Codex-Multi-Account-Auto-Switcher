@@ -11,12 +11,18 @@ import type { LifecycleService } from "../bootstrap/service-lifecycle.js";
 import {
   createTrayMenuModel,
   type TrayAccountItem,
+  type TrayIntegrationMode,
   type TrayRouterState,
 } from "./tray-menu-model.js";
 
+export interface TrayMenuData {
+  readonly integrationMode: TrayIntegrationMode;
+  readonly accounts: readonly TrayAccountItem[];
+}
+
 export interface ElectronTrayServiceOptions {
   readonly getRouterState: () => TrayRouterState;
-  readonly getAccounts: () => Promise<readonly TrayAccountItem[]>;
+  readonly getMenuData: () => Promise<TrayMenuData>;
   readonly selectAccount: (accountId: string) => Promise<void>;
   readonly selectAutomatic: () => Promise<void>;
   readonly openWindow: () => void;
@@ -97,7 +103,9 @@ export class ElectronTrayService implements LifecycleService {
         ...(model.activeAccountLabel === null
           ? []
           : [{ enabled: false, label: model.activeAccountLabel }]),
-        { label: model.routingLabel, submenu: accountItems },
+        ...(model.routingLabel === null
+          ? []
+          : [{ label: model.routingLabel, submenu: accountItems }]),
         { type: "separator" },
         { label: model.quitLabel, click: this.#options.requestQuit },
       ]),
@@ -106,9 +114,16 @@ export class ElectronTrayService implements LifecycleService {
 
   async #refresh(): Promise<void> {
     try {
-      const accounts = await this.#options.getAccounts();
+      const data = await this.#options.getMenuData();
       this.#setMenu(
-        createTrayMenuModel(this.#options.getRouterState(), accounts, this.#options.translate),
+        createTrayMenuModel(
+          {
+            routerState: this.#options.getRouterState(),
+            integrationMode: data.integrationMode,
+            accounts: data.accounts,
+          },
+          this.#options.translate,
+        ),
       );
     } catch {
       // Tray remains usable with its last known menu when account state is unavailable.
@@ -124,7 +139,16 @@ export class ElectronTrayService implements LifecycleService {
     const tray = new Tray(createTrayImage(this.#options.translate));
     tray.setToolTip(this.#options.translate("common:brand.accessibleName"));
     this.#tray = tray;
-    this.#setMenu(createTrayMenuModel(this.#options.getRouterState(), [], this.#options.translate));
+    this.#setMenu(
+      createTrayMenuModel(
+        {
+          routerState: this.#options.getRouterState(),
+          integrationMode: "automatic-router",
+          accounts: [],
+        },
+        this.#options.translate,
+      ),
+    );
     void this.#refresh();
     this.#unsubscribeLanguageChange = this.#options.subscribeLanguageChange(() => {
       this.#tray?.setToolTip(this.#options.translate("common:brand.accessibleName"));

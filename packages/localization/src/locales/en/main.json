@@ -4,6 +4,8 @@
     "router": "Router: {{state}}",
     "activeAccount": "Active: {{account}} · {{percent}}% remaining",
     "activeAccountUnknownQuota": "Active: {{account}} · quota unknown",
+    "nativeAccount": "Native Codex account: {{account}} · {{percent}}% remaining",
+    "nativeAccountUnknownQuota": "Native Codex account: {{account}} · quota unknown",
     "routingAccount": "Routing account",
     "automatic": "Automatic",
     "quit": "Quit",

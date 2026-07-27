@@ -4,6 +4,8 @@
     "router": "Enrutador: {{state}}",
     "activeAccount": "Activa: {{account}} · queda {{percent}} %",
     "activeAccountUnknownQuota": "Activa: {{account}} · límite desconocido",
+    "nativeAccount": "Cuenta nativa de Codex: {{account}} · queda {{percent}} %",
+    "nativeAccountUnknownQuota": "Cuenta nativa de Codex: {{account}} · límite desconocido",
     "routingAccount": "Cuenta de enrutamiento",
     "automatic": "Automático",
     "quit": "Salir",

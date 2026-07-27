@@ -4,6 +4,8 @@
     "router": "라우터: {{state}}",
     "activeAccount": "활성: {{account}} · {{percent}}% 남음",
     "activeAccountUnknownQuota": "활성: {{account}} · 한도 알 수 없음",
+    "nativeAccount": "Codex 네이티브 계정: {{account}} · {{percent}}% 남음",
+    "nativeAccountUnknownQuota": "Codex 네이티브 계정: {{account}} · 한도 알 수 없음",
     "routingAccount": "라우팅 계정",
     "automatic": "자동",
     "quit": "종료",

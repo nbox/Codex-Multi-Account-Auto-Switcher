@@ -69,6 +69,8 @@ export type TranslationKey =
   | "main:tray.activeAccount"
   | "main:tray.activeAccountUnknownQuota"
   | "main:tray.automatic"
+  | "main:tray.nativeAccount"
+  | "main:tray.nativeAccountUnknownQuota"
   | "main:tray.open"
   | "main:tray.quit"
   | "main:tray.router"

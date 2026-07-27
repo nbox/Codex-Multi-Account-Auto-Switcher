@@ -21,6 +21,9 @@ describe("release planner CLI", () => {
       "actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c",
     );
     expect(workflow).toContain("CSC_IDENTITY_AUTO_DISCOVERY");
+    expect(workflow).toContain("Smoke-test packaged macOS application");
+    expect(workflow).toContain("Smoke-test packaged Windows application");
+    expect(workflow).toContain("PACKAGED_APP_PATH");
     expect(workflow).toContain("stage-assets");
     expect(workflow).toContain("prepare-release");
     expect(workflow).not.toContain("linux");

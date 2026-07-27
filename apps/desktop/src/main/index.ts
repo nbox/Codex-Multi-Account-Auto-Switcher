@@ -183,11 +183,15 @@ async function startDesktopApplication(): Promise<void> {
   });
   const applicationDataDirectory =
     runtimeConfig.dataDirectoryOverride ??
-    resolveApplicationDataDirectory({
-      platform: process.platform,
-      homeDirectory: app.getPath("home"),
-      ...(process.platform === "win32" ? { roamingAppDataDirectory: app.getPath("appData") } : {}),
-    });
+    (app.isPackaged
+      ? app.getPath("userData")
+      : resolveApplicationDataDirectory({
+          platform: process.platform,
+          homeDirectory: app.getPath("home"),
+          ...(process.platform === "win32"
+            ? { roamingAppDataDirectory: app.getPath("appData") }
+            : {}),
+        }));
   const localization = new DesktopLocalizationService(
     new FileLocalePreferenceStore(
       path.join(applicationDataDirectory, "locale-preferences.json"),

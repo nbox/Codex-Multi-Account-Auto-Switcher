@@ -1,5 +1,10 @@
 import { OAUTH_CLIENT_ID, OAUTH_TOKEN_URL } from "./oauth-constants.js";
 import { parseOAuthTokenCredential, type OAuthTokenCredential } from "./token-exchange.js";
+import {
+  BoundedJsonResponseError,
+  createOAuthRequestGuard,
+  readBoundedOAuthJsonResponse,
+} from "./bounded-json-response.js";
 
 const MAX_REFRESH_TOKEN_LENGTH = 256 * 1024;
 
@@ -18,6 +23,7 @@ export class OAuthRefreshClientError extends Error {
 
 export interface OAuthRefreshClientOptions {
   readonly fetch?: typeof fetch;
+  readonly requestTimeoutMs?: number;
   readonly tokenUrl?: string;
 }
 
@@ -44,44 +50,56 @@ export function createOAuthRefreshClient(
         throw new OAuthRefreshClientError("protocol", "Refresh token is invalid");
       }
 
-      let response: Response;
+      const requestGuard = createOAuthRequestGuard(signal, options.requestTimeoutMs);
       try {
-        response = await (options.fetch ?? globalThis.fetch)(options.tokenUrl ?? OAUTH_TOKEN_URL, {
-          body: new URLSearchParams({
-            client_id: OAUTH_CLIENT_ID,
-            grant_type: "refresh_token",
-            refresh_token: refreshToken,
-          }),
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          method: "POST",
-          ...(signal === undefined ? {} : { signal }),
-        });
-      } catch (error) {
-        if (signal?.aborted) throw error;
-        throw new OAuthRefreshClientError("transient", "Token refresh request failed");
-      }
+        let response: Response;
+        try {
+          response = await (options.fetch ?? globalThis.fetch)(
+            options.tokenUrl ?? OAUTH_TOKEN_URL,
+            {
+              body: new URLSearchParams({
+                client_id: OAUTH_CLIENT_ID,
+                grant_type: "refresh_token",
+                refresh_token: refreshToken,
+              }),
+              headers: { "Content-Type": "application/x-www-form-urlencoded" },
+              method: "POST",
+              signal: requestGuard.signal,
+            },
+          );
+        } catch (error) {
+          if (signal?.aborted) throw error;
+          throw new OAuthRefreshClientError("transient", "Token refresh request failed");
+        }
 
-      if (!response.ok) {
-        throw new OAuthRefreshClientError(
-          statusKind(response.status),
-          statusKind(response.status) === "invalid-grant"
-            ? "Refresh token was rejected"
-            : "Token refresh service is temporarily unavailable",
-          response.status,
-        );
-      }
+        if (!response.ok) {
+          throw new OAuthRefreshClientError(
+            statusKind(response.status),
+            statusKind(response.status) === "invalid-grant"
+              ? "Refresh token was rejected"
+              : "Token refresh service is temporarily unavailable",
+            response.status,
+          );
+        }
 
-      let payload: unknown;
-      try {
-        payload = await response.json();
-      } catch {
-        throw new OAuthRefreshClientError("protocol", "Token refresh response is invalid");
+        let payload: unknown;
+        try {
+          payload = await readBoundedOAuthJsonResponse(response, requestGuard.signal);
+        } catch (error) {
+          if (signal?.aborted) throw error;
+          if (error instanceof BoundedJsonResponseError && error.failure === "aborted") {
+            throw new OAuthRefreshClientError("transient", "Token refresh request failed");
+          }
+          throw new OAuthRefreshClientError("protocol", "Token refresh response is invalid");
+        }
+        const credential = parseOAuthTokenCredential(payload);
+        if (credential === null) {
+          throw new OAuthRefreshClientError("protocol", "Token refresh response is invalid");
+        }
+        return credential;
+      } finally {
+        requestGuard.dispose();
       }
-      const credential = parseOAuthTokenCredential(payload);
-      if (credential === null) {
-        throw new OAuthRefreshClientError("protocol", "Token refresh response is invalid");
-      }
-      return credential;
     },
   };
 }

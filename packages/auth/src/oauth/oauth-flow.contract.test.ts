@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { parseOAuthCallback } from "./callback.js";
 import {
@@ -255,6 +255,50 @@ describe("OAuth authorization-code exchange", () => {
     expect(String(error)).not.toContain(providerSecret);
     expect(String(error)).not.toContain("fixture-authorization-code");
     expect(String(error)).not.toContain(verifier);
+  });
+
+  it("normalizes an oversized successful token response", async () => {
+    const fakeFetch: typeof fetch = () =>
+      Promise.resolve(
+        new Response("{}", {
+          headers: { "content-length": String(2 * 1024 * 1024 + 1) },
+          status: 200,
+        }),
+      );
+
+    await expect(
+      exchangeAuthorizationCode({
+        authorizationCode: "fixture-authorization-code",
+        codeVerifier: verifier,
+        fetch: fakeFetch,
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_TOKEN_RESPONSE" });
+  });
+
+  it("times out a stalled token exchange with a secret-free network error", async () => {
+    vi.useFakeTimers();
+    const fakeFetch: typeof fetch = (_input, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener(
+          "abort",
+          () => reject(new Error("provider-secret-timeout")),
+          { once: true },
+        );
+      });
+    const exchange = exchangeAuthorizationCode({
+      authorizationCode: "fixture-authorization-code",
+      codeVerifier: verifier,
+      fetch: fakeFetch,
+      requestTimeoutMs: 50,
+    });
+    const result = exchange.catch((error: unknown) => error);
+
+    await vi.advanceTimersByTimeAsync(50);
+
+    const error = await result;
+    expect(error).toMatchObject({ code: "TOKEN_NETWORK_ERROR" });
+    expect(String(error)).not.toContain("provider-secret-timeout");
+    vi.useRealTimers();
   });
 
   it.each([

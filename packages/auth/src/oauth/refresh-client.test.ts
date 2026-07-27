@@ -1,8 +1,12 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createOAuthRefreshClient, OAuthRefreshClientError } from "./refresh-client.js";
 
 describe("OAuth refresh client", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("uses the refresh-token grant and parses rotated credentials", async () => {
     const fetch = vi.fn((_url: RequestInfo | URL, init?: RequestInit) => {
       expect(init?.method).toBe("POST");
@@ -52,5 +56,43 @@ describe("OAuth refresh client", () => {
     });
     await expect(client.refresh("token")).rejects.toBeInstanceOf(OAuthRefreshClientError);
     await expect(client.refresh("")).rejects.toMatchObject({ kind: "protocol" });
+  });
+
+  it("classifies an oversized successful response as a protocol failure", async () => {
+    const client = createOAuthRefreshClient({
+      fetch: vi.fn(() =>
+        Promise.resolve(
+          new Response("{}", {
+            headers: { "content-length": String(2 * 1024 * 1024 + 1) },
+            status: 200,
+          }),
+        ),
+      ),
+    });
+
+    await expect(client.refresh("token")).rejects.toMatchObject({ kind: "protocol" });
+  });
+
+  it("classifies an internal timeout as transient without exposing provider errors", async () => {
+    vi.useFakeTimers();
+    const fetch: typeof globalThis.fetch = (_input, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener(
+          "abort",
+          () => reject(new Error("provider-secret-timeout")),
+          { once: true },
+        );
+      });
+    const client = createOAuthRefreshClient({
+      fetch,
+      requestTimeoutMs: 50,
+    });
+    const result = client.refresh("token").catch((error: unknown) => error);
+
+    await vi.advanceTimersByTimeAsync(50);
+
+    const error = await result;
+    expect(error).toMatchObject({ kind: "transient" });
+    expect(String(error)).not.toContain("provider-secret-timeout");
   });
 });

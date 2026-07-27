@@ -5,6 +5,9 @@ packages:
 
 injectWorkspacePackages: true
 
+overrides:
+  brace-expansion: 5.0.8
+
 onlyBuiltDependencies:
   - electron
   - esbuild

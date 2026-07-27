@@ -1,5 +1,10 @@
 import { OAUTH_CLIENT_ID, OAUTH_REDIRECT_URI, OAUTH_TOKEN_URL } from "./oauth-constants.js";
 import { OAuthProtocolError } from "./oauth-errors.js";
+import {
+  BoundedJsonResponseError,
+  createOAuthRequestGuard,
+  readBoundedOAuthJsonResponse,
+} from "./bounded-json-response.js";
 
 const MAX_SECRET_LENGTH = 256 * 1024;
 const MAX_EXPIRES_IN_SECONDS = 365 * 24 * 60 * 60;
@@ -16,6 +21,7 @@ export interface ExchangeAuthorizationCodeOptions {
   readonly authorizationCode: string;
   readonly codeVerifier: string;
   readonly fetch?: typeof fetch;
+  readonly requestTimeoutMs?: number;
   readonly redirectUri?: string;
   readonly signal?: AbortSignal;
 }
@@ -63,42 +69,50 @@ export async function exchangeAuthorizationCode(
     throw new OAuthProtocolError("INVALID_PKCE_VERIFIER", "PKCE verifier is invalid");
   }
 
-  let response: Response;
+  const requestGuard = createOAuthRequestGuard(options.signal, options.requestTimeoutMs);
   try {
-    const request: RequestInit = {
-      body: new URLSearchParams({
-        client_id: OAUTH_CLIENT_ID,
-        code: options.authorizationCode,
-        code_verifier: options.codeVerifier,
-        grant_type: "authorization_code",
-        redirect_uri: options.redirectUri ?? OAUTH_REDIRECT_URI,
-      }),
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      method: "POST",
-      ...(options.signal === undefined ? {} : { signal: options.signal }),
-    };
-    response = await (options.fetch ?? globalThis.fetch)(OAUTH_TOKEN_URL, request);
-  } catch {
-    throw new OAuthProtocolError("TOKEN_NETWORK_ERROR", "Token exchange request failed");
-  }
+    let response: Response;
+    try {
+      const request: RequestInit = {
+        body: new URLSearchParams({
+          client_id: OAUTH_CLIENT_ID,
+          code: options.authorizationCode,
+          code_verifier: options.codeVerifier,
+          grant_type: "authorization_code",
+          redirect_uri: options.redirectUri ?? OAUTH_REDIRECT_URI,
+        }),
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        method: "POST",
+        signal: requestGuard.signal,
+      };
+      response = await (options.fetch ?? globalThis.fetch)(OAUTH_TOKEN_URL, request);
+    } catch {
+      throw new OAuthProtocolError("TOKEN_NETWORK_ERROR", "Token exchange request failed");
+    }
 
-  if (!response.ok) {
-    throw new OAuthProtocolError(
-      "TOKEN_HTTP_ERROR",
-      "Token endpoint rejected the authorization code",
-      response.status,
-    );
-  }
+    if (!response.ok) {
+      throw new OAuthProtocolError(
+        "TOKEN_HTTP_ERROR",
+        "Token endpoint rejected the authorization code",
+        response.status,
+      );
+    }
 
-  let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch {
-    throw new OAuthProtocolError("INVALID_TOKEN_RESPONSE", "Token response is invalid");
+    let payload: unknown;
+    try {
+      payload = await readBoundedOAuthJsonResponse(response, requestGuard.signal);
+    } catch (error) {
+      if (error instanceof BoundedJsonResponseError && error.failure === "aborted") {
+        throw new OAuthProtocolError("TOKEN_NETWORK_ERROR", "Token exchange request failed");
+      }
+      throw new OAuthProtocolError("INVALID_TOKEN_RESPONSE", "Token response is invalid");
+    }
+    const credential = parseOAuthTokenCredential(payload);
+    if (credential === null) {
+      throw new OAuthProtocolError("INVALID_TOKEN_RESPONSE", "Token response is invalid");
+    }
+    return credential;
+  } finally {
+    requestGuard.dispose();
   }
-  const credential = parseOAuthTokenCredential(payload);
-  if (credential === null) {
-    throw new OAuthProtocolError("INVALID_TOKEN_RESPONSE", "Token response is invalid");
-  }
-  return credential;
 }

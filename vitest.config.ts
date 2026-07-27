@@ -7,6 +7,12 @@ export default defineConfig({
       include: ["apps/**/src/**/*.{ts,tsx}", "packages/**/src/**/*.{ts,tsx}"],
       provider: "v8",
       reporter: ["text", "json-summary", "html"],
+      thresholds: {
+        branches: 65,
+        functions: 68,
+        lines: 72,
+        statements: 70,
+      },
     },
     exclude: ["**/dist/**", "**/node_modules/**", "**/*.spec.ts", "temp/**"],
     include: [

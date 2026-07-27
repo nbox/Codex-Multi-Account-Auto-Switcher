@@ -209,6 +209,19 @@ jobs:
           hdiutil verify "release/codex-multi-account-auto-switcher-${{ needs.plan.outputs.version }}-macos-arm64.dmg"
           hdiutil verify "release/codex-multi-account-auto-switcher-${{ needs.plan.outputs.version }}-macos-x64.dmg"
 
+      - name: Smoke-test packaged macOS application
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$(uname -m)" == "arm64" ]]; then
+            app_bundle="release/mac-arm64/Codex Multi-Account Auto-Switcher.app"
+          else
+            app_bundle="release/mac/Codex Multi-Account Auto-Switcher.app"
+          fi
+          executable="$app_bundle/Contents/MacOS/Codex Multi-Account Auto-Switcher"
+          test -x "$executable"
+          PACKAGED_APP_PATH="$executable" corepack pnpm test:desktop:smoke
+
       - name: Upload macOS release assets
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -275,6 +288,13 @@ jobs:
           if (-not ($status.code -is [string])) {
             throw "Packaged Windows recovery CLI returned an invalid status"
           }
+
+      - name: Smoke-test packaged Windows application
+        shell: pwsh
+        run: |
+          $executable = (Resolve-Path "release/win-unpacked/codex-multi-account-auto-switcher.exe").Path
+          $env:PACKAGED_APP_PATH = $executable
+          corepack pnpm test:desktop:smoke
 
       - name: Upload Windows release asset
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

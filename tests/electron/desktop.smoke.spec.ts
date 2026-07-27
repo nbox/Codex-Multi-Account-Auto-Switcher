@@ -1,4 +1,4 @@
-import { access, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,7 +43,13 @@ test("opens the desktop shell, keeps the service alive when hidden, and shuts do
     });
 
     const page = await electronApplication.firstWindow();
-    await expect(access(path.join(userDataDirectory, "metadata.sqlite3"))).resolves.toBeUndefined();
+    const actualUserDataDirectory = await electronApplication.evaluate(({ app }) =>
+      app.getPath("userData"),
+    );
+    expect(await realpath(actualUserDataDirectory)).toBe(await realpath(userDataDirectory));
+    await expect(
+      access(path.join(actualUserDataDirectory, "metadata.sqlite3")),
+    ).resolves.toBeUndefined();
     await expect(page).toHaveTitle("Codex Multi-Account Auto-Switcher");
     await expect(page.locator("#dashboard-quota-title")).toBeVisible();
     await expect(page.locator(".dashboard-quota")).toBeVisible();

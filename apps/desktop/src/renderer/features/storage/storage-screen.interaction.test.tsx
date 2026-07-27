@@ -1,0 +1,125 @@
+// @vitest-environment jsdom
+
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
+import * as React from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { RendererApi, StorageInventoryResponse } from "@codex-switcher/shared-ipc";
+
+import { installRendererApi } from "../../../../test/install-renderer-api.js";
+import { StorageScreen } from "./storage-screen.js";
+
+const INVENTORY: StorageInventoryResponse = {
+  activeRoots: { bytes: 4_096, count: 1 },
+  apiVersion: 1,
+  archived: { bytes: 0, count: 0 },
+  backupBytes: 0,
+  backups: [],
+  defaultBackupLocationPath: "/fixture/codex-switcher-backups",
+  historyBytes: 6_144,
+  reclaimableBytes: 2_048,
+  scannedAt: "2026-07-27T00:00:00.000Z",
+  subagents: { bytes: 2_048, count: 1 },
+  threads: [
+    {
+      agentNickname: null,
+      agentPath: null,
+      agentRole: null,
+      archived: false,
+      descendantBytes: 2_048,
+      descendantCount: 1,
+      id: "root-thread",
+      kind: "root",
+      name: "Main task",
+      parentThreadId: null,
+      protected: true,
+      sizeBytes: 4_096,
+      snapshotAvailable: false,
+      subagentType: null,
+      updatedAt: "2026-07-27T00:00:00.000Z",
+      workspaceName: "Fixture workspace",
+    },
+    {
+      agentNickname: "Review worker",
+      agentPath: "review_worker",
+      agentRole: "review",
+      archived: false,
+      descendantBytes: 0,
+      descendantCount: 0,
+      id: "subagent-thread",
+      kind: "subagent",
+      name: "Review worker",
+      parentThreadId: "root-thread",
+      protected: false,
+      sizeBytes: 2_048,
+      snapshotAvailable: false,
+      subagentType: "review",
+      updatedAt: "2026-07-27T00:00:00.000Z",
+      workspaceName: "Fixture workspace",
+    },
+  ],
+  unknown: { bytes: 0, count: 0 },
+};
+
+describe("StorageScreen interactions", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("requires a preview before executing a selected subagent cleanup", async () => {
+    const getStorageInventory = vi
+      .fn<RendererApi["getStorageInventory"]>()
+      .mockResolvedValue(INVENTORY);
+    const previewStorageCleanup = vi.fn<RendererApi["previewStorageCleanup"]>().mockResolvedValue({
+      apiVersion: 1,
+      backupBytes: 2_048,
+      bytes: 2_048,
+      deleteRootIds: ["subagent-thread"],
+      immediateReclaimBytes: 0,
+      itemCount: 1,
+      selectedThreadIds: ["subagent-thread"],
+      unknownExcludedCount: 0,
+    });
+    const executeStorageCleanup = vi.fn<RendererApi["executeStorageCleanup"]>().mockResolvedValue({
+      apiVersion: 1,
+      outcome: "not-running",
+      result: {
+        backupId: "backup-1",
+        deletedBytes: 2_048,
+        deletedCount: 1,
+        failedThreadIds: [],
+      },
+    });
+    installRendererApi({
+      executeStorageCleanup,
+      getStorageInventory,
+      previewStorageCleanup,
+    });
+
+    const user = userEvent.setup();
+    render(<StorageScreen />);
+
+    await user.click(await screen.findByRole("button", { name: "Select subagents" }));
+    await user.click(screen.getByRole("button", { name: "Review cleanup" }));
+
+    await waitFor(() =>
+      expect(previewStorageCleanup).toHaveBeenCalledWith({
+        backupMode: "recovery-snapshot",
+        threadIds: ["subagent-thread"],
+      }),
+    );
+    const execute = await screen.findByRole("button", { name: "Clean and restart Codex" });
+    await user.click(execute);
+
+    await waitFor(() =>
+      expect(executeStorageCleanup).toHaveBeenCalledWith({
+        backupMode: "recovery-snapshot",
+        threadIds: ["subagent-thread"],
+      }),
+    );
+    expect((await screen.findByRole("status")).textContent).toContain("deleted");
+    expect(getStorageInventory).toHaveBeenCalledTimes(2);
+  });
+});

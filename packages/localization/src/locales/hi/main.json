@@ -2,6 +2,8 @@
   "tray": {
     "open": "Codex Switcher खोलें",
     "router": "राउटर: {{state}}",
+    "activeAccount": "सक्रिय: {{account}} · {{percent}}% शेष",
+    "activeAccountUnknownQuota": "सक्रिय: {{account}} · सीमा अज्ञात",
     "routingAccount": "रूटिंग खाता",
     "automatic": "स्वचालित",
     "quit": "बाहर निकलें",

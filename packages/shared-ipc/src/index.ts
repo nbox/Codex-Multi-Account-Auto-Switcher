@@ -38,6 +38,7 @@ export const ipcChannels = {
   selectStorageBackupDirectory: "codex-switcher:storage:backup-directory:select",
   restoreStorageBackup: "codex-switcher:storage:backup:restore",
   deleteStorageBackup: "codex-switcher:storage:backup:delete",
+  deleteAllStorageBackups: "codex-switcher:storage:backup:delete-all",
   getUsageSummary: "codex-switcher:usage:summary",
   usageChanged: "codex-switcher:usage:changed",
   getNotificationPreferences: "codex-switcher:notifications:preferences:get",
@@ -867,6 +868,16 @@ export const deleteStorageBackupResponseSchema = z
     deleted: z.literal(true),
   })
   .strict();
+export const deleteAllStorageBackupsRequestSchema = appStatusRequestSchema.extend({
+  confirmed: z.literal(true),
+});
+export const deleteAllStorageBackupsResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    deletedCount: z.number().int().nonnegative(),
+    failedBackupIds: z.array(storageBackupIdSchema).max(10_000),
+  })
+  .strict();
 export type StorageInventoryResponse = z.infer<typeof storageInventoryResponseSchema>;
 export type StorageCleanupPreviewResponse = z.infer<typeof storageCleanupPreviewResponseSchema>;
 export type SelectStorageBackupDirectoryResponse = z.infer<
@@ -875,6 +886,7 @@ export type SelectStorageBackupDirectoryResponse = z.infer<
 export type ExecuteStorageCleanupResponse = z.infer<typeof executeStorageCleanupResponseSchema>;
 export type RestoreStorageBackupResponse = z.infer<typeof restoreStorageBackupResponseSchema>;
 export type DeleteStorageBackupResponse = z.infer<typeof deleteStorageBackupResponseSchema>;
+export type DeleteAllStorageBackupsResponse = z.infer<typeof deleteAllStorageBackupsResponseSchema>;
 export type UsageSummaryResponse = z.infer<typeof usageSummaryResponseSchema>;
 export type UsageSummaryRequest = z.infer<typeof usageSummaryRequestSchema>;
 export type UsageChangedEvent = z.infer<typeof usageChangedEventSchema>;
@@ -1088,6 +1100,7 @@ export interface RendererApi {
   }): Promise<ExecuteStorageCleanupResponse>;
   restoreStorageBackup(backupId: string): Promise<RestoreStorageBackupResponse>;
   deleteStorageBackup(backupId: string): Promise<DeleteStorageBackupResponse>;
+  deleteAllStorageBackups(): Promise<DeleteAllStorageBackupsResponse>;
   getUsageSummary(startAt: string, endAt: string): Promise<UsageSummaryResponse>;
   onUsageChanged(listener: () => void): () => void;
   getNotificationPreferences(): Promise<NotificationPreferencesResponse>;

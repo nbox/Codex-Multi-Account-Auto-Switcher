@@ -4,6 +4,8 @@
     "routerOffline": "ルーターはオフラインです",
     "localService": "ローカルサービス",
     "accountsCount": "{{count}} アカウント",
+    "quotaUnavailable": "—",
+    "remainingQuota": "残り上限",
     "integrationMode": { "automatic-router": "自動連携", "native-manual": "ネイティブ手動モード" },
     "screen": {
       "dashboard": {
@@ -567,7 +569,14 @@
     "restoreError": "スナップショットを安全に復元できませんでした。",
     "deleteBackupConfirm": "この復元スナップショットを完全に削除しますか？",
     "backupDeleted": "復元スナップショットを削除しました。",
-    "deleteBackupError": "復元スナップショットを削除できませんでした。"
+    "deleteBackupError": "復元スナップショットを削除できませんでした。",
+    "allBackups": "すべてのスナップショット",
+    "backupCountAndSize": "{{count}} · {{size}}",
+    "deleteAllBackups": "すべて削除",
+    "deleteAllBackupsConfirm": "削除可能な復元スナップショットをすべて完全に削除しますか？",
+    "backupsDeleted": "削除したスナップショット：{{count}}。",
+    "backupsPartiallyDeleted": "削除：{{deleted}}。失敗：{{failed}}。",
+    "deleteAllBackupsError": "復元スナップショットを削除できませんでした。"
   },
   "settings": {
     "loadNotificationsError": "通知設定は一時的に利用できません。",
@@ -594,6 +603,9 @@
     "httpOnly": "HTTP のみ",
     "routerTitle": "ルーターのバインド",
     "routerDescription": "ローカルループバックルーターを介して Codex に接続します。",
+    "diagnosticsTitle": "診断セクション",
+    "diagnosticsDescription": "メインナビゲーションに診断セクションを表示します。",
+    "diagnosticsDevelopmentDescription": "開発ビルドでは診断が常に表示されます。",
     "port": "ポート {{port}}",
     "closeTitle": "閉じたときにトレイへ格納",
     "closeDescription": "ウィンドウを閉じてもバックグラウンドサービスを利用できる状態にします。",

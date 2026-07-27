@@ -58,6 +58,7 @@ export function StorageScreen() {
   const [backupDirectoryToken, setBackupDirectoryToken] = useState<string | null>(null);
   const [backupDirectoryPath, setBackupDirectoryPath] = useState<string | null>(null);
   const [withoutBackupConfirmed, setWithoutBackupConfirmed] = useState(false);
+  const [backupsExpanded, setBackupsExpanded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -253,6 +254,35 @@ export function StorageScreen() {
       await refresh();
     } catch {
       setError(t("renderer:storage.deleteBackupError"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteAllBackups = async () => {
+    if (!window.confirm(t("renderer:storage.deleteAllBackupsConfirm"))) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await window.codexSwitcher.deleteAllStorageBackups();
+      if (response.failedBackupIds.length > 0) {
+        setNotice(
+          t("renderer:storage.backupsPartiallyDeleted", {
+            deleted: response.deletedCount,
+            failed: response.failedBackupIds.length,
+          }),
+        );
+      } else {
+        setNotice(
+          t("renderer:storage.backupsDeleted", {
+            count: response.deletedCount,
+          }),
+        );
+      }
+      await refresh();
+    } catch {
+      setError(t("renderer:storage.deleteAllBackupsError"));
     } finally {
       setBusy(false);
     }
@@ -481,6 +511,87 @@ export function StorageScreen() {
             )}
           </section>
 
+          <section className="storage-backups">
+            <div className="storage-section-heading">
+              <div>
+                <p className="section-kicker">{t("renderer:storage.backupsKicker")}</p>
+                <h2>{t("renderer:storage.backupsTitle")}</h2>
+                <p>{t("renderer:storage.backupsDescription")}</p>
+              </div>
+            </div>
+            <div className="storage-backups-accordion">
+              <div className="storage-backups-accordion__header">
+                <button
+                  aria-controls="storage-backup-list"
+                  aria-expanded={backupsExpanded}
+                  className="storage-backups-accordion__trigger"
+                  onClick={() => setBackupsExpanded((expanded) => !expanded)}
+                  type="button"
+                >
+                  <span>
+                    <strong>{t("renderer:storage.allBackups")}</strong>
+                    <small>
+                      {t("renderer:storage.backupCountAndSize", {
+                        count: inventory.backups.length,
+                        size: formatBytes(inventory.backupBytes, locale.formatLocale),
+                      })}
+                    </small>
+                  </span>
+                  <span className="storage-backups-accordion__chevron" aria-hidden="true" />
+                </button>
+                <button
+                  className="button button--danger"
+                  disabled={busy || !inventory.backups.some((backup) => backup.deletable)}
+                  onClick={() => void deleteAllBackups()}
+                  type="button"
+                >
+                  {t("renderer:storage.deleteAllBackups")}
+                </button>
+              </div>
+              <div hidden={!backupsExpanded} id="storage-backup-list">
+                {inventory.backups.length === 0 ? (
+                  <p className="storage-empty">{t("renderer:storage.noBackups")}</p>
+                ) : (
+                  <ul className="storage-backup-list">
+                    {inventory.backups.map((backup) => (
+                      <li key={backup.id}>
+                        <div>
+                          <strong>{t(`renderer:storage.backupKind.${backup.kind}`)}</strong>
+                          <small>{formatBytes(backup.bytes, locale.formatLocale)}</small>
+                          <code>{backup.locationPath}</code>
+                        </div>
+                        <div className="storage-backup-actions">
+                          {backup.restorable ? (
+                            <button
+                              className="button"
+                              disabled={busy}
+                              onClick={() => void restoreBackup(backup.id)}
+                              type="button"
+                            >
+                              {t("renderer:storage.restore")}
+                            </button>
+                          ) : null}
+                          {backup.deletable ? (
+                            <button
+                              className="button button--danger"
+                              disabled={busy}
+                              onClick={() => void deleteBackup(backup.id)}
+                              type="button"
+                            >
+                              {t("renderer:storage.deleteBackup")}
+                            </button>
+                          ) : (
+                            <span>{t("renderer:storage.managedElsewhere")}</span>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </section>
+
           <section className="storage-history">
             <div className="storage-section-heading">
               <div>
@@ -566,55 +677,6 @@ export function StorageScreen() {
                 </details>
               ))}
             </div>
-          </section>
-
-          <section className="storage-backups">
-            <div className="storage-section-heading">
-              <div>
-                <p className="section-kicker">{t("renderer:storage.backupsKicker")}</p>
-                <h2>{t("renderer:storage.backupsTitle")}</h2>
-                <p>{t("renderer:storage.backupsDescription")}</p>
-              </div>
-            </div>
-            {inventory.backups.length === 0 ? (
-              <p className="storage-empty">{t("renderer:storage.noBackups")}</p>
-            ) : (
-              <ul className="storage-backup-list">
-                {inventory.backups.map((backup) => (
-                  <li key={backup.id}>
-                    <div>
-                      <strong>{t(`renderer:storage.backupKind.${backup.kind}`)}</strong>
-                      <small>{formatBytes(backup.bytes, locale.formatLocale)}</small>
-                      <code>{backup.locationPath}</code>
-                    </div>
-                    <div className="storage-backup-actions">
-                      {backup.restorable ? (
-                        <button
-                          className="button"
-                          disabled={busy}
-                          onClick={() => void restoreBackup(backup.id)}
-                          type="button"
-                        >
-                          {t("renderer:storage.restore")}
-                        </button>
-                      ) : null}
-                      {backup.deletable ? (
-                        <button
-                          className="button button--danger"
-                          disabled={busy}
-                          onClick={() => void deleteBackup(backup.id)}
-                          type="button"
-                        >
-                          {t("renderer:storage.deleteBackup")}
-                        </button>
-                      ) : (
-                        <span>{t("renderer:storage.managedElsewhere")}</span>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
           </section>
         </>
       )}

@@ -4,6 +4,8 @@
     "routerOffline": "Маршрутизатор не в сети",
     "localService": "Локальная служба",
     "accountsCount": "Аккаунтов: {{count}}",
+    "quotaUnavailable": "—",
+    "remainingQuota": "Остаток лимита",
     "integrationMode": {
       "automatic-router": "Автоматическая интеграция",
       "native-manual": "Нативный ручной режим"
@@ -576,7 +578,14 @@
     "restoreError": "Не удалось безопасно восстановить снимок.",
     "deleteBackupConfirm": "Окончательно удалить этот снимок восстановления?",
     "backupDeleted": "Снимок восстановления удалён.",
-    "deleteBackupError": "Не удалось удалить снимок восстановления."
+    "deleteBackupError": "Не удалось удалить снимок восстановления.",
+    "allBackups": "Все снимки",
+    "backupCountAndSize": "{{count}} · {{size}}",
+    "deleteAllBackups": "Удалить все",
+    "deleteAllBackupsConfirm": "Безвозвратно удалить все снимки восстановления, доступные для удаления?",
+    "backupsDeleted": "Удалено снимков: {{count}}.",
+    "backupsPartiallyDeleted": "Удалено: {{deleted}}. Не удалось удалить: {{failed}}.",
+    "deleteAllBackupsError": "Не удалось удалить снимки восстановления."
   },
   "settings": {
     "loadNotificationsError": "Настройки уведомлений временно недоступны.",
@@ -603,6 +612,9 @@
     "httpOnly": "Только HTTP",
     "routerTitle": "Привязка маршрутизатора",
     "routerDescription": "Обслуживать Codex через локальный маршрутизатор.",
+    "diagnosticsTitle": "Раздел диагностики",
+    "diagnosticsDescription": "Показывать раздел «Диагностика» в главном меню.",
+    "diagnosticsDevelopmentDescription": "В сборках для разработки раздел диагностики отображается всегда.",
     "port": "Порт {{port}}",
     "closeTitle": "Сворачивать в строку меню",
     "closeDescription": "Оставлять фоновую службу доступной после закрытия окна.",

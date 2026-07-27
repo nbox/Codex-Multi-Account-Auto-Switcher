@@ -16,6 +16,7 @@ const defaultApi: RendererApi = {
   consumeQuotaReset: unavailable,
   copyAuthorizationUrl: unavailable,
   deleteStorageBackup: unavailable,
+  deleteAllStorageBackups: unavailable,
   disconnectIntegration: unavailable,
   executeStorageCleanup: unavailable,
   exportDiagnosticBundle: unavailable,

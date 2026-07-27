@@ -4,6 +4,8 @@
     "routerOffline": "Roteador offline",
     "localService": "Serviço local",
     "accountsCount": "{{count}} contas",
+    "quotaUnavailable": "—",
+    "remainingQuota": "Limite restante",
     "integrationMode": {
       "automatic-router": "Integração automática",
       "native-manual": "Modo nativo manual"
@@ -574,7 +576,14 @@
     "restoreError": "Não foi possível restaurar o snapshot com segurança.",
     "deleteBackupConfirm": "Excluir permanentemente este snapshot de recuperação?",
     "backupDeleted": "O snapshot de recuperação foi excluído.",
-    "deleteBackupError": "Não foi possível excluir o snapshot de recuperação."
+    "deleteBackupError": "Não foi possível excluir o snapshot de recuperação.",
+    "allBackups": "Todos os snapshots",
+    "backupCountAndSize": "{{count}} · {{size}}",
+    "deleteAllBackups": "Excluir todos",
+    "deleteAllBackupsConfirm": "Excluir permanentemente todos os snapshots de recuperação removíveis?",
+    "backupsDeleted": "Snapshots excluídos: {{count}}.",
+    "backupsPartiallyDeleted": "Excluídos: {{deleted}}. Falhas: {{failed}}.",
+    "deleteAllBackupsError": "Não foi possível excluir os snapshots de recuperação."
   },
   "settings": {
     "loadNotificationsError": "As preferências de notificação estão temporariamente indisponíveis.",
@@ -601,6 +610,9 @@
     "httpOnly": "Somente HTTP",
     "routerTitle": "Vinculação do roteador",
     "routerDescription": "Atenda o Codex por meio do roteador de loopback local.",
+    "diagnosticsTitle": "Seção Diagnóstico",
+    "diagnosticsDescription": "Mostrar a seção Diagnóstico na navegação principal.",
+    "diagnosticsDevelopmentDescription": "O Diagnóstico fica sempre visível em builds de desenvolvimento.",
     "port": "Porta {{port}}",
     "closeTitle": "Fechar para a bandeja",
     "closeDescription": "Mantenha o serviço em segundo plano disponível quando a janela for fechada.",

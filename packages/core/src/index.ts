@@ -39,6 +39,10 @@ export {
   type HeaderReader,
 } from "./quota/retry-after.js";
 export {
+  effectiveQuotaRemainingPercent,
+  type QuotaRemainingWindow,
+} from "./quota/effective-remaining.js";
+export {
   applySecondaryQuotaConstraint,
   type SecondaryConstraintReason,
   type SecondaryConstraintResult,

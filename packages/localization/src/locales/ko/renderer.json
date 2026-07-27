@@ -4,6 +4,8 @@
     "routerOffline": "라우터 오프라인",
     "localService": "로컬 서비스",
     "accountsCount": "계정 {{count}}개",
+    "quotaUnavailable": "—",
+    "remainingQuota": "남은 한도",
     "integrationMode": { "automatic-router": "자동 연동", "native-manual": "네이티브 수동 모드" },
     "screen": {
       "dashboard": {
@@ -567,7 +569,14 @@
     "restoreError": "스냅샷을 안전하게 복원할 수 없습니다.",
     "deleteBackupConfirm": "이 복구 스냅샷을 영구 삭제할까요?",
     "backupDeleted": "복구 스냅샷을 삭제했습니다.",
-    "deleteBackupError": "복구 스냅샷을 삭제할 수 없습니다."
+    "deleteBackupError": "복구 스냅샷을 삭제할 수 없습니다.",
+    "allBackups": "모든 스냅샷",
+    "backupCountAndSize": "{{count}} · {{size}}",
+    "deleteAllBackups": "모두 삭제",
+    "deleteAllBackupsConfirm": "삭제 가능한 모든 복구 스냅샷을 영구 삭제하시겠습니까?",
+    "backupsDeleted": "삭제된 스냅샷: {{count}}개.",
+    "backupsPartiallyDeleted": "삭제: {{deleted}}개. 실패: {{failed}}개.",
+    "deleteAllBackupsError": "복구 스냅샷을 삭제할 수 없습니다."
   },
   "settings": {
     "loadNotificationsError": "알림 환경설정을 일시적으로 사용할 수 없습니다.",
@@ -594,6 +603,9 @@
     "httpOnly": "HTTP 전용",
     "routerTitle": "라우터 바인딩",
     "routerDescription": "로컬 루프백 라우터를 통해 Codex에 연결합니다.",
+    "diagnosticsTitle": "진단 섹션",
+    "diagnosticsDescription": "기본 탐색 메뉴에 진단 섹션을 표시합니다.",
+    "diagnosticsDevelopmentDescription": "개발 빌드에서는 진단이 항상 표시됩니다.",
     "port": "포트 {{port}}",
     "closeTitle": "닫을 때 트레이로 이동",
     "closeDescription": "창을 닫아도 백그라운드 서비스를 계속 사용할 수 있도록 합니다.",

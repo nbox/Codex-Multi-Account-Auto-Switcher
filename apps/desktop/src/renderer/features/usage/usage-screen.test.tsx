@@ -85,7 +85,8 @@ describe("UsagePanel", () => {
       />,
     );
     expect(markup).toContain("Request usage");
-    expect(markup).toContain("Routing: complete selected interval");
+    expect(markup).not.toContain("Routing: complete selected interval");
+    expect(markup.match(/type="date"/gu)).toHaveLength(2);
     expect(markup).toContain("Token usage by account");
     expect(markup).toContain("Token usage by model");
     expect(markup).toContain("Token usage by day");

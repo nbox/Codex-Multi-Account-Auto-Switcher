@@ -30,6 +30,8 @@ describe("SettingsPanel", () => {
           updateAvailable: true,
           checkedAt: "2026-07-23T10:00:00.000Z",
         }}
+        diagnosticsVisibilityForced={false}
+        diagnosticsVisible={false}
       />,
     );
     expect(markup).toContain("Port 1456");
@@ -37,6 +39,7 @@ describe("SettingsPanel", () => {
     expect(markup).toContain("Manual");
     expect(markup).toContain("Launch at login");
     expect(markup).toContain("Protocol compatibility");
+    expect(markup).toContain("Diagnostics section");
     expect(markup).toContain("Restart required");
     expect(markup).toContain("HTTP + WebSocket");
     expect(markup).toContain("Version 0.2.0 is available");

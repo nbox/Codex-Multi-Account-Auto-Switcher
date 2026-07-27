@@ -62,6 +62,7 @@ export class ElectronTrayService implements LifecycleService {
   readonly #options: ElectronTrayServiceOptions;
   #tray: Tray | undefined;
   #unsubscribeLanguageChange: (() => void) | undefined;
+  #refreshTimer: ReturnType<typeof setInterval> | undefined;
 
   #setMenu(model: ReturnType<typeof createTrayMenuModel>): void {
     if (!this.#tray) return;
@@ -93,6 +94,9 @@ export class ElectronTrayService implements LifecycleService {
         { label: model.openLabel, click: this.#options.openWindow },
         { type: "separator" },
         { enabled: false, label: model.routerLabel },
+        ...(model.activeAccountLabel === null
+          ? []
+          : [{ enabled: false, label: model.activeAccountLabel }]),
         { label: model.routingLabel, submenu: accountItems },
         { type: "separator" },
         { label: model.quitLabel, click: this.#options.requestQuit },
@@ -127,9 +131,14 @@ export class ElectronTrayService implements LifecycleService {
       void this.#refresh();
     });
     tray.on("click", this.#options.openWindow);
+    tray.on("right-click", () => void this.#refresh());
+    this.#refreshTimer = setInterval(() => void this.#refresh(), 30_000);
+    this.#refreshTimer.unref?.();
   }
 
   stop(): void {
+    if (this.#refreshTimer !== undefined) clearInterval(this.#refreshTimer);
+    this.#refreshTimer = undefined;
     this.#tray?.destroy();
     this.#tray = undefined;
     this.#unsubscribeLanguageChange?.();

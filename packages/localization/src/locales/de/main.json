@@ -2,6 +2,8 @@
   "tray": {
     "open": "Codex Switcher öffnen",
     "router": "Router: {{state}}",
+    "activeAccount": "Aktiv: {{account}} · {{percent}} % verbleibend",
+    "activeAccountUnknownQuota": "Aktiv: {{account}} · Kontingent unbekannt",
     "routingAccount": "Routing-Konto",
     "automatic": "Automatisch",
     "quit": "Beenden",

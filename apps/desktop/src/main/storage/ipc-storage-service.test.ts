@@ -67,6 +67,9 @@ describe("IpcStorageService", () => {
         result: { backupId: "backup-1", restoredCount: 1, alreadyPresentCount: 0 },
       }),
       deleteBackup: vi.fn().mockResolvedValue({ apiVersion: 1, deleted: true }),
+      deleteAllBackups: vi
+        .fn()
+        .mockResolvedValue({ apiVersion: 1, deletedCount: 2, failedBackupIds: [] }),
     };
     const service = new IpcStorageService(endpoint, actions);
     service.start();
@@ -93,6 +96,18 @@ describe("IpcStorageService", () => {
         apiVersion: 1,
         threadIds: ["thread-1"],
         backupMode: "none",
+        confirmed: false,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      endpoint.handlers.get(ipcChannels.deleteAllStorageBackups)?.({
+        apiVersion: 1,
+        confirmed: true,
+      }),
+    ).resolves.toEqual({ apiVersion: 1, deletedCount: 2, failedBackupIds: [] });
+    await expect(
+      endpoint.handlers.get(ipcChannels.deleteAllStorageBackups)?.({
+        apiVersion: 1,
         confirmed: false,
       }),
     ).rejects.toThrow();

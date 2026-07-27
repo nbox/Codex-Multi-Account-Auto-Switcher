@@ -4,6 +4,8 @@
     "routerOffline": "Enrutador sin conexión",
     "localService": "Servicio local",
     "accountsCount": "{{count}} cuentas",
+    "quotaUnavailable": "—",
+    "remainingQuota": "Límite restante",
     "integrationMode": {
       "automatic-router": "Integración automática",
       "native-manual": "Modo nativo manual"
@@ -574,7 +576,14 @@
     "restoreError": "No se pudo restaurar la instantánea de forma segura.",
     "deleteBackupConfirm": "¿Eliminar definitivamente esta instantánea de recuperación?",
     "backupDeleted": "Se eliminó la instantánea de recuperación.",
-    "deleteBackupError": "No se pudo eliminar la instantánea de recuperación."
+    "deleteBackupError": "No se pudo eliminar la instantánea de recuperación.",
+    "allBackups": "Todas las instantáneas",
+    "backupCountAndSize": "{{count}} · {{size}}",
+    "deleteAllBackups": "Eliminar todas",
+    "deleteAllBackupsConfirm": "¿Eliminar permanentemente todas las instantáneas de recuperación disponibles?",
+    "backupsDeleted": "Instantáneas eliminadas: {{count}}.",
+    "backupsPartiallyDeleted": "Eliminadas: {{deleted}}. No eliminadas: {{failed}}.",
+    "deleteAllBackupsError": "No se pudieron eliminar las instantáneas de recuperación."
   },
   "settings": {
     "loadNotificationsError": "Las preferencias de notificación no están disponibles.",
@@ -601,6 +610,9 @@
     "httpOnly": "Solo HTTP",
     "routerTitle": "Vinculación del enrutador",
     "routerDescription": "Atiende Codex mediante el enrutador local.",
+    "diagnosticsTitle": "Sección Diagnóstico",
+    "diagnosticsDescription": "Mostrar la sección Diagnóstico en la navegación principal.",
+    "diagnosticsDevelopmentDescription": "Diagnóstico siempre está visible en las compilaciones de desarrollo.",
     "port": "Puerto {{port}}",
     "closeTitle": "Cerrar a la bandeja",
     "closeDescription": "Mantén el servicio en segundo plano al cerrar la ventana.",

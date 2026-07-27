@@ -1,6 +1,8 @@
 import {
   deleteStorageBackupRequestSchema,
   deleteStorageBackupResponseSchema,
+  deleteAllStorageBackupsRequestSchema,
+  deleteAllStorageBackupsResponseSchema,
   executeStorageCleanupRequestSchema,
   executeStorageCleanupResponseSchema,
   ipcChannels,
@@ -13,6 +15,7 @@ import {
   storageInventoryRequestSchema,
   storageInventoryResponseSchema,
   type DeleteStorageBackupResponse,
+  type DeleteAllStorageBackupsResponse,
   type ExecuteStorageCleanupResponse,
   type RestoreStorageBackupResponse,
   type SelectStorageBackupDirectoryResponse,
@@ -45,6 +48,7 @@ export interface StorageActions {
   }): Promise<ExecuteStorageCleanupResponse>;
   restore(backupId: string): Promise<RestoreStorageBackupResponse>;
   deleteBackup(backupId: string): Promise<DeleteStorageBackupResponse>;
+  deleteAllBackups(): Promise<DeleteAllStorageBackupsResponse>;
 }
 
 export class IpcStorageService implements LifecycleService {
@@ -105,9 +109,14 @@ export class IpcStorageService implements LifecycleService {
         await this.actions.deleteBackup(parsed.backupId),
       );
     });
+    this.endpoint.register(ipcChannels.deleteAllStorageBackups, async (request) => {
+      deleteAllStorageBackupsRequestSchema.parse(request);
+      return deleteAllStorageBackupsResponseSchema.parse(await this.actions.deleteAllBackups());
+    });
   }
 
   public stop(): void {
+    this.endpoint.unregister(ipcChannels.deleteAllStorageBackups);
     this.endpoint.unregister(ipcChannels.deleteStorageBackup);
     this.endpoint.unregister(ipcChannels.restoreStorageBackup);
     this.endpoint.unregister(ipcChannels.executeStorageCleanup);

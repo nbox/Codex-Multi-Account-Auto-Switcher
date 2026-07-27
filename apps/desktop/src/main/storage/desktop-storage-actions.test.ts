@@ -67,4 +67,71 @@ describe("DesktopStorageActions", () => {
     ).rejects.toThrow("expired");
     expect(restartWithCodexStopped).not.toHaveBeenCalled();
   });
+
+  it("deletes every deletable snapshot and reports isolated failures", async () => {
+    const cleaner = cleanerMock();
+    vi.mocked(cleaner.inventory).mockResolvedValue({
+      scannedAt: "2026-07-27T00:00:00.000Z",
+      defaultBackupLocationPath: "/fixture/backups",
+      threads: [],
+      activeRoots: { count: 0, bytes: 0 },
+      subagents: { count: 0, bytes: 0 },
+      archived: { count: 0, bytes: 0 },
+      unknown: { count: 0, bytes: 0 },
+      historyBytes: 0,
+      backupBytes: 30,
+      reclaimableBytes: 0,
+      backups: [
+        {
+          id: "backup-1",
+          kind: "cleanup-recovery",
+          bytes: 10,
+          itemCount: 1,
+          createdAt: "2026-07-27T00:00:00.000Z",
+          locationPath: "/fixture/backups/1",
+          available: true,
+          restorable: true,
+          deletable: true,
+        },
+        {
+          id: "backup-2",
+          kind: "provider-retag",
+          bytes: 10,
+          itemCount: 1,
+          createdAt: "2026-07-27T00:00:00.000Z",
+          locationPath: "/fixture/backups/2",
+          available: true,
+          restorable: false,
+          deletable: true,
+        },
+        {
+          id: "managed",
+          kind: "integration-config",
+          bytes: 10,
+          itemCount: 1,
+          createdAt: "2026-07-27T00:00:00.000Z",
+          locationPath: "/fixture/backups/managed",
+          available: true,
+          restorable: false,
+          deletable: false,
+        },
+      ],
+    });
+    vi.mocked(cleaner.deleteBackup).mockImplementation(async (backupId) => {
+      if (backupId === "backup-2") throw new Error("fixture failure");
+    });
+    const actions = new DesktopStorageActions({
+      cleaner,
+      desktopRestarter: { restartWithCodexStopped: vi.fn() },
+      selectBackupDirectory: () => Promise.resolve(null),
+    });
+
+    await expect(actions.deleteAllBackups()).resolves.toEqual({
+      apiVersion: 1,
+      deletedCount: 1,
+      failedBackupIds: ["backup-2"],
+    });
+    expect(cleaner.deleteBackup).toHaveBeenCalledTimes(2);
+    expect(cleaner.deleteBackup).not.toHaveBeenCalledWith("managed", true);
+  });
 });

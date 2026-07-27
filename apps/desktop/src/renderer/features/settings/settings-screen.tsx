@@ -7,16 +7,24 @@ import type {
 } from "@codex-switcher/shared-ipc";
 import type { LocalePreference } from "@codex-switcher/localization";
 import { useAppLocalization } from "../../localization.js";
+import {
+  DIAGNOSTICS_VISIBILITY_FORCED,
+  readDiagnosticsVisibility,
+  writeDiagnosticsVisibility,
+} from "../../diagnostics-visibility.js";
 
 export interface SettingsPanelProps {
   readonly status: AppStatusResponse | null;
   readonly quietMode?: boolean;
+  readonly diagnosticsVisible?: boolean;
+  readonly diagnosticsVisibilityForced?: boolean;
   readonly launchAtLogin?: SystemPreferencesResponse["launchAtLogin"];
   readonly compatibility?: SystemPreferencesResponse["compatibility"];
   readonly manualUpgrade?: ManualUpgradeStatusResponse | null;
   readonly pending?: boolean;
   readonly error?: string | null;
   readonly onQuietModeChange?: (enabled: boolean) => void;
+  readonly onDiagnosticsVisibilityChange?: (visible: boolean) => void;
   readonly onLaunchAtLoginChange?: (enabled: boolean) => void;
   readonly onCompatibilityModeChange?: (mode: "standard" | "compatibility") => void;
   readonly onCheckManualUpgrade?: () => void;
@@ -27,6 +35,8 @@ export interface SettingsPanelProps {
 export function SettingsPanel({
   status,
   quietMode = false,
+  diagnosticsVisible = false,
+  diagnosticsVisibilityForced = false,
   launchAtLogin = { supported: false, enabled: false },
   compatibility = {
     activeMode: "standard",
@@ -38,6 +48,7 @@ export function SettingsPanel({
   pending = false,
   error = null,
   onQuietModeChange,
+  onDiagnosticsVisibilityChange,
   onLaunchAtLoginChange,
   onCompatibilityModeChange,
   onCheckManualUpgrade,
@@ -154,6 +165,31 @@ export function SettingsPanel({
         </article>
         <article className="settings-row">
           <div>
+            <strong>{t("renderer:settings.diagnosticsTitle")}</strong>
+            <span>
+              {diagnosticsVisibilityForced
+                ? t("renderer:settings.diagnosticsDevelopmentDescription")
+                : t("renderer:settings.diagnosticsDescription")}
+            </span>
+          </div>
+          <label className="settings-toggle">
+            <input
+              checked={diagnosticsVisible}
+              disabled={
+                pending ||
+                diagnosticsVisibilityForced ||
+                onDiagnosticsVisibilityChange === undefined
+              }
+              onChange={(event) => onDiagnosticsVisibilityChange?.(event.target.checked)}
+              type="checkbox"
+            />
+            <span>
+              {diagnosticsVisible ? t("common:status.enabled") : t("common:status.disabled")}
+            </span>
+          </label>
+        </article>
+        <article className="settings-row">
+          <div>
             <strong>{t("renderer:settings.closeTitle")}</strong>
             <span>{t("renderer:settings.closeDescription")}</span>
           </div>
@@ -248,6 +284,7 @@ export function SettingsScreen() {
     activeFeatures: { quotaProbes: true, webSocketResponses: true },
   });
   const [manualUpgrade, setManualUpgrade] = useState<ManualUpgradeStatusResponse | null>(null);
+  const [diagnosticsVisible, setDiagnosticsVisible] = useState(readDiagnosticsVisibility);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -351,10 +388,16 @@ export function SettingsScreen() {
   return (
     <SettingsPanel
       error={error}
+      diagnosticsVisibilityForced={DIAGNOSTICS_VISIBILITY_FORCED}
+      diagnosticsVisible={diagnosticsVisible}
       compatibility={compatibility}
       launchAtLogin={launchAtLogin}
       manualUpgrade={manualUpgrade}
       onCheckManualUpgrade={checkManualUpgrade}
+      onDiagnosticsVisibilityChange={(visible) => {
+        writeDiagnosticsVisibility(visible);
+        setDiagnosticsVisible(visible);
+      }}
       onCompatibilityModeChange={updateCompatibilityMode}
       onLaunchAtLoginChange={updateLaunchAtLogin}
       onLanguagePreferenceChange={(preference) => {

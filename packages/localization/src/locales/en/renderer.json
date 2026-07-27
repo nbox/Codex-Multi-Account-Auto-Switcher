@@ -4,6 +4,8 @@
     "routerOffline": "Router offline",
     "localService": "Local service",
     "accountsCount": "{{count}} accounts",
+    "quotaUnavailable": "—",
+    "remainingQuota": "Remaining quota",
     "integrationMode": {
       "automatic-router": "Automatic integration",
       "native-manual": "Native manual mode"
@@ -572,7 +574,14 @@
     "restoreError": "The snapshot could not be restored safely.",
     "deleteBackupConfirm": "Permanently delete this recovery snapshot?",
     "backupDeleted": "The recovery snapshot was deleted.",
-    "deleteBackupError": "The recovery snapshot could not be deleted."
+    "deleteBackupError": "The recovery snapshot could not be deleted.",
+    "allBackups": "All snapshots",
+    "backupCountAndSize": "{{count}} · {{size}}",
+    "deleteAllBackups": "Delete all",
+    "deleteAllBackupsConfirm": "Permanently delete every recovery snapshot that can be removed?",
+    "backupsDeleted": "Snapshots deleted: {{count}}.",
+    "backupsPartiallyDeleted": "Deleted: {{deleted}}. Could not delete: {{failed}}.",
+    "deleteAllBackupsError": "The recovery snapshots could not be deleted."
   },
   "settings": {
     "loadNotificationsError": "Notification preferences are temporarily unavailable.",
@@ -599,6 +608,9 @@
     "httpOnly": "HTTP only",
     "routerTitle": "Router binding",
     "routerDescription": "Serve Codex through the local loopback router.",
+    "diagnosticsTitle": "Diagnostics section",
+    "diagnosticsDescription": "Show the Diagnostics section in the main navigation.",
+    "diagnosticsDevelopmentDescription": "Diagnostics is always visible in development builds.",
     "port": "Port {{port}}",
     "closeTitle": "Close to tray",
     "closeDescription": "Keep the background service available when the window closes.",

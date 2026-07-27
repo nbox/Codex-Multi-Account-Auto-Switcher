@@ -4,6 +4,8 @@
     "routerOffline": "राउटर ऑफ़लाइन है",
     "localService": "स्थानीय सेवा",
     "accountsCount": "{{count}} खाते",
+    "quotaUnavailable": "—",
+    "remainingQuota": "शेष सीमा",
     "integrationMode": {
       "automatic-router": "स्वचालित इंटीग्रेशन",
       "native-manual": "नेटिव मैन्युअल मोड"
@@ -572,7 +574,14 @@
     "restoreError": "स्नैपशॉट सुरक्षित रूप से पुनर्स्थापित नहीं हो सका।",
     "deleteBackupConfirm": "यह रिकवरी स्नैपशॉट स्थायी रूप से हटाएँ?",
     "backupDeleted": "रिकवरी स्नैपशॉट हटा दिया गया।",
-    "deleteBackupError": "रिकवरी स्नैपशॉट नहीं हटाया जा सका।"
+    "deleteBackupError": "रिकवरी स्नैपशॉट नहीं हटाया जा सका।",
+    "allBackups": "सभी स्नैपशॉट",
+    "backupCountAndSize": "{{count}} · {{size}}",
+    "deleteAllBackups": "सभी हटाएँ",
+    "deleteAllBackupsConfirm": "हटाए जा सकने वाले सभी रिकवरी स्नैपशॉट स्थायी रूप से हटाएँ?",
+    "backupsDeleted": "हटाए गए स्नैपशॉट: {{count}}।",
+    "backupsPartiallyDeleted": "हटाए गए: {{deleted}}। नहीं हटे: {{failed}}।",
+    "deleteAllBackupsError": "रिकवरी स्नैपशॉट हटाए नहीं जा सके।"
   },
   "settings": {
     "loadNotificationsError": "सूचना प्राथमिकताएँ अभी उपलब्ध नहीं हैं।",
@@ -599,6 +608,9 @@
     "httpOnly": "केवल HTTP",
     "routerTitle": "राउटर बाइंडिंग",
     "routerDescription": "Codex को स्थानीय लूपबैक राउटर के माध्यम से चलाएँ।",
+    "diagnosticsTitle": "निदान अनुभाग",
+    "diagnosticsDescription": "मुख्य नेविगेशन में निदान अनुभाग दिखाएँ।",
+    "diagnosticsDevelopmentDescription": "डेवलपमेंट बिल्ड में निदान हमेशा दिखाई देता है।",
     "port": "पोर्ट {{port}}",
     "closeTitle": "बंद करने पर ट्रे में रखें",
     "closeDescription": "विंडो बंद होने पर background service को उपलब्ध रखें।",

@@ -14,4 +14,12 @@ describe("renderer accessibility", () => {
     expect(markup.match(/aria-current="page"/gu)).toHaveLength(1);
     expect(markup).toContain('aria-label="Primary navigation"');
   });
+
+  it("hides diagnostics navigation when the production preference is disabled", () => {
+    const markup = renderToStaticMarkup(
+      <PrimaryNavigation activeRoute="dashboard" diagnosticsVisible={false} />,
+    );
+    expect(markup).not.toContain("#/diagnostics");
+    expect(markup).toContain("#/settings");
+  });
 });

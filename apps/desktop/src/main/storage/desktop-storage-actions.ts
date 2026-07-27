@@ -7,6 +7,7 @@ import type {
 } from "@codex-switcher/codex-integration";
 import type {
   DeleteStorageBackupResponse,
+  DeleteAllStorageBackupsResponse,
   ExecuteStorageCleanupResponse,
   RestoreStorageBackupResponse,
   SelectStorageBackupDirectoryResponse,
@@ -135,6 +136,22 @@ export class DesktopStorageActions implements StorageActions {
   public async deleteBackup(backupId: string): Promise<DeleteStorageBackupResponse> {
     await this.#cleaner.deleteBackup(backupId, true);
     return { apiVersion: 1, deleted: true };
+  }
+
+  public async deleteAllBackups(): Promise<DeleteAllStorageBackupsResponse> {
+    const inventory = await this.#cleaner.inventory();
+    const failedBackupIds: string[] = [];
+    let deletedCount = 0;
+    for (const backup of inventory.backups) {
+      if (!backup.deletable) continue;
+      try {
+        await this.#cleaner.deleteBackup(backup.id, true);
+        deletedCount += 1;
+      } catch {
+        failedBackupIds.push(backup.id);
+      }
+    }
+    return { apiVersion: 1, deletedCount, failedBackupIds };
   }
 
   #consumeSelection(token: string | undefined): string | undefined {

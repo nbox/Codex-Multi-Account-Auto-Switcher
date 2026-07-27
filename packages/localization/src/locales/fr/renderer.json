@@ -4,6 +4,8 @@
     "routerOffline": "Routeur hors ligne",
     "localService": "Service local",
     "accountsCount": "{{count}} comptes",
+    "quotaUnavailable": "—",
+    "remainingQuota": "Quota restant",
     "integrationMode": {
       "automatic-router": "Intégration automatique",
       "native-manual": "Mode natif manuel"
@@ -579,7 +581,14 @@
     "restoreError": "L’instantané n’a pas pu être restauré en sécurité.",
     "deleteBackupConfirm": "Supprimer définitivement cet instantané de récupération ?",
     "backupDeleted": "L’instantané de récupération a été supprimé.",
-    "deleteBackupError": "L’instantané de récupération n’a pas pu être supprimé."
+    "deleteBackupError": "L’instantané de récupération n’a pas pu être supprimé.",
+    "allBackups": "Tous les instantanés",
+    "backupCountAndSize": "{{count}} · {{size}}",
+    "deleteAllBackups": "Tout supprimer",
+    "deleteAllBackupsConfirm": "Supprimer définitivement tous les instantanés de récupération supprimables ?",
+    "backupsDeleted": "Instantanés supprimés : {{count}}.",
+    "backupsPartiallyDeleted": "Supprimés : {{deleted}}. Échecs : {{failed}}.",
+    "deleteAllBackupsError": "Les instantanés de récupération n’ont pas pu être supprimés."
   },
   "settings": {
     "loadNotificationsError": "Les préférences de notification sont temporairement indisponibles.",
@@ -606,6 +615,9 @@
     "httpOnly": "HTTP uniquement",
     "routerTitle": "Liaison du routeur",
     "routerDescription": "Faites passer Codex par le routeur de bouclage local.",
+    "diagnosticsTitle": "Section Diagnostic",
+    "diagnosticsDescription": "Afficher la section Diagnostic dans la navigation principale.",
+    "diagnosticsDevelopmentDescription": "Le diagnostic est toujours visible dans les versions de développement.",
     "port": "Port {{port}}",
     "closeTitle": "Réduire dans la barre des menus",
     "closeDescription": "Maintenez le service en arrière-plan disponible lorsque la fenêtre se ferme.",

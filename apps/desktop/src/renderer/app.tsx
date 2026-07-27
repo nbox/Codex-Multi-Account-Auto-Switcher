@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { AccountDto, AppStatusResponse } from "@codex-switcher/shared-ipc";
+import { effectiveQuotaRemainingPercent } from "@codex-switcher/core";
 
 import { navigationItems, readRouteFromHash, routeToHash, type AppRoute } from "./navigation.js";
 import { AccountsScreen } from "./features/accounts/accounts-screen.js";
@@ -13,6 +14,10 @@ import { StorageScreen } from "./features/storage/storage-screen.js";
 import { APP_SUMMARY_CHANGED_EVENT } from "./app-summary-events.js";
 import { OnboardingPanel } from "./features/onboarding/onboarding-panel.js";
 import { useAppLocalization } from "./localization.js";
+import {
+  DIAGNOSTICS_VISIBILITY_CHANGED_EVENT,
+  readDiagnosticsVisibility,
+} from "./diagnostics-visibility.js";
 
 function NavigationIcon({ route }: { route: AppRoute }): ReactNode {
   const paths: Record<AppRoute, ReactNode> = {
@@ -31,8 +36,8 @@ function NavigationIcon({ route }: { route: AppRoute }): ReactNode {
     ),
     storage: (
       <>
-        <path d="M4 7h16v10H4z" />
-        <path d="M7 4h10l3 3M8 11h8m-6 4h4" />
+        <path d="M4 7h16M9 7V4h6v3m-9 0 1 14h10l1-14" />
+        <path d="M10 11v6m4-6v6" />
       </>
     ),
     integration: <path d="M8 12h8m-6-4 4 4-4 4M5 5v14m14-14v14" />,
@@ -58,12 +63,21 @@ function NavigationIcon({ route }: { route: AppRoute }): ReactNode {
   );
 }
 
-export function PrimaryNavigation({ activeRoute }: { activeRoute: AppRoute }) {
+export function PrimaryNavigation({
+  activeRoute,
+  diagnosticsVisible = true,
+}: {
+  activeRoute: AppRoute;
+  diagnosticsVisible?: boolean;
+}) {
   const { t } = useAppLocalization();
+  const visibleItems = diagnosticsVisible
+    ? navigationItems
+    : navigationItems.filter(({ route }) => route !== "diagnostics");
   return (
     <nav aria-label={t("common:navigation.primary")}>
       <ul className="navigation-list">
-        {navigationItems.map((item) => (
+        {visibleItems.map((item) => (
           <li key={item.route}>
             <a
               aria-current={activeRoute === item.route ? "page" : undefined}
@@ -100,6 +114,10 @@ function SidebarRouterStatus() {
   const [integrationMode, setIntegrationMode] = useState<
     "automatic-router" | "native-manual" | null
   >(null);
+  const [activeAccount, setActiveAccount] = useState<{
+    readonly label: string;
+    readonly remainingPercent: number | null;
+  } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -108,12 +126,26 @@ function SidebarRouterStatus() {
         window.codexSwitcher.getAppStatus(),
         window.codexSwitcher.listAccounts(),
         window.codexSwitcher.getIntegrationMode(),
+        window.codexSwitcher.getRoutingStatus(),
       ])
-        .then(([status, accounts, mode]) => {
+        .then(([status, accounts, mode, routing]) => {
           if (!active) return;
           setOnline(status.router.state === "running");
           setAccountCount(accounts.accounts.length);
           setIntegrationMode(mode.mode);
+          const activeAccountId =
+            mode.mode === "native-manual"
+              ? mode.activeAccountId
+              : (routing.globalPinAccountId ?? routing.activeAccountId);
+          const selected = accounts.accounts.find((account) => account.id === activeAccountId);
+          setActiveAccount(
+            selected === undefined
+              ? null
+              : {
+                  label: selected.displayName ?? selected.email,
+                  remainingPercent: effectiveQuotaRemainingPercent(selected.quota?.windows),
+                },
+          );
         })
         .catch(() => {
           if (active) setOnline(false);
@@ -135,7 +167,7 @@ function SidebarRouterStatus() {
         className={`status-dot${online === true ? " status-dot--online" : ""}`}
         aria-hidden="true"
       />
-      <span>
+      <span className="sidebar-status__content">
         <strong>
           {accountCount === null
             ? t("renderer:app.localService")
@@ -148,6 +180,29 @@ function SidebarRouterStatus() {
               : t("common:status.offline")
             : t(`renderer:app.integrationMode.${integrationMode}`)}
         </small>
+        {activeAccount === null ? null : (
+          <span className="sidebar-active-account" title={activeAccount.label}>
+            <span className="sidebar-active-account__name">{activeAccount.label}</span>
+            <span className="sidebar-active-account__quota">
+              <strong>
+                {activeAccount.remainingPercent === null
+                  ? t("renderer:app.quotaUnavailable")
+                  : `${Math.round(activeAccount.remainingPercent)}%`}
+              </strong>
+              <span
+                aria-label={t("renderer:app.remainingQuota")}
+                className="sidebar-active-account__meter"
+                role="img"
+              >
+                <span
+                  style={{
+                    width: `${Math.max(0, Math.min(100, activeAccount.remainingPercent ?? 0))}%`,
+                  }}
+                />
+              </span>
+            </span>
+          </span>
+        )}
       </span>
     </div>
   );
@@ -233,7 +288,9 @@ function Dashboard() {
             {accounts.map((account) => (
               <article className="dashboard-quota__account" key={account.id}>
                 <div className="dashboard-quota__account-title">
-                  <strong>{account.displayName ?? account.email}</strong>
+                  <strong title={account.displayName ?? account.email}>
+                    {account.displayName ?? account.email}
+                  </strong>
                   <span>{t(`renderer:accounts.status.${account.status}`)}</span>
                 </div>
                 <QuotaCard compact quota={account.quota} />
@@ -278,6 +335,7 @@ export function App() {
   const [activeRoute, setActiveRoute] = useState<AppRoute>(() =>
     readRouteFromHash(window.location.hash),
   );
+  const [diagnosticsVisible, setDiagnosticsVisible] = useState(readDiagnosticsVisibility);
   const pageTitle = useRef<HTMLHeadingElement>(null);
   const previousRoute = useRef(activeRoute);
 
@@ -288,6 +346,16 @@ export function App() {
     window.addEventListener("hashchange", handleHashChange);
     return () => {
       window.removeEventListener("hashchange", handleHashChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleVisibilityChange = (event: Event) => {
+      setDiagnosticsVisible((event as CustomEvent<boolean>).detail);
+    };
+    window.addEventListener(DIAGNOSTICS_VISIBILITY_CHANGED_EVENT, handleVisibilityChange);
+    return () => {
+      window.removeEventListener(DIAGNOSTICS_VISIBILITY_CHANGED_EVENT, handleVisibilityChange);
     };
   }, []);
 
@@ -314,7 +382,7 @@ export function App() {
           </span>
         </div>
 
-        <PrimaryNavigation activeRoute={activeRoute} />
+        <PrimaryNavigation activeRoute={activeRoute} diagnosticsVisible={diagnosticsVisible} />
 
         <SidebarRouterStatus />
       </aside>

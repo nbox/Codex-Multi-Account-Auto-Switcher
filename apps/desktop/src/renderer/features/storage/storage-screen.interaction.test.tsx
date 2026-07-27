@@ -122,4 +122,43 @@ describe("StorageScreen interactions", () => {
     expect((await screen.findByRole("status")).textContent).toContain("deleted");
     expect(getStorageInventory).toHaveBeenCalledTimes(2);
   });
+
+  it("keeps snapshot details collapsed and deletes all removable snapshots explicitly", async () => {
+    const backupInventory: StorageInventoryResponse = {
+      ...INVENTORY,
+      backupBytes: 4_096,
+      backups: [
+        {
+          available: true,
+          bytes: 4_096,
+          createdAt: "2026-07-27T00:00:00.000Z",
+          deletable: true,
+          id: "backup-1",
+          itemCount: 1,
+          kind: "cleanup-recovery",
+          locationPath: "/fixture/backups/backup-1",
+          restorable: true,
+        },
+      ],
+    };
+    const getStorageInventory = vi
+      .fn<RendererApi["getStorageInventory"]>()
+      .mockResolvedValue(backupInventory);
+    const deleteAllStorageBackups = vi
+      .fn<RendererApi["deleteAllStorageBackups"]>()
+      .mockResolvedValue({ apiVersion: 1, deletedCount: 1, failedBackupIds: [] });
+    installRendererApi({ deleteAllStorageBackups, getStorageInventory });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    const user = userEvent.setup();
+    render(<StorageScreen />);
+
+    const accordion = await screen.findByRole("button", { name: /All snapshots/i });
+    expect(accordion.getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector("#storage-backup-list")?.hasAttribute("hidden")).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Delete all" }));
+
+    await waitFor(() => expect(deleteAllStorageBackups).toHaveBeenCalledOnce());
+    expect(window.confirm).toHaveBeenCalledOnce();
+  });
 });

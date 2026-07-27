@@ -4,6 +4,8 @@
     "routerOffline": "Router offline",
     "localService": "Lokaler Dienst",
     "accountsCount": "{{count}} Konten",
+    "quotaUnavailable": "—",
+    "remainingQuota": "Verbleibendes Kontingent",
     "integrationMode": {
       "automatic-router": "Automatische Integration",
       "native-manual": "Nativer manueller Modus"
@@ -572,7 +574,14 @@
     "restoreError": "Der Snapshot konnte nicht sicher wiederhergestellt werden.",
     "deleteBackupConfirm": "Diesen Wiederherstellungssnapshot endgültig löschen?",
     "backupDeleted": "Der Wiederherstellungssnapshot wurde gelöscht.",
-    "deleteBackupError": "Der Wiederherstellungssnapshot konnte nicht gelöscht werden."
+    "deleteBackupError": "Der Wiederherstellungssnapshot konnte nicht gelöscht werden.",
+    "allBackups": "Alle Snapshots",
+    "backupCountAndSize": "{{count}} · {{size}}",
+    "deleteAllBackups": "Alle löschen",
+    "deleteAllBackupsConfirm": "Alle löschbaren Wiederherstellungssnapshots dauerhaft löschen?",
+    "backupsDeleted": "Gelöschte Snapshots: {{count}}.",
+    "backupsPartiallyDeleted": "Gelöscht: {{deleted}}. Nicht gelöscht: {{failed}}.",
+    "deleteAllBackupsError": "Die Wiederherstellungssnapshots konnten nicht gelöscht werden."
   },
   "settings": {
     "loadNotificationsError": "Benachrichtigungseinstellungen sind nicht verfügbar.",
@@ -599,6 +608,9 @@
     "httpOnly": "Nur HTTP",
     "routerTitle": "Routerbindung",
     "routerDescription": "Codex über den lokalen Router bereitstellen.",
+    "diagnosticsTitle": "Diagnosebereich",
+    "diagnosticsDescription": "Den Bereich „Diagnose“ in der Hauptnavigation anzeigen.",
+    "diagnosticsDevelopmentDescription": "In Entwicklungs-Builds ist die Diagnose immer sichtbar.",
     "port": "Port {{port}}",
     "closeTitle": "In Taskleiste schließen",
     "closeDescription": "Hintergrunddienst beim Schließen des Fensters weiterlaufen lassen.",

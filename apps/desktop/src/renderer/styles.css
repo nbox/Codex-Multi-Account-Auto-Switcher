@@ -220,9 +220,58 @@ a {
 }
 
 .sidebar-status small {
+  display: block;
   margin-top: 2px;
   color: #697589;
   font-size: 0.66rem;
+}
+
+.sidebar-status__content {
+  min-width: 0;
+}
+
+.sidebar-active-account {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  padding-top: 8px;
+  margin-top: 8px;
+  border-top: 1px solid #252d39;
+}
+
+.sidebar-active-account__name {
+  overflow: hidden;
+  color: #9aa8ba;
+  font-size: 0.65rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-active-account__quota {
+  display: grid;
+  grid-template-columns: auto minmax(42px, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.sidebar-active-account__quota strong {
+  color: #91d8bb;
+  font-size: 0.65rem;
+}
+
+.sidebar-active-account__meter {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #24302d;
+}
+
+.sidebar-active-account__meter span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #40a87f, #79dab5);
 }
 
 .content {
@@ -960,19 +1009,26 @@ h1 {
 
 .dashboard-quota__list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 
 .dashboard-quota__account {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 9px;
   min-width: 0;
 }
 
+.dashboard-quota__account > * {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .dashboard-quota__account-title {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
   color: #dce5ef;
@@ -980,14 +1036,19 @@ h1 {
 }
 
 .dashboard-quota__account-title strong {
+  min-width: 0;
+  flex: 1 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .dashboard-quota__account-title span {
+  flex: 0 1 auto;
   color: #718096;
   font-size: 0.64rem;
+  overflow-wrap: anywhere;
+  text-align: end;
 }
 
 .accounts-panel {
@@ -1341,11 +1402,19 @@ h1 {
 
 .quota-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   padding: 17px;
   border: 1px solid #252d3a;
   border-radius: 13px;
   background: #121821;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.quota-card > * {
+  min-width: 0;
 }
 
 .quota-card--compact {
@@ -1367,6 +1436,14 @@ h1 {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-wrap: wrap;
+}
+
+.quota-card__heading > *,
+.quota-window__topline > *,
+.quota-window__value > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .quota-card__heading-actions {
@@ -2038,6 +2115,73 @@ h1 {
   gap: 9px;
 }
 
+.storage-backups-accordion {
+  overflow: hidden;
+  border: 1px solid #293442;
+  border-radius: 11px;
+  background: #0f151d;
+}
+
+.storage-backups-accordion__header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+}
+
+.storage-backups-accordion__trigger {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 2px;
+  border: 0;
+  color: #dce5f0;
+  background: transparent;
+  cursor: pointer;
+  text-align: start;
+}
+
+.storage-backups-accordion__trigger > span:first-child {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.storage-backups-accordion__trigger strong {
+  font-size: 0.78rem;
+}
+
+.storage-backups-accordion__trigger small {
+  color: #7f8b9d;
+  font-size: 0.67rem;
+}
+
+.storage-backups-accordion__chevron {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border-right: 2px solid #7f8b9d;
+  border-bottom: 2px solid #7f8b9d;
+  transform: rotate(45deg);
+  transition: transform 150ms ease;
+}
+
+.storage-backups-accordion__trigger[aria-expanded="true"] .storage-backups-accordion__chevron {
+  transform: rotate(225deg);
+}
+
+.storage-backups-accordion > div:last-child:not([hidden]) {
+  padding: 0 14px 14px;
+  border-top: 1px solid #242d39;
+}
+
+.storage-backups-accordion .storage-backup-list {
+  padding-top: 14px;
+}
+
 .storage-backup-list > li {
   display: flex;
   align-items: center;
@@ -2098,11 +2242,44 @@ h1 {
   justify-content: flex-end;
 }
 
-.usage-custom-range {
+.usage-date-range {
   display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
   gap: 12px;
   justify-content: flex-end;
-  margin-bottom: 16px;
+  margin-top: 7px;
+}
+
+.usage-date-range label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #a8b3c3;
+  font-size: 0.7rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.usage-date-range input[type="date"] {
+  width: 172px;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid #344050;
+  border-radius: 9px;
+  color: #e5ecf5;
+  background-color: #151b24;
+  box-shadow: 0 1px 0 rgb(255 255 255 / 3%) inset;
+}
+
+.usage-date-range input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  filter: invert(84%) sepia(8%) saturate(506%) hue-rotate(174deg) brightness(88%);
+  opacity: 0.85;
+}
+
+.usage-date-range input[type="date"]:hover {
+  border-color: #466078;
 }
 
 .field {
@@ -2176,7 +2353,6 @@ h1 {
   line-height: 1.6;
 }
 
-.usage-retention,
 .settings-value {
   display: inline-flex;
   align-items: center;
@@ -2659,7 +2835,7 @@ h1 {
 
   .brand > span:last-child,
   .navigation-list a span,
-  .sidebar-status > span:last-child {
+  .sidebar-status__content {
     position: absolute;
     overflow: hidden;
     width: 1px;
@@ -2698,8 +2874,10 @@ h1 {
 
   .storage-section-heading,
   .storage-preview,
+  .storage-backups-accordion__header,
   .storage-backup-list > li {
     align-items: stretch;
+    grid-template-columns: 1fr;
     flex-direction: column;
   }
 
@@ -2708,7 +2886,6 @@ h1 {
     margin-inline-start: 0;
   }
 
-  .usage-retention,
   .diagnostics-intro .privacy-badge {
     margin-top: 18px;
   }
@@ -2763,7 +2940,7 @@ h1 {
   }
 
   .navigation-list {
-    grid-template-columns: repeat(7, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(40px, 1fr));
     gap: 3px;
     margin: 0;
   }
@@ -2774,6 +2951,10 @@ h1 {
 
   .content {
     padding: 30px 20px 46px;
+  }
+
+  .dashboard-quota__list {
+    grid-template-columns: 1fr;
   }
 
   .page-header {

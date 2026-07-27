@@ -39,6 +39,7 @@ import {
 import { resolveApplicationDataDirectory } from "@codex-switcher/platform-node";
 import { createLocalizationInstance } from "@codex-switcher/localization";
 import { IPC_API_VERSION, ipcChannels } from "@codex-switcher/shared-ipc";
+import { effectiveQuotaRemainingPercent } from "@codex-switcher/core";
 import { DesktopIntegrationActions } from "./integration/desktop-integration-actions.js";
 import {
   CodexDesktopRestarter,
@@ -469,15 +470,22 @@ async function startDesktopApplication(): Promise<void> {
       new ElectronTrayService({
         getRouterState: () => getStatus().router.state,
         getAccounts: async () => {
-          const [accountResponse, routingResponse] = await Promise.all([
+          const [accountResponse, routingResponse, modeResponse] = await Promise.all([
             accounts.actions.list(),
             accounts.routingActions.status(),
+            integrationActions.modeStatus(),
           ]);
+          const activeAccountId =
+            modeResponse.mode === "native-manual"
+              ? modeResponse.activeAccountId
+              : (routingResponse.globalPinAccountId ?? routingResponse.activeAccountId);
           return accountResponse.accounts.map((account) => ({
             accountId: account.id,
             label: account.displayName ?? account.email,
             enabled: account.enabled,
             selected: routingResponse.globalPinAccountId === account.id,
+            active: activeAccountId === account.id,
+            remainingPercent: effectiveQuotaRemainingPercent(account.quota?.windows),
           }));
         },
         selectAccount: async (accountId) => {

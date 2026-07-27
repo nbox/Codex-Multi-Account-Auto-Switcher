@@ -20,6 +20,19 @@ export interface UsagePanelProps {
 
 type UsageRange = "today" | "7d" | "30d" | "custom";
 
+function localDate(date: Date): string {
+  return `${String(date.getFullYear())}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
+    date.getDate(),
+  ).padStart(2, "0")}`;
+}
+
+function datesForRange(range: Exclude<UsageRange, "custom">, now = new Date()) {
+  const start = new Date(now);
+  if (range === "today") start.setHours(0, 0, 0, 0);
+  else start.setDate(start.getDate() - (range === "7d" ? 7 : 30));
+  return { start: localDate(start), end: localDate(now) };
+}
+
 function usageInterval(
   range: UsageRange,
   customStart?: string,
@@ -80,31 +93,28 @@ export function UsagePanel({
               {t(`renderer:usage.range.${value}`)}
             </button>
           ))}
-          <span className="usage-retention">{t("renderer:usage.retention")}</span>
+          <div className="usage-date-range">
+            <label>
+              <span>{t("renderer:usage.fromDate")}</span>
+              <input
+                max={customEnd}
+                onChange={(event) => onCustomStartChange(event.target.value)}
+                type="date"
+                value={customStart}
+              />
+            </label>
+            <label>
+              <span>{t("renderer:usage.toDate")}</span>
+              <input
+                min={customStart}
+                onChange={(event) => onCustomEndChange(event.target.value)}
+                type="date"
+                value={customEnd}
+              />
+            </label>
+          </div>
         </div>
       </div>
-      {range === "custom" ? (
-        <div className="usage-custom-range">
-          <label className="field">
-            <span>{t("renderer:usage.fromDate")}</span>
-            <input
-              max={customEnd}
-              onChange={(event) => onCustomStartChange(event.target.value)}
-              type="date"
-              value={customStart}
-            />
-          </label>
-          <label className="field">
-            <span>{t("renderer:usage.toDate")}</span>
-            <input
-              min={customStart}
-              onChange={(event) => onCustomEndChange(event.target.value)}
-              type="date"
-              value={customEnd}
-            />
-          </label>
-        </div>
-      ) : null}
 
       {error === null ? null : (
         <div className="notice notice--error" role="alert">
@@ -370,14 +380,8 @@ export function UsageScreen() {
   const [error, setError] = useState<string | null>(null);
   const [accountLabels, setAccountLabels] = useState<Readonly<Record<string, string>>>({});
   const [range, setRange] = useState<UsageRange>("7d");
-  const localDate = (date: Date) =>
-    `${String(date.getFullYear())}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
-      date.getDate(),
-    ).padStart(2, "0")}`;
   const [customStart, setCustomStart] = useState(() => {
-    const date = new Date();
-    date.setDate(date.getDate() - 7);
-    return localDate(date);
+    return datesForRange("7d").start;
   });
   const [customEnd, setCustomEnd] = useState(() => localDate(new Date()));
 
@@ -446,15 +450,29 @@ export function UsageScreen() {
     };
   }, []);
 
+  const updateRange = (next: UsageRange) => {
+    setRange(next);
+    if (next === "custom") return;
+    const dates = datesForRange(next);
+    setCustomStart(dates.start);
+    setCustomEnd(dates.end);
+  };
+
   return (
     <UsagePanel
       accountLabels={accountLabels}
       customEnd={customEnd}
       customStart={customStart}
       error={error}
-      onCustomEndChange={setCustomEnd}
-      onCustomStartChange={setCustomStart}
-      onRangeChange={setRange}
+      onCustomEndChange={(value) => {
+        setRange("custom");
+        setCustomEnd(value);
+      }}
+      onCustomStartChange={(value) => {
+        setRange("custom");
+        setCustomStart(value);
+      }}
+      onRangeChange={updateRange}
       range={range}
       summary={summary}
     />

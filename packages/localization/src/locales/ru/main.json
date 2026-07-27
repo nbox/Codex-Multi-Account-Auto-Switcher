@@ -2,6 +2,8 @@
   "tray": {
     "open": "Открыть Codex Switcher",
     "router": "Маршрутизатор: {{state}}",
+    "activeAccount": "Активен: {{account}} · осталось {{percent}}%",
+    "activeAccountUnknownQuota": "Активен: {{account}} · лимит неизвестен",
     "routingAccount": "Аккаунт маршрутизации",
     "automatic": "Автоматически",
     "quit": "Выйти",

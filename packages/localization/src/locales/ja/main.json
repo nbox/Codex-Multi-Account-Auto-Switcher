@@ -2,6 +2,8 @@
   "tray": {
     "open": "Codex Switcher を開く",
     "router": "ルーター：{{state}}",
+    "activeAccount": "使用中：{{account}} · 残り {{percent}}%",
+    "activeAccountUnknownQuota": "使用中：{{account}} · 上限不明",
     "routingAccount": "ルーティングアカウント",
     "automatic": "自動",
     "quit": "終了",

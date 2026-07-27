@@ -4,6 +4,8 @@
     "routerOffline": "路由器离线",
     "localService": "本地服务",
     "accountsCount": "{{count}} 个账号",
+    "quotaUnavailable": "—",
+    "remainingQuota": "剩余额度",
     "integrationMode": { "automatic-router": "自动集成", "native-manual": "原生手动模式" },
     "screen": {
       "dashboard": {
@@ -567,7 +569,14 @@
     "restoreError": "无法安全恢复快照。",
     "deleteBackupConfirm": "永久删除此恢复快照？",
     "backupDeleted": "恢复快照已删除。",
-    "deleteBackupError": "无法删除恢复快照。"
+    "deleteBackupError": "无法删除恢复快照。",
+    "allBackups": "所有快照",
+    "backupCountAndSize": "{{count}} · {{size}}",
+    "deleteAllBackups": "全部删除",
+    "deleteAllBackupsConfirm": "永久删除所有可删除的恢复快照？",
+    "backupsDeleted": "已删除快照：{{count}}。",
+    "backupsPartiallyDeleted": "已删除：{{deleted}}。失败：{{failed}}。",
+    "deleteAllBackupsError": "无法删除恢复快照。"
   },
   "settings": {
     "loadNotificationsError": "通知设置暂时不可用。",
@@ -594,6 +603,9 @@
     "httpOnly": "仅 HTTP",
     "routerTitle": "路由器绑定",
     "routerDescription": "通过本地路由器为 Codex 提供服务。",
+    "diagnosticsTitle": "诊断部分",
+    "diagnosticsDescription": "在主导航中显示“诊断”部分。",
+    "diagnosticsDevelopmentDescription": "开发版本始终显示诊断部分。",
     "port": "端口 {{port}}",
     "closeTitle": "关闭到托盘",
     "closeDescription": "关闭窗口后继续运行后台服务。",

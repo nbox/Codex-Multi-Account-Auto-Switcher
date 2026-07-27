@@ -8,7 +8,6 @@
     "primary": "Основная навигация",
     "dashboard": "Обзор",
     "accounts": "Аккаунты",
-    "routing": "Маршрутизация",
     "usage": "Использование",
     "storage": "Хранилище",
     "integration": "Интеграция с Codex",
@@ -25,13 +24,11 @@
     "offline": "Не в сети",
     "healthy": "Работает",
     "unavailable": "Недоступно",
-    "unknown": "Неизвестно",
     "notChecked": "Не проверено",
     "notConnected": "Не подключено",
     "needsAttention": "Требует внимания",
     "enabled": "Включено",
     "disabled": "Выключено",
-    "active": "Активно",
     "quiet": "Без звука",
     "localOnly": "Только локально",
     "manual": "Вручную",
@@ -41,14 +38,11 @@
     "detected": "Обнаружено",
     "needsReview": "Нужна проверка",
     "observed": "Получено",
-    "estimated": "Оценка",
-    "saving": "Сохранение…",
-    "loading": "Загрузка…"
+    "estimated": "Оценка"
   },
   "actions": {
     "addAccount": "Добавить аккаунт",
     "addFirstAccount": "Добавить первый аккаунт",
-    "copy": "Копировать",
     "cancel": "Отменить",
     "refreshQuota": "Обновить лимиты",
     "refreshingQuota": "Обновление лимитов…",
@@ -61,9 +55,6 @@
     "releasePage": "Страница релиза",
     "openIntegration": "Открыть интеграцию",
     "openDashboard": "Открыть обзор",
-    "pinGlobally": "Закрепить глобально",
-    "pinned": "Закреплён",
-    "useAutomatic": "Включить автоматику",
     "useQuotaReset": "Использовать сброс лимита"
   }
 }

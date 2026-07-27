@@ -1,12 +1,14 @@
 {
   "app": {
     "skipToContent": "주요 콘텐츠로 이동",
-    "routerOffline": "라우터 오프라인",
     "localService": "로컬 서비스",
-    "accountsCount": "계정 {{count}}개",
+    "accountsCount_other": "계정 {{count}}개",
     "quotaUnavailable": "—",
     "remainingQuota": "남은 한도",
-    "integrationMode": { "automatic-router": "자동 연동", "native-manual": "네이티브 수동 모드" },
+    "integrationMode": {
+      "automatic-router": "자동 연동",
+      "native-manual": "네이티브 수동 모드"
+    },
     "screen": {
       "dashboard": {
         "eyebrow": "개요",
@@ -17,11 +19,6 @@
         "eyebrow": "ID",
         "title": "계정",
         "description": "본인이 소유한 ChatGPT/Codex 계정을 추가하고 관리합니다."
-      },
-      "routing": {
-        "eyebrow": "트래픽",
-        "title": "라우팅",
-        "description": "계정을 직접 선택하거나 로컬 라우터가 사용 가능한 계정을 선택하도록 합니다."
       },
       "usage": {
         "eyebrow": "모니터링",
@@ -71,8 +68,6 @@
     "readyDescription": "계정을 추가하고 루프백 라우터를 시작한 다음 Codex를 연결하세요. 모든 변경은 로컬에만 적용되며 되돌릴 수 있습니다.",
     "stepAccountTitle": "계정 추가",
     "stepAccountDescription": "브라우저에서 ChatGPT/Codex 계정을 인증합니다.",
-    "stepRoutingTitle": "라우팅 검토",
-    "stepRoutingDescription": "자동 선택 또는 수동 계정을 선택합니다.",
     "stepConnectTitle": "Codex 연결",
     "stepConnectDescription": "되돌릴 수 있는 로컬 설정을 적용합니다."
   },
@@ -83,9 +78,6 @@
     "accountTitle": "첫 번째 계정 추가",
     "accountDescription": "시스템 브라우저에서 ChatGPT/Codex 계정을 인증합니다.",
     "accountAction": "계정 추가",
-    "routingTitle": "라우팅 선택",
-    "routingDescription": "자동 라우팅을 사용하거나 새 세션에 사용할 계정을 고정합니다.",
-    "routingAction": "라우팅 검토",
     "connectTitle": "Codex 연결",
     "connectDescription": "되돌릴 수 있는 로컬 바인딩을 적용하고 루프백 라우터를 확인합니다.",
     "connectAction": "Codex 연결"
@@ -96,8 +88,6 @@
     "pool": "계정 풀",
     "title": "인증된 계정",
     "privacy": "인증 정보는 데스크톱 프로세스에서 암호화된 상태로 유지되며 이 화면으로 전달되지 않습니다.",
-    "waitingBrowser": "브라우저 대기 중…",
-    "browserUnavailable": "브라우저를 열 수 없습니다. 기본 브라우저를 확인한 후 다시 시도하세요.",
     "startingAuthorization": "인증을 시작하는 중…",
     "authorizationKicker": "안전한 브라우저 로그인",
     "authorizationTitle": "로그인을 완료하세요",
@@ -197,26 +187,9 @@
       "contradictory": "불일치",
       "missing": "누락"
     },
-    "resetCredits": "사용 가능한 재설정: {{count}}"
+    "resetCredits_other": "사용 가능한 재설정: {{count}}"
   },
   "routing": {
-    "loadError": "라우팅 설정을 업데이트할 수 없습니다.",
-    "loading": "라우팅 설정 불러오는 중…",
-    "localRouter": "로컬 라우터",
-    "notListening": "수신 대기 안 함",
-    "currentMode": "현재 모드",
-    "automatic": "자동",
-    "manualPin": "수동 고정",
-    "eligibleSelected": "사용 가능한 계정이 선택됩니다",
-    "unavailablePin": "고정된 계정 사용 불가",
-    "failHard": "즉시 실패",
-    "noFallback": "알리지 않고 다른 계정으로 전환하지 않음",
-    "pinUnavailable": "고정된 계정을 사용할 수 없습니다. 계정이 복구되거나 자동 라우팅을 선택할 때까지 새 세션이 실패합니다.",
-    "poolExhausted": "자동 라우팅에 사용할 수 있는 계정이 없습니다. 아래 목록에서 각 계정의 상태와 사용할 수 없는 이유를 확인할 수 있습니다.",
-    "default": "기본값",
-    "automaticTitle": "자동 라우팅",
-    "automaticDescription": "새 세션마다 사용 가능한 계정을 선택하며, 계정이 고정된 경우에는 명시적인 수동 선택을 유지합니다.",
-    "strategyLabel": "자동 전략",
     "strategy": {
       "activeFirst": "사용 불가할 때까지 사용",
       "quotaAware": "가장 많은 확인된 잔여량",
@@ -227,25 +200,8 @@
       "quota-aware": "새 채팅마다 확인된 잔여량이 가장 많은 계정을 사용합니다.",
       "round-robin": "새 채팅마다 다음 사용 가능 계정을 사용해 소비를 고르게 배분합니다."
     },
-    "perLaunch": "실행별",
-    "oneRunTitle": "한 번 실행할 계정 고정",
-    "oneRunDescription": "일회성 고정은 선택한 CLI 프로세스에서만 전역 고정을 재정의하며 시스템 바로 가기를 변경하지 않습니다.",
-    "cliScope": "CLI 실행 범위",
-    "globalPin": "전역 고정",
-    "chooseAccount": "계정 선택",
-    "chooseDescription": "사용 가능한 동안 지정한 계정이 새 세션에 사용됩니다.",
-    "addBeforeManual": "수동 라우팅을 활성화하기 전에 계정을 추가하세요.",
-    "automaticEnabled": "자동 라우팅을 활성화했습니다.",
-    "pinUpdated": "전역 고정 계정을 업데이트했습니다.",
     "availability": {
-      "eligible": "사용 가능",
-      "unknown": "사용 가능 여부 알 수 없음",
-      "unavailable": "사용 불가",
-      "disabled": "비활성화됨",
-      "cooldown": "일시 중지 중",
-      "quota-exhausted": "할당량 소진",
-      "reauth-required": "재인증 필요",
-      "error": "계정 오류"
+      "eligible": "사용 가능"
     }
   },
   "usage": {
@@ -254,9 +210,13 @@
     "history": "로컬 기록",
     "title": "요청 사용량",
     "privacy": "로컬 라우팅 이벤트만 집계합니다. 프롬프트, 응답, 인증 정보 및 업스트림 내용은 표시되지 않습니다.",
-    "retention": "라우팅: 선택한 전체 기간",
     "period": "사용 기간",
-    "range": { "today": "오늘", "7d": "7일", "30d": "30일", "custom": "직접 설정" },
+    "range": {
+      "today": "오늘",
+      "7d": "7일",
+      "30d": "30일",
+      "custom": "직접 설정"
+    },
     "fromDate": "시작",
     "toDate": "종료",
     "tokens": "토큰",
@@ -267,7 +227,7 @@
     "outputTokens": "출력 토큰",
     "reasoningTokens": "추론 {{formattedCount}}",
     "totalTokens": "전체 토큰",
-    "responsesCount": "응답 {{formattedCount}}개",
+    "responsesCount_other": "응답 {{formattedCount}}개",
     "tokenByAccount": "계정별 토큰 사용량",
     "tokenByModel": "모델별 토큰 사용량",
     "tokenByDay": "일별 토큰 사용량",
@@ -275,7 +235,7 @@
     "date": "날짜",
     "summary": "사용량 요약",
     "requests": "요청",
-    "eventsObserved": "이벤트 {{formattedCount}}개 관찰됨",
+    "eventsObserved_other": "이벤트 {{formattedCount}}개 관찰됨",
     "completed": "완료",
     "completedDetail": "완료된 요청 그룹",
     "failed": "실패",
@@ -289,7 +249,7 @@
     "chartDescription": "선택한 기간에 수락된 요청을 UTC 날짜별로 집계합니다.",
     "chartEmpty": "첫 번째 요청이 라우팅되면 차트가 표시됩니다.",
     "requestsByDay": "일별 요청",
-    "dayTitle": "{{date}}: 요청 {{formattedCount}}개",
+    "dayTitle_other": "{{date}}: 요청 {{formattedCount}}개",
     "byAccount": "계정별",
     "accountActivity": "계정 활동",
     "noEvents": "아직 기록된 라우팅 이벤트가 없습니다.",
@@ -344,9 +304,7 @@
     "bindingStatus": "바인딩 상태",
     "cli": "Codex CLI",
     "candidateAvailable": "확정적으로 선택할 수 있는 후보가 있습니다.",
-    "discovery": "검색 결과: {{value}}.",
     "cliState": {
-      "found": "Codex CLI를 찾았습니다.",
       "ambiguous": "Codex CLI 후보를 여러 개 찾았습니다.",
       "invalid-override": "설정된 Codex CLI 경로가 올바르지 않습니다.",
       "not-found": "Codex CLI를 찾을 수 없습니다.",
@@ -516,7 +474,6 @@
     "selected": "{{count}}개 선택됨",
     "snapshotTitle": "복구 스냅샷 만들기",
     "snapshotDescription": "권장. 영구 삭제 전에 선택한 모든 채팅을 복사합니다.",
-    "defaultBackupLocation": "앱 복구 저장소",
     "chooseLocation": "다른 위치 선택",
     "noBackupTitle": "스냅샷 없이 삭제",
     "noBackupDescription": "전문가 모드. 삭제된 채팅을 Codex Switcher에서 복구할 수 없습니다.",
@@ -524,21 +481,21 @@
     "review": "정리 내용 검토",
     "previewError": "정리 미리보기를 준비할 수 없습니다.",
     "previewTitle": "정리 미리보기",
-    "previewDelete": "채팅 {{count}}개 삭제 · {{size}}",
+    "previewDelete_other": "채팅 {{count}}개 삭제 · {{size}}",
     "previewBackup": "복구 스냅샷 · {{size}}",
     "previewImmediate": "즉시 확보되는 공간 · {{size}}",
     "execute": "정리하고 Codex 다시 시작",
     "cleaning": "정리 중…",
     "operationError": "정리가 안전하게 완료되지 않았습니다. 검증되지 않은 결과는 성공으로 표시하지 않습니다.",
-    "partialSuccess": "채팅 {{count}}개를 삭제했지만 일부 항목은 제거하지 못했습니다. 복구 스냅샷은 유지됩니다.",
-    "success": "채팅 {{count}}개를 삭제했습니다. 보관된 스냅샷을 삭제하면 {{size}}를 확보할 수 있습니다.",
+    "partialSuccess_other": "채팅 {{count}}개를 삭제했지만 일부 항목은 제거하지 못했습니다. 복구 스냅샷은 유지됩니다.",
+    "success_other": "채팅 {{count}}개를 삭제했습니다. 보관된 스냅샷을 삭제하면 {{size}}를 확보할 수 있습니다.",
     "directoryError": "복구 스냅샷 폴더를 선택할 수 없습니다.",
     "historyKicker": "목록",
     "historyTitle": "작업 폴더별 채팅",
     "historyDescription": "제목은 이 로컬 창에만 표시됩니다. 메시지 내용은 로그나 진단에 포함되지 않습니다.",
-    "chatCount": "채팅 {{count}}개",
+    "chatCount_other": "채팅 {{count}}개",
     "untitled": "제목 없는 채팅",
-    "descendants": "하위 항목 {{count}}개 · {{size}}",
+    "descendants_other": "하위 채팅 {{count}}개 · {{size}}",
     "protected": "보호됨",
     "protectedHint": "이 채팅을 삭제하려면 먼저 Codex에서 보관 처리하세요.",
     "subagent": "하위 에이전트",
@@ -565,7 +522,7 @@
     "deleteBackup": "스냅샷 삭제",
     "managedElsewhere": "통합 화면에서 관리",
     "restoreConfirm": "Codex를 종료하고 이 스냅샷에서 채팅을 복원할까요?",
-    "restoreSuccess": "채팅 {{count}}개를 복원하고 Codex를 다시 시작했습니다.",
+    "restoreSuccess_other": "채팅 {{count}}개를 복원하고 Codex를 다시 시작했습니다.",
     "restoreError": "스냅샷을 안전하게 복원할 수 없습니다.",
     "deleteBackupConfirm": "이 복구 스냅샷을 영구 삭제할까요?",
     "backupDeleted": "복구 스냅샷을 삭제했습니다.",
@@ -574,7 +531,7 @@
     "backupCountAndSize": "{{count}} · {{size}}",
     "deleteAllBackups": "모두 삭제",
     "deleteAllBackupsConfirm": "삭제 가능한 모든 복구 스냅샷을 영구 삭제하시겠습니까?",
-    "backupsDeleted": "삭제된 스냅샷: {{count}}개.",
+    "backupsDeleted_other": "삭제된 스냅샷: {{count}}개.",
     "backupsPartiallyDeleted": "삭제: {{deleted}}개. 실패: {{failed}}개.",
     "deleteAllBackupsError": "복구 스냅샷을 삭제할 수 없습니다."
   },

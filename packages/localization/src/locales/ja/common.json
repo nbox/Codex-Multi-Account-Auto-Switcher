@@ -8,7 +8,6 @@
     "primary": "メインナビゲーション",
     "dashboard": "ダッシュボード",
     "accounts": "アカウント",
-    "routing": "ルーティング",
     "usage": "使用状況",
     "storage": "ストレージ",
     "integration": "Codex 連携",
@@ -25,13 +24,11 @@
     "offline": "オフライン",
     "healthy": "正常",
     "unavailable": "利用不可",
-    "unknown": "不明",
     "notChecked": "未確認",
     "notConnected": "未接続",
     "needsAttention": "確認が必要",
     "enabled": "有効",
     "disabled": "無効",
-    "active": "有効",
     "quiet": "通知オフ",
     "localOnly": "ローカルのみ",
     "manual": "手動",
@@ -41,14 +38,11 @@
     "detected": "検出済み",
     "needsReview": "確認が必要",
     "observed": "取得値",
-    "estimated": "推定値",
-    "saving": "保存中…",
-    "loading": "読み込み中…"
+    "estimated": "推定値"
   },
   "actions": {
     "addAccount": "アカウントを追加",
     "addFirstAccount": "最初のアカウントを追加",
-    "copy": "コピー",
     "cancel": "キャンセル",
     "refreshQuota": "クォータを更新",
     "refreshingQuota": "クォータを更新中…",
@@ -61,9 +55,6 @@
     "releasePage": "リリースページ",
     "openIntegration": "連携を開く",
     "openDashboard": "ダッシュボードを開く",
-    "pinGlobally": "全体に固定",
-    "pinned": "固定済み",
-    "useAutomatic": "自動を使用",
     "useQuotaReset": "制限リセットを使う"
   }
 }

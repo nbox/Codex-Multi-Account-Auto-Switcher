@@ -11,7 +11,6 @@ const interpolationPattern = /\{\{\s*([A-Za-z0-9_.-]+)(?:\s*,[^}]*)?\s*\}\}/gu;
 const intentionalEnglishLiteralKeys = new Set([
   "common:brand.accessibleName",
   "common:brand.name",
-  "common:navigation.routing",
   "common:status.manual",
   "common:status.offline",
   "common:status.online",
@@ -19,10 +18,9 @@ const intentionalEnglishLiteralKeys = new Set([
   "main:tray.router",
   "main:tray.routerState.error",
   "main:tray.routerState.stopped",
-  "renderer:app.routerOffline",
+  "renderer:app.quotaUnavailable",
   "renderer:app.screen.dashboard.title",
   "renderer:app.screen.diagnostics.eyebrow",
-  "renderer:app.screen.routing.title",
   "renderer:diagnostics.loopbackAddress",
   "renderer:integration.cli",
   "renderer:integration.router",
@@ -32,7 +30,46 @@ const intentionalEnglishLiteralKeys = new Set([
   "renderer:settings.notificationsTitle",
   "renderer:settings.port",
   "renderer:settings.updatesTitle",
+  "renderer:storage.backupCountAndSize",
   "renderer:usage.date",
+  "renderer:usage.reasoningTokens",
+  "renderer:usage.tokens",
+]);
+const countNeutralKeys = new Set([
+  "main:notifications.quotaResetBody",
+  "renderer:quota.resetsHours",
+  "renderer:quota.resetsMinutes",
+  "renderer:storage.backupCountAndSize",
+  "renderer:storage.selected",
+  "renderer:usage.cachedTokens",
+  "renderer:usage.reasoningTokens",
+]);
+const latinWordRestrictedLocales = new Set(["hi", "ja", "ko", "ru", "zh-Hans"]);
+const intentionalLatinWords = new Set([
+  "Auto-Switcher",
+  "CLI",
+  "ChatGPT",
+  "Code",
+  "Codex",
+  "Desktop",
+  "Guardian",
+  "HTTP",
+  "ID",
+  "JSON",
+  "Multi-Account",
+  "Responses",
+  "SQLite",
+  "Switcher",
+  "TOML",
+  "Token",
+  "UTC",
+  "VS",
+  "WebSocket",
+  "Windows",
+  "corepack",
+  "dev",
+  "macOS",
+  "pnpm",
 ]);
 
 const errors = [];
@@ -145,6 +182,10 @@ function flattenCatalog(value, filePath, prefix = "", result = new Map()) {
     errors.push(`${filePath}: translation "${prefix}" must be a string or object`);
     return result;
   }
+  if (Object.keys(value).length === 0) {
+    errors.push(`${filePath}: translation object "${prefix}" must not be empty`);
+    return result;
+  }
   for (const [key, child] of Object.entries(value)) {
     flattenCatalog(child, filePath, prefix === "" ? key : `${prefix}.${key}`, result);
   }
@@ -175,6 +216,17 @@ function interpolationVariables(value) {
 
 function sameItems(left, right) {
   return left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
+function unexpectedLatinWords(value) {
+  const withoutInterpolation = value.replace(interpolationPattern, "");
+  return [
+    ...new Set(
+      [...withoutInterpolation.matchAll(/[A-Za-z][A-Za-z0-9+-]{1,}/gu)]
+        .map((match) => match[0])
+        .filter((word) => !intentionalLatinWords.has(word)),
+    ),
+  ].sort();
 }
 
 function modelCatalog(flatCatalog, locale, namespace) {
@@ -218,10 +270,49 @@ if (!sameItems(directoryLocales, expectedLocales)) {
 for (const namespace of namespaces) {
   const englishFlat = readCatalog("en", namespace);
   const englishModel = modelCatalog(englishFlat, "en", namespace);
+  for (const allowlistedKey of intentionalEnglishLiteralKeys) {
+    if (
+      allowlistedKey.startsWith(`${namespace}:`) &&
+      !englishModel.has(allowlistedKey.slice(namespace.length + 1))
+    ) {
+      errors.push(`intentional English literal allowlist contains stale key "${allowlistedKey}"`);
+    }
+  }
+  for (const countNeutralKey of countNeutralKeys) {
+    if (
+      countNeutralKey.startsWith(`${namespace}:`) &&
+      !englishModel.has(countNeutralKey.slice(namespace.length + 1))
+    ) {
+      errors.push(`count-neutral allowlist contains stale key "${countNeutralKey}"`);
+    }
+  }
+  for (const [logicalKey, entry] of englishModel) {
+    if (
+      entry.kind === "simple" &&
+      interpolationVariables(entry.value).some(
+        (variable) => variable === "count" || variable === "formattedCount",
+      ) &&
+      !countNeutralKeys.has(`${namespace}:${logicalKey}`)
+    ) {
+      errors.push(
+        `en/${namespace}: count-bearing translation "${logicalKey}" must define locale plural variants or be explicitly count-neutral`,
+      );
+    }
+  }
 
   for (const locale of supportedLocales) {
     const flat = locale === "en" ? englishFlat : readCatalog(locale, namespace);
     const model = locale === "en" ? englishModel : modelCatalog(flat, locale, namespace);
+    if (latinWordRestrictedLocales.has(locale)) {
+      for (const [key, value] of flat) {
+        const unexpectedWords = unexpectedLatinWords(value);
+        if (unexpectedWords.length > 0) {
+          errors.push(
+            `${locale}/${namespace}: unexpected Latin words at "${key}": [${unexpectedWords.join(", ")}]`,
+          );
+        }
+      }
+    }
     const englishKeys = [...englishModel.keys()].sort();
     const localeKeys = [...model.keys()].sort();
     if (!sameItems(englishKeys, localeKeys)) {

@@ -1,12 +1,14 @@
 {
   "app": {
     "skipToContent": "メインコンテンツへ移動",
-    "routerOffline": "ルーターはオフラインです",
     "localService": "ローカルサービス",
-    "accountsCount": "{{count}} アカウント",
+    "accountsCount_other": "{{count}} アカウント",
     "quotaUnavailable": "—",
     "remainingQuota": "残り上限",
-    "integrationMode": { "automatic-router": "自動連携", "native-manual": "ネイティブ手動モード" },
+    "integrationMode": {
+      "automatic-router": "自動連携",
+      "native-manual": "ネイティブ手動モード"
+    },
     "screen": {
       "dashboard": {
         "eyebrow": "概要",
@@ -17,11 +19,6 @@
         "eyebrow": "ID",
         "title": "アカウント",
         "description": "所有している ChatGPT/Codex アカウントを追加して管理します。"
-      },
-      "routing": {
-        "eyebrow": "トラフィック",
-        "title": "ルーティング",
-        "description": "アカウントを手動で選ぶか、利用可能なアカウントをローカルルーターに選択させます。"
       },
       "usage": {
         "eyebrow": "モニタリング",
@@ -71,8 +68,6 @@
     "readyDescription": "アカウントを追加し、ループバックルーターを起動してから Codex を接続します。変更はすべてローカルに限定され、元に戻せます。",
     "stepAccountTitle": "アカウントを追加",
     "stepAccountDescription": "ブラウザで ChatGPT/Codex アカウントを認証します。",
-    "stepRoutingTitle": "ルーティングを確認",
-    "stepRoutingDescription": "自動選択または手動のアカウントを選びます。",
     "stepConnectTitle": "Codex を接続",
     "stepConnectDescription": "元に戻せるローカル設定を適用します。"
   },
@@ -83,9 +78,6 @@
     "accountTitle": "最初のアカウントを追加",
     "accountDescription": "システムブラウザで ChatGPT/Codex アカウントを認証します。",
     "accountAction": "アカウントを追加",
-    "routingTitle": "ルーティングを選択",
-    "routingDescription": "自動ルーティングを使用するか、新しいセッション用のアカウントを固定します。",
-    "routingAction": "ルーティングを確認",
     "connectTitle": "Codex を接続",
     "connectDescription": "元に戻せるローカルバインドを適用し、ループバックルーターを確認します。",
     "connectAction": "Codex を接続"
@@ -96,8 +88,6 @@
     "pool": "アカウントプール",
     "title": "認証済みアカウント",
     "privacy": "認証情報はデスクトッププロセス内で暗号化され、この画面には送られません。",
-    "waitingBrowser": "ブラウザを待機中…",
-    "browserUnavailable": "ブラウザを開けませんでした。既定のブラウザを確認してから、もう一度お試しください。",
     "startingAuthorization": "認証を開始しています…",
     "authorizationKicker": "安全なブラウザサインイン",
     "authorizationTitle": "サインインを完了してください",
@@ -197,26 +187,9 @@
       "contradictory": "不整合",
       "missing": "データなし"
     },
-    "resetCredits": "利用可能なリセット: {{count}}"
+    "resetCredits_other": "利用可能なリセット：{{count}}"
   },
   "routing": {
-    "loadError": "ルーティング設定を更新できませんでした。",
-    "loading": "ルーティング設定を読み込み中…",
-    "localRouter": "ローカルルーター",
-    "notListening": "待ち受けていません",
-    "currentMode": "現在のモード",
-    "automatic": "自動",
-    "manualPin": "手動固定",
-    "eligibleSelected": "利用可能なアカウントが選択されます",
-    "unavailablePin": "固定アカウントは利用不可",
-    "failHard": "即時エラー",
-    "noFallback": "通知せず別のアカウントへ切り替えません",
-    "pinUnavailable": "固定されたアカウントは利用できません。復旧するか自動ルーティングを選択するまで、新しいセッションは失敗します。",
-    "poolExhausted": "自動ルーティングに利用できるアカウントがありません。以下の一覧で、各アカウントの状態と利用できない理由を確認できます。",
-    "default": "既定",
-    "automaticTitle": "自動ルーティング",
-    "automaticDescription": "新しいセッションごとに利用可能なアカウントを選択し、固定中は明示的な手動選択を維持します。",
-    "strategyLabel": "自動ストラテジー",
     "strategy": {
       "activeFirst": "利用不可になるまで使用",
       "quotaAware": "確認済み残量が最大",
@@ -227,25 +200,8 @@
       "quota-aware": "新しいチャットごとに、確認済み残量が最も多いアカウントを使います。",
       "round-robin": "新しいチャットごとに次の利用可能なアカウントを使い、消費を均等にします。"
     },
-    "perLaunch": "起動ごと",
-    "oneRunTitle": "1 回の起動用アカウント固定",
-    "oneRunDescription": "1 回限りの固定は、選択した CLI プロセスでのみ全体設定を上書きし、システムショートカットは変更しません。",
-    "cliScope": "CLI 起動の範囲",
-    "globalPin": "全体固定",
-    "chooseAccount": "アカウントを選択",
-    "chooseDescription": "利用可能な間は、指定したアカウントが新しいセッションで使用されます。",
-    "addBeforeManual": "手動ルーティングを有効にする前に、アカウントを追加してください。",
-    "automaticEnabled": "自動ルーティングを有効にしました。",
-    "pinUpdated": "全体の固定アカウントを更新しました。",
     "availability": {
-      "eligible": "利用可能",
-      "unknown": "利用可否不明",
-      "unavailable": "利用不可",
-      "disabled": "無効",
-      "cooldown": "一時停止中",
-      "quota-exhausted": "クォータを使い切りました",
-      "reauth-required": "再認証が必要です",
-      "error": "アカウントエラー"
+      "eligible": "利用可能"
     }
   },
   "usage": {
@@ -254,9 +210,13 @@
     "history": "ローカル履歴",
     "title": "リクエスト使用状況",
     "privacy": "ローカルのルーティングイベントだけを集計します。プロンプト、回答、認証情報、送信先の内容は表示されません。",
-    "retention": "ルーティング：選択期間の全データ",
     "period": "利用期間",
-    "range": { "today": "今日", "7d": "7 日", "30d": "30 日", "custom": "カスタム" },
+    "range": {
+      "today": "今日",
+      "7d": "7 日",
+      "30d": "30 日",
+      "custom": "カスタム"
+    },
     "fromDate": "開始",
     "toDate": "終了",
     "tokens": "トークン",
@@ -267,7 +227,7 @@
     "outputTokens": "出力トークン",
     "reasoningTokens": "推論 {{formattedCount}}",
     "totalTokens": "合計トークン",
-    "responsesCount": "{{formattedCount}} 件のレスポンス",
+    "responsesCount_other": "{{formattedCount}} 件のレスポンス",
     "tokenByAccount": "アカウント別トークン使用量",
     "tokenByModel": "モデル別トークン使用量",
     "tokenByDay": "日別トークン使用量",
@@ -275,7 +235,7 @@
     "date": "日付",
     "summary": "使用状況の概要",
     "requests": "リクエスト",
-    "eventsObserved": "{{formattedCount}} 件のイベント",
+    "eventsObserved_other": "{{formattedCount}} 件のイベント",
     "completed": "完了",
     "completedDetail": "完了したリクエストグループ",
     "failed": "失敗",
@@ -289,7 +249,7 @@
     "chartDescription": "選択期間に受理されたリクエストを UTC 日別に集計しています。",
     "chartEmpty": "最初のリクエストがルーティングされるとグラフが表示されます。",
     "requestsByDay": "日別リクエスト",
-    "dayTitle": "{{date}}：{{formattedCount}} 件のリクエスト",
+    "dayTitle_other": "{{date}}：{{formattedCount}} 件のリクエスト",
     "byAccount": "アカウント別",
     "accountActivity": "アカウントの利用状況",
     "noEvents": "ルーティングイベントはまだ記録されていません。",
@@ -344,9 +304,7 @@
     "bindingStatus": "バインド状態",
     "cli": "Codex CLI",
     "candidateAvailable": "一意に決定できる候補があります。",
-    "discovery": "検出：{{value}}。",
     "cliState": {
-      "found": "Codex CLI が見つかりました。",
       "ambiguous": "Codex CLI の候補が複数見つかりました。",
       "invalid-override": "設定された Codex CLI のパスは無効です。",
       "not-found": "Codex CLI が見つかりませんでした。",
@@ -516,7 +474,6 @@
     "selected": "{{count}} 件選択中",
     "snapshotTitle": "復元スナップショットを作成",
     "snapshotDescription": "推奨。完全に削除する前に選択した各チャットをコピーします。",
-    "defaultBackupLocation": "アプリの復元用ストレージ",
     "chooseLocation": "別の保存先を選択",
     "noBackupTitle": "スナップショットなしで削除",
     "noBackupDescription": "上級者向け。削除したチャットを Codex Switcher で復元できません。",
@@ -524,21 +481,21 @@
     "review": "クリーンアップを確認",
     "previewError": "クリーンアップのプレビューを準備できませんでした。",
     "previewTitle": "クリーンアップのプレビュー",
-    "previewDelete": "{{count}} 件のチャットを削除 · {{size}}",
+    "previewDelete_other": "{{count}} 件のチャットを削除 · {{size}}",
     "previewBackup": "復元スナップショット · {{size}}",
     "previewImmediate": "すぐに空く容量 · {{size}}",
     "execute": "クリーンアップして Codex を再起動",
     "cleaning": "クリーンアップ中…",
     "operationError": "クリーンアップは安全に完了しませんでした。未検証の結果は成功として表示しません。",
-    "partialSuccess": "{{count}} 件のチャットを削除しましたが、一部は削除できませんでした。復元スナップショットは保持されています。",
-    "success": "{{count}} 件のチャットを削除しました。保持中のスナップショットを削除すると {{size}} を解放できます。",
+    "partialSuccess_other": "{{count}} 件のチャットを削除しましたが、一部は削除できませんでした。復元スナップショットは保持されています。",
+    "success_other": "{{count}} 件のチャットを削除しました。保持中のスナップショットを削除すると {{size}} を解放できます。",
     "directoryError": "復元スナップショットのフォルダを選択できませんでした。",
     "historyKicker": "一覧",
     "historyTitle": "作業フォルダ別のチャット",
     "historyDescription": "タイトルはこのローカル画面だけに表示されます。メッセージ本文はログや診断に含まれません。",
-    "chatCount": "{{count}} 件のチャット",
+    "chatCount_other": "{{count}} 件のチャット",
     "untitled": "無題のチャット",
-    "descendants": "子孫 {{count}} 件 · {{size}}",
+    "descendants_other": "子チャット {{count}} 件 · {{size}}",
     "protected": "保護済み",
     "protectedHint": "このチャットを削除するには、先に Codex でアーカイブしてください。",
     "subagent": "サブエージェント",
@@ -565,7 +522,7 @@
     "deleteBackup": "スナップショットを削除",
     "managedElsewhere": "連携画面で管理",
     "restoreConfirm": "Codex を終了して、このスナップショットからチャットを復元しますか？",
-    "restoreSuccess": "{{count}} 件のチャットを復元し、Codex を再起動しました。",
+    "restoreSuccess_other": "{{count}} 件のチャットを復元し、Codex を再起動しました。",
     "restoreError": "スナップショットを安全に復元できませんでした。",
     "deleteBackupConfirm": "この復元スナップショットを完全に削除しますか？",
     "backupDeleted": "復元スナップショットを削除しました。",
@@ -574,7 +531,7 @@
     "backupCountAndSize": "{{count}} · {{size}}",
     "deleteAllBackups": "すべて削除",
     "deleteAllBackupsConfirm": "削除可能な復元スナップショットをすべて完全に削除しますか？",
-    "backupsDeleted": "削除したスナップショット：{{count}}。",
+    "backupsDeleted_other": "削除したスナップショット：{{count}}。",
     "backupsPartiallyDeleted": "削除：{{deleted}}。失敗：{{failed}}。",
     "deleteAllBackupsError": "復元スナップショットを削除できませんでした。"
   },

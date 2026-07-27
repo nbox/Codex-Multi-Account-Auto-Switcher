@@ -8,7 +8,6 @@
     "primary": "기본 탐색",
     "dashboard": "대시보드",
     "accounts": "계정",
-    "routing": "라우팅",
     "usage": "사용량",
     "storage": "저장 공간",
     "integration": "Codex 연동",
@@ -25,13 +24,11 @@
     "offline": "오프라인",
     "healthy": "정상",
     "unavailable": "사용할 수 없음",
-    "unknown": "알 수 없음",
     "notChecked": "확인하지 않음",
     "notConnected": "연결되지 않음",
     "needsAttention": "확인 필요",
     "enabled": "사용",
     "disabled": "사용 안 함",
-    "active": "활성",
     "quiet": "알림 끔",
     "localOnly": "로컬 전용",
     "manual": "수동",
@@ -41,14 +38,11 @@
     "detected": "감지됨",
     "needsReview": "검토 필요",
     "observed": "관측값",
-    "estimated": "추정값",
-    "saving": "저장 중…",
-    "loading": "불러오는 중…"
+    "estimated": "추정값"
   },
   "actions": {
     "addAccount": "계정 추가",
     "addFirstAccount": "첫 계정 추가",
-    "copy": "복사",
     "cancel": "취소",
     "refreshQuota": "할당량 새로 고침",
     "refreshingQuota": "할당량 새로 고치는 중…",
@@ -61,9 +55,6 @@
     "releasePage": "릴리스 페이지",
     "openIntegration": "연동 열기",
     "openDashboard": "대시보드 열기",
-    "pinGlobally": "전체 고정",
-    "pinned": "고정됨",
-    "useAutomatic": "자동 사용",
     "useQuotaReset": "한도 재설정 사용"
   }
 }

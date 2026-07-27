@@ -15,7 +15,7 @@
   "scripts": {
     "build": "node scripts/generate-translation-keys.mjs && tsc -p tsconfig.json && node scripts/copy-locales.mjs",
     "typecheck": "node scripts/generate-translation-keys.mjs --check && tsc -p tsconfig.json --noEmit",
-    "validate": "node scripts/generate-translation-keys.mjs --check && node scripts/validate-catalogs.mjs"
+    "validate": "node scripts/generate-translation-keys.mjs --check && node scripts/validate-catalogs.mjs && node scripts/validate-key-usage.mjs"
   },
   "dependencies": {
     "i18next": "26.3.6"

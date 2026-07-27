@@ -89,6 +89,27 @@ describe("localization instances", () => {
     expect(
       createLocalizationInstance("ja").t("renderer:dashboard.enabledCount", { count: 4 }),
     ).toBe("4 件が有効");
+    expect(createLocalizationInstance("en").t("renderer:app.accountsCount", { count: 1 })).toBe(
+      "1 account",
+    );
+    expect(createLocalizationInstance("en").t("renderer:app.accountsCount", { count: 2 })).toBe(
+      "2 accounts",
+    );
+    expect(
+      createLocalizationInstance("ru").t("renderer:storage.chatCount", { count: 5 }),
+    ).toBe("5 чатов");
+    expect(
+      createLocalizationInstance("es").t("renderer:usage.responsesCount", {
+        count: 1,
+        formattedCount: "1",
+      }),
+    ).toBe("1 respuesta");
+    expect(
+      createLocalizationInstance("ja").t("renderer:storage.descendants", {
+        count: 3,
+        size: "1 MiB",
+      }),
+    ).toBe("子チャット 3 件 · 1 MiB");
   });
 });
 

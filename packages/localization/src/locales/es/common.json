@@ -8,7 +8,6 @@
     "primary": "Navegación principal",
     "dashboard": "Panel",
     "accounts": "Cuentas",
-    "routing": "Enrutamiento",
     "usage": "Uso",
     "storage": "Almacenamiento",
     "integration": "Integración con Codex",
@@ -25,13 +24,11 @@
     "offline": "Sin conexión",
     "healthy": "Correcto",
     "unavailable": "No disponible",
-    "unknown": "Desconocido",
     "notChecked": "Sin comprobar",
     "notConnected": "Sin conectar",
     "needsAttention": "Requiere atención",
     "enabled": "Activado",
     "disabled": "Desactivado",
-    "active": "Activo",
     "quiet": "Silencio",
     "localOnly": "Solo local",
     "manual": "Manual",
@@ -41,14 +38,11 @@
     "detected": "Detectado",
     "needsReview": "Requiere revisión",
     "observed": "Observado",
-    "estimated": "Estimado",
-    "saving": "Guardando…",
-    "loading": "Cargando…"
+    "estimated": "Estimado"
   },
   "actions": {
     "addAccount": "Añadir cuenta",
     "addFirstAccount": "Añadir la primera cuenta",
-    "copy": "Copiar",
     "cancel": "Cancelar",
     "refreshQuota": "Actualizar cuota",
     "refreshingQuota": "Actualizando cuota…",
@@ -61,9 +55,6 @@
     "releasePage": "Página de la versión",
     "openIntegration": "Abrir integración",
     "openDashboard": "Abrir panel",
-    "pinGlobally": "Fijar globalmente",
-    "pinned": "Fijada",
-    "useAutomatic": "Usar automático",
     "useQuotaReset": "Usar reinicio de límite"
   }
 }

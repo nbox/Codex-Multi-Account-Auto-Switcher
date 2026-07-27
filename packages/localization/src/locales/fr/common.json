@@ -8,7 +8,6 @@
     "primary": "Navigation principale",
     "dashboard": "Tableau de bord",
     "accounts": "Comptes",
-    "routing": "Routage",
     "usage": "Utilisation",
     "storage": "Stockage",
     "integration": "Intégration Codex",
@@ -25,13 +24,11 @@
     "offline": "Hors ligne",
     "healthy": "Opérationnel",
     "unavailable": "Indisponible",
-    "unknown": "Inconnu",
     "notChecked": "Non vérifié",
     "notConnected": "Non connecté",
     "needsAttention": "À vérifier",
     "enabled": "Activé",
     "disabled": "Désactivé",
-    "active": "Actif",
     "quiet": "Silencieux",
     "localOnly": "Local uniquement",
     "manual": "Manuel",
@@ -41,14 +38,11 @@
     "detected": "Détecté",
     "needsReview": "À vérifier",
     "observed": "Observé",
-    "estimated": "Estimé",
-    "saving": "Enregistrement…",
-    "loading": "Chargement…"
+    "estimated": "Estimé"
   },
   "actions": {
     "addAccount": "Ajouter un compte",
     "addFirstAccount": "Ajouter le premier compte",
-    "copy": "Copier",
     "cancel": "Annuler",
     "refreshQuota": "Actualiser le quota",
     "refreshingQuota": "Actualisation du quota…",
@@ -61,9 +55,6 @@
     "releasePage": "Page de la version",
     "openIntegration": "Ouvrir l’intégration",
     "openDashboard": "Ouvrir le tableau de bord",
-    "pinGlobally": "Épingler globalement",
-    "pinned": "Épinglé",
-    "useAutomatic": "Utiliser l’automatique",
     "useQuotaReset": "Utiliser une réinitialisation"
   }
 }

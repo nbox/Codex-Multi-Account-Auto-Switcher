@@ -8,7 +8,6 @@
     "primary": "Primary navigation",
     "dashboard": "Dashboard",
     "accounts": "Accounts",
-    "routing": "Routing",
     "usage": "Usage",
     "storage": "Storage",
     "integration": "Codex integration",
@@ -25,13 +24,11 @@
     "offline": "Offline",
     "healthy": "Healthy",
     "unavailable": "Unavailable",
-    "unknown": "Unknown",
     "notChecked": "Not checked",
     "notConnected": "Not connected",
     "needsAttention": "Needs attention",
     "enabled": "Enabled",
     "disabled": "Disabled",
-    "active": "Active",
     "quiet": "Quiet",
     "localOnly": "Local only",
     "manual": "Manual",
@@ -41,14 +38,11 @@
     "detected": "Detected",
     "needsReview": "Needs review",
     "observed": "Observed",
-    "estimated": "Estimated",
-    "saving": "Saving…",
-    "loading": "Loading…"
+    "estimated": "Estimated"
   },
   "actions": {
     "addAccount": "Add account",
     "addFirstAccount": "Add your first account",
-    "copy": "Copy",
     "cancel": "Cancel",
     "refreshQuota": "Refresh quota",
     "refreshingQuota": "Refreshing quota…",
@@ -61,9 +55,6 @@
     "releasePage": "Release page",
     "openIntegration": "Open integration",
     "openDashboard": "Open dashboard",
-    "pinGlobally": "Pin globally",
-    "pinned": "Pinned",
-    "useAutomatic": "Use automatic",
     "useQuotaReset": "Use reset credit"
   }
 }

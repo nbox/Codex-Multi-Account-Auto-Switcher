@@ -8,7 +8,6 @@
     "primary": "Hauptnavigation",
     "dashboard": "Übersicht",
     "accounts": "Konten",
-    "routing": "Routing",
     "usage": "Nutzung",
     "storage": "Speicher",
     "integration": "Codex-Integration",
@@ -25,13 +24,11 @@
     "offline": "Offline",
     "healthy": "Fehlerfrei",
     "unavailable": "Nicht verfügbar",
-    "unknown": "Unbekannt",
     "notChecked": "Nicht geprüft",
     "notConnected": "Nicht verbunden",
     "needsAttention": "Prüfung erforderlich",
     "enabled": "Aktiviert",
     "disabled": "Deaktiviert",
-    "active": "Aktiv",
     "quiet": "Stumm",
     "localOnly": "Nur lokal",
     "manual": "Manuell",
@@ -41,14 +38,11 @@
     "detected": "Erkannt",
     "needsReview": "Prüfung erforderlich",
     "observed": "Erfasst",
-    "estimated": "Geschätzt",
-    "saving": "Wird gespeichert…",
-    "loading": "Wird geladen…"
+    "estimated": "Geschätzt"
   },
   "actions": {
     "addAccount": "Konto hinzufügen",
     "addFirstAccount": "Erstes Konto hinzufügen",
-    "copy": "Kopieren",
     "cancel": "Abbrechen",
     "refreshQuota": "Kontingent aktualisieren",
     "refreshingQuota": "Kontingent wird aktualisiert…",
@@ -61,9 +55,6 @@
     "releasePage": "Release-Seite",
     "openIntegration": "Integration öffnen",
     "openDashboard": "Übersicht öffnen",
-    "pinGlobally": "Global anheften",
-    "pinned": "Angeheftet",
-    "useAutomatic": "Automatik verwenden",
     "useQuotaReset": "Limit zurücksetzen"
   }
 }

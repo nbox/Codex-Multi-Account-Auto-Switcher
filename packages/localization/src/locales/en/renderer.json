@@ -13,32 +13,26 @@
     },
     "screen": {
       "dashboard": {
-        "eyebrow": "Overview",
         "title": "Dashboard",
         "description": "Account capacity, router health, and Codex connection status at a glance."
       },
       "usage": {
-        "eyebrow": "Observability",
         "title": "Usage",
         "description": "Understand local request outcomes and account activity without exposing payloads."
       },
       "storage": {
-        "eyebrow": "Local data",
         "title": "Storage",
         "description": "Inspect Codex chat storage, remove disposable history safely, and manage recovery snapshots."
       },
       "integration": {
-        "eyebrow": "Connection",
         "title": "Codex integration",
         "description": "Connect Codex through a reversible local configuration and verify its health."
       },
       "diagnostics": {
-        "eyebrow": "Support",
         "title": "Diagnostics",
         "description": "Inspect local health and create a secret-redacted diagnostic report."
       },
       "settings": {
-        "eyebrow": "Preferences",
         "title": "Settings",
         "description": "Control startup, tray, notification, compatibility, language, and update preferences."
       }
@@ -60,7 +54,6 @@
     "title": "Understand the workflow in one minute",
     "description": "Add your accounts once, choose automatic or manual switching, then monitor usage and manage local storage.",
     "collapsedDescription": "A concise guide to accounts, integration, usage, and storage.",
-    "collapse": "Collapse first setup",
     "accountTitle": "Add accounts",
     "accountDescription": "Authorize each ChatGPT/Codex account in your system browser. Credentials remain encrypted on this device.",
     "accountAction": "Go to accounts",

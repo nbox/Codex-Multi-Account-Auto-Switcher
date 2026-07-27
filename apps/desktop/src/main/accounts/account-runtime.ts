@@ -1,6 +1,7 @@
 import {
   AccountAuthorizationService,
   AccountEnrollmentService,
+  AccountMetadataReconciler,
   createOAuthRefreshClient,
   QuotaRefreshCoordinator,
   QuotaRefreshProbeError,
@@ -120,13 +121,15 @@ class AccountRuntimeLifecycle implements LifecycleService {
 
   public constructor(
     private readonly authorization: AccountAuthorizationService,
+    private readonly metadata: AccountMetadataReconciler,
     private readonly background: AccountBackgroundWorkController,
     private readonly nativeAuthMode: NativeAuthModeManager,
     private readonly vault: CredentialVault,
     private readonly database: MetadataDatabase,
   ) {}
 
-  public start(): void {
+  public async start(): Promise<void> {
+    await this.metadata.reconcileAll();
     if (!this.nativeAuthMode.isNativeManual()) this.background.resume();
   }
 
@@ -469,6 +472,11 @@ export async function createAccountRuntime(
   const automaticPolicy = new SqliteAutomaticRoutingPolicyRepository(database);
   const tokenUsage = new SqliteTokenUsageRepository(database);
   const vault = new RequiredCredentialVaultAdapter(vaultResult.vault);
+  const metadata = new AccountMetadataReconciler({
+    repository,
+    vault: vaultResult.vault,
+    clock,
+  });
   const enrollment = new AccountEnrollmentService({ repository, vault, clock });
   const authorization = new AccountAuthorizationService({
     browser: createElectronOAuthBrowser(),
@@ -503,6 +511,7 @@ export async function createAccountRuntime(
     accounts: repository,
     vault: vaultResult.vault,
     background,
+    metadata,
   });
   const actions = new DesktopAccountActions({
     repository,
@@ -561,6 +570,7 @@ export async function createAccountRuntime(
     },
     lifecycle: new AccountRuntimeLifecycle(
       authorization,
+      metadata,
       background,
       nativeAuthMode,
       vaultResult.vault,

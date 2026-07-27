@@ -87,6 +87,13 @@ export {
   type OAuthStoredCredential,
 } from "./accounts/account-enrollment.js";
 export {
+  AccountMetadataReconciler,
+  mergeAccountIdentityMetadata,
+  type AccountIdentityCredential,
+  type AccountIdentityCredentialPort,
+  type AccountMetadataReconciliationSummary,
+} from "./accounts/account-metadata-reconciler.js";
+export {
   AccountAuthorizationError,
   AccountAuthorizationService,
   type AccountAuthorizationErrorCode,

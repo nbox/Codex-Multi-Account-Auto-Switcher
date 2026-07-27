@@ -13,32 +13,26 @@
     },
     "screen": {
       "dashboard": {
-        "eyebrow": "Übersicht",
         "title": "Dashboard",
         "description": "Kontokapazität, Routerzustand und Codex-Verbindung auf einen Blick."
       },
       "usage": {
-        "eyebrow": "Statistik",
         "title": "Nutzung",
         "description": "Lokale Anfrageergebnisse und Kontoaktivität ohne Offenlegung von Inhalten."
       },
       "storage": {
-        "eyebrow": "Lokale Daten",
         "title": "Speicher",
         "description": "Codex-Chatdaten prüfen, entbehrliche Verläufe sicher entfernen und Wiederherstellungssnapshots verwalten."
       },
       "integration": {
-        "eyebrow": "Verbindung",
         "title": "Codex-Integration",
         "description": "Codex über eine umkehrbare lokale Konfiguration verbinden und prüfen."
       },
       "diagnostics": {
-        "eyebrow": "Support",
         "title": "Diagnose",
         "description": "Lokalen Zustand prüfen und einen bereinigten Diagnosebericht erstellen."
       },
       "settings": {
-        "eyebrow": "Einstellungen",
         "title": "Einstellungen",
         "description": "Start, Taskleiste, Meldungen, Kompatibilität, Sprache und Updates festlegen."
       }
@@ -60,7 +54,6 @@
     "title": "Den Ablauf in einer Minute verstehen",
     "description": "Konten einmal hinzufügen, automatisches oder manuelles Umschalten wählen und anschließend Nutzung sowie lokalen Speicher verwalten.",
     "collapsedDescription": "Kurzanleitung zu Konten, Integration, Nutzung und Speicher.",
-    "collapse": "Ersteinrichtung einklappen",
     "accountTitle": "Konten hinzufügen",
     "accountDescription": "Jedes ChatGPT/Codex-Konto im Systembrowser autorisieren. Die Anmeldedaten bleiben auf diesem Gerät verschlüsselt.",
     "accountAction": "Zu den Konten",

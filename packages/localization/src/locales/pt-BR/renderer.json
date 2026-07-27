@@ -14,32 +14,26 @@
     },
     "screen": {
       "dashboard": {
-        "eyebrow": "Visão geral",
         "title": "Painel",
         "description": "Capacidade das contas, integridade do roteador e conexão com o Codex em um só lugar."
       },
       "usage": {
-        "eyebrow": "Observabilidade",
         "title": "Uso",
         "description": "Entenda os resultados das solicitações locais e a atividade das contas sem expor conteúdo."
       },
       "storage": {
-        "eyebrow": "Dados locais",
         "title": "Armazenamento",
         "description": "Analise o armazenamento de chats do Codex, remova históricos dispensáveis com segurança e gerencie snapshots de recuperação."
       },
       "integration": {
-        "eyebrow": "Conexão",
         "title": "Integração com o Codex",
         "description": "Conecte o Codex por meio de uma configuração local reversível e verifique sua integridade."
       },
       "diagnostics": {
-        "eyebrow": "Suporte",
         "title": "Diagnóstico",
         "description": "Verifique a integridade local e crie um relatório de diagnóstico com os dados sigilosos ocultos."
       },
       "settings": {
-        "eyebrow": "Preferências",
         "title": "Configurações",
         "description": "Controle a inicialização, a bandeja, as notificações, a compatibilidade, o idioma e as atualizações."
       }
@@ -62,7 +56,6 @@
     "title": "Entenda o fluxo em um minuto",
     "description": "Adicione suas contas uma vez, escolha a alternância automática ou manual e depois acompanhe o uso e gerencie o armazenamento local.",
     "collapsedDescription": "Guia breve sobre contas, integração, uso e armazenamento.",
-    "collapse": "Recolher a primeira configuração",
     "accountTitle": "Adicione contas",
     "accountDescription": "Autorize cada conta do ChatGPT/Codex no navegador do sistema. As credenciais permanecem criptografadas neste dispositivo.",
     "accountAction": "Ir para as contas",

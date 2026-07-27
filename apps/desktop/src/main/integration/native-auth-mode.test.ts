@@ -114,12 +114,14 @@ describe("NativeAuthModeManager", () => {
       close: () => Promise.resolve(),
     };
     const background = { pause: vi.fn().mockResolvedValue(undefined), resume: vi.fn() };
+    const reconcileAccount = vi.fn().mockResolvedValue("updated" as const);
     const manager = await NativeAuthModeManager.open({
       dataDirectory,
       codexHome,
       accounts: accounts(),
       vault,
       background,
+      metadata: { reconcileAccount },
       secureStorage,
       platform: "darwin",
       now: () => new Date("2026-07-26T00:00:00.000Z"),
@@ -142,6 +144,14 @@ describe("NativeAuthModeManager", () => {
     });
     await manager.activateAccountWhileStopped(ACCOUNT_B);
     expect((await vault.get(ACCOUNT_A))?.refreshToken).toBe("refresh-rotated");
+    expect(reconcileAccount).toHaveBeenCalledWith(
+      ACCOUNT_A,
+      expect.objectContaining({
+        accountId: "provider-a",
+        accessToken: "access.rotated.token",
+        idToken: "id-rotated",
+      }),
+    );
     await manager.restoreAutomaticWhileStopped();
 
     await expect(fs.readFile(path.join(codexHome, "auth.json"), "utf8")).resolves.toBe(original);

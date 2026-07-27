@@ -12,32 +12,26 @@
     },
     "screen": {
       "dashboard": {
-        "eyebrow": "概要",
         "title": "ダッシュボード",
         "description": "アカウントの容量、ルーターの状態、Codex の接続状況をまとめて確認できます。"
       },
       "usage": {
-        "eyebrow": "モニタリング",
         "title": "使用状況",
         "description": "内容を公開せずに、ローカルリクエストの結果とアカウントの利用状況を確認します。"
       },
       "storage": {
-        "eyebrow": "ローカルデータ",
         "title": "ストレージ",
         "description": "Codex のチャット保存領域を確認し、不要な履歴を安全に削除して復元スナップショットを管理します。"
       },
       "integration": {
-        "eyebrow": "接続",
         "title": "Codex 連携",
         "description": "元に戻せるローカル設定で Codex を接続し、状態を確認します。"
       },
       "diagnostics": {
-        "eyebrow": "サポート",
         "title": "診断",
         "description": "ローカルの状態を確認し、機密情報を除いた診断レポートを作成します。"
       },
       "settings": {
-        "eyebrow": "環境設定",
         "title": "設定",
         "description": "起動、トレイ、通知、互換性、言語、更新の設定を管理します。"
       }
@@ -58,7 +52,6 @@
     "title": "1 分で使い方を把握",
     "description": "アカウントを一度追加し、自動または手動の切り替えを選んだら、使用状況の確認とローカルストレージの管理ができます。",
     "collapsedDescription": "アカウント、連携、使用状況、ストレージの簡潔なガイドです。",
-    "collapse": "初期設定を折りたたむ",
     "accountTitle": "アカウントを追加",
     "accountDescription": "各 ChatGPT/Codex アカウントをシステムブラウザで認証します。認証情報はこの端末上で暗号化されます。",
     "accountAction": "アカウントへ移動",

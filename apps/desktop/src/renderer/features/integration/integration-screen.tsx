@@ -1060,14 +1060,22 @@ export function IntegrationScreen() {
           <ul className="routing-account-list">
             {accounts.map((account) => {
               const active = mode.activeAccountId === account.id;
+              const displayName = account.displayName?.trim();
+              const hasDistinctDisplayName =
+                displayName !== undefined &&
+                displayName.length > 0 &&
+                displayName.toLocaleLowerCase() !== account.email.toLocaleLowerCase();
+              const primaryLabel = hasDistinctDisplayName ? displayName : account.email;
               return (
                 <li
                   className={`routing-account${active ? " routing-account--selected" : ""}`}
                   key={account.id}
                 >
-                  <div>
-                    <strong>{account.displayName ?? account.email}</strong>
-                    <span>{account.email}</span>
+                  <div className="routing-account__identity">
+                    <strong title={primaryLabel}>{primaryLabel}</strong>
+                    {hasDistinctDisplayName ? (
+                      <span title={account.email}>{account.email}</span>
+                    ) : null}
                   </div>
                   <span className="routing-eligibility routing-eligibility--ready">
                     {active

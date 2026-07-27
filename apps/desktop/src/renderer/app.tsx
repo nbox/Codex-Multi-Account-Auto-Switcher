@@ -5,6 +5,7 @@ import { effectiveQuotaRemainingPercent } from "@codex-switcher/core";
 import { ActivityIndicator } from "./components/activity-indicator.js";
 import { navigationItems, readRouteFromHash, routeToHash, type AppRoute } from "./navigation.js";
 import { OverviewScreen } from "./features/overview/overview-screen.js";
+import { markSetupGuideSeen, readSetupGuideFirstLaunch } from "./features/overview/setup-guide.js";
 import { IntegrationScreen } from "./features/integration/integration-screen.js";
 import { UsageScreen } from "./features/usage/usage-screen.js";
 import { DiagnosticsScreen } from "./features/diagnostics/diagnostics-screen.js";
@@ -232,6 +233,8 @@ export function App() {
     readRouteFromHash(window.location.hash),
   );
   const [diagnosticsVisible, setDiagnosticsVisible] = useState(readDiagnosticsVisibility);
+  const [setupGuideFirstLaunch] = useState(readSetupGuideFirstLaunch);
+  const [setupGuideExpanded, setSetupGuideExpanded] = useState(setupGuideFirstLaunch);
   const pageTitle = useRef<HTMLHeadingElement>(null);
   const previousRoute = useRef(activeRoute);
 
@@ -260,6 +263,10 @@ export function App() {
     previousRoute.current = activeRoute;
   }, [activeRoute]);
 
+  useEffect(() => {
+    if (activeRoute === "dashboard") markSetupGuideSeen();
+  }, [activeRoute]);
+
   const screenKey: `renderer:app.screen.${AppRoute}` = `renderer:app.screen.${activeRoute}`;
 
   return (
@@ -284,18 +291,16 @@ export function App() {
       </aside>
 
       <main className="content" id="main-content" tabIndex={-1}>
-        <header className="page-header">
-          <div>
-            <p className="eyebrow">{t(`${screenKey}.eyebrow`)}</p>
-            <h1 ref={pageTitle} tabIndex={-1}>
-              {t(`${screenKey}.title`)}
-            </h1>
-            <p className="page-description">{t(`${screenKey}.description`)}</p>
-          </div>
-        </header>
+        <h1 className="visually-hidden" ref={pageTitle} tabIndex={-1}>
+          {t(`${screenKey}.title`)}
+        </h1>
 
         {activeRoute === "dashboard" ? (
-          <OverviewScreen />
+          <OverviewScreen
+            onSetupGuideExpandedChange={setSetupGuideExpanded}
+            setupGuideExpanded={setupGuideExpanded}
+            setupGuideFirstLaunch={setupGuideFirstLaunch}
+          />
         ) : activeRoute === "integration" ? (
           <IntegrationScreen />
         ) : activeRoute === "usage" ? (

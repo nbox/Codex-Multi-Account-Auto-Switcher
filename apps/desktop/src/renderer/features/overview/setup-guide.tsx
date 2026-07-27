@@ -1,33 +1,35 @@
-import { useState } from "react";
-
 import { useAppLocalization } from "../../localization.js";
 
-const STORAGE_KEY = "codex-switcher:setup-guide-collapsed:v1";
+const SEEN_STORAGE_KEY = "codex-switcher:setup-guide-seen:v1";
+const LEGACY_COLLAPSED_STORAGE_KEY = "codex-switcher:setup-guide-collapsed:v1";
 
-export function readSetupGuideExpanded(): boolean {
+export function readSetupGuideFirstLaunch(): boolean {
   try {
-    return window.localStorage.getItem(STORAGE_KEY) !== "true";
+    if (window.localStorage.getItem(SEEN_STORAGE_KEY) === "true") return false;
+    return window.localStorage.getItem(LEGACY_COLLAPSED_STORAGE_KEY) === null;
   } catch {
     return true;
   }
 }
 
-function writeSetupGuideExpanded(expanded: boolean): void {
+export function markSetupGuideSeen(): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, String(!expanded));
+    window.localStorage.setItem(SEEN_STORAGE_KEY, "true");
   } catch {
-    // The guide remains usable for this session when renderer storage is unavailable.
+    // The guide stays available when renderer storage is unavailable.
   }
 }
 
-export function SetupGuide({ onShowAccounts }: { readonly onShowAccounts: () => void }) {
+export function SetupGuide({
+  expanded,
+  onExpandedChange,
+  onShowAccounts,
+}: {
+  readonly expanded: boolean;
+  readonly onExpandedChange: (expanded: boolean) => void;
+  readonly onShowAccounts: () => void;
+}) {
   const { t } = useAppLocalization();
-  const [expanded, setExpanded] = useState(readSetupGuideExpanded);
-
-  const updateExpanded = (next: boolean) => {
-    setExpanded(next);
-    writeSetupGuideExpanded(next);
-  };
 
   return (
     <section className="setup-guide" aria-labelledby="setup-guide-title">
@@ -35,8 +37,8 @@ export function SetupGuide({ onShowAccounts }: { readonly onShowAccounts: () => 
         <button
           aria-controls="setup-guide-content"
           aria-expanded={expanded}
-          className={`setup-guide__trigger${expanded ? " setup-guide__trigger--closable" : ""}`}
-          onClick={() => updateExpanded(!expanded)}
+          className="setup-guide__trigger"
+          onClick={() => onExpandedChange(!expanded)}
           type="button"
         >
           <span>
@@ -46,17 +48,6 @@ export function SetupGuide({ onShowAccounts }: { readonly onShowAccounts: () => 
           </span>
           <span className="setup-guide__chevron" aria-hidden="true" />
         </button>
-        {expanded ? (
-          <button
-            aria-label={t("renderer:onboarding.collapse")}
-            className="setup-guide__close"
-            onClick={() => updateExpanded(false)}
-            title={t("renderer:onboarding.collapse")}
-            type="button"
-          >
-            ×
-          </button>
-        ) : null}
       </div>
 
       <div className="setup-guide__content" hidden={!expanded} id="setup-guide-content">

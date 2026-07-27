@@ -20,7 +20,6 @@ const intentionalEnglishLiteralKeys = new Set([
   "main:tray.routerState.stopped",
   "renderer:app.quotaUnavailable",
   "renderer:app.screen.dashboard.title",
-  "renderer:app.screen.diagnostics.eyebrow",
   "renderer:diagnostics.loopbackAddress",
   "renderer:integration.cli",
   "renderer:integration.router",

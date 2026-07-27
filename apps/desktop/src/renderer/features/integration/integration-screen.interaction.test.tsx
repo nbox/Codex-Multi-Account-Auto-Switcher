@@ -307,6 +307,33 @@ describe("IntegrationPanel interactions", () => {
     );
   });
 
+  it("shows an email only once when a native account has no distinct display name", async () => {
+    installRendererApi({
+      getIntegrationMode: vi
+        .fn<RendererApi["getIntegrationMode"]>()
+        .mockResolvedValue(modeStatus("native-manual", FIRST_ACCOUNT_ID)),
+      getIntegrationStatus: vi.fn().mockResolvedValue(NOT_CONNECTED),
+      getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+      getSessionHistoryStatus: vi.fn().mockResolvedValue(HISTORY),
+      listAccounts: vi.fn().mockResolvedValue({
+        accounts: [
+          ACCOUNTS[0],
+          {
+            ...ACCOUNTS[1],
+            displayName: "Named Account",
+          },
+        ],
+        apiVersion: 1,
+      }),
+    });
+
+    render(<IntegrationScreen />);
+
+    expect(await screen.findAllByText("first@example.com")).toHaveLength(1);
+    expect(screen.getByText("Named Account")).toBeInstanceOf(HTMLElement);
+    expect(screen.getAllByText("second@example.com")).toHaveLength(1);
+  });
+
   it("requires an explicit confirmation and keeps existing chats available by default", async () => {
     const activateAutomaticIntegration = vi
       .fn<RendererApi["activateAutomaticIntegration"]>()

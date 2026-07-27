@@ -1,4 +1,5 @@
 import { accountId, type AccountId, type AccountRepository } from "@codex-switcher/core";
+import type { AccountIdentityCredential, AccountMetadataReconciler } from "@codex-switcher/auth";
 import { atomicWriteFile } from "@codex-switcher/platform-node";
 import type { CredentialVault, OAuthCredentialSecret } from "@codex-switcher/storage";
 import { safeStorage } from "electron";
@@ -190,6 +191,7 @@ export class NativeAuthModeManager {
       readonly accounts: AccountRepository;
       readonly vault: CredentialVault;
       readonly background: AccountBackgroundWorkControl;
+      readonly metadata?: Pick<AccountMetadataReconciler, "reconcileAccount">;
       readonly secureStorage: NativeAuthSecureStorage;
       readonly platform: NodeJS.Platform;
       readonly now: () => Date;
@@ -206,6 +208,7 @@ export class NativeAuthModeManager {
     readonly accounts: AccountRepository;
     readonly vault: CredentialVault;
     readonly background: AccountBackgroundWorkControl;
+    readonly metadata?: Pick<AccountMetadataReconciler, "reconcileAccount">;
     readonly secureStorage?: NativeAuthSecureStorage;
     readonly platform?: NodeJS.Platform;
     readonly now?: () => Date;
@@ -233,6 +236,7 @@ export class NativeAuthModeManager {
         accounts: options.accounts,
         vault: options.vault,
         background: options.background,
+        ...(options.metadata === undefined ? {} : { metadata: options.metadata }),
         secureStorage: options.secureStorage ?? safeStorage,
         platform: options.platform ?? process.platform,
         now,
@@ -450,6 +454,12 @@ export class NativeAuthModeManager {
       return;
     }
     const expiresAt = jwtExpiry(current.accessToken) ?? stored.expiresAt;
+    const identityCredential: AccountIdentityCredential = {
+      accessToken: current.accessToken,
+      idToken: current.idToken,
+      accountId: current.providerAccountId,
+    };
+    await this.options.metadata?.reconcileAccount(activeId, identityCredential);
     await this.options.vault.put(activeId, {
       accessToken: current.accessToken,
       refreshToken: current.refreshToken,

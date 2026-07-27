@@ -71,7 +71,12 @@ describe("OverviewScreen interactions", () => {
     });
 
     const user = userEvent.setup();
-    render(<OverviewScreen />);
+    const { container } = render(<OverviewScreen setupGuideFirstLaunch />);
+    const overview = container.querySelector(".overview-panel");
+    expect(overview?.firstElementChild?.classList.contains("setup-guide")).toBe(true);
+    expect(screen.getByRole("button", { name: /First setup/ }).getAttribute("aria-expanded")).toBe(
+      "true",
+    );
 
     await user.click(await screen.findByRole("button", { name: "Add account" }));
 
@@ -88,5 +93,43 @@ describe("OverviewScreen interactions", () => {
     await waitFor(() => expect(cancelAuthorization).toHaveBeenCalledWith(FLOW_ID));
     expect(screen.queryByDisplayValue("https://auth.openai.com/authorize?fixture=1")).toBeNull();
     expect(screen.getByText("Authorization cancelled.")).toBeInstanceOf(HTMLElement);
+  });
+
+  it("places the collapsed guide after the accounts on later launches", async () => {
+    installRendererApi({
+      getIntegrationMode: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        activeAccountId: null,
+        available: true,
+        errorCode: null,
+        mode: "automatic-router",
+      }),
+      getIntegrationStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        bound: false,
+        cli: "found",
+        code: "not-connected",
+        configExists: false,
+        managed: false,
+        restartRequired: false,
+        router: "not-checked",
+      }),
+      getRoutingStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        activeAccountId: null,
+        automaticStrategy: "active-first",
+        globalPinAccountId: null,
+        mode: "automatic",
+      }),
+      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: [] }),
+    });
+
+    const { container } = render(<OverviewScreen />);
+    await screen.findByRole("button", { name: "Add account" });
+    const overview = container.querySelector(".overview-panel");
+    expect(overview?.lastElementChild?.classList.contains("setup-guide")).toBe(true);
+    expect(screen.getByRole("button", { name: /First setup/ }).getAttribute("aria-expanded")).toBe(
+      "false",
+    );
   });
 });

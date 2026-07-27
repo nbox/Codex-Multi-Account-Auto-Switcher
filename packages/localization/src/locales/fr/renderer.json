@@ -14,32 +14,26 @@
     },
     "screen": {
       "dashboard": {
-        "eyebrow": "Vue d’ensemble",
         "title": "Tableau de bord",
         "description": "Capacité des comptes, état du routeur et connexion à Codex en un coup d’œil."
       },
       "usage": {
-        "eyebrow": "Suivi",
         "title": "Utilisation",
         "description": "Consultez les résultats des requêtes locales et l’activité des comptes sans exposer leur contenu."
       },
       "storage": {
-        "eyebrow": "Données locales",
         "title": "Stockage",
         "description": "Analysez l’historique Codex, supprimez les données inutiles en sécurité et gérez les instantanés de récupération."
       },
       "integration": {
-        "eyebrow": "Connexion",
         "title": "Intégration Codex",
         "description": "Connectez Codex au moyen d’une configuration locale réversible et vérifiez son état."
       },
       "diagnostics": {
-        "eyebrow": "Assistance",
         "title": "Diagnostic",
         "description": "Vérifiez l’état local et créez un rapport de diagnostic dont les secrets sont masqués."
       },
       "settings": {
-        "eyebrow": "Préférences",
         "title": "Réglages",
         "description": "Gérez le démarrage, la barre des menus, les notifications, la compatibilité, la langue et les mises à jour."
       }
@@ -62,7 +56,6 @@
     "title": "Comprendre le fonctionnement en une minute",
     "description": "Ajoutez vos comptes une seule fois, choisissez le basculement automatique ou manuel, puis suivez l’utilisation et gérez le stockage local.",
     "collapsedDescription": "Guide concis sur les comptes, l’intégration, l’utilisation et le stockage.",
-    "collapse": "Réduire la première configuration",
     "accountTitle": "Ajouter des comptes",
     "accountDescription": "Autorisez chaque compte ChatGPT/Codex dans le navigateur système. Les identifiants restent chiffrés sur cet appareil.",
     "accountAction": "Accéder aux comptes",

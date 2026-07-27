@@ -12,32 +12,26 @@
     },
     "screen": {
       "dashboard": {
-        "eyebrow": "概览",
         "title": "仪表板",
         "description": "集中查看账户额度、路由器运行状态和 Codex 连接状态。"
       },
       "usage": {
-        "eyebrow": "统计",
         "title": "使用情况",
         "description": "在不泄露请求内容的情况下查看本地请求结果和账户活动。"
       },
       "storage": {
-        "eyebrow": "本地数据",
         "title": "存储",
         "description": "分析 Codex 聊天存储，安全清理不再需要的历史，并管理恢复快照。"
       },
       "integration": {
-        "eyebrow": "连接",
         "title": "Codex 集成",
         "description": "通过可还原的本地配置连接 Codex 并检查其状态。"
       },
       "diagnostics": {
-        "eyebrow": "支持",
         "title": "诊断",
         "description": "检查本地运行状态并创建已移除敏感信息的诊断报告。"
       },
       "settings": {
-        "eyebrow": "偏好设置",
         "title": "设置",
         "description": "管理开机启动、托盘、通知、兼容性、语言和更新。"
       }
@@ -58,7 +52,6 @@
     "title": "一分钟了解使用流程",
     "description": "只需添加一次账户，选择自动或手动切换，然后查看使用情况并管理本地存储。",
     "collapsedDescription": "关于账户、集成、使用情况和存储的简明指南。",
-    "collapse": "收起首次设置",
     "accountTitle": "添加账户",
     "accountDescription": "在系统浏览器中授权每个 ChatGPT/Codex 账户。凭据会在本机保持加密。",
     "accountAction": "前往账户",

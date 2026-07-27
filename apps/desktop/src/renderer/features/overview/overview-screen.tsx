@@ -32,8 +32,17 @@ type AuthorizationState = {
   readonly targetAccountId?: string;
 };
 
-export function OverviewScreen() {
+export function OverviewScreen({
+  setupGuideFirstLaunch = false,
+  setupGuideExpanded,
+  onSetupGuideExpandedChange,
+}: {
+  readonly setupGuideFirstLaunch?: boolean;
+  readonly setupGuideExpanded?: boolean;
+  readonly onSetupGuideExpandedChange?: (expanded: boolean) => void;
+} = {}) {
   const { t } = useAppLocalization();
+  const [localSetupGuideExpanded, setLocalSetupGuideExpanded] = useState(setupGuideFirstLaunch);
   const [accounts, setAccounts] = useState<readonly AccountDto[]>([]);
   const [appStatus, setAppStatus] = useState<AppStatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -210,16 +219,23 @@ export function OverviewScreen() {
         integrationMode.errorCode === null &&
         integrationMode.activeAccountId !== null
       : integrationStatus?.code === "connected-and-healthy";
+  const guideExpanded = setupGuideExpanded ?? localSetupGuideExpanded;
+  const updateGuideExpanded = onSetupGuideExpandedChange ?? setLocalSetupGuideExpanded;
+  const setupGuide = (
+    <SetupGuide
+      expanded={guideExpanded}
+      onExpandedChange={updateGuideExpanded}
+      onShowAccounts={() =>
+        document
+          .getElementById("overview-accounts")
+          ?.scrollIntoView({ behavior: "smooth", block: "start" })
+      }
+    />
+  );
 
   return (
     <div className="overview-panel">
-      <SetupGuide
-        onShowAccounts={() =>
-          document
-            .getElementById("overview-accounts")
-            ?.scrollIntoView({ behavior: "smooth", block: "start" })
-        }
-      />
+      {setupGuideFirstLaunch ? setupGuide : null}
 
       <section
         className="summary-grid overview-summary"
@@ -577,6 +593,7 @@ export function OverviewScreen() {
           </>
         )}
       </section>
+      {setupGuideFirstLaunch ? null : setupGuide}
     </div>
   );
 }

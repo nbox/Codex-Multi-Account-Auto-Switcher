@@ -124,6 +124,14 @@ function success(refreshToken: string, expiresInSeconds = 3600) {
   } as const;
 }
 
+function jwt(payload: Record<string, unknown>): string {
+  return [
+    Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url"),
+    Buffer.from(JSON.stringify(payload)).toString("base64url"),
+    "signature",
+  ].join(".");
+}
+
 function coordinator(
   repository: FakeRepository,
   vault: FakeVault,
@@ -184,6 +192,39 @@ describe("RefreshCoordinator", () => {
       tokenVersion: 2,
     });
     expect(repository.records.get(IDS[0])?.entity.status).toBe("ready");
+    await service.dispose();
+  });
+
+  it("commits profile metadata carried by refreshed credentials", async () => {
+    const repository = new FakeRepository([account(IDS[0])]);
+    const vault = new FakeVault();
+    vault.records.set(IDS[0], {
+      ...credential("profile"),
+      accountId: "provider-account",
+    });
+    const service = coordinator(repository, vault, {
+      refresh: vi.fn(() =>
+        Promise.resolve({
+          ...success("profile"),
+          idToken: jwt({
+            email: `${IDS[0].slice(0, 4)}@example.com`,
+            name: "Refreshed Name",
+            sub: "provider-subject",
+            "https://api.openai.com/auth": {
+              chatgpt_account_id: "provider-account",
+              chatgpt_plan_type: "plus",
+            },
+          }),
+        }),
+      ),
+    });
+
+    await expect(service.refresh(IDS[0])).resolves.toMatchObject({ status: "refreshed" });
+    expect(repository.records.get(IDS[0])?.entity).toMatchObject({
+      displayName: "Refreshed Name",
+      plan: "plus",
+      status: "ready",
+    });
     await service.dispose();
   });
 

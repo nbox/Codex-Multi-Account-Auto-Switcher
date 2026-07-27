@@ -50,7 +50,7 @@ function calledFunctionName(expression) {
 function appScreenKeys(routes) {
   const keys = new Set();
   for (const route of routes) {
-    for (const field of ["eyebrow", "title", "description"]) {
+    for (const field of ["title", "description"]) {
       keys.add(`renderer:app.screen.${route}.${field}`);
     }
   }
@@ -99,16 +99,8 @@ dynamic(
   routes.map((route) => `renderer:app.screen.${route}.description`),
 );
 dynamic(
-  "${}.eyebrow",
-  [...appScreens].filter((key) => key.endsWith(".eyebrow")),
-);
-dynamic(
   "${}.title",
   [...appScreens].filter((key) => key.endsWith(".title")),
-);
-dynamic(
-  "${}.description",
-  [...appScreens].filter((key) => key.endsWith(".description")),
 );
 dynamic(
   "renderer:accounts.status.${}",

@@ -14,32 +14,26 @@
     },
     "screen": {
       "dashboard": {
-        "eyebrow": "Resumen",
         "title": "Panel",
         "description": "Consulta la capacidad de las cuentas, el estado del enrutador y la conexión con Codex."
       },
       "usage": {
-        "eyebrow": "Estadísticas",
         "title": "Uso",
         "description": "Consulta resultados locales y actividad sin exponer el contenido de las solicitudes."
       },
       "storage": {
-        "eyebrow": "Datos locales",
         "title": "Almacenamiento",
         "description": "Analiza el historial de Codex, elimina datos prescindibles con seguridad y administra instantáneas de recuperación."
       },
       "integration": {
-        "eyebrow": "Conexión",
         "title": "Integración con Codex",
         "description": "Conecta Codex mediante una configuración local reversible y comprueba su estado."
       },
       "diagnostics": {
-        "eyebrow": "Soporte",
         "title": "Diagnóstico",
         "description": "Comprueba el estado local y crea un informe sin datos secretos."
       },
       "settings": {
-        "eyebrow": "Preferencias",
         "title": "Ajustes",
         "description": "Configura inicio, bandeja, notificaciones, compatibilidad, idioma y actualizaciones."
       }
@@ -62,7 +56,6 @@
     "title": "Comprende el flujo en un minuto",
     "description": "Añade tus cuentas una vez, elige el cambio automático o manual y después supervisa el uso y gestiona el almacenamiento local.",
     "collapsedDescription": "Guía breve sobre cuentas, integración, uso y almacenamiento.",
-    "collapse": "Contraer la configuración inicial",
     "accountTitle": "Añade cuentas",
     "accountDescription": "Autoriza cada cuenta de ChatGPT/Codex en el navegador del sistema. Las credenciales permanecen cifradas en este dispositivo.",
     "accountAction": "Ir a las cuentas",

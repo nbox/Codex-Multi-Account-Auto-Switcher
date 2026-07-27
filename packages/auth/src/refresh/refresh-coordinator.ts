@@ -15,6 +15,8 @@ import type {
   OAuthCredentialVaultPort,
   OAuthStoredCredential,
 } from "../accounts/account-enrollment.js";
+import { mergeAccountIdentityMetadata } from "../accounts/account-metadata-reconciler.js";
+import { extractOAuthIdentity } from "../identity/identity-extractor.js";
 
 const DEFAULT_MAX_CONCURRENT = 2;
 const DEFAULT_MAX_ATTEMPTS = 3;
@@ -505,8 +507,12 @@ export class RefreshCoordinator {
     await this.#vault.put(id, replacement);
     try {
       if (signal.aborted) throw new Error("Refresh cancelled");
+      const refreshedIdentity = extractOAuthIdentity(replacement.accessToken, replacement.idToken);
+      const enriched =
+        mergeAccountIdentityMetadata(versioned.entity, refreshedIdentity, replacement.accountId) ??
+        versioned.entity;
       const updated: ManagedAccount = {
-        ...versioned.entity,
+        ...enriched,
         status: statusAfter(versioned.entity.status, "ready"),
         updatedAt: this.#clock.now().toISOString(),
       };

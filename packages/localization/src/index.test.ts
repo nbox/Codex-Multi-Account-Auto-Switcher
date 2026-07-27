@@ -95,9 +95,9 @@ describe("localization instances", () => {
     expect(createLocalizationInstance("en").t("renderer:app.accountsCount", { count: 2 })).toBe(
       "2 accounts",
     );
-    expect(
-      createLocalizationInstance("ru").t("renderer:storage.chatCount", { count: 5 }),
-    ).toBe("5 чатов");
+    expect(createLocalizationInstance("ru").t("renderer:storage.chatCount", { count: 5 })).toBe(
+      "5 чатов",
+    );
     expect(
       createLocalizationInstance("es").t("renderer:usage.responsesCount", {
         count: 1,

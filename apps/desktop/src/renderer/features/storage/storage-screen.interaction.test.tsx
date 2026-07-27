@@ -148,7 +148,7 @@ describe("StorageScreen interactions", () => {
       .fn<RendererApi["deleteAllStorageBackups"]>()
       .mockResolvedValue({ apiVersion: 1, deletedCount: 1, failedBackupIds: [] });
     installRendererApi({ deleteAllStorageBackups, getStorageInventory });
-    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
 
     const user = userEvent.setup();
     render(<StorageScreen />);
@@ -159,6 +159,6 @@ describe("StorageScreen interactions", () => {
     await user.click(screen.getByRole("button", { name: "Delete all" }));
 
     await waitFor(() => expect(deleteAllStorageBackups).toHaveBeenCalledOnce());
-    expect(window.confirm).toHaveBeenCalledOnce();
+    expect(confirm).toHaveBeenCalledOnce();
   });
 });

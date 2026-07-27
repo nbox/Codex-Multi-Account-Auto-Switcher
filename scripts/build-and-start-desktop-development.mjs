@@ -10,6 +10,7 @@ const build = spawnSync(corepack, ["pnpm", "build"], {
   cwd: workspaceRoot,
   env: {
     ...process.env,
+    CODEX_SWITCHER_RENDERER_DEVELOPMENT: "1",
     CODEX_SWITCHER_RENDERER_PROFILING: "1",
   },
   stdio: "inherit",

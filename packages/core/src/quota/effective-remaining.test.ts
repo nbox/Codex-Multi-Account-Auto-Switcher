@@ -16,7 +16,7 @@ describe("effectiveQuotaRemainingPercent", () => {
   it("does not present unknown or invalid values as capacity", () => {
     expect(
       effectiveQuotaRemainingPercent([
-        { remainingPercent: undefined },
+        {},
         { remainingPercent: Number.NaN },
         { remainingPercent: 101 },
       ]),

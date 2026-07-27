@@ -30,10 +30,7 @@ function sourceFiles(directory, result = []) {
     const filePath = path.join(directory, entry.name);
     if (entry.isDirectory()) {
       sourceFiles(filePath, result);
-    } else if (
-      /\.(ts|tsx)$/u.test(entry.name) &&
-      !/\.(test|spec)\.(ts|tsx)$/u.test(entry.name)
-    ) {
+    } else if (/\.(ts|tsx)$/u.test(entry.name) && !/\.(test|spec)\.(ts|tsx)$/u.test(entry.name)) {
       result.push(filePath);
     }
   }
@@ -41,20 +38,13 @@ function sourceFiles(directory, result = []) {
 }
 
 function templateSignature(node) {
-  return (
-    node.head.text +
-    node.templateSpans.map((span) => `\${}${span.literal.text}`).join("")
-  );
+  return node.head.text + node.templateSpans.map((span) => `\${}${span.literal.text}`).join("");
 }
 
 function calledFunctionName(expression) {
   if (ts.isIdentifier(expression) || ts.isPrivateIdentifier(expression)) return expression.text;
   if (ts.isPropertyAccessExpression(expression)) return expression.name.text;
   return null;
-}
-
-function addKeys(target, prefix, values, suffix = "") {
-  for (const value of values) target.add(`${prefix}${value}${suffix}`);
 }
 
 function appScreenKeys(routes) {
@@ -90,9 +80,7 @@ dynamic(
 dynamic("common:status.${}", ["common:status.standard", "common:status.compatibility"]);
 dynamic(
   "main:notifications.window.${}",
-  ["short", "weekly", "monthly", "other"].map(
-    (kind) => `main:notifications.window.${kind}`,
-  ),
+  ["short", "weekly", "monthly", "other"].map((kind) => `main:notifications.window.${kind}`),
 );
 dynamic(
   "main:tray.routerState.${}",
@@ -102,9 +90,7 @@ dynamic(
 );
 dynamic(
   "renderer:app.integrationMode.${}",
-  ["automatic-router", "native-manual"].map(
-    (mode) => `renderer:app.integrationMode.${mode}`,
-  ),
+  ["automatic-router", "native-manual"].map((mode) => `renderer:app.integrationMode.${mode}`),
 );
 dynamic(
   "renderer:integration.mode.description.${}",
@@ -120,9 +106,18 @@ dynamic(
   "renderer:app.screen.${}.description",
   routes.map((route) => `renderer:app.screen.${route}.description`),
 );
-dynamic("${}.eyebrow", [...appScreens].filter((key) => key.endsWith(".eyebrow")));
-dynamic("${}.title", [...appScreens].filter((key) => key.endsWith(".title")));
-dynamic("${}.description", [...appScreens].filter((key) => key.endsWith(".description")));
+dynamic(
+  "${}.eyebrow",
+  [...appScreens].filter((key) => key.endsWith(".eyebrow")),
+);
+dynamic(
+  "${}.title",
+  [...appScreens].filter((key) => key.endsWith(".title")),
+);
+dynamic(
+  "${}.description",
+  [...appScreens].filter((key) => key.endsWith(".description")),
+);
 dynamic(
   "renderer:accounts.status.${}",
   [
@@ -151,9 +146,7 @@ dynamic(
 for (const field of ["status", "statusDetail"]) {
   dynamic(
     `renderer:integration.routing.${field}.\${}`,
-    ["saved", "pinned", "active"].map(
-      (state) => `renderer:integration.routing.${field}.${state}`,
-    ),
+    ["saved", "pinned", "active"].map((state) => `renderer:integration.routing.${field}.${state}`),
   );
 }
 const integrationStatuses = [
@@ -184,9 +177,7 @@ dynamic(
 );
 dynamic(
   "renderer:quota.window.${}",
-  ["short", "weekly", "monthly", "other"].map(
-    (kind) => `renderer:quota.window.${kind}`,
-  ),
+  ["short", "weekly", "monthly", "other"].map((kind) => `renderer:quota.window.${kind}`),
 );
 dynamic(
   "renderer:quota.state.${}",
@@ -265,7 +256,9 @@ for (const signature of observedDynamicSignatures) {
 }
 for (const [signature, keys] of dynamicKeyGroups) {
   if (!observedDynamicSignatures.has(signature)) {
-    errors.push(`dynamic key-domain mapping "${signature}" is stale or has no production call site`);
+    errors.push(
+      `dynamic key-domain mapping "${signature}" is stale or has no production call site`,
+    );
   }
   for (const key of keys) usedKeys.add(key);
 }
@@ -282,7 +275,5 @@ if (errors.length > 0) {
   for (const error of errors) process.stderr.write(`localization usage: ${error}\n`);
   process.exitCode = 1;
 } else {
-  process.stdout.write(
-    `Validated production usage of all ${catalogKeys.size} translation keys.\n`,
-  );
+  process.stdout.write(`Validated production usage of all ${catalogKeys.size} translation keys.\n`);
 }

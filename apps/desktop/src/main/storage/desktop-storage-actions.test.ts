@@ -117,8 +117,9 @@ describe("DesktopStorageActions", () => {
         },
       ],
     });
-    vi.mocked(cleaner.deleteBackup).mockImplementation(async (backupId) => {
-      if (backupId === "backup-2") throw new Error("fixture failure");
+    vi.mocked(cleaner.deleteBackup).mockImplementation((backupId) => {
+      if (backupId === "backup-2") return Promise.reject(new Error("fixture failure"));
+      return Promise.resolve();
     });
     const actions = new DesktopStorageActions({
       cleaner,

@@ -1,7 +1,8 @@
 const STORAGE_KEY = "codex-switcher:diagnostics-visible:v1";
 
 export const DIAGNOSTICS_VISIBILITY_CHANGED_EVENT = "codex-switcher:diagnostics-visibility-changed";
-export const DIAGNOSTICS_VISIBILITY_FORCED = import.meta.env.DEV;
+export const DIAGNOSTICS_VISIBILITY_FORCED =
+  import.meta.env.DEV || import.meta.env.CODEX_SWITCHER_RENDERER_DEVELOPMENT === true;
 
 export function resolveDiagnosticsVisibility(
   development: boolean,

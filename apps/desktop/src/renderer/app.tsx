@@ -107,7 +107,7 @@ function EmptyScreen({ route }: { route: Exclude<AppRoute, "dashboard"> }) {
   );
 }
 
-function SidebarRouterStatus() {
+export function SidebarRouterStatus() {
   const { t } = useAppLocalization();
   const [online, setOnline] = useState<boolean | null>(null);
   const [accountCount, setAccountCount] = useState<number | null>(null);
@@ -121,7 +121,10 @@ function SidebarRouterStatus() {
 
   useEffect(() => {
     let active = true;
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    let refreshRevision = 0;
     const refresh = () => {
+      const revision = ++refreshRevision;
       void Promise.all([
         window.codexSwitcher.getAppStatus(),
         window.codexSwitcher.listAccounts(),
@@ -129,7 +132,7 @@ function SidebarRouterStatus() {
         window.codexSwitcher.getRoutingStatus(),
       ])
         .then(([status, accounts, mode, routing]) => {
-          if (!active) return;
+          if (!active || revision !== refreshRevision) return;
           setOnline(status.router.state === "running");
           setAccountCount(accounts.accounts.length);
           setIntegrationMode(mode.mode);
@@ -148,14 +151,25 @@ function SidebarRouterStatus() {
           );
         })
         .catch(() => {
-          if (active) setOnline(false);
+          if (active && revision === refreshRevision) setOnline(false);
         });
     };
+    const scheduleRefresh = () => {
+      if (!active || refreshTimer !== null) return;
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        refresh();
+      }, 100);
+    };
     refresh();
+    const unsubscribeUsage = window.codexSwitcher.onUsageChanged(scheduleRefresh);
     window.addEventListener("focus", refresh);
     window.addEventListener(APP_SUMMARY_CHANGED_EVENT, refresh);
     return () => {
       active = false;
+      refreshRevision += 1;
+      unsubscribeUsage();
+      if (refreshTimer !== null) clearTimeout(refreshTimer);
       window.removeEventListener("focus", refresh);
       window.removeEventListener(APP_SUMMARY_CHANGED_EVENT, refresh);
     };

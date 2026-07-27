@@ -67,7 +67,7 @@ describe("localization instances", () => {
       const instance = createLocalizationInstance(locale);
       for (const key of [
         "common:language.label",
-        "renderer:dashboard.readyTitle",
+        "renderer:onboarding.title",
         "main:dialogs.startupTitle",
       ]) {
         const translated = instance.t(key);
@@ -79,13 +79,13 @@ describe("localization instances", () => {
 
   it("selects locale-specific plural variants", () => {
     expect(
-      createLocalizationInstance("ru").t("renderer:dashboard.accountCount", { count: 2 }),
-    ).toBe("из 2 аккаунтов");
+      createLocalizationInstance("ru").t("renderer:dashboard.enabledCount", { count: 2 }),
+    ).toBe("Включено 2 аккаунта");
     expect(
-      createLocalizationInstance("fr").t("renderer:dashboard.accountCount", {
+      createLocalizationInstance("fr").t("renderer:dashboard.enabledCount", {
         count: 1_000_000,
       }),
-    ).toBe("sur 1000000 comptes");
+    ).toBe("1000000 comptes activés");
     expect(
       createLocalizationInstance("ja").t("renderer:dashboard.enabledCount", { count: 4 }),
     ).toBe("4 件が有効");

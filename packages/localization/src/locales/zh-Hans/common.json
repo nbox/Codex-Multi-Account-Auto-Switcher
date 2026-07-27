@@ -7,7 +7,6 @@
   "navigation": {
     "primary": "主导航",
     "dashboard": "仪表板",
-    "accounts": "账户",
     "usage": "使用情况",
     "storage": "存储",
     "integration": "Codex 集成",

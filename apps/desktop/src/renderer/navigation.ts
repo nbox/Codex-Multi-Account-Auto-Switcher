@@ -1,6 +1,5 @@
 export const navigationItems = [
   { route: "dashboard" },
-  { route: "accounts" },
   { route: "integration" },
   { route: "usage" },
   { route: "storage" },
@@ -15,6 +14,7 @@ const routes = new Set<string>(navigationItems.map(({ route }) => route));
 export function readRouteFromHash(hash: string): AppRoute {
   const candidate = hash.replace(/^#\/?/, "").split(/[/?]/, 1)[0];
   if (candidate === "routing") return "integration";
+  if (candidate === "accounts") return "dashboard";
   return candidate && routes.has(candidate) ? (candidate as AppRoute) : "dashboard";
 }
 

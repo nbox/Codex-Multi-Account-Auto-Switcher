@@ -7,7 +7,7 @@ confirm that it can start normally before connecting it to the local router.
 ## 1. Add accounts
 
 1. Start **Codex Multi-Account Auto-Switcher**.
-2. Open **Accounts**.
+2. Open **Dashboard**.
 3. Choose **Add account**.
 4. Complete authorization in the system browser.
 5. Return to the application and wait for **Account added**.
@@ -47,7 +47,7 @@ Automatic mode keeps account-selection behavior on the same screen:
 Disabled, re-authentication-required, cooling-down, and quota-exhausted accounts are excluded. A
 chat stays with the account that accepted it.
 
-To force all new chats through one account, open **Accounts** and choose **Use only this account**
+To force all new chats through one account, open **Dashboard** and choose **Use only this account**
 on the card where its current limits are visible. This is an explicit fail-hard lock: if the
 account becomes unavailable, Switcher does not silently use another account. Choose **Restore
 automatic selection** to remove the lock.
@@ -67,7 +67,7 @@ effect has occurred, and the request contains no account-scoped file reference. 
 anchors stay on their recorded owner. Missing or ambiguous proof fails locally instead of moving
 the request to another account.
 
-In native manual mode, **Accounts** shows which account Codex currently uses and provides **Use and
+In native manual mode, **Dashboard** shows which account Codex currently uses and provides **Use and
 restart Codex** on every eligible account. Switcher pauses token refresh ownership, synchronizes a
 rotated native credential back into its encrypted vault before another switch, and restores the
 exact pre-mode native authorization when automatic mode resumes. Unsupported keyring ownership
@@ -97,11 +97,10 @@ in the tray; choose **Quit** from the tray when you want to stop it.
 
 ## Daily use
 
-- **Dashboard** shows account, router, and quota state.
-- **Accounts** manages authorization, availability, and quota refresh. In native-manual mode it
-  also marks the account currently used by Codex and can switch accounts with one confirmed
-  restart. In automatic mode it shows the active account and provides an explicit one-account
-  lock next to current quota data.
+- **Dashboard** combines the setup guide, account, router, and quota state with authorization and
+  quota controls. In native-manual mode it marks the account currently used by Codex and can switch
+  accounts with one confirmed restart. In automatic mode it shows the active account and provides
+  an explicit one-account lock next to current quota data.
 - **Integration** selects automatic or native-manual operation. Automatic account-selection
   behavior is configured there as part of the same workflow.
 - **Usage** separately shows requests with pre-visible failover and confirmed active-account

@@ -165,7 +165,7 @@ quit the application completely from the tray and restart it.
 
 ### Invalid or expired account
 
-Open **Accounts**, choose **Re-authenticate**, then **Test**. Automatic routing excludes an account
+Open **Dashboard**, choose **Re-authenticate**, then **Test**. Automatic routing excludes an account
 that requires re-authentication.
 
 ### Codex configuration changed
@@ -181,7 +181,7 @@ listener accepts only the expected loopback path and closes when the flow comple
 
 ### No eligible account
 
-Open **Accounts** and review disabled, cooling-down, quota-exhausted, or re-authentication-required
+Open **Dashboard** and review disabled, cooling-down, quota-exhausted, or re-authentication-required
 states. Re-enable or re-authenticate an account, wait for the displayed reset/cooldown, or switch
 from an unavailable manual pin to **Automatic**.
 

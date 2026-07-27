@@ -57,15 +57,7 @@ function appScreenKeys(routes) {
   return keys;
 }
 
-const routes = [
-  "dashboard",
-  "accounts",
-  "integration",
-  "usage",
-  "storage",
-  "diagnostics",
-  "settings",
-];
+const routes = ["dashboard", "integration", "usage", "storage", "diagnostics", "settings"];
 const appScreens = appScreenKeys(routes);
 
 const dynamicKeyGroups = new Map();
@@ -131,12 +123,6 @@ dynamic(
     "error",
   ].map((status) => `renderer:accounts.status.${status}`),
 );
-for (const field of ["Title", "Description", "Action"]) {
-  dynamic(
-    `renderer:onboarding.\${}${field}`,
-    ["account", "connect"].map((step) => `renderer:onboarding.${step}${field}`),
-  );
-}
 dynamic(
   "renderer:routing.strategyDescription.${}",
   ["active-first", "quota-aware", "round-robin"].map(

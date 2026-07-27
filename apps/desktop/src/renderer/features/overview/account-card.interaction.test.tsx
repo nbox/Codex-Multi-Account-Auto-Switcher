@@ -1,0 +1,72 @@
+// @vitest-environment jsdom
+
+import { cleanup, render, screen } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
+import * as React from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { AccountDto } from "@codex-switcher/shared-ipc";
+
+import { OverviewAccountCard, type OverviewAccountCardProps } from "./account-card.js";
+
+const ACCOUNT: AccountDto = {
+  createdAt: "2026-07-27T00:00:00.000Z",
+  displayName: "Owner",
+  email: "owner@example.com",
+  enabled: true,
+  id: "11111111-1111-4111-8111-111111111111",
+  plan: "Personal",
+  status: "ready",
+  updatedAt: "2026-07-27T00:00:00.000Z",
+};
+
+function props(overrides: Partial<OverviewAccountCardProps> = {}): OverviewAccountCardProps {
+  return {
+    account: ACCOUNT,
+    automaticConnected: false,
+    automaticMode: false,
+    busy: false,
+    integrationMode: {
+      activeAccountId: null,
+      apiVersion: 1,
+      available: true,
+      errorCode: null,
+      mode: "native-manual",
+    },
+    onPin: vi.fn(),
+    onReauthenticate: vi.fn(),
+    onRefreshQuota: vi.fn(),
+    onRemove: vi.fn(),
+    onResetQuota: vi.fn(),
+    onTest: vi.fn(),
+    onToggle: vi.fn(),
+    onUseNative: vi.fn(),
+    pending: null,
+    routing: null,
+    ...overrides,
+  };
+}
+
+describe("OverviewAccountCard interactions", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("keeps the current-mode action visible and moves infrequent actions behind More", async () => {
+    const onUseNative = vi.fn();
+    const onTest = vi.fn();
+    const user = userEvent.setup();
+    render(<OverviewAccountCard {...props({ onTest, onUseNative })} />);
+
+    await user.click(screen.getByRole("button", { name: "Use and restart Codex" }));
+    expect(onUseNative).toHaveBeenCalledOnce();
+    const details = screen.getByText("More").closest("details");
+    expect(details?.hasAttribute("open")).toBe(false);
+
+    await user.click(screen.getByText("More"));
+    expect(details?.hasAttribute("open")).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Test" }));
+    expect(onTest).toHaveBeenCalledOnce();
+  });
+});

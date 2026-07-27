@@ -37,12 +37,12 @@ instructions and checksum verification.
 ## First use
 
 1. Start **Codex Multi-Account Auto-Switcher**.
-2. Open **Accounts**, choose **Add account**, and finish authorization in your system browser.
+2. Open **Dashboard**, choose **Add account**, and finish authorization in your system browser.
 3. Repeat for every account you own.
 4. Open **Integration** and choose **Automatic switching** or **Native manual**. Automatic mode
    also contains its account-selection behavior; the recommended default uses the current account
    until it becomes unavailable.
-5. To force one account, use **Use only this account** on its **Accounts** card next to its current
+5. To force one account, use **Use only this account** on its **Dashboard** card next to its current
    limits. Native-manual mode exposes **Use and restart Codex** in the same place.
 6. Start a new Codex session. Keep the application running; closing its window keeps it available
    in the tray.
@@ -82,7 +82,7 @@ and recovery.
 - An accepted session stays on its account. If an unanchored request fails with a retryable
   rate-limit, network, timeout, or server error before any output, the router makes at most one
   attempt on another eligible account and then keeps that session on the replacement.
-- **Use only this account** on an Accounts card locks new chats to that account. If it is
+- **Use only this account** on a Dashboard card locks new chats to that account. If it is
   unavailable, the request fails instead of silently switching identities.
 - Account ownership is preserved for account-bound continuations, after output becomes visible,
   or when a tool may have had a side effect. Ambiguous requests are not replayed on another

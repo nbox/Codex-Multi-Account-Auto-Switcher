@@ -7,14 +7,19 @@ import { useAppLocalization } from "../../localization.js";
 export function QuotaCard({
   quota,
   compact = false,
+  embedded = false,
 }: {
   readonly quota: QuotaSummaryDto | undefined;
   readonly compact?: boolean;
+  readonly embedded?: boolean;
 }) {
   const { locale, t } = useAppLocalization();
+  const className = `quota-card${compact ? " quota-card--compact" : ""}${
+    embedded ? " quota-card--embedded" : ""
+  }`;
   if (quota === undefined) {
     return (
-      <section className={`quota-card quota-card--missing${compact ? " quota-card--compact" : ""}`}>
+      <section className={`${className} quota-card--missing`}>
         <div className="quota-card__heading">
           <strong>{t("renderer:quota.title")}</strong>
           <span className="quota-state quota-state--unknown">{t("renderer:quota.noData")}</span>
@@ -25,7 +30,7 @@ export function QuotaCard({
   }
 
   return (
-    <section className={`quota-card${compact ? " quota-card--compact" : ""}`}>
+    <section className={className}>
       <div className="quota-card__heading">
         <strong>{t("renderer:quota.windows")}</strong>
         <div className="quota-card__heading-actions">

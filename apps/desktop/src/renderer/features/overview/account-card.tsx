@@ -1,0 +1,211 @@
+import type {
+  AccountDto,
+  IntegrationModeStatusResponse,
+  RoutingStatusResponse,
+} from "@codex-switcher/shared-ipc";
+
+import { formatCompactAccountId } from "../accounts/format-account-id.js";
+import { QuotaCard } from "../quota/quota-card.js";
+import { useAppLocalization } from "../../localization.js";
+
+function isRoutingEligible(account: AccountDto): boolean {
+  return account.enabled && (account.status === "ready" || account.status === "refreshing");
+}
+
+export interface OverviewAccountCardProps {
+  readonly account: AccountDto;
+  readonly automaticConnected: boolean;
+  readonly automaticMode: boolean;
+  readonly busy: boolean;
+  readonly integrationMode: IntegrationModeStatusResponse | null;
+  readonly onPin: () => void;
+  readonly onReauthenticate: () => void;
+  readonly onRefreshQuota: () => void;
+  readonly onRemove: () => void;
+  readonly onResetQuota: () => void;
+  readonly onTest: () => void;
+  readonly onToggle: () => void;
+  readonly onUseNative: () => void;
+  readonly pending: string | null;
+  readonly routing: RoutingStatusResponse | null;
+}
+
+export function OverviewAccountCard({
+  account,
+  automaticConnected,
+  automaticMode,
+  busy,
+  integrationMode,
+  onPin,
+  onReauthenticate,
+  onRefreshQuota,
+  onRemove,
+  onResetQuota,
+  onTest,
+  onToggle,
+  onUseNative,
+  pending,
+  routing,
+}: OverviewAccountCardProps) {
+  const { t } = useAppLocalization();
+  const actionBusy = pending?.endsWith(account.id) ?? false;
+  const nativeActive =
+    integrationMode?.mode === "native-manual" && integrationMode.activeAccountId === account.id;
+  const globallyPinned = automaticMode && routing?.globalPinAccountId === account.id;
+  const automaticallyActive =
+    automaticMode && routing?.globalPinAccountId === null && routing.activeAccountId === account.id;
+  const resetAvailable =
+    account.quota?.resetCredits?.availableCount !== undefined &&
+    account.quota.resetCredits.availableCount > 0;
+
+  return (
+    <li className="overview-account-card">
+      <header className="overview-account-card__header">
+        <div className="overview-account-card__identity">
+          <span className="account-avatar" aria-hidden="true">
+            {account.email.slice(0, 1).toUpperCase()}
+          </span>
+          <div>
+            <h3 title={account.displayName ?? account.email}>
+              {account.displayName ?? account.email}
+            </h3>
+            {account.displayName === undefined ? null : (
+              <p title={account.email}>{account.email}</p>
+            )}
+            <code title={account.id}>{formatCompactAccountId(account.id)}</code>
+          </div>
+        </div>
+        <div className="overview-account-card__badges">
+          <span className={`account-status account-status--${account.status}`}>
+            {t(`renderer:accounts.status.${account.status}`)}
+          </span>
+          {globallyPinned || automaticallyActive || nativeActive ? (
+            <span
+              className={`account-routing-role${
+                globallyPinned ? " account-routing-role--pinned" : ""
+              }`}
+            >
+              {t(
+                nativeActive
+                  ? "renderer:integration.mode.inUse"
+                  : globallyPinned
+                    ? "renderer:accounts.routing.onlyAccount"
+                    : "renderer:accounts.routing.activeAccount",
+              )}
+            </span>
+          ) : null}
+          <span className="overview-account-card__plan">
+            {account.workspaceName ?? account.plan ?? t("renderer:accounts.workspaceUnknown")}
+          </span>
+        </div>
+      </header>
+
+      <QuotaCard compact embedded quota={account.quota} />
+
+      <div className="overview-account-card__actions">
+        {automaticConnected && routing !== null ? (
+          <button
+            className={`button${globallyPinned ? " button--primary" : ""}`}
+            disabled={globallyPinned || actionBusy || busy || !isRoutingEligible(account)}
+            onClick={onPin}
+            type="button"
+          >
+            {pending === `routing:${account.id}`
+              ? t("renderer:accounts.routing.pinning")
+              : t(
+                  globallyPinned
+                    ? "renderer:accounts.routing.onlyAccount"
+                    : "renderer:accounts.routing.useOnlyAccount",
+                )}
+          </button>
+        ) : null}
+        {integrationMode?.mode === "native-manual" ? (
+          <button
+            className={`button${nativeActive ? " button--primary" : ""}`}
+            disabled={
+              nativeActive || actionBusy || busy || !account.enabled || !integrationMode.available
+            }
+            onClick={onUseNative}
+            type="button"
+          >
+            {pending === `native:${account.id}`
+              ? t("renderer:integration.mode.switching")
+              : t(
+                  nativeActive
+                    ? "renderer:integration.mode.inUse"
+                    : "renderer:integration.mode.useAndRestart",
+                )}
+          </button>
+        ) : null}
+        {resetAvailable ? (
+          <button
+            className="button button--reset"
+            disabled={actionBusy || busy}
+            onClick={() => {
+              if (
+                window.confirm(
+                  t("renderer:accounts.resetQuotaConfirm", {
+                    email: account.email,
+                  }),
+                )
+              ) {
+                onResetQuota();
+              }
+            }}
+            type="button"
+          >
+            {t("common:actions.useQuotaReset")}
+          </button>
+        ) : null}
+        <button
+          className="button"
+          disabled={actionBusy || busy || !account.enabled}
+          onClick={onRefreshQuota}
+          type="button"
+        >
+          {pending === `quota:${account.id}`
+            ? t("common:actions.refreshingQuota")
+            : t("common:actions.refreshQuota")}
+        </button>
+        <details className="account-more-actions">
+          <summary className="button">{t("renderer:accounts.moreActions")}</summary>
+          <div className="account-more-actions__panel">
+            <button className="button" disabled={actionBusy || busy} onClick={onTest} type="button">
+              {t("common:actions.test")}
+            </button>
+            <button
+              className="button"
+              disabled={actionBusy || busy}
+              onClick={onReauthenticate}
+              type="button"
+            >
+              {t("common:actions.reauthenticate")}
+            </button>
+            <button
+              className="button"
+              disabled={actionBusy || busy}
+              onClick={onToggle}
+              type="button"
+            >
+              {account.enabled ? t("common:actions.disable") : t("common:actions.enable")}
+            </button>
+            <button
+              className="button button--danger"
+              disabled={actionBusy || busy}
+              onClick={() => {
+                if (
+                  window.confirm(t("renderer:accounts.removeConfirm", { email: account.email }))
+                ) {
+                  onRemove();
+                }
+              }}
+              type="button"
+            >
+              {t("common:actions.remove")}
+            </button>
+          </div>
+        </details>
+      </div>
+    </li>
+  );
+}

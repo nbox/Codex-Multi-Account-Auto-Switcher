@@ -8,11 +8,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RendererApi } from "@codex-switcher/shared-ipc";
 
 import { installRendererApi } from "../../../../test/install-renderer-api.js";
-import { AccountsScreen } from "./accounts-screen.js";
+import { OverviewScreen } from "./overview-screen.js";
 
 const FLOW_ID = "11111111-1111-4111-8111-111111111111";
 
-describe("AccountsScreen interactions", () => {
+describe("OverviewScreen interactions", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
@@ -71,7 +71,7 @@ describe("AccountsScreen interactions", () => {
     });
 
     const user = userEvent.setup();
-    render(<AccountsScreen />);
+    render(<OverviewScreen />);
 
     await user.click(await screen.findByRole("button", { name: "Add account" }));
 

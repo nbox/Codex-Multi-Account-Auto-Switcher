@@ -75,7 +75,7 @@ export function AutomaticRoutingSettings({
         {pinned ? (
           <>
             {" "}
-            <a href="#/accounts">{t("renderer:integration.routing.managePin")}</a>
+            <a href="#/dashboard">{t("renderer:integration.routing.managePin")}</a>
           </>
         ) : null}
       </p>

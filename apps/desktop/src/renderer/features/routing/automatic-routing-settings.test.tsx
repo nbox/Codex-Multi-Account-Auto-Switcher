@@ -45,7 +45,7 @@ describe("AutomaticRoutingSettings", () => {
     );
 
     expect(markup).toContain("Paused by account lock");
-    expect(markup).toContain("Manage in Accounts");
+    expect(markup).toContain("Manage in Dashboard");
     expect(markup).toContain("Use the largest verified balance");
     expect(markup).toContain("Other distribution options");
     expect(markup).not.toMatch(/<fieldset[^>]*disabled=""/u);

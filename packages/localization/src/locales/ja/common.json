@@ -7,7 +7,6 @@
   "navigation": {
     "primary": "メインナビゲーション",
     "dashboard": "ダッシュボード",
-    "accounts": "アカウント",
     "usage": "使用状況",
     "storage": "ストレージ",
     "integration": "Codex 連携",

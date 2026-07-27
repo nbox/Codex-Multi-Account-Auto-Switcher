@@ -1,18 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import type { AccountDto, AppStatusResponse } from "@codex-switcher/shared-ipc";
 import { effectiveQuotaRemainingPercent } from "@codex-switcher/core";
 
 import { navigationItems, readRouteFromHash, routeToHash, type AppRoute } from "./navigation.js";
-import { AccountsScreen } from "./features/accounts/accounts-screen.js";
-import { QuotaCard } from "./features/quota/quota-card.js";
+import { OverviewScreen } from "./features/overview/overview-screen.js";
 import { IntegrationScreen } from "./features/integration/integration-screen.js";
 import { UsageScreen } from "./features/usage/usage-screen.js";
 import { DiagnosticsScreen } from "./features/diagnostics/diagnostics-screen.js";
 import { SettingsScreen } from "./features/settings/settings-screen.js";
 import { StorageScreen } from "./features/storage/storage-screen.js";
 import { APP_SUMMARY_CHANGED_EVENT } from "./app-summary-events.js";
-import { OnboardingPanel } from "./features/onboarding/onboarding-panel.js";
 import { useAppLocalization } from "./localization.js";
 import {
   DIAGNOSTICS_VISIBILITY_CHANGED_EVENT,
@@ -22,12 +19,6 @@ import {
 function NavigationIcon({ route }: { route: AppRoute }): ReactNode {
   const paths: Record<AppRoute, ReactNode> = {
     dashboard: <path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z" />,
-    accounts: (
-      <>
-        <circle cx="9" cy="8" r="3" />
-        <path d="M3.5 19a5.5 5.5 0 0 1 11 0M17 7v6m-3-3h6" />
-      </>
-    ),
     usage: (
       <>
         <path d="M5 20V10m7 10V4m7 16v-7" />
@@ -222,128 +213,6 @@ export function SidebarRouterStatus() {
   );
 }
 
-function Dashboard() {
-  const { t } = useAppLocalization();
-  const [accounts, setAccounts] = useState<readonly AccountDto[]>([]);
-  const [status, setStatus] = useState<AppStatusResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    void Promise.all([window.codexSwitcher.listAccounts(), window.codexSwitcher.getAppStatus()])
-      .then(([accountResponse, statusResponse]) => {
-        if (!active) return;
-        setAccounts(accountResponse.accounts);
-        setStatus(statusResponse);
-      })
-      .catch(() => {
-        if (active) setError(t("renderer:dashboard.loadError"));
-      });
-    return () => {
-      active = false;
-    };
-  }, [t]);
-
-  const enabledCount = accounts.filter((account) => account.enabled).length;
-  const quotaCount = accounts.filter((account) => account.quota !== undefined).length;
-  const routerOnline = status?.router.state === "running";
-  const routerLabel = routerOnline ? t("common:status.online") : t("common:status.offline");
-  const routerDetail =
-    status?.router.state === "running"
-      ? t("renderer:dashboard.loopbackReady")
-      : t("renderer:dashboard.waitingToStart");
-
-  return (
-    <div className="dashboard-grid">
-      <section className="summary-grid" aria-label={t("renderer:dashboard.currentStatus")}>
-        <article className="summary-card">
-          <span className="summary-card__label">{t("renderer:dashboard.accounts")}</span>
-          <strong>{accounts.length}</strong>
-          <span className="summary-card__detail">
-            {accounts.length === 0
-              ? t("renderer:dashboard.noneConnected")
-              : t("renderer:dashboard.enabledCount", { count: enabledCount })}
-          </span>
-        </article>
-        <article className="summary-card">
-          <span className="summary-card__label">{t("renderer:dashboard.localRouter")}</span>
-          <strong className={`status-value status-value--${routerOnline ? "ready" : "idle"}`}>
-            {routerLabel}
-          </strong>
-          <span className="summary-card__detail">{routerDetail}</span>
-        </article>
-        <article className="summary-card">
-          <span className="summary-card__label">{t("renderer:dashboard.quotaData")}</span>
-          <strong>{quotaCount}</strong>
-          <span className="summary-card__detail">
-            {quotaCount === 0
-              ? t("renderer:dashboard.refreshRequired")
-              : t("renderer:dashboard.accountCount", { count: accounts.length })}
-          </span>
-        </article>
-      </section>
-
-      {error === null ? null : (
-        <div className="notice notice--error" role="alert">
-          {error}
-        </div>
-      )}
-
-      <section className="dashboard-quota" aria-labelledby="dashboard-quota-title">
-        <div>
-          <p className="section-kicker">{t("renderer:dashboard.capacity")}</p>
-          <h2 id="dashboard-quota-title">{t("renderer:dashboard.quotaOverview")}</h2>
-          <p>{t("renderer:dashboard.quotaSeparation")}</p>
-        </div>
-        {accounts.length === 0 ? (
-          <div className="dashboard-quota__empty">{t("renderer:dashboard.addForQuota")}</div>
-        ) : (
-          <div className="dashboard-quota__list">
-            {accounts.map((account) => (
-              <article className="dashboard-quota__account" key={account.id}>
-                <div className="dashboard-quota__account-title">
-                  <strong title={account.displayName ?? account.email}>
-                    {account.displayName ?? account.email}
-                  </strong>
-                  <span>{t(`renderer:accounts.status.${account.status}`)}</span>
-                </div>
-                <QuotaCard compact quota={account.quota} />
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {accounts.length === 0 ? <OnboardingPanel /> : null}
-      {accounts.length === 0 ? null : (
-        <section className="getting-started" aria-labelledby="getting-started-title">
-          <div>
-            <p className="section-kicker">{t("renderer:dashboard.firstSetup")}</p>
-            <h2 id="getting-started-title">{t("renderer:dashboard.readyTitle")}</h2>
-            <p>{t("renderer:dashboard.readyDescription")}</p>
-          </div>
-          <ol className="setup-list">
-            <li>
-              <span>1</span>
-              <div>
-                <strong>{t("renderer:dashboard.stepAccountTitle")}</strong>
-                <small>{t("renderer:dashboard.stepAccountDescription")}</small>
-              </div>
-            </li>
-            <li>
-              <span>2</span>
-              <div>
-                <strong>{t("renderer:dashboard.stepConnectTitle")}</strong>
-                <small>{t("renderer:dashboard.stepConnectDescription")}</small>
-              </div>
-            </li>
-          </ol>
-        </section>
-      )}
-    </div>
-  );
-}
-
 export function App() {
   const { t } = useAppLocalization();
   const [activeRoute, setActiveRoute] = useState<AppRoute>(() =>
@@ -413,9 +282,7 @@ export function App() {
         </header>
 
         {activeRoute === "dashboard" ? (
-          <Dashboard />
-        ) : activeRoute === "accounts" ? (
-          <AccountsScreen />
+          <OverviewScreen />
         ) : activeRoute === "integration" ? (
           <IntegrationScreen />
         ) : activeRoute === "usage" ? (

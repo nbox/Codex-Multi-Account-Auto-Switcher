@@ -438,16 +438,17 @@ h1 {
 }
 
 .integration-mode {
-  align-items: center;
   background: var(--surface-raised);
   border: 1px solid var(--border);
   border-radius: 18px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 24px;
-  justify-content: space-between;
+  display: grid;
+  gap: 18px;
   margin-bottom: 18px;
   padding: 20px;
+}
+
+.integration-mode > div:first-child {
+  max-width: 920px;
 }
 
 .integration-mode h2,
@@ -456,9 +457,69 @@ h1 {
 }
 
 .integration-mode__tabs {
-  display: flex;
-  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(100%, 560px);
+  padding: 4px;
+  border: 1px solid #2b3543;
+  border-radius: 12px;
+  background: #10161f;
+}
+
+.integration-mode__tab {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
   gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #9ca9ba;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 680;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.integration-mode__tab:hover:not(:disabled, .integration-mode__tab--selected) {
+  color: #e2eaf3;
+  background: #17212c;
+}
+
+.integration-mode__tab:focus-visible {
+  outline: 2px solid #61b5df;
+  outline-offset: 2px;
+}
+
+.integration-mode__tab--selected {
+  border-color: #287aa3;
+  color: #f1fbff;
+  background: linear-gradient(145deg, #247da8, #1c6084);
+  cursor: default;
+}
+
+.integration-mode__tab:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+.integration-mode__tab[aria-busy="true"] {
+  cursor: progress;
+}
+
+.integration-mode-content {
+  display: grid;
+  gap: 18px;
+}
+
+.integration-mode-content > .automatic-routing-settings,
+.integration-mode-content > .integration-panel {
+  margin: 0;
 }
 
 .automatic-routing-settings {
@@ -765,22 +826,6 @@ h1 {
   min-height: 20px;
 }
 
-.integration-history__spinner {
-  width: 16px;
-  height: 16px;
-  flex: 0 0 auto;
-  border: 2px solid rgb(155 216 192 / 24%);
-  border-top-color: #9bd8c0;
-  border-radius: 50%;
-  animation: integration-history-spin 0.8s linear infinite;
-}
-
-@keyframes integration-history-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 .integration-history--warning {
   border-color: rgb(196 152 75 / 45%);
   background: rgb(91 66 26 / 24%);
@@ -1082,6 +1127,7 @@ h1 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 8px;
   min-height: 36px;
   padding: 0 13px;
   border: 1px solid #303a49;
@@ -1105,8 +1151,56 @@ h1 {
 }
 
 .button:disabled {
-  cursor: wait;
+  cursor: not-allowed;
   opacity: 0.55;
+}
+
+.button[aria-busy="true"] {
+  cursor: progress;
+}
+
+.activity-indicator {
+  display: inline-block;
+  flex: 0 0 auto;
+  border: 2px solid rgb(155 216 192 / 24%);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: activity-indicator-spin 0.8s linear infinite;
+}
+
+.activity-indicator--small {
+  width: 14px;
+  height: 14px;
+}
+
+.activity-indicator--medium {
+  width: 18px;
+  height: 18px;
+}
+
+.loading-state {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  min-height: 220px;
+  color: #8995a8;
+  font-size: 0.78rem;
+}
+
+.loading-state--compact {
+  display: inline-flex;
+  width: auto;
+  justify-content: flex-start;
+  min-height: 0;
+  font-size: 0.72rem;
+}
+
+@keyframes activity-indicator-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .button--primary {
@@ -2492,6 +2586,7 @@ h1 {
 .settings-value {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   min-height: 29px;
   padding: 0 10px;
   border: 1px solid #344050;
@@ -2556,6 +2651,18 @@ h1 {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
+}
+
+.usage-refresh-slot {
+  display: flex;
+  min-height: 20px;
+  align-items: center;
+  justify-content: flex-end;
+  margin-block: -6px;
+}
+
+.usage-refresh-state {
+  color: #7f9e93;
 }
 
 .usage-accounts,
@@ -3143,7 +3250,7 @@ h1 {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .integration-history__spinner {
+  .activity-indicator {
     animation: none;
     border-right-color: #9bd8c0;
   }
@@ -3155,7 +3262,7 @@ h1 {
 }
 
 @media (forced-colors: active) {
-  .integration-history__spinner,
+  .activity-indicator,
   .status-dot,
   .privacy-badge span {
     forced-color-adjust: auto;

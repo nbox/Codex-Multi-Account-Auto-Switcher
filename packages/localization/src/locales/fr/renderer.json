@@ -2,6 +2,7 @@
   "app": {
     "skipToContent": "Aller au contenu principal",
     "localService": "Service local",
+    "loadingSummary": "Chargement de l’état…",
     "accountsCount_one": "{{count}} compte",
     "accountsCount_many": "{{count}} comptes",
     "accountsCount_other": "{{count}} comptes",
@@ -84,6 +85,7 @@
     "authorizationKicker": "Connexion sécurisée dans le navigateur",
     "authorizationTitle": "Terminez la connexion",
     "authorizationDescription": "Terminez l’autorisation dans le navigateur, puis revenez dans l’application.",
+    "authorizationWaiting": "En attente de la connexion dans le navigateur…",
     "authorizationManualBrowser": "Le navigateur ne s’est pas ouvert automatiquement. Copiez le lien et ouvrez-le dans le navigateur de votre choix.",
     "authorizationUrlLabel": "Lien d’autorisation",
     "copyAuthorizationUrl": "Copier le lien d’autorisation",
@@ -201,6 +203,7 @@
   "usage": {
     "loadError": "Les données d’utilisation sont temporairement indisponibles.",
     "loading": "Chargement de l’utilisation…",
+    "refreshing": "Actualisation de l’utilisation…",
     "history": "Historique local",
     "title": "Utilisation des requêtes",
     "privacy": "Seuls les événements locaux de routage sont agrégés. Les requêtes, réponses, identifiants et contenus transmis en amont ne sont pas affichés ici.",
@@ -423,6 +426,7 @@
     }
   },
   "diagnostics": {
+    "loading": "Chargement du diagnostic…",
     "loadError": "Le diagnostic local n’a pas pu être collecté.",
     "logsError": "Les journaux expurgés sont temporairement indisponibles.",
     "previewError": "L’aperçu du diagnostic est temporairement indisponible.",
@@ -557,6 +561,8 @@
     "deleteAllBackupsError": "Les instantanés de récupération n’ont pas pu être supprimés."
   },
   "settings": {
+    "loading": "Chargement des paramètres…",
+    "saving": "Enregistrement de la modification…",
     "loadNotificationsError": "Les préférences de notification sont temporairement indisponibles.",
     "loadSystemError": "Les préférences système sont temporairement indisponibles.",
     "loadUpgradeError": "L’état de la mise à niveau manuelle est temporairement indisponible.",

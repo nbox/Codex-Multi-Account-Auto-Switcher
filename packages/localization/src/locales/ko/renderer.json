@@ -2,6 +2,7 @@
   "app": {
     "skipToContent": "주요 콘텐츠로 이동",
     "localService": "로컬 서비스",
+    "loadingSummary": "상태 불러오는 중…",
     "accountsCount_other": "계정 {{count}}개",
     "quotaUnavailable": "—",
     "remainingQuota": "남은 한도",
@@ -80,6 +81,7 @@
     "authorizationKicker": "안전한 브라우저 로그인",
     "authorizationTitle": "로그인을 완료하세요",
     "authorizationDescription": "브라우저에서 인증을 완료한 뒤 앱으로 돌아오세요.",
+    "authorizationWaiting": "브라우저 로그인 대기 중…",
     "authorizationManualBrowser": "브라우저가 자동으로 열리지 않았습니다. 아래 링크를 복사해 원하는 브라우저에서 여세요.",
     "authorizationUrlLabel": "인증 링크",
     "copyAuthorizationUrl": "인증 링크 복사",
@@ -195,6 +197,7 @@
   "usage": {
     "loadError": "사용량 데이터를 일시적으로 사용할 수 없습니다.",
     "loading": "사용량 불러오는 중…",
+    "refreshing": "사용량 업데이트 중…",
     "history": "로컬 기록",
     "title": "요청 사용량",
     "privacy": "로컬 라우팅 이벤트만 집계합니다. 프롬프트, 응답, 인증 정보 및 업스트림 내용은 표시되지 않습니다.",
@@ -412,6 +415,7 @@
   },
   "diagnostics": {
     "loadError": "로컬 진단 정보를 수집할 수 없습니다.",
+    "loading": "진단 정보 불러오는 중…",
     "logsError": "기밀 정보를 제거한 로그를 일시적으로 사용할 수 없습니다.",
     "previewError": "진단 미리 보기를 일시적으로 사용할 수 없습니다.",
     "saveError": "진단 패키지를 저장할 수 없습니다.",
@@ -532,6 +536,8 @@
   },
   "settings": {
     "loadNotificationsError": "알림 환경설정을 일시적으로 사용할 수 없습니다.",
+    "loading": "설정 불러오는 중…",
+    "saving": "변경 사항 저장 중…",
     "loadSystemError": "시스템 환경설정을 일시적으로 사용할 수 없습니다.",
     "loadUpgradeError": "수동 업그레이드 상태를 일시적으로 사용할 수 없습니다.",
     "updateNotificationsError": "알림 환경설정을 업데이트할 수 없습니다.",

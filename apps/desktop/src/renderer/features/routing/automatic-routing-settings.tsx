@@ -1,11 +1,13 @@
 import type { RoutingStatusResponse } from "@codex-switcher/shared-ipc";
 import type { TranslationKey } from "@codex-switcher/localization";
 
+import { LoadingState } from "../../components/activity-indicator.js";
 import { useAppLocalization } from "../../localization.js";
 
 export interface AutomaticRoutingSettingsProps {
   readonly connected: boolean;
-  readonly pending: boolean;
+  readonly busy: boolean;
+  readonly saving: boolean;
   readonly routing: RoutingStatusResponse;
   readonly onStrategy: (strategy: RoutingStatusResponse["automaticStrategy"]) => void;
 }
@@ -21,14 +23,15 @@ export const ROUTING_STRATEGY_TITLE_KEYS: Readonly<
 
 export function AutomaticRoutingSettings({
   connected,
-  pending,
+  busy,
+  saving,
   routing,
   onStrategy,
 }: AutomaticRoutingSettingsProps) {
   const { t } = useAppLocalization();
   const pinned = routing.globalPinAccountId !== null;
   const state = !connected ? "saved" : pinned ? "pinned" : "active";
-  const disabled = !connected || pending;
+  const disabled = !connected || busy;
 
   const option = (strategy: RoutingStatusResponse["automaticStrategy"], recommended = false) => (
     <label
@@ -91,10 +94,10 @@ export function AutomaticRoutingSettings({
         </details>
       </fieldset>
 
-      {pending ? (
-        <small className="automatic-routing-settings__saving" role="status">
+      {saving ? (
+        <LoadingState className="automatic-routing-settings__saving" compact>
           {t("renderer:integration.routing.saving")}
-        </small>
+        </LoadingState>
       ) : null}
     </section>
   );

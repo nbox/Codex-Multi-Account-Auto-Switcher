@@ -8,6 +8,7 @@ import type {
   RoutingStatusResponse,
 } from "@codex-switcher/shared-ipc";
 
+import { ActivityIndicator, LoadingState } from "../../components/activity-indicator.js";
 import { notifyAppSummaryChanged } from "../../app-summary-events.js";
 import { useAppLocalization } from "../../localization.js";
 import { ROUTING_STRATEGY_TITLE_KEYS } from "../routing/automatic-routing-settings.js";
@@ -36,6 +37,7 @@ export function OverviewScreen() {
   const [accounts, setAccounts] = useState<readonly AccountDto[]>([]);
   const [appStatus, setAppStatus] = useState<AppStatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [summaryLoading, setSummaryLoading] = useState(true);
   const [pending, setPending] = useState<string | null>(null);
   const [authorization, setAuthorization] = useState<AuthorizationState | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -78,7 +80,10 @@ export function OverviewScreen() {
         setIntegrationStatus(integrationResponse);
         setRouting(routingResponse);
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setSummaryLoading(false);
+      });
     return () => {
       active = false;
     };
@@ -105,7 +110,9 @@ export function OverviewScreen() {
   };
 
   const beginAuthorization = async (targetAccountId?: string) => {
-    setPending("authorization:start");
+    setPending(
+      targetAccountId === undefined ? "authorization:start" : `authorization:${targetAccountId}`,
+    );
     setNotice(null);
     try {
       const result = await window.codexSwitcher.startAuthorization(targetAccountId);
@@ -159,22 +166,28 @@ export function OverviewScreen() {
 
   const copyAuthorizationUrl = async () => {
     if (authorization === null) return;
+    setPending("authorization:copy");
     try {
       await window.codexSwitcher.copyAuthorizationUrl(authorization.flowId);
       setNotice({ kind: "success", text: t("renderer:accounts.authorizationUrlCopied") });
     } catch {
       setNotice({ kind: "error", text: t("renderer:accounts.authorizationCopyFailed") });
+    } finally {
+      setPending(null);
     }
   };
 
   const cancelAuthorization = async () => {
     if (authorization === null) return;
+    setPending("authorization:cancel");
     try {
       await window.codexSwitcher.cancelAuthorization(authorization.flowId);
       setAuthorization(null);
       setNotice({ kind: "success", text: t("renderer:accounts.authorizationCancelled") });
     } catch {
       setNotice({ kind: "error", text: t("renderer:accounts.authorizationCancelFailed") });
+    } finally {
+      setPending(null);
     }
   };
 
@@ -212,35 +225,53 @@ export function OverviewScreen() {
         className="summary-grid overview-summary"
         aria-label={t("renderer:dashboard.currentStatus")}
       >
-        <article className="summary-card">
+        <article aria-busy={loading} className="summary-card">
           <span className="summary-card__label">{t("renderer:dashboard.accounts")}</span>
-          <strong>{accounts.length}</strong>
+          <strong>{loading ? <ActivityIndicator size="medium" /> : accounts.length}</strong>
           <span className="summary-card__detail">
             {accounts.length === 0
               ? t("renderer:dashboard.noneConnected")
               : t("renderer:dashboard.enabledCount", { count: enabledCount })}
           </span>
         </article>
-        <article className="summary-card">
+        <article aria-busy={summaryLoading} className="summary-card">
           <span className="summary-card__label">{t("renderer:dashboard.integrationMode")}</span>
           <strong className={`status-value status-value--${integrationHealthy ? "ready" : "idle"}`}>
-            {integrationMode === null
-              ? t("common:status.unavailable")
-              : t(`renderer:app.integrationMode.${integrationMode.mode}`)}
+            {summaryLoading ? (
+              <ActivityIndicator size="medium" />
+            ) : integrationMode === null ? (
+              t("common:status.unavailable")
+            ) : (
+              t(`renderer:app.integrationMode.${integrationMode.mode}`)
+            )}
           </strong>
           <span className="summary-card__detail">
-            {integrationHealthy ? t("common:status.healthy") : t("common:status.notConnected")}
+            {integrationMode === null
+              ? t("common:status.notChecked")
+              : integrationHealthy
+                ? t("common:status.healthy")
+                : t("common:status.notConnected")}
           </span>
         </article>
-        <article className="summary-card">
+        <article aria-busy={summaryLoading} className="summary-card">
           <span className="summary-card__label">{t("renderer:dashboard.localRouter")}</span>
           <strong className={`status-value status-value--${routerOnline ? "ready" : "idle"}`}>
-            {routerOnline ? t("common:status.online") : t("common:status.offline")}
+            {summaryLoading ? (
+              <ActivityIndicator size="medium" />
+            ) : appStatus === null ? (
+              t("common:status.unavailable")
+            ) : routerOnline ? (
+              t("common:status.online")
+            ) : (
+              t("common:status.offline")
+            )}
           </strong>
           <span className="summary-card__detail">
-            {routerOnline
-              ? t("renderer:dashboard.loopbackReady")
-              : t("renderer:dashboard.waitingToStart")}
+            {appStatus === null
+              ? t("common:status.notChecked")
+              : routerOnline
+                ? t("renderer:dashboard.loopbackReady")
+                : t("renderer:dashboard.waitingToStart")}
           </span>
         </article>
       </section>
@@ -251,7 +282,7 @@ export function OverviewScreen() {
         aria-labelledby="accounts-list-title"
       >
         {loading ? (
-          t("renderer:accounts.loading")
+          <LoadingState>{t("renderer:accounts.loading")}</LoadingState>
         ) : (
           <>
             <div className="accounts-toolbar">
@@ -262,6 +293,7 @@ export function OverviewScreen() {
               </div>
               <div className="accounts-toolbar__actions">
                 <button
+                  aria-busy={pending === "quota:all"}
                   className="button"
                   disabled={busy || !hasEnabledAccounts}
                   onClick={() =>
@@ -287,16 +319,19 @@ export function OverviewScreen() {
                   }
                   type="button"
                 >
+                  {pending === "quota:all" ? <ActivityIndicator /> : null}
                   {pending === "quota:all"
                     ? t("renderer:accounts.refreshingAllQuotas")
                     : t("renderer:accounts.refreshAllQuotas")}
                 </button>
                 <button
+                  aria-busy={pending === "authorization:start"}
                   className="button button--primary"
                   disabled={busy}
                   onClick={() => void beginAuthorization()}
                   type="button"
                 >
+                  {pending === "authorization:start" ? <ActivityIndicator /> : null}
                   {pending === "authorization:start"
                     ? t("renderer:accounts.startingAuthorization")
                     : t("common:actions.addAccount")}
@@ -314,6 +349,7 @@ export function OverviewScreen() {
                       ? t("renderer:accounts.authorizationManualBrowser")
                       : t("renderer:accounts.authorizationDescription")}
                   </p>
+                  <LoadingState compact>{t("renderer:accounts.authorizationWaiting")}</LoadingState>
                 </div>
                 <label className="authorization-url">
                   <span>{t("renderer:accounts.authorizationUrlLabel")}</span>
@@ -321,17 +357,23 @@ export function OverviewScreen() {
                 </label>
                 <div className="authorization-actions">
                   <button
+                    aria-busy={pending === "authorization:copy"}
                     className="button"
+                    disabled={pending !== null}
                     onClick={() => void copyAuthorizationUrl()}
                     type="button"
                   >
+                    {pending === "authorization:copy" ? <ActivityIndicator /> : null}
                     {t("renderer:accounts.copyAuthorizationUrl")}
                   </button>
                   <button
+                    aria-busy={pending === "authorization:cancel"}
                     className="button button--danger"
+                    disabled={pending !== null}
                     onClick={() => void cancelAuthorization()}
                     type="button"
                   >
+                    {pending === "authorization:cancel" ? <ActivityIndicator /> : null}
                     {t("common:actions.cancel")}
                   </button>
                 </div>
@@ -395,6 +437,7 @@ export function OverviewScreen() {
                   </a>
                 ) : routing.globalPinAccountId !== null ? (
                   <button
+                    aria-busy={pending === "routing:clear"}
                     className="button button--primary"
                     disabled={busy}
                     onClick={() =>
@@ -408,6 +451,7 @@ export function OverviewScreen() {
                     }
                     type="button"
                   >
+                    {pending === "routing:clear" ? <ActivityIndicator /> : null}
                     {pending === "routing:clear"
                       ? t("renderer:accounts.routing.restoringAutomatic")
                       : t("renderer:accounts.routing.restoreAutomatic")}
@@ -428,11 +472,13 @@ export function OverviewScreen() {
                 <h3>{t("renderer:accounts.emptyTitle")}</h3>
                 <p>{t("renderer:accounts.emptyDescription")}</p>
                 <button
+                  aria-busy={pending === "authorization:start"}
                   className="button button--primary"
                   disabled={busy}
                   onClick={() => void beginAuthorization()}
                   type="button"
                 >
+                  {pending === "authorization:start" ? <ActivityIndicator /> : null}
                   {t("common:actions.addFirstAccount")}
                 </button>
               </div>

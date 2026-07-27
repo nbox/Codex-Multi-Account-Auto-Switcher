@@ -278,7 +278,7 @@ describe("IntegrationPanel interactions", () => {
     const user = userEvent.setup();
     render(<IntegrationScreen />);
 
-    const automaticMode = await screen.findByRole<HTMLButtonElement>("button", {
+    const automaticMode = await screen.findByRole<HTMLButtonElement>("tab", {
       name: "Automatic switching",
     });
     await waitFor(() => expect(automaticMode.disabled).toBe(false));
@@ -331,7 +331,7 @@ describe("IntegrationPanel interactions", () => {
     const user = userEvent.setup();
     render(<IntegrationScreen />);
 
-    const automaticMode = await screen.findByRole<HTMLButtonElement>("button", {
+    const automaticMode = await screen.findByRole<HTMLButtonElement>("tab", {
       name: "Automatic switching",
     });
     await waitFor(() => expect(automaticMode.disabled).toBe(false));
@@ -375,7 +375,7 @@ describe("IntegrationPanel interactions", () => {
     const user = userEvent.setup();
     render(<IntegrationScreen />);
 
-    const automaticMode = await screen.findByRole<HTMLButtonElement>("button", {
+    const automaticMode = await screen.findByRole<HTMLButtonElement>("tab", {
       name: "Automatic switching",
     });
     await waitFor(() => expect(automaticMode.disabled).toBe(false));
@@ -419,7 +419,7 @@ describe("IntegrationPanel interactions", () => {
     const user = userEvent.setup();
     render(<IntegrationScreen />);
 
-    const automaticMode = await screen.findByRole<HTMLButtonElement>("button", {
+    const automaticMode = await screen.findByRole<HTMLButtonElement>("tab", {
       name: "Automatic switching",
     });
     await waitFor(() => expect(automaticMode.disabled).toBe(false));
@@ -456,21 +456,21 @@ describe("IntegrationPanel interactions", () => {
     const user = userEvent.setup();
     render(<IntegrationScreen />);
 
-    await user.click(await screen.findByRole("button", { name: "Native manual" }));
+    await user.click(await screen.findByRole("tab", { name: "Native manual" }));
     const restoreOption = screen.getByRole<HTMLInputElement>("checkbox", {
       name: "When choosing a native account, return migrated chats to native Codex.",
     });
     await user.click(restoreOption);
     expect(restoreOption.checked).toBe(true);
 
-    await user.click(screen.getByRole("button", { name: "Automatic switching" }));
+    await user.click(screen.getByRole("tab", { name: "Automatic switching" }));
     expect(
       screen.queryByRole("checkbox", {
         name: "When choosing a native account, return migrated chats to native Codex.",
       }),
     ).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: "Native manual" }));
+    await user.click(screen.getByRole("tab", { name: "Native manual" }));
     const renewedRestoreOption = screen.getByRole<HTMLInputElement>("checkbox", {
       name: "When choosing a native account, return migrated chats to native Codex.",
     });

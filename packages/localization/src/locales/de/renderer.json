@@ -2,6 +2,7 @@
   "app": {
     "skipToContent": "Zum Hauptinhalt springen",
     "localService": "Lokaler Dienst",
+    "loadingSummary": "Status wird geladen…",
     "accountsCount_one": "{{count}} Konto",
     "accountsCount_other": "{{count}} Konten",
     "quotaUnavailable": "—",
@@ -82,6 +83,7 @@
     "authorizationKicker": "Sichere Anmeldung im Browser",
     "authorizationTitle": "Anmeldung abschließen",
     "authorizationDescription": "Autorisierung im Browser abschließen und anschließend zur App zurückkehren.",
+    "authorizationWaiting": "Warten auf die Anmeldung im Browser…",
     "authorizationManualBrowser": "Der Browser wurde nicht automatisch geöffnet. Link kopieren und in einem beliebigen Browser öffnen.",
     "authorizationUrlLabel": "Autorisierungslink",
     "copyAuthorizationUrl": "Autorisierungslink kopieren",
@@ -198,6 +200,7 @@
   "usage": {
     "loadError": "Nutzungsdaten sind vorübergehend nicht verfügbar.",
     "loading": "Nutzung wird geladen…",
+    "refreshing": "Nutzung wird aktualisiert…",
     "history": "Lokaler Verlauf",
     "title": "Anfragenutzung",
     "privacy": "Nur lokale Routing-Ereignisse werden zusammengefasst. Prompts, Antworten, Anmeldedaten und Inhalte werden nicht angezeigt.",
@@ -417,6 +420,7 @@
     }
   },
   "diagnostics": {
+    "loading": "Diagnose wird geladen…",
     "loadError": "Lokale Diagnosedaten konnten nicht erfasst werden.",
     "logsError": "Bereinigte Protokolle sind vorübergehend nicht verfügbar.",
     "previewError": "Die Diagnosevorschau ist vorübergehend nicht verfügbar.",
@@ -544,6 +548,8 @@
     "deleteAllBackupsError": "Die Wiederherstellungssnapshots konnten nicht gelöscht werden."
   },
   "settings": {
+    "loading": "Einstellungen werden geladen…",
+    "saving": "Änderung wird gespeichert…",
     "loadNotificationsError": "Benachrichtigungseinstellungen sind nicht verfügbar.",
     "loadSystemError": "Systemeinstellungen sind nicht verfügbar.",
     "loadUpgradeError": "Update-Status ist nicht verfügbar.",

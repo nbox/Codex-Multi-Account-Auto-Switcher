@@ -2,6 +2,7 @@
   "app": {
     "skipToContent": "Ir para o conteúdo principal",
     "localService": "Serviço local",
+    "loadingSummary": "Carregando status…",
     "accountsCount_one": "{{count}} conta",
     "accountsCount_many": "{{count}} contas",
     "accountsCount_other": "{{count}} contas",
@@ -84,6 +85,7 @@
     "authorizationKicker": "Login seguro pelo navegador",
     "authorizationTitle": "Conclua o login",
     "authorizationDescription": "Conclua a autorização no navegador e volte ao aplicativo quando terminar.",
+    "authorizationWaiting": "Aguardando o login no navegador…",
     "authorizationManualBrowser": "O navegador não abriu automaticamente. Copie o link abaixo e abra-o em qualquer navegador.",
     "authorizationUrlLabel": "Link de autorização",
     "copyAuthorizationUrl": "Copiar link de autorização",
@@ -201,6 +203,7 @@
   "usage": {
     "loadError": "Os dados de uso estão temporariamente indisponíveis.",
     "loading": "Carregando dados de uso…",
+    "refreshing": "Atualizando dados de uso…",
     "history": "Histórico local",
     "title": "Uso das solicitações",
     "privacy": "Agrega somente eventos locais de roteamento. Prompts, respostas, credenciais e conteúdo enviado ao serviço não são exibidos aqui.",
@@ -424,6 +427,7 @@
   },
   "diagnostics": {
     "loadError": "Não foi possível coletar o diagnóstico local.",
+    "loading": "Carregando diagnóstico…",
     "logsError": "Os logs com dados sigilosos ocultos estão temporariamente indisponíveis.",
     "previewError": "A visualização do diagnóstico está temporariamente indisponível.",
     "saveError": "Não foi possível salvar o pacote de diagnóstico.",
@@ -558,6 +562,8 @@
   },
   "settings": {
     "loadNotificationsError": "As preferências de notificação estão temporariamente indisponíveis.",
+    "loading": "Carregando configurações…",
+    "saving": "Salvando alteração…",
     "loadSystemError": "As preferências do sistema estão temporariamente indisponíveis.",
     "loadUpgradeError": "O status da atualização manual está temporariamente indisponível.",
     "updateNotificationsError": "Não foi possível atualizar as preferências de notificação.",

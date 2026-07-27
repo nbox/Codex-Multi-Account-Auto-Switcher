@@ -2,6 +2,7 @@
   "app": {
     "skipToContent": "Ir al contenido principal",
     "localService": "Servicio local",
+    "loadingSummary": "Cargando estado…",
     "accountsCount_one": "{{count}} cuenta",
     "accountsCount_many": "{{count}} cuentas",
     "accountsCount_other": "{{count}} cuentas",
@@ -84,6 +85,7 @@
     "authorizationKicker": "Inicio de sesión seguro en el navegador",
     "authorizationTitle": "Termina de iniciar sesión",
     "authorizationDescription": "Completa la autorización en el navegador y vuelve a la aplicación cuando termine.",
+    "authorizationWaiting": "Esperando el inicio de sesión en el navegador…",
     "authorizationManualBrowser": "El navegador no se abrió automáticamente. Copia el enlace y ábrelo en cualquier navegador.",
     "authorizationUrlLabel": "Enlace de autorización",
     "copyAuthorizationUrl": "Copiar enlace de autorización",
@@ -201,6 +203,7 @@
   "usage": {
     "loadError": "Los datos de uso no están disponibles temporalmente.",
     "loading": "Cargando uso…",
+    "refreshing": "Actualizando uso…",
     "history": "Historial local",
     "title": "Uso de solicitudes",
     "privacy": "Solo agrega eventos locales de enrutamiento. No muestra instrucciones, respuestas, credenciales ni contenidos remotos.",
@@ -423,6 +426,7 @@
     }
   },
   "diagnostics": {
+    "loading": "Cargando diagnósticos…",
     "loadError": "No se pudo recopilar el diagnóstico local.",
     "logsError": "Los registros depurados no están disponibles temporalmente.",
     "previewError": "La vista previa no está disponible temporalmente.",
@@ -557,6 +561,8 @@
     "deleteAllBackupsError": "No se pudieron eliminar las instantáneas de recuperación."
   },
   "settings": {
+    "loading": "Cargando ajustes…",
+    "saving": "Guardando cambio…",
     "loadNotificationsError": "Las preferencias de notificación no están disponibles.",
     "loadSystemError": "Las preferencias del sistema no están disponibles.",
     "loadUpgradeError": "El estado de actualización no está disponible.",

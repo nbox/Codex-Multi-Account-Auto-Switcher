@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { effectiveQuotaRemainingPercent } from "@codex-switcher/core";
 
+import { ActivityIndicator } from "./components/activity-indicator.js";
 import { navigationItems, readRouteFromHash, routeToHash, type AppRoute } from "./navigation.js";
 import { OverviewScreen } from "./features/overview/overview-screen.js";
 import { IntegrationScreen } from "./features/integration/integration-screen.js";
@@ -109,6 +110,7 @@ export function SidebarRouterStatus() {
     readonly label: string;
     readonly remainingPercent: number | null;
   } | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
@@ -143,6 +145,9 @@ export function SidebarRouterStatus() {
         })
         .catch(() => {
           if (active && revision === refreshRevision) setOnline(false);
+        })
+        .finally(() => {
+          if (active && revision === refreshRevision) setLoading(false);
         });
     };
     const scheduleRefresh = () => {
@@ -167,23 +172,31 @@ export function SidebarRouterStatus() {
   }, []);
 
   return (
-    <div className="sidebar-status" role="status">
-      <span
-        className={`status-dot${online === true ? " status-dot--online" : ""}`}
-        aria-hidden="true"
-      />
+    <div aria-busy={loading} className="sidebar-status" role="status">
+      {loading ? (
+        <ActivityIndicator />
+      ) : (
+        <span
+          className={`status-dot${online === true ? " status-dot--online" : ""}`}
+          aria-hidden="true"
+        />
+      )}
       <span className="sidebar-status__content">
         <strong>
-          {accountCount === null
-            ? t("renderer:app.localService")
-            : t("renderer:app.accountsCount", { count: accountCount })}
+          {loading
+            ? t("renderer:app.loadingSummary")
+            : accountCount === null
+              ? t("renderer:app.localService")
+              : t("renderer:app.accountsCount", { count: accountCount })}
         </strong>
         <small>
-          {integrationMode === null
-            ? online
-              ? t("common:status.online")
-              : t("common:status.offline")
-            : t(`renderer:app.integrationMode.${integrationMode}`)}
+          {loading
+            ? t("common:status.notChecked")
+            : integrationMode === null
+              ? online
+                ? t("common:status.online")
+                : t("common:status.offline")
+              : t(`renderer:app.integrationMode.${integrationMode}`)}
         </small>
         {activeAccount === null ? null : (
           <span className="sidebar-active-account" title={activeAccount.label}>

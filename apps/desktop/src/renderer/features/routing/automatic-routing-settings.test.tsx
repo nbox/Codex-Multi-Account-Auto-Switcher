@@ -9,8 +9,9 @@ describe("AutomaticRoutingSettings", () => {
     const markup = renderToStaticMarkup(
       <AutomaticRoutingSettings
         connected={false}
+        busy={false}
         onStrategy={() => undefined}
-        pending={false}
+        saving={false}
         routing={{
           apiVersion: 1,
           mode: "automatic",
@@ -32,8 +33,9 @@ describe("AutomaticRoutingSettings", () => {
     const markup = renderToStaticMarkup(
       <AutomaticRoutingSettings
         connected
+        busy={false}
         onStrategy={() => undefined}
-        pending={false}
+        saving={false}
         routing={{
           apiVersion: 1,
           mode: "manual",

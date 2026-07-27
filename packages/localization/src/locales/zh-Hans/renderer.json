@@ -2,6 +2,7 @@
   "app": {
     "skipToContent": "跳到主要内容",
     "localService": "本地服务",
+    "loadingSummary": "正在加载状态…",
     "accountsCount_other": "{{count}} 个账户",
     "quotaUnavailable": "—",
     "remainingQuota": "剩余额度",
@@ -80,6 +81,7 @@
     "authorizationKicker": "安全的浏览器登录",
     "authorizationTitle": "完成登录",
     "authorizationDescription": "请在浏览器中完成认证，完成后即可返回应用。",
+    "authorizationWaiting": "正在等待浏览器登录…",
     "authorizationManualBrowser": "浏览器未能自动打开。复制下方链接，并在任意浏览器中打开。",
     "authorizationUrlLabel": "认证链接",
     "copyAuthorizationUrl": "复制认证链接",
@@ -195,6 +197,7 @@
   "usage": {
     "loadError": "使用数据暂时不可用。",
     "loading": "正在加载使用数据…",
+    "refreshing": "正在更新使用数据…",
     "history": "本地历史",
     "title": "请求使用情况",
     "privacy": "这里只汇总本地路由事件，不显示提示词、响应、凭据或上游内容。",
@@ -412,6 +415,7 @@
   },
   "diagnostics": {
     "loadError": "无法收集本地诊断信息。",
+    "loading": "正在加载诊断信息…",
     "logsError": "已脱敏日志暂时不可用。",
     "previewError": "诊断预览暂时不可用。",
     "saveError": "无法保存诊断包。",
@@ -532,6 +536,8 @@
   },
   "settings": {
     "loadNotificationsError": "通知设置暂时不可用。",
+    "loading": "正在加载设置…",
+    "saving": "正在保存更改…",
     "loadSystemError": "系统设置暂时不可用。",
     "loadUpgradeError": "手动更新状态暂时不可用。",
     "updateNotificationsError": "无法更新通知设置。",

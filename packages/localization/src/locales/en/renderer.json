@@ -2,6 +2,7 @@
   "app": {
     "skipToContent": "Skip to main content",
     "localService": "Local service",
+    "loadingSummary": "Loading status…",
     "accountsCount_one": "{{count}} account",
     "accountsCount_other": "{{count}} accounts",
     "quotaUnavailable": "—",
@@ -82,6 +83,7 @@
     "authorizationKicker": "Secure browser sign-in",
     "authorizationTitle": "Finish signing in",
     "authorizationDescription": "Complete authorization in your browser. You can return here as soon as it finishes.",
+    "authorizationWaiting": "Waiting for sign-in in your browser…",
     "authorizationManualBrowser": "The browser did not open automatically. Copy the link below and open it in any browser.",
     "authorizationUrlLabel": "Authorization link",
     "copyAuthorizationUrl": "Copy authorization link",
@@ -198,6 +200,7 @@
   "usage": {
     "loadError": "Usage data is temporarily unavailable.",
     "loading": "Loading usage…",
+    "refreshing": "Updating usage…",
     "history": "Local history",
     "title": "Request usage",
     "privacy": "Aggregates local routing events only. Prompts, responses, credentials, and upstream payloads are not shown here.",
@@ -417,6 +420,7 @@
     }
   },
   "diagnostics": {
+    "loading": "Loading diagnostics…",
     "loadError": "Local diagnostics could not be collected.",
     "logsError": "Redacted logs are temporarily unavailable.",
     "previewError": "Diagnostic preview is temporarily unavailable.",
@@ -544,6 +548,8 @@
     "deleteAllBackupsError": "The recovery snapshots could not be deleted."
   },
   "settings": {
+    "loading": "Loading settings…",
+    "saving": "Saving change…",
     "loadNotificationsError": "Notification preferences are temporarily unavailable.",
     "loadSystemError": "System preferences are temporarily unavailable.",
     "loadUpgradeError": "Manual upgrade status is temporarily unavailable.",

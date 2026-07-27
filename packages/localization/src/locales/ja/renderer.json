@@ -2,6 +2,7 @@
   "app": {
     "skipToContent": "メインコンテンツへ移動",
     "localService": "ローカルサービス",
+    "loadingSummary": "状態を読み込み中…",
     "accountsCount_other": "{{count}} アカウント",
     "quotaUnavailable": "—",
     "remainingQuota": "残り上限",
@@ -80,6 +81,7 @@
     "authorizationKicker": "安全なブラウザサインイン",
     "authorizationTitle": "サインインを完了してください",
     "authorizationDescription": "ブラウザで認証を完了し、終了したらアプリに戻ってください。",
+    "authorizationWaiting": "ブラウザでのサインインを待っています…",
     "authorizationManualBrowser": "ブラウザが自動で開きませんでした。リンクをコピーして、任意のブラウザで開いてください。",
     "authorizationUrlLabel": "認証リンク",
     "copyAuthorizationUrl": "認証リンクをコピー",
@@ -195,6 +197,7 @@
   "usage": {
     "loadError": "使用状況データは一時的に利用できません。",
     "loading": "使用状況を読み込み中…",
+    "refreshing": "使用状況を更新中…",
     "history": "ローカル履歴",
     "title": "リクエスト使用状況",
     "privacy": "ローカルのルーティングイベントだけを集計します。プロンプト、回答、認証情報、送信先の内容は表示されません。",
@@ -412,6 +415,7 @@
   },
   "diagnostics": {
     "loadError": "ローカル診断を収集できませんでした。",
+    "loading": "診断情報を読み込み中…",
     "logsError": "機密情報を除いたログは一時的に利用できません。",
     "previewError": "診断プレビューは一時的に利用できません。",
     "saveError": "診断パッケージを保存できませんでした。",
@@ -532,6 +536,8 @@
   },
   "settings": {
     "loadNotificationsError": "通知設定は一時的に利用できません。",
+    "loading": "設定を読み込み中…",
+    "saving": "変更を保存中…",
     "loadSystemError": "システム設定は一時的に利用できません。",
     "loadUpgradeError": "手動アップグレードの状態は一時的に利用できません。",
     "updateNotificationsError": "通知設定を更新できませんでした。",

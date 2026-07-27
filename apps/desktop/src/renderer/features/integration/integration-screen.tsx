@@ -10,6 +10,7 @@ import type {
   SessionHistoryStatusResponse,
 } from "@codex-switcher/shared-ipc";
 import type { TranslationKey } from "@codex-switcher/localization";
+import { ActivityIndicator, LoadingState } from "../../components/activity-indicator.js";
 import { useAppLocalization } from "../../localization.js";
 import { notifyAppSummaryChanged } from "../../app-summary-events.js";
 import { AutomaticRoutingSettings } from "../routing/automatic-routing-settings.js";
@@ -309,11 +310,13 @@ export function IntegrationPanel({
               </label>
             ) : null}
             <button
+              aria-busy={pending === "restart-codex"}
               className="button button--primary integration-restart__button"
               disabled={historyActionBusy}
               onClick={() => onRestartCodex(effectiveMigrateChats)}
               type="button"
             >
+              {pending === "restart-codex" ? <ActivityIndicator /> : null}
               {pending === "restart-codex"
                 ? t("renderer:integration.restartingCodex")
                 : t(
@@ -339,14 +342,17 @@ export function IntegrationPanel({
           <div
             aria-busy={historyLoading}
             className={`integration-history${historyError === null ? "" : " integration-history--warning"}`}
-            role={historyError === null ? "status" : "alert"}
+            role={historyError === null ? undefined : "alert"}
           >
             <strong>{t("renderer:integration.historyTitle")}</strong>
             {historyLoading ? (
-              <span className="integration-history__loading" id="integration-history-loading">
-                <span aria-hidden="true" className="integration-history__spinner" />
-                <span>{t("renderer:integration.historyLoading")}</span>
-              </span>
+              <LoadingState
+                className="integration-history__loading"
+                compact
+                id="integration-history-loading"
+              >
+                {t("renderer:integration.historyLoading")}
+              </LoadingState>
             ) : (
               <span>{historyError}</span>
             )}
@@ -392,11 +398,13 @@ export function IntegrationPanel({
               <>
                 <small>{t("renderer:integration.historyAdoptRecommended")}</small>
                 <button
+                  aria-busy={pending === "adopt-history"}
                   className="button button--primary integration-history__action"
                   disabled={historyActionBusy}
                   onClick={onAdoptHistory}
                   type="button"
                 >
+                  {pending === "adopt-history" ? <ActivityIndicator /> : null}
                   {pending === "adopt-history"
                     ? t("renderer:integration.adoptingHistory")
                     : t("renderer:integration.adoptHistory")}
@@ -407,11 +415,13 @@ export function IntegrationPanel({
               <>
                 <small>{t("renderer:integration.historyExactRestoreWarning")}</small>
                 <button
+                  aria-busy={pending === "restore-history"}
                   className="button button--danger integration-history__action"
                   disabled={historyActionBusy}
                   onClick={onRestoreHistory}
                   type="button"
                 >
+                  {pending === "restore-history" ? <ActivityIndicator /> : null}
                   {pending === "restore-history"
                     ? t("renderer:integration.restoringHistory")
                     : t("renderer:integration.restoreHistory")}
@@ -423,11 +433,13 @@ export function IntegrationPanel({
             nativeHistoryFound &&
             !history.repairRequired ? (
               <button
+                aria-busy={pending === "restart-codex"}
                 className="button integration-history__action"
                 disabled={historyActionBusy}
                 onClick={() => onRestartCodex(true)}
                 type="button"
               >
+                {pending === "restart-codex" ? <ActivityIndicator /> : null}
                 {pending === "restart-codex"
                   ? t("renderer:integration.restartingCodex")
                   : t("renderer:integration.migrateHistory")}
@@ -446,11 +458,13 @@ export function IntegrationPanel({
           {canConnect ? (
             <button
               aria-describedby={historyLoading ? "integration-history-loading" : undefined}
+              aria-busy={pending === "connect"}
               className="button button--primary"
               disabled={isInitialConnectDisabled(consent, pending !== null, historyLoading)}
               onClick={onConnect}
               type="button"
             >
+              {pending === "connect" ? <ActivityIndicator /> : null}
               {pending === "connect"
                 ? t("renderer:integration.connecting")
                 : t("renderer:integration.connect")}
@@ -458,11 +472,13 @@ export function IntegrationPanel({
           ) : null}
           {connected || migratedHistoryFound || (needsRepair && canDisconnect) ? (
             <button
+              aria-busy={pending === "disconnect"}
               className="button"
               disabled={historyActionBusy || (!connected && !migratedHistoryFound && !consent)}
               onClick={onDisconnect}
               type="button"
             >
+              {pending === "disconnect" ? <ActivityIndicator /> : null}
               {pending === "disconnect"
                 ? t("renderer:integration.restoring")
                 : t(
@@ -476,11 +492,13 @@ export function IntegrationPanel({
           ) : null}
           {needsRepair ? (
             <button
+              aria-busy={pending === "repair"}
               className="button button--danger"
               disabled={!consent || historyActionBusy}
               onClick={() => onRepair("restore-native")}
               type="button"
             >
+              {pending === "repair" ? <ActivityIndicator /> : null}
               {pending === "repair"
                 ? t("renderer:integration.repairing")
                 : t("renderer:integration.repair")}
@@ -823,7 +841,7 @@ export function IntegrationScreen() {
   if (status === null || mode === null || routing === null) {
     return (
       <section className="integration-panel integration-panel--loading">
-        {error ?? t("renderer:integration.loading")}
+        {error ?? <LoadingState>{t("renderer:integration.loading")}</LoadingState>}
       </section>
     );
   }
@@ -849,12 +867,17 @@ export function IntegrationScreen() {
       <div
         aria-label={t("renderer:integration.mode.title")}
         className="integration-mode__tabs"
-        role="group"
+        role="tablist"
       >
         <button
-          aria-pressed={selectedMode === "automatic-router"}
-          className={`button${selectedMode === "automatic-router" ? " button--primary" : ""}`}
-          disabled={pending !== null || historyLoading || selectedMode === "automatic-router"}
+          aria-busy={historyLoading && selectedMode !== "automatic-router"}
+          aria-controls="integration-mode-panel"
+          aria-selected={selectedMode === "automatic-router"}
+          className={`integration-mode__tab${
+            selectedMode === "automatic-router" ? " integration-mode__tab--selected" : ""
+          }`}
+          disabled={pending !== null || (historyLoading && selectedMode !== "automatic-router")}
+          id="integration-mode-tab-automatic"
           onClick={() => {
             setError(null);
             setMessage(null);
@@ -862,14 +885,21 @@ export function IntegrationScreen() {
             setDraftMode(mode.mode === "automatic-router" ? null : "automatic-router");
           }}
           title={t("renderer:integration.mode.description.automatic-router")}
+          role="tab"
           type="button"
         >
+          {historyLoading && selectedMode !== "automatic-router" ? <ActivityIndicator /> : null}
           {t("renderer:integration.mode.automatic")}
         </button>
         <button
-          aria-pressed={selectedMode === "native-manual"}
-          className={`button${selectedMode === "native-manual" ? " button--primary" : ""}`}
-          disabled={pending !== null || historyLoading || selectedMode === "native-manual"}
+          aria-busy={historyLoading && selectedMode !== "native-manual"}
+          aria-controls="integration-mode-panel"
+          aria-selected={selectedMode === "native-manual"}
+          className={`integration-mode__tab${
+            selectedMode === "native-manual" ? " integration-mode__tab--selected" : ""
+          }`}
+          disabled={pending !== null || (historyLoading && selectedMode !== "native-manual")}
+          id="integration-mode-tab-native"
           onClick={() => {
             setError(null);
             setMessage(null);
@@ -877,8 +907,10 @@ export function IntegrationScreen() {
             setDraftMode(mode.mode === "native-manual" ? null : "native-manual");
           }}
           title={t("renderer:integration.mode.nativeHint")}
+          role="tab"
           type="button"
         >
+          {historyLoading && selectedMode !== "native-manual" ? <ActivityIndicator /> : null}
           {t("renderer:integration.mode.native")}
         </button>
       </div>
@@ -896,8 +928,10 @@ export function IntegrationScreen() {
           </div>
         )}
         <section
-          aria-labelledby="automatic-mode-confirmation-title"
+          aria-labelledby="integration-mode-tab-automatic automatic-mode-confirmation-title"
           className="integration-mode-transition"
+          id="integration-mode-panel"
+          role="tabpanel"
         >
           <div>
             <p className="section-kicker">{t("renderer:integration.mode.automatic")}</p>
@@ -912,11 +946,13 @@ export function IntegrationScreen() {
               <strong>{t("renderer:integration.historyTitle")}</strong>
               <span>{historyError ?? t("renderer:integration.historyLoadError")}</span>
               <button
+                aria-busy={historyLoading}
                 className="button integration-history__action"
                 disabled={historyLoading || pending !== null}
                 onClick={() => void refreshHistory()}
                 type="button"
               >
+                {historyLoading ? <ActivityIndicator /> : null}
                 {t("renderer:integration.mode.retryHistory")}
               </button>
             </div>
@@ -951,6 +987,7 @@ export function IntegrationScreen() {
 
           <div className="integration-mode-transition__actions">
             <button
+              aria-busy={pending === "automatic-mode"}
               className="button button--primary"
               disabled={
                 pending !== null || historyLoading || !automaticHistoryReady || !mode.available
@@ -964,6 +1001,7 @@ export function IntegrationScreen() {
               }
               type="button"
             >
+              {pending === "automatic-mode" ? <ActivityIndicator /> : null}
               {pending === "automatic-mode"
                 ? t("renderer:integration.mode.switching")
                 : t("renderer:integration.mode.applyAutomatic")}
@@ -1008,7 +1046,12 @@ export function IntegrationScreen() {
             <span>{t("renderer:integration.mode.restoreChatsOnNative")}</span>
           </label>
         ) : null}
-        <section className="routing-accounts">
+        <section
+          aria-labelledby="integration-mode-tab-native"
+          className="routing-accounts"
+          id="integration-mode-panel"
+          role="tabpanel"
+        >
           <div>
             <p className="section-kicker">{t("renderer:integration.mode.native")}</p>
             <h2>{t("renderer:integration.mode.chooseAccount")}</h2>
@@ -1032,6 +1075,7 @@ export function IntegrationScreen() {
                       : t("renderer:routing.availability.eligible")}
                   </span>
                   <button
+                    aria-busy={pending === account.id}
                     className="button"
                     disabled={active || pending !== null || historyLoading || !mode.available}
                     onClick={() =>
@@ -1044,6 +1088,7 @@ export function IntegrationScreen() {
                     }
                     type="button"
                   >
+                    {pending === account.id ? <ActivityIndicator /> : null}
                     {pending === account.id
                       ? t("renderer:integration.mode.switching")
                       : t("renderer:integration.mode.useAndRestart")}
@@ -1060,53 +1105,61 @@ export function IntegrationScreen() {
   return (
     <>
       {modeChooser}
-      {mode.mode === "automatic-router" ? (
-        <AutomaticRoutingSettings
-          connected={
-            status.code === "connected-and-healthy" &&
-            status.managed &&
-            status.bound &&
-            status.router === "healthy"
+      <div
+        aria-labelledby="integration-mode-tab-automatic"
+        className="integration-mode-content"
+        id="integration-mode-panel"
+        role="tabpanel"
+      >
+        {mode.mode === "automatic-router" ? (
+          <AutomaticRoutingSettings
+            busy={pending !== null}
+            connected={
+              status.code === "connected-and-healthy" &&
+              status.managed &&
+              status.bound &&
+              status.router === "healthy"
+            }
+            onStrategy={(strategy) => void changeRoutingStrategy(strategy)}
+            routing={routing}
+            saving={pending === "routing-strategy"}
+          />
+        ) : null}
+        <IntegrationPanel
+          error={error}
+          recoveryFailure={recoveryFailure}
+          history={history}
+          historyError={historyError}
+          historyLoading={historyLoading}
+          message={message}
+          onConnect={() =>
+            void mutate(
+              "connect",
+              () => window.codexSwitcher.connectIntegration(true),
+              t("renderer:integration.connected"),
+            )
           }
-          onStrategy={(strategy) => void changeRoutingStrategy(strategy)}
-          pending={pending !== null}
-          routing={routing}
+          onDisconnect={() =>
+            void mutate(
+              "disconnect",
+              () => window.codexSwitcher.disconnectIntegration(),
+              t("renderer:integration.restored"),
+            )
+          }
+          onRepair={(strategy) =>
+            void mutate(
+              "repair",
+              () => window.codexSwitcher.repairIntegration(strategy),
+              t("renderer:integration.repaired"),
+            )
+          }
+          onAdoptHistory={() => void adoptHistory()}
+          onRestoreHistory={() => void restoreHistory()}
+          onRestartCodex={(migrateChats) => void restartCodex(migrateChats)}
+          pending={pending}
+          status={status}
         />
-      ) : null}
-      <IntegrationPanel
-        error={error}
-        recoveryFailure={recoveryFailure}
-        history={history}
-        historyError={historyError}
-        historyLoading={historyLoading}
-        message={message}
-        onConnect={() =>
-          void mutate(
-            "connect",
-            () => window.codexSwitcher.connectIntegration(true),
-            t("renderer:integration.connected"),
-          )
-        }
-        onDisconnect={() =>
-          void mutate(
-            "disconnect",
-            () => window.codexSwitcher.disconnectIntegration(),
-            t("renderer:integration.restored"),
-          )
-        }
-        onRepair={(strategy) =>
-          void mutate(
-            "repair",
-            () => window.codexSwitcher.repairIntegration(strategy),
-            t("renderer:integration.repaired"),
-          )
-        }
-        onAdoptHistory={() => void adoptHistory()}
-        onRestoreHistory={() => void restoreHistory()}
-        onRestartCodex={(migrateChats) => void restartCodex(migrateChats)}
-        pending={pending}
-        status={status}
-      />
+      </div>
     </>
   );
 }

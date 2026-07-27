@@ -5,6 +5,7 @@ import type {
   StorageInventoryResponse,
 } from "@codex-switcher/shared-ipc";
 
+import { ActivityIndicator, LoadingState } from "../../components/activity-indicator.js";
 import { useAppLocalization } from "../../localization.js";
 import { buildStorageWorkspaceTrees, type StorageThread } from "./storage-tree.js";
 
@@ -60,9 +61,10 @@ export function StorageScreen() {
   const [withoutBackupConfirmed, setWithoutBackupConfirmed] = useState(false);
   const [backupsExpanded, setBackupsExpanded] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const busy = pendingAction !== null;
 
   const acceptInventory = useCallback((response: StorageInventoryResponse) => {
     setInventory(response);
@@ -142,7 +144,7 @@ export function StorageScreen() {
 
   const review = async () => {
     if (selected.size === 0) return;
-    setBusy(true);
+    setPendingAction("review");
     setError(null);
     setNotice(null);
     try {
@@ -156,12 +158,12 @@ export function StorageScreen() {
     } catch {
       setError(t("renderer:storage.previewError"));
     } finally {
-      setBusy(false);
+      setPendingAction(null);
     }
   };
 
   const chooseBackupDirectory = async () => {
-    setBusy(true);
+    setPendingAction("choose-directory");
     setError(null);
     try {
       const response = await window.codexSwitcher.selectStorageBackupDirectory();
@@ -173,13 +175,13 @@ export function StorageScreen() {
     } catch {
       setError(t("renderer:storage.directoryError"));
     } finally {
-      setBusy(false);
+      setPendingAction(null);
     }
   };
 
   const execute = async () => {
     if (preview === null || preview.itemCount === 0) return;
-    setBusy(true);
+    setPendingAction("execute");
     setError(null);
     setNotice(null);
     try {
@@ -217,13 +219,13 @@ export function StorageScreen() {
     } catch {
       setError(t("renderer:storage.operationError"));
     } finally {
-      setBusy(false);
+      setPendingAction(null);
     }
   };
 
   const restoreBackup = async (backupId: string) => {
     if (!window.confirm(t("renderer:storage.restoreConfirm"))) return;
-    setBusy(true);
+    setPendingAction(`restore:${backupId}`);
     setError(null);
     try {
       const response = await window.codexSwitcher.restoreStorageBackup(backupId);
@@ -240,13 +242,13 @@ export function StorageScreen() {
     } catch {
       setError(t("renderer:storage.restoreError"));
     } finally {
-      setBusy(false);
+      setPendingAction(null);
     }
   };
 
   const deleteBackup = async (backupId: string) => {
     if (!window.confirm(t("renderer:storage.deleteBackupConfirm"))) return;
-    setBusy(true);
+    setPendingAction(`delete:${backupId}`);
     setError(null);
     try {
       await window.codexSwitcher.deleteStorageBackup(backupId);
@@ -255,13 +257,13 @@ export function StorageScreen() {
     } catch {
       setError(t("renderer:storage.deleteBackupError"));
     } finally {
-      setBusy(false);
+      setPendingAction(null);
     }
   };
 
   const deleteAllBackups = async () => {
     if (!window.confirm(t("renderer:storage.deleteAllBackupsConfirm"))) return;
-    setBusy(true);
+    setPendingAction("delete-all");
     setError(null);
     setNotice(null);
     try {
@@ -284,15 +286,14 @@ export function StorageScreen() {
     } catch {
       setError(t("renderer:storage.deleteAllBackupsError"));
     } finally {
-      setBusy(false);
+      setPendingAction(null);
     }
   };
 
   if (loading && inventory === null) {
     return (
-      <section className="storage-panel storage-panel--loading" aria-busy="true">
-        <span className="integration-history__spinner" aria-hidden="true" />
-        <span>{t("renderer:storage.loading")}</span>
+      <section className="storage-panel storage-panel--loading">
+        <LoadingState>{t("renderer:storage.loading")}</LoadingState>
       </section>
     );
   }
@@ -311,7 +312,14 @@ export function StorageScreen() {
       )}
 
       {inventory === null ? (
-        <button className="button" disabled={loading} onClick={() => void refresh()} type="button">
+        <button
+          aria-busy={loading}
+          className="button"
+          disabled={loading}
+          onClick={() => void refresh()}
+          type="button"
+        >
+          {loading ? <ActivityIndicator /> : null}
           {t("renderer:storage.refresh")}
         </button>
       ) : (
@@ -364,11 +372,13 @@ export function StorageScreen() {
                 <p>{t("renderer:storage.cleanupDescription")}</p>
               </div>
               <button
+                aria-busy={loading}
                 className="button"
                 disabled={busy || loading}
                 onClick={() => void refresh()}
                 type="button"
               >
+                {loading ? <ActivityIndicator /> : null}
                 {t("renderer:storage.refresh")}
               </button>
             </div>
@@ -427,11 +437,13 @@ export function StorageScreen() {
               <div className="storage-backup-location">
                 <code>{backupDirectoryPath ?? inventory.defaultBackupLocationPath}</code>
                 <button
+                  aria-busy={pendingAction === "choose-directory"}
                   className="button"
                   disabled={busy || backupMode !== "recovery-snapshot"}
                   onClick={() => void chooseBackupDirectory()}
                   type="button"
                 >
+                  {pendingAction === "choose-directory" ? <ActivityIndicator /> : null}
                   {t("renderer:storage.chooseLocation")}
                 </button>
               </div>
@@ -467,6 +479,7 @@ export function StorageScreen() {
 
             <div className="storage-review-actions">
               <button
+                aria-busy={pendingAction === "review"}
                 className="button button--primary"
                 disabled={
                   busy || selected.size === 0 || (backupMode === "none" && !withoutBackupConfirmed)
@@ -474,6 +487,7 @@ export function StorageScreen() {
                 onClick={() => void review()}
                 type="button"
               >
+                {pendingAction === "review" ? <ActivityIndicator /> : null}
                 {t("renderer:storage.review")}
               </button>
             </div>
@@ -500,12 +514,16 @@ export function StorageScreen() {
                   </span>
                 </div>
                 <button
+                  aria-busy={pendingAction === "execute"}
                   className="button button--danger"
                   disabled={busy}
                   onClick={() => void execute()}
                   type="button"
                 >
-                  {busy ? t("renderer:storage.cleaning") : t("renderer:storage.execute")}
+                  {pendingAction === "execute" ? <ActivityIndicator /> : null}
+                  {pendingAction === "execute"
+                    ? t("renderer:storage.cleaning")
+                    : t("renderer:storage.execute")}
                 </button>
               </div>
             )}
@@ -540,11 +558,13 @@ export function StorageScreen() {
                   <span className="storage-backups-accordion__chevron" aria-hidden="true" />
                 </button>
                 <button
+                  aria-busy={pendingAction === "delete-all"}
                   className="button button--danger"
                   disabled={busy || !inventory.backups.some((backup) => backup.deletable)}
                   onClick={() => void deleteAllBackups()}
                   type="button"
                 >
+                  {pendingAction === "delete-all" ? <ActivityIndicator /> : null}
                   {t("renderer:storage.deleteAllBackups")}
                 </button>
               </div>
@@ -563,21 +583,29 @@ export function StorageScreen() {
                         <div className="storage-backup-actions">
                           {backup.restorable ? (
                             <button
+                              aria-busy={pendingAction === `restore:${backup.id}`}
                               className="button"
                               disabled={busy}
                               onClick={() => void restoreBackup(backup.id)}
                               type="button"
                             >
+                              {pendingAction === `restore:${backup.id}` ? (
+                                <ActivityIndicator />
+                              ) : null}
                               {t("renderer:storage.restore")}
                             </button>
                           ) : null}
                           {backup.deletable ? (
                             <button
+                              aria-busy={pendingAction === `delete:${backup.id}`}
                               className="button button--danger"
                               disabled={busy}
                               onClick={() => void deleteBackup(backup.id)}
                               type="button"
                             >
+                              {pendingAction === `delete:${backup.id}` ? (
+                                <ActivityIndicator />
+                              ) : null}
                               {t("renderer:storage.deleteBackup")}
                             </button>
                           ) : (

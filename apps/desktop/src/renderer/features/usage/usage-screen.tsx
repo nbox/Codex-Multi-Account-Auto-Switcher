@@ -3,12 +3,14 @@ import { useEffect, useState } from "react";
 import type { UsageSummaryResponse } from "@codex-switcher/shared-ipc";
 import { formatNumber } from "@codex-switcher/localization";
 
+import { LoadingState } from "../../components/activity-indicator.js";
 import { formatCompactAccountId } from "../accounts/format-account-id.js";
 import { useAppLocalization } from "../../localization.js";
 
 export interface UsagePanelProps {
   readonly summary: UsageSummaryResponse | null;
   readonly error: string | null;
+  readonly loading?: boolean;
   readonly range?: UsageRange;
   readonly onRangeChange?: (range: UsageRange) => void;
   readonly customStart?: string;
@@ -58,6 +60,7 @@ function usageInterval(
 export function UsagePanel({
   summary,
   error,
+  loading = false,
   range = "7d",
   onRangeChange = () => undefined,
   customStart,
@@ -70,12 +73,14 @@ export function UsagePanel({
   const number = (value: number) => formatNumber(locale.formatLocale, value);
   if (summary === null && error === null) {
     return (
-      <section className="usage-panel usage-panel--loading">{t("renderer:usage.loading")}</section>
+      <section className="usage-panel usage-panel--loading">
+        <LoadingState>{t("renderer:usage.loading")}</LoadingState>
+      </section>
     );
   }
 
   return (
-    <section className="usage-panel" aria-labelledby="usage-title">
+    <section aria-busy={loading} className="usage-panel" aria-labelledby="usage-title">
       <div className="usage-intro">
         <div>
           <p className="section-kicker">{t("renderer:usage.history")}</p>
@@ -114,6 +119,14 @@ export function UsagePanel({
             </label>
           </div>
         </div>
+      </div>
+
+      <div className="usage-refresh-slot">
+        {loading && summary !== null ? (
+          <LoadingState className="usage-refresh-state" compact>
+            {t("renderer:usage.refreshing")}
+          </LoadingState>
+        ) : null}
       </div>
 
       {error === null ? null : (
@@ -377,6 +390,7 @@ export function UsagePanel({
 export function UsageScreen() {
   const { t } = useAppLocalization();
   const [summary, setSummary] = useState<UsageSummaryResponse | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [accountLabels, setAccountLabels] = useState<Readonly<Record<string, string>>>({});
   const [range, setRange] = useState<UsageRange>("7d");
@@ -398,6 +412,7 @@ export function UsageScreen() {
         return;
       }
       inFlight = true;
+      setLoading(true);
       const interval = usageInterval(range, customStart, customEnd);
       void window.codexSwitcher
         .getUsageSummary(interval.startAt, interval.endAt)
@@ -411,9 +426,13 @@ export function UsageScreen() {
         })
         .finally(() => {
           inFlight = false;
-          if (!active || !queued) return;
-          queued = false;
-          refresh();
+          if (!active) return;
+          if (queued) {
+            queued = false;
+            refresh();
+            return;
+          }
+          setLoading(false);
         });
     };
     const scheduleRefresh = () => {
@@ -464,6 +483,7 @@ export function UsageScreen() {
       customEnd={customEnd}
       customStart={customStart}
       error={error}
+      loading={loading}
       onCustomEndChange={(value) => {
         setRange("custom");
         setCustomEnd(value);

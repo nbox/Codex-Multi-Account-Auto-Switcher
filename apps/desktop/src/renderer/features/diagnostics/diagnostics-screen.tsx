@@ -8,6 +8,7 @@ import type {
   SystemPreferencesResponse,
 } from "@codex-switcher/shared-ipc";
 import type { TranslationKey } from "@codex-switcher/localization";
+import { ActivityIndicator, LoadingState } from "../../components/activity-indicator.js";
 import { useAppLocalization } from "../../localization.js";
 
 function statusText(
@@ -35,6 +36,7 @@ export interface DiagnosticsPanelProps {
   readonly integrationStatus: IntegrationStatusResponse | null;
   readonly compatibility?: SystemPreferencesResponse["compatibility"] | null;
   readonly error: string | null;
+  readonly loading?: boolean;
   readonly logs?: SearchLogsResponse["entries"];
   readonly logQuery?: string;
   readonly onLogQueryChange?: (query: string) => void;
@@ -51,6 +53,7 @@ export function DiagnosticsPanel({
   integrationStatus,
   compatibility = null,
   error,
+  loading = false,
   logs = [],
   logQuery = "",
   onLogQueryChange,
@@ -62,6 +65,13 @@ export function DiagnosticsPanel({
   exportResult = null,
 }: DiagnosticsPanelProps) {
   const { locale, t } = useAppLocalization();
+  if (loading) {
+    return (
+      <section className="diagnostics-panel">
+        <LoadingState>{t("renderer:diagnostics.loading")}</LoadingState>
+      </section>
+    );
+  }
   return (
     <section className="diagnostics-panel" aria-labelledby="diagnostics-title">
       <div className="diagnostics-intro">
@@ -153,21 +163,25 @@ export function DiagnosticsPanel({
             {t("common:actions.openDashboard")}
           </a>
           <button
+            aria-busy={previewPending}
             className="button"
             disabled={onPreview === undefined || previewPending}
             onClick={onPreview}
             type="button"
           >
+            {previewPending ? <ActivityIndicator /> : null}
             {previewPending
               ? t("renderer:diagnostics.preparing")
               : t("renderer:diagnostics.preview")}
           </button>
           <button
+            aria-busy={exportPending}
             className="button"
             disabled={onExport === undefined || exportPending}
             onClick={onExport}
             type="button"
           >
+            {exportPending ? <ActivityIndicator /> : null}
             {exportPending ? t("renderer:diagnostics.saving") : t("renderer:diagnostics.save")}
           </button>
         </div>
@@ -243,6 +257,7 @@ export function DiagnosticsScreen() {
   const [compatibility, setCompatibility] = useState<
     SystemPreferencesResponse["compatibility"] | null
   >(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [logs, setLogs] = useState<SearchLogsResponse["entries"]>([]);
   const [logQuery, setLogQuery] = useState("");
@@ -266,6 +281,9 @@ export function DiagnosticsScreen() {
       })
       .catch(() => {
         if (active) setError(t("renderer:diagnostics.loadError"));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
     return () => {
       active = false;
@@ -317,6 +335,7 @@ export function DiagnosticsScreen() {
       exportPending={exportPending}
       exportResult={exportResult}
       integrationStatus={integrationStatus}
+      loading={loading}
       logQuery={logQuery}
       logs={logs}
       onExport={saveBundle}

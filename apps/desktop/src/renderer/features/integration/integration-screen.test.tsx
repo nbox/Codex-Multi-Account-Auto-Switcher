@@ -318,7 +318,7 @@ describe("IntegrationPanel", () => {
     );
 
     expect(markup).toContain('aria-busy="true"');
-    expect(markup).toContain("integration-history__spinner");
+    expect(markup).toContain("activity-indicator");
     expect(markup).toContain("Analyzing local chat history…");
     expect(markup).toMatch(/<input[^>]*disabled=""[^>]*type="checkbox"/u);
     expect(markup).toMatch(
@@ -382,7 +382,7 @@ describe("IntegrationPanel", () => {
     expect(markup).toContain("Local chat history could not be analyzed.");
     expect(markup).toContain('type="checkbox"');
     expect(markup).toContain(">Connect Codex</button>");
-    expect(markup).not.toContain("integration-history__spinner");
+    expect(markup).not.toContain("activity-indicator");
   });
 
   it("keeps a bounded recovery code, diagnostics link and manual instructions visible", () => {

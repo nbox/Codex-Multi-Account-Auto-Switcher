@@ -51,18 +51,27 @@ test("opens the desktop shell, keeps the service alive when hidden, and shuts do
       access(path.join(actualUserDataDirectory, "metadata.sqlite3")),
     ).resolves.toBeUndefined();
     await expect(page).toHaveTitle("Codex Multi-Account Auto-Switcher");
-    await expect(page.locator("#dashboard-quota-title")).toBeVisible();
-    await expect(page.locator(".dashboard-quota")).toBeVisible();
-    await page.locator('nav a[href="#/accounts"]').click();
+    await expect(page.getByRole("region", { name: "Current status" })).toBeVisible();
     await expect(page.locator("#accounts-list-title")).toBeVisible();
     await expect(page.locator(".account-list, .accounts-empty")).toBeVisible();
     await page.locator('nav a[href="#/storage"]').click();
     await expect(page.locator(".storage-panel")).toBeVisible();
     await page.locator('nav a[href="#/integration"]').click();
     await expect(page.locator("#integration-mode-title")).toBeVisible();
+    const automaticModeTab = page.getByRole("tab", { name: "Automatic switching" });
+    await expect(page.getByRole("tablist")).toBeVisible();
+    await expect(page.getByRole("tab")).toHaveCount(2);
+    await expect(automaticModeTab).toHaveAttribute("aria-selected", "true");
+    await expect(automaticModeTab).toBeEnabled();
+    expect(await automaticModeTab.evaluate((element) => getComputedStyle(element).cursor)).toBe(
+      "default",
+    );
     await expect(page.locator("#automatic-routing-title")).toBeVisible();
     await expect(page.locator(".routing-strategy-option")).toHaveCount(3);
-    await page.locator('nav a[href="#/accounts"]').click();
+    await page.evaluate(() => {
+      window.location.hash = "#/accounts";
+    });
+    await expect(page.locator("#accounts-list-title")).toBeVisible();
     await page.evaluate(() => {
       window.location.hash = "#/routing";
     });

@@ -4,6 +4,7 @@ import type {
   RoutingStatusResponse,
 } from "@codex-switcher/shared-ipc";
 
+import { ActivityIndicator } from "../../components/activity-indicator.js";
 import { formatCompactAccountId } from "../accounts/format-account-id.js";
 import { QuotaCard } from "../quota/quota-card.js";
 import { useAppLocalization } from "../../localization.js";
@@ -105,11 +106,13 @@ export function OverviewAccountCard({
       <div className="overview-account-card__actions">
         {automaticConnected && routing !== null ? (
           <button
+            aria-busy={pending === `routing:${account.id}`}
             className={`button${globallyPinned ? " button--primary" : ""}`}
             disabled={globallyPinned || actionBusy || busy || !isRoutingEligible(account)}
             onClick={onPin}
             type="button"
           >
+            {pending === `routing:${account.id}` ? <ActivityIndicator /> : null}
             {pending === `routing:${account.id}`
               ? t("renderer:accounts.routing.pinning")
               : t(
@@ -121,6 +124,7 @@ export function OverviewAccountCard({
         ) : null}
         {integrationMode?.mode === "native-manual" ? (
           <button
+            aria-busy={pending === `native:${account.id}`}
             className={`button${nativeActive ? " button--primary" : ""}`}
             disabled={
               nativeActive || actionBusy || busy || !account.enabled || !integrationMode.available
@@ -128,6 +132,7 @@ export function OverviewAccountCard({
             onClick={onUseNative}
             type="button"
           >
+            {pending === `native:${account.id}` ? <ActivityIndicator /> : null}
             {pending === `native:${account.id}`
               ? t("renderer:integration.mode.switching")
               : t(
@@ -139,6 +144,7 @@ export function OverviewAccountCard({
         ) : null}
         {resetAvailable ? (
           <button
+            aria-busy={pending === `reset:${account.id}`}
             className="button button--reset"
             disabled={actionBusy || busy}
             onClick={() => {
@@ -154,15 +160,18 @@ export function OverviewAccountCard({
             }}
             type="button"
           >
+            {pending === `reset:${account.id}` ? <ActivityIndicator /> : null}
             {t("common:actions.useQuotaReset")}
           </button>
         ) : null}
         <button
+          aria-busy={pending === `quota:${account.id}`}
           className="button"
           disabled={actionBusy || busy || !account.enabled}
           onClick={onRefreshQuota}
           type="button"
         >
+          {pending === `quota:${account.id}` ? <ActivityIndicator /> : null}
           {pending === `quota:${account.id}`
             ? t("common:actions.refreshingQuota")
             : t("common:actions.refreshQuota")}
@@ -170,26 +179,38 @@ export function OverviewAccountCard({
         <details className="account-more-actions">
           <summary className="button">{t("renderer:accounts.moreActions")}</summary>
           <div className="account-more-actions__panel">
-            <button className="button" disabled={actionBusy || busy} onClick={onTest} type="button">
+            <button
+              aria-busy={pending === `test:${account.id}`}
+              className="button"
+              disabled={actionBusy || busy}
+              onClick={onTest}
+              type="button"
+            >
+              {pending === `test:${account.id}` ? <ActivityIndicator /> : null}
               {t("common:actions.test")}
             </button>
             <button
+              aria-busy={pending === `authorization:${account.id}`}
               className="button"
               disabled={actionBusy || busy}
               onClick={onReauthenticate}
               type="button"
             >
+              {pending === `authorization:${account.id}` ? <ActivityIndicator /> : null}
               {t("common:actions.reauthenticate")}
             </button>
             <button
+              aria-busy={pending === `toggle:${account.id}`}
               className="button"
               disabled={actionBusy || busy}
               onClick={onToggle}
               type="button"
             >
+              {pending === `toggle:${account.id}` ? <ActivityIndicator /> : null}
               {account.enabled ? t("common:actions.disable") : t("common:actions.enable")}
             </button>
             <button
+              aria-busy={pending === `remove:${account.id}`}
               className="button button--danger"
               disabled={actionBusy || busy}
               onClick={() => {
@@ -201,6 +222,7 @@ export function OverviewAccountCard({
               }}
               type="button"
             >
+              {pending === `remove:${account.id}` ? <ActivityIndicator /> : null}
               {t("common:actions.remove")}
             </button>
           </div>

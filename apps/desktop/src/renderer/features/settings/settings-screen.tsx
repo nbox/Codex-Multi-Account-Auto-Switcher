@@ -6,12 +6,21 @@ import type {
   SystemPreferencesResponse,
 } from "@codex-switcher/shared-ipc";
 import type { LocalePreference } from "@codex-switcher/localization";
+import { ActivityIndicator, LoadingState } from "../../components/activity-indicator.js";
 import { useAppLocalization } from "../../localization.js";
 import {
   DIAGNOSTICS_VISIBILITY_FORCED,
   readDiagnosticsVisibility,
   writeDiagnosticsVisibility,
 } from "../../diagnostics-visibility.js";
+
+export type SettingsPendingAction =
+  | "language"
+  | "launch-at-login"
+  | "compatibility"
+  | "quiet-mode"
+  | "check-upgrade"
+  | "open-upgrade";
 
 export interface SettingsPanelProps {
   readonly status: AppStatusResponse | null;
@@ -21,7 +30,8 @@ export interface SettingsPanelProps {
   readonly launchAtLogin?: SystemPreferencesResponse["launchAtLogin"];
   readonly compatibility?: SystemPreferencesResponse["compatibility"];
   readonly manualUpgrade?: ManualUpgradeStatusResponse | null;
-  readonly pending?: boolean;
+  readonly loading?: boolean;
+  readonly pendingAction?: SettingsPendingAction | null;
   readonly error?: string | null;
   readonly onQuietModeChange?: (enabled: boolean) => void;
   readonly onDiagnosticsVisibilityChange?: (visible: boolean) => void;
@@ -45,7 +55,8 @@ export function SettingsPanel({
     activeFeatures: { quotaProbes: true, webSocketResponses: true },
   },
   manualUpgrade = null,
-  pending = false,
+  loading = false,
+  pendingAction = null,
   error = null,
   onQuietModeChange,
   onDiagnosticsVisibilityChange,
@@ -56,6 +67,14 @@ export function SettingsPanel({
   onLanguagePreferenceChange,
 }: SettingsPanelProps) {
   const { locale, t } = useAppLocalization();
+  const busy = pendingAction !== null;
+  if (loading) {
+    return (
+      <section className="settings-panel">
+        <LoadingState>{t("renderer:settings.loading")}</LoadingState>
+      </section>
+    );
+  }
   return (
     <section className="settings-panel" aria-labelledby="settings-title">
       <div className="settings-intro">
@@ -69,11 +88,11 @@ export function SettingsPanel({
             <strong>{t("common:language.label")}</strong>
             <span>{t("common:language.description")}</span>
           </div>
-          <label className="settings-mode">
+          <label aria-busy={pendingAction === "language"} className="settings-mode">
             <span>{t("common:language.label")}</span>
             <select
               aria-label={t("common:language.label")}
-              disabled={pending || onLanguagePreferenceChange === undefined}
+              disabled={busy || onLanguagePreferenceChange === undefined}
               onChange={(event) => {
                 const selected = event.target.value;
                 const preference = locale.supported.some(({ locale: item }) => item === selected)
@@ -91,8 +110,11 @@ export function SettingsPanel({
               ))}
             </select>
             <span className="settings-value">
-              {locale.supported.find(({ locale: item }) => item === locale.resolved)?.label ??
-                locale.resolved}
+              {pendingAction === "language" ? <ActivityIndicator /> : null}
+              {pendingAction === "language"
+                ? t("renderer:settings.saving")
+                : (locale.supported.find(({ locale: item }) => item === locale.resolved)?.label ??
+                  locale.resolved)}
             </span>
           </label>
         </article>
@@ -101,13 +123,14 @@ export function SettingsPanel({
             <strong>{t("renderer:settings.launchTitle")}</strong>
             <span>{t("renderer:settings.launchDescription")}</span>
           </div>
-          <label className="settings-toggle">
+          <label aria-busy={pendingAction === "launch-at-login"} className="settings-toggle">
             <input
               checked={launchAtLogin.enabled}
-              disabled={pending || !launchAtLogin.supported || onLaunchAtLoginChange === undefined}
+              disabled={busy || !launchAtLogin.supported || onLaunchAtLoginChange === undefined}
               onChange={(event) => onLaunchAtLoginChange?.(event.target.checked)}
               type="checkbox"
             />
+            {pendingAction === "launch-at-login" ? <ActivityIndicator /> : null}
             <span>
               {launchAtLogin.supported
                 ? launchAtLogin.enabled
@@ -130,11 +153,11 @@ export function SettingsPanel({
               </span>
             ) : null}
           </div>
-          <label className="settings-mode">
+          <label aria-busy={pendingAction === "compatibility"} className="settings-mode">
             <span>{t("renderer:settings.mode")}</span>
             <select
               aria-label={t("renderer:settings.modeLabel")}
-              disabled={pending || onCompatibilityModeChange === undefined}
+              disabled={busy || onCompatibilityModeChange === undefined}
               onChange={(event) =>
                 onCompatibilityModeChange?.(
                   event.target.value === "compatibility" ? "compatibility" : "standard",
@@ -146,9 +169,12 @@ export function SettingsPanel({
               <option value="compatibility">{t("common:status.compatibility")}</option>
             </select>
             <span className="settings-value">
-              {compatibility.activeFeatures.webSocketResponses
-                ? t("renderer:settings.httpWebSocket")
-                : t("renderer:settings.httpOnly")}
+              {pendingAction === "compatibility" ? <ActivityIndicator /> : null}
+              {pendingAction === "compatibility"
+                ? t("renderer:settings.saving")
+                : compatibility.activeFeatures.webSocketResponses
+                  ? t("renderer:settings.httpWebSocket")
+                  : t("renderer:settings.httpOnly")}
             </span>
           </label>
         </article>
@@ -176,9 +202,7 @@ export function SettingsPanel({
             <input
               checked={diagnosticsVisible}
               disabled={
-                pending ||
-                diagnosticsVisibilityForced ||
-                onDiagnosticsVisibilityChange === undefined
+                busy || diagnosticsVisibilityForced || onDiagnosticsVisibilityChange === undefined
               }
               onChange={(event) => onDiagnosticsVisibilityChange?.(event.target.checked)}
               type="checkbox"
@@ -204,13 +228,14 @@ export function SettingsPanel({
             <strong>{t("renderer:settings.notificationsTitle")}</strong>
             <span>{t("renderer:settings.notificationsDescription")}</span>
           </div>
-          <label className="settings-toggle">
+          <label aria-busy={pendingAction === "quiet-mode"} className="settings-toggle">
             <input
               checked={quietMode}
-              disabled={pending || onQuietModeChange === undefined}
+              disabled={busy || onQuietModeChange === undefined}
               onChange={(event) => onQuietModeChange?.(event.target.checked)}
               type="checkbox"
             />
+            {pendingAction === "quiet-mode" ? <ActivityIndicator /> : null}
             <span>{quietMode ? t("common:status.quiet") : t("common:status.enabled")}</span>
           </label>
         </article>
@@ -227,25 +252,27 @@ export function SettingsPanel({
           </div>
           <span className="settings-actions">
             <button
+              aria-busy={pendingAction === "check-upgrade"}
               className="button"
               disabled={
-                pending || manualUpgrade?.supported !== true || onCheckManualUpgrade === undefined
+                busy || manualUpgrade?.supported !== true || onCheckManualUpgrade === undefined
               }
               onClick={onCheckManualUpgrade}
               type="button"
             >
+              {pendingAction === "check-upgrade" ? <ActivityIndicator /> : null}
               {t("common:actions.check")}
             </button>
             <button
+              aria-busy={pendingAction === "open-upgrade"}
               className="button"
               disabled={
-                pending ||
-                manualUpgrade?.supported !== true ||
-                onOpenManualUpgradePage === undefined
+                busy || manualUpgrade?.supported !== true || onOpenManualUpgradePage === undefined
               }
               onClick={onOpenManualUpgradePage}
               type="button"
             >
+              {pendingAction === "open-upgrade" ? <ActivityIndicator /> : null}
               {t("common:actions.releasePage")}
             </button>
             <span className="settings-value">
@@ -285,29 +312,31 @@ export function SettingsScreen() {
   });
   const [manualUpgrade, setManualUpgrade] = useState<ManualUpgradeStatusResponse | null>(null);
   const [diagnosticsVisible, setDiagnosticsVisible] = useState(readDiagnosticsVisibility);
-  const [pending, setPending] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [pendingAction, setPendingAction] = useState<SettingsPendingAction | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    void window.codexSwitcher
-      .getAppStatus()
+    const appStatusRequest = window.codexSwitcher.getAppStatus();
+    const notificationRequest = window.codexSwitcher.getNotificationPreferences();
+    const systemPreferencesRequest = window.codexSwitcher.getSystemPreferences();
+    const upgradeRequest = window.codexSwitcher.getManualUpgradeStatus();
+    void appStatusRequest
       .then((response) => {
         if (active) setStatus(response);
       })
       .catch(() => {
         // The rest of this screen is safe static policy information.
       });
-    void window.codexSwitcher
-      .getNotificationPreferences()
+    void notificationRequest
       .then((response) => {
         if (active) setQuietMode(response.quietMode);
       })
       .catch(() => {
         if (active) setError(t("renderer:settings.loadNotificationsError"));
       });
-    void window.codexSwitcher
-      .getSystemPreferences()
+    void systemPreferencesRequest
       .then((response) => {
         if (active) {
           setLaunchAtLogin(response.launchAtLogin);
@@ -317,31 +346,38 @@ export function SettingsScreen() {
       .catch(() => {
         if (active) setError(t("renderer:settings.loadSystemError"));
       });
-    void window.codexSwitcher
-      .getManualUpgradeStatus()
+    void upgradeRequest
       .then((response) => {
         if (active) setManualUpgrade(response);
       })
       .catch(() => {
         if (active) setError(t("renderer:settings.loadUpgradeError"));
       });
+    void Promise.allSettled([
+      appStatusRequest,
+      notificationRequest,
+      systemPreferencesRequest,
+      upgradeRequest,
+    ]).finally(() => {
+      if (active) setLoading(false);
+    });
     return () => {
       active = false;
     };
   }, [t]);
 
   const updateQuietMode = (enabled: boolean) => {
-    setPending(true);
+    setPendingAction("quiet-mode");
     setError(null);
     void window.codexSwitcher
       .setNotificationQuietMode(enabled)
       .then((response) => setQuietMode(response.quietMode))
       .catch(() => setError(t("renderer:settings.updateNotificationsError")))
-      .finally(() => setPending(false));
+      .finally(() => setPendingAction(null));
   };
 
   const updateLaunchAtLogin = (enabled: boolean) => {
-    setPending(true);
+    setPendingAction("launch-at-login");
     setError(null);
     void window.codexSwitcher
       .setLaunchAtLogin(enabled)
@@ -350,11 +386,11 @@ export function SettingsScreen() {
         setCompatibility(response.compatibility);
       })
       .catch(() => setError(t("renderer:settings.updateLoginError")))
-      .finally(() => setPending(false));
+      .finally(() => setPendingAction(null));
   };
 
   const updateCompatibilityMode = (mode: "standard" | "compatibility") => {
-    setPending(true);
+    setPendingAction("compatibility");
     setError(null);
     void window.codexSwitcher
       .setCompatibilityMode(mode)
@@ -363,26 +399,26 @@ export function SettingsScreen() {
         setCompatibility(response.compatibility);
       })
       .catch(() => setError(t("renderer:settings.updateCompatibilityError")))
-      .finally(() => setPending(false));
+      .finally(() => setPendingAction(null));
   };
 
   const checkManualUpgrade = () => {
-    setPending(true);
+    setPendingAction("check-upgrade");
     setError(null);
     void window.codexSwitcher
       .checkManualUpgrade()
       .then(setManualUpgrade)
       .catch(() => setError(t("renderer:settings.checkUpgradeError")))
-      .finally(() => setPending(false));
+      .finally(() => setPendingAction(null));
   };
 
   const openManualUpgradePage = () => {
-    setPending(true);
+    setPendingAction("open-upgrade");
     setError(null);
     void window.codexSwitcher
       .openManualUpgradePage()
       .catch(() => setError(t("renderer:settings.openUpgradeError")))
-      .finally(() => setPending(false));
+      .finally(() => setPendingAction(null));
   };
 
   return (
@@ -392,6 +428,7 @@ export function SettingsScreen() {
       diagnosticsVisible={diagnosticsVisible}
       compatibility={compatibility}
       launchAtLogin={launchAtLogin}
+      loading={loading}
       manualUpgrade={manualUpgrade}
       onCheckManualUpgrade={checkManualUpgrade}
       onDiagnosticsVisibilityChange={(visible) => {
@@ -401,16 +438,16 @@ export function SettingsScreen() {
       onCompatibilityModeChange={updateCompatibilityMode}
       onLaunchAtLoginChange={updateLaunchAtLogin}
       onLanguagePreferenceChange={(preference) => {
-        setPending(true);
+        setPendingAction("language");
         setError(null);
         void localization
           .setPreference(preference)
           .catch(() => setError(t("renderer:settings.updateLanguageError")))
-          .finally(() => setPending(false));
+          .finally(() => setPendingAction(null));
       }}
       onOpenManualUpgradePage={openManualUpgradePage}
       onQuietModeChange={updateQuietMode}
-      pending={pending}
+      pendingAction={pendingAction}
       quietMode={quietMode}
       status={status}
     />

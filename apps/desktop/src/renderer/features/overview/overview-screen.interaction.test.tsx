@@ -82,11 +82,11 @@ describe("OverviewScreen interactions", () => {
 
     await user.click(screen.getByRole("button", { name: "Copy authorization link" }));
     await waitFor(() => expect(copyAuthorizationUrl).toHaveBeenCalledWith(FLOW_ID));
-    expect((await screen.findByRole("status")).textContent).toContain("Authorization link copied");
+    expect(await screen.findByText("Authorization link copied.")).toBeInstanceOf(HTMLElement);
 
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(cancelAuthorization).toHaveBeenCalledWith(FLOW_ID));
     expect(screen.queryByDisplayValue("https://auth.openai.com/authorize?fixture=1")).toBeNull();
-    expect(screen.getByRole("status").textContent).toContain("Authorization cancelled");
+    expect(screen.getByText("Authorization cancelled.")).toBeInstanceOf(HTMLElement);
   });
 });

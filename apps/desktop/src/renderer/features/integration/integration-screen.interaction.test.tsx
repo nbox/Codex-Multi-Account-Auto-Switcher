@@ -6,6 +6,8 @@ import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type {
+  AccountDto,
+  IntegrationModeStatusResponse,
   IntegrationStatusResponse,
   RendererApi,
   SessionHistoryStatusResponse,
@@ -57,6 +59,61 @@ const HISTORY: SessionHistoryStatusResponse = {
     targetProvider: "openai",
   },
 };
+
+const FIRST_ACCOUNT_ID = "11111111-1111-4111-8111-111111111111";
+const SECOND_ACCOUNT_ID = "22222222-2222-4222-8222-222222222222";
+const TIMESTAMP = "2026-07-27T00:00:00.000Z";
+
+const ACCOUNTS: AccountDto[] = [
+  {
+    createdAt: TIMESTAMP,
+    email: "first@example.com",
+    enabled: true,
+    id: FIRST_ACCOUNT_ID,
+    status: "ready",
+    updatedAt: TIMESTAMP,
+  },
+  {
+    createdAt: TIMESTAMP,
+    email: "second@example.com",
+    enabled: true,
+    id: SECOND_ACCOUNT_ID,
+    status: "ready",
+    updatedAt: TIMESTAMP,
+  },
+];
+
+const ROUTING_STATUS = {
+  activeAccountId: null,
+  apiVersion: 1 as const,
+  automaticStrategy: "active-first" as const,
+  globalPinAccountId: null,
+  mode: "automatic" as const,
+};
+
+function modeStatus(
+  mode: IntegrationModeStatusResponse["mode"],
+  activeAccountId: string | null,
+): IntegrationModeStatusResponse {
+  return {
+    activeAccountId,
+    apiVersion: 1,
+    available: true,
+    errorCode: null,
+    mode,
+  };
+}
+
+function historyWithMatches(direction: "forward" | "reverse"): SessionHistoryStatusResponse {
+  return {
+    ...HISTORY,
+    [direction]: {
+      ...HISTORY[direction],
+      jsonlFilesMatched: 1,
+      jsonlRecordsMatched: 1,
+    },
+  };
+}
 
 function props(overrides: Partial<IntegrationPanelProps> = {}): IntegrationPanelProps {
   return {
@@ -197,5 +254,131 @@ describe("IntegrationPanel interactions", () => {
       ),
     ).toBeInstanceOf(HTMLElement);
     expect(getSessionHistoryStatus.mock.calls.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("scopes native chat migration to the automatic-mode transition, not account switching", async () => {
+    const activateNativeAccount = vi.fn<RendererApi["activateNativeAccount"]>().mockResolvedValue({
+      apiVersion: 1,
+      errorCode: null,
+      failurePhase: null,
+      outcome: "restarted",
+      status: modeStatus("native-manual", SECOND_ACCOUNT_ID),
+    });
+    installRendererApi({
+      activateNativeAccount,
+      getIntegrationMode: vi
+        .fn<RendererApi["getIntegrationMode"]>()
+        .mockResolvedValue(modeStatus("native-manual", FIRST_ACCOUNT_ID)),
+      getIntegrationStatus: vi.fn().mockResolvedValue(NOT_CONNECTED),
+      getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+      getSessionHistoryStatus: vi.fn().mockResolvedValue(historyWithMatches("forward")),
+      listAccounts: vi.fn().mockResolvedValue({ accounts: ACCOUNTS, apiVersion: 1 }),
+    });
+
+    const user = userEvent.setup();
+    render(<IntegrationScreen />);
+
+    const migrationOption = await screen.findByRole("checkbox", {
+      name: "When switching to automatic mode, make existing native chats visible through Codex Switcher.",
+    });
+    expect(migrationOption.closest(".integration-mode")).not.toBeNull();
+    expect(document.querySelector(".routing-accounts input[type='checkbox']")).toBeNull();
+
+    await user.click(migrationOption);
+    const switchAccount = screen
+      .getAllByRole<HTMLButtonElement>("button", { name: "Use and restart Codex" })
+      .find((button) => !button.disabled);
+    expect(switchAccount).toBeDefined();
+    await user.click(switchAccount!);
+
+    await waitFor(() =>
+      expect(activateNativeAccount).toHaveBeenCalledWith(SECOND_ACCOUNT_ID, false),
+    );
+  });
+
+  it("migrates native chat visibility when automatic mode is selected with consent", async () => {
+    const activateAutomaticIntegration = vi
+      .fn<RendererApi["activateAutomaticIntegration"]>()
+      .mockResolvedValue({
+        apiVersion: 1,
+        errorCode: null,
+        failurePhase: null,
+        outcome: "restarted",
+        status: modeStatus("automatic-router", null),
+      });
+    installRendererApi({
+      activateAutomaticIntegration,
+      getIntegrationMode: vi
+        .fn<RendererApi["getIntegrationMode"]>()
+        .mockResolvedValue(modeStatus("native-manual", FIRST_ACCOUNT_ID)),
+      getIntegrationStatus: vi.fn().mockResolvedValue(NOT_CONNECTED),
+      getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+      getSessionHistoryStatus: vi.fn().mockResolvedValue(historyWithMatches("forward")),
+      listAccounts: vi.fn().mockResolvedValue({ accounts: ACCOUNTS, apiVersion: 1 }),
+    });
+
+    const user = userEvent.setup();
+    render(<IntegrationScreen />);
+
+    await user.click(
+      await screen.findByRole("checkbox", {
+        name: "When switching to automatic mode, make existing native chats visible through Codex Switcher.",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Automatic switching" }));
+
+    await waitFor(() => expect(activateAutomaticIntegration).toHaveBeenCalledWith(true));
+  });
+
+  it("restores migrated chat visibility only when leaving automatic mode with consent", async () => {
+    const activateNativeAccount = vi.fn<RendererApi["activateNativeAccount"]>().mockResolvedValue({
+      apiVersion: 1,
+      errorCode: null,
+      failurePhase: null,
+      outcome: "restarted",
+      status: modeStatus("native-manual", FIRST_ACCOUNT_ID),
+    });
+    installRendererApi({
+      activateNativeAccount,
+      getIntegrationMode: vi
+        .fn<RendererApi["getIntegrationMode"]>()
+        .mockResolvedValue(modeStatus("automatic-router", null)),
+      getIntegrationStatus: vi.fn().mockResolvedValue(NOT_CONNECTED),
+      getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+      getSessionHistoryStatus: vi.fn().mockResolvedValue(historyWithMatches("reverse")),
+      listAccounts: vi.fn().mockResolvedValue({ accounts: ACCOUNTS, apiVersion: 1 }),
+    });
+
+    const user = userEvent.setup();
+    render(<IntegrationScreen />);
+
+    await user.click(await screen.findByRole("button", { name: "Native manual" }));
+    const restoreOption = screen.getByRole<HTMLInputElement>("checkbox", {
+      name: "When choosing a native account, return migrated chats to native Codex.",
+    });
+    await user.click(restoreOption);
+    expect(restoreOption.checked).toBe(true);
+
+    await user.click(screen.getByRole("button", { name: "Automatic switching" }));
+    expect(
+      screen.queryByRole("checkbox", {
+        name: "When choosing a native account, return migrated chats to native Codex.",
+      }),
+    ).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Native manual" }));
+    const renewedRestoreOption = screen.getByRole<HTMLInputElement>("checkbox", {
+      name: "When choosing a native account, return migrated chats to native Codex.",
+    });
+    expect(renewedRestoreOption.checked).toBe(false);
+    await user.click(renewedRestoreOption);
+
+    const switchAccount = screen
+      .getAllByRole<HTMLButtonElement>("button", { name: "Use and restart Codex" })
+      .find((button) => !button.disabled);
+    expect(switchAccount).toBeDefined();
+    await user.click(switchAccount!);
+
+    await waitFor(() => expect(activateNativeAccount).toHaveBeenCalledWith(FIRST_ACCOUNT_ID, true));
   });
 });

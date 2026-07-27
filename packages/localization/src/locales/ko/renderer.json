@@ -311,6 +311,8 @@
       "inUse": "사용 중",
       "switching": "전환 중…",
       "useAndRestart": "사용하고 Codex 다시 시작",
+      "migrateChatsOnAutomatic": "자동 모드로 전환할 때 기존 네이티브 채팅을 Codex Switcher에서 보이게 합니다.",
+      "restoreChatsOnNative": "네이티브 계정을 선택할 때 이전된 채팅을 네이티브 Codex로 되돌립니다.",
       "operationFailed": "연동 모드를 변경하지 못했습니다. 이전 구성이 유지되었거나 복구 대상으로 표시되었습니다."
     },
     "routing": {

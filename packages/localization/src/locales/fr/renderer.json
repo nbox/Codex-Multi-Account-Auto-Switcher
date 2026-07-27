@@ -323,6 +323,8 @@
       "inUse": "Utilisé",
       "switching": "Basculement…",
       "useAndRestart": "Utiliser et redémarrer Codex",
+      "migrateChatsOnAutomatic": "Lors du passage en mode automatique, rendre les discussions natives existantes visibles via Codex Switcher.",
+      "restoreChatsOnNative": "Lors du choix d’un compte natif, rétablir les discussions migrées dans Codex natif.",
       "operationFailed": "Le mode d’intégration n’a pas pu être modifié. La configuration précédente a été conservée ou marquée pour récupération."
     },
     "routing": {

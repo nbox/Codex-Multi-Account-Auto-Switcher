@@ -316,6 +316,8 @@
       "inUse": "In use",
       "switching": "Switching…",
       "useAndRestart": "Use and restart Codex",
+      "migrateChatsOnAutomatic": "When switching to automatic mode, make existing native chats visible through Codex Switcher.",
+      "restoreChatsOnNative": "When choosing a native account, return migrated chats to native Codex.",
       "operationFailed": "The integration mode could not be changed. The previous configuration was preserved or marked for recovery."
     },
     "routing": {

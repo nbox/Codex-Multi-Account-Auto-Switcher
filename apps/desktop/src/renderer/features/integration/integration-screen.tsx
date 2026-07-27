@@ -828,6 +828,12 @@ export function IntegrationScreen() {
     );
   }
 
+  const nativeToAutomaticHistoryAvailable =
+    mode.mode === "native-manual" &&
+    history !== null &&
+    history.forward.jsonlRecordsMatched + history.forward.sqliteRowsMatched > 0 &&
+    !history.repairRequired;
+
   const modeChooser = (
     <section className="integration-mode" aria-labelledby="integration-mode-title">
       <div>
@@ -856,17 +862,20 @@ export function IntegrationScreen() {
               !previewNative &&
               mode.errorCode !== "recovery-required")
           }
-          onClick={() =>
-            mode.mode === "automatic-router" && mode.errorCode !== "recovery-required"
-              ? setPreviewNative(false)
-              : void changeMode("automatic-mode", () =>
-                  window.codexSwitcher.activateAutomaticIntegration(
-                    transitionChats &&
-                      history !== null &&
-                      history.forward.jsonlRecordsMatched + history.forward.sqliteRowsMatched > 0,
-                  ),
-                )
-          }
+          onClick={() => {
+            if (mode.mode === "automatic-router" && mode.errorCode !== "recovery-required") {
+              setTransitionChats(false);
+              setPreviewNative(false);
+              return;
+            }
+            void changeMode("automatic-mode", () =>
+              window.codexSwitcher.activateAutomaticIntegration(
+                transitionChats &&
+                  history !== null &&
+                  history.forward.jsonlRecordsMatched + history.forward.sqliteRowsMatched > 0,
+              ),
+            );
+          }}
           title={t("renderer:integration.mode.description.automatic-router")}
           type="button"
         >
@@ -880,22 +889,35 @@ export function IntegrationScreen() {
           disabled={
             pending !== null || historyLoading || mode.mode === "native-manual" || previewNative
           }
-          onClick={() => setPreviewNative(true)}
+          onClick={() => {
+            setTransitionChats(false);
+            setPreviewNative(true);
+          }}
           title={t("renderer:integration.mode.nativeHint")}
           type="button"
         >
           {t("renderer:integration.mode.native")}
         </button>
       </div>
+      {nativeToAutomaticHistoryAvailable ? (
+        <label className="integration-consent integration-mode__history-choice">
+          <input
+            checked={transitionChats}
+            disabled={pending !== null || historyLoading}
+            onChange={(event) => setTransitionChats(event.target.checked)}
+            type="checkbox"
+          />
+          <span>{t("renderer:integration.mode.migrateChatsOnAutomatic")}</span>
+        </label>
+      ) : null}
     </section>
   );
 
   if (mode.mode === "native-manual" || previewNative) {
     const transitionHistoryAvailable =
+      mode.mode === "automatic-router" &&
       history !== null &&
-      (mode.mode === "native-manual"
-        ? history.forward.jsonlRecordsMatched + history.forward.sqliteRowsMatched
-        : history.reverse.jsonlRecordsMatched + history.reverse.sqliteRowsMatched) > 0 &&
+      history.reverse.jsonlRecordsMatched + history.reverse.sqliteRowsMatched > 0 &&
       !history.repairRequired;
     return (
       <section className="integration-panel">
@@ -910,7 +932,7 @@ export function IntegrationScreen() {
               onChange={(event) => setTransitionChats(event.target.checked)}
               type="checkbox"
             />
-            <span>{t("renderer:integration.migrateOption")}</span>
+            <span>{t("renderer:integration.mode.restoreChatsOnNative")}</span>
           </label>
         ) : null}
         <section className="routing-accounts">
@@ -943,9 +965,7 @@ export function IntegrationScreen() {
                       void changeMode(account.id, () =>
                         window.codexSwitcher.activateNativeAccount(
                           account.id,
-                          mode.mode === "automatic-router" &&
-                            transitionChats &&
-                            transitionHistoryAvailable,
+                          transitionChats && transitionHistoryAvailable,
                         ),
                       )
                     }

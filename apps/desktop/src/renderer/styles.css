@@ -377,6 +377,7 @@ h1 {
   border: 1px solid var(--border);
   border-radius: 18px;
   display: flex;
+  flex-wrap: wrap;
   gap: 24px;
   justify-content: space-between;
   margin-bottom: 18px;
@@ -392,6 +393,13 @@ h1 {
   display: flex;
   flex: 0 0 auto;
   gap: 8px;
+}
+
+.integration-mode__history-choice {
+  flex-basis: 100%;
+  max-width: none;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
 }
 
 .automatic-routing-settings {

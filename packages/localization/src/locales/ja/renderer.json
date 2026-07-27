@@ -311,6 +311,8 @@
       "inUse": "使用中",
       "switching": "切り替え中…",
       "useAndRestart": "使用して Codex を再起動",
+      "migrateChatsOnAutomatic": "自動モードへ切り替える際、既存のネイティブチャットを Codex Switcher で表示できるようにします。",
+      "restoreChatsOnNative": "ネイティブアカウントを選択する際、移行済みチャットをネイティブ Codex に戻します。",
       "operationFailed": "連携モードを変更できませんでした。以前の構成は保持されたか、復旧対象として記録されています。"
     },
     "routing": {

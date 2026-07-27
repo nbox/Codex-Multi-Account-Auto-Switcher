@@ -311,6 +311,8 @@
       "inUse": "使用中",
       "switching": "正在切换…",
       "useAndRestart": "使用并重启 Codex",
+      "migrateChatsOnAutomatic": "切换到自动模式时，让现有原生聊天在 Codex Switcher 中可见。",
+      "restoreChatsOnNative": "选择原生账户时，将已迁移的聊天恢复到原生 Codex。",
       "operationFailed": "无法更改集成模式。已保留先前配置或将其标记为需要恢复。"
     },
     "routing": {

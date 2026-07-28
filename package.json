@@ -1,6 +1,7 @@
 {
   "name": "codex-multi-account-auto-switcher-workspace",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@10.34.5",
   "engines": {

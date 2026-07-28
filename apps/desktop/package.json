@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Local multi-account routing and switching for Codex.",
   "author": "Codex Switcher Contributors",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "main": "dist/main/index.js",

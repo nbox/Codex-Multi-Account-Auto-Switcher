@@ -123,14 +123,14 @@ describe("SqliteRoutingUsageRepository", () => {
     );
     await append(REQUEST_B, "request-failed", "2026-07-26T00:01:01.000Z", ACCOUNT_A);
     await append(
-      REQUEST_C as typeof REQUEST_A,
+      REQUEST_C,
       "request-accepted",
       "2026-07-26T00:02:00.000Z",
       undefined,
       "service-prewarm",
     );
     await append(
-      REQUEST_C as typeof REQUEST_A,
+      REQUEST_C,
       "request-completed",
       "2026-07-26T00:02:01.000Z",
       ACCOUNT_A,

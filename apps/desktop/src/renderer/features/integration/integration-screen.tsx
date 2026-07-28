@@ -1131,6 +1131,9 @@ export function IntegrationScreen() {
   return (
     <>
       {modeChooser}
+      <div className="notice" role="note">
+        {t("renderer:integration.mode.nativeProfileNote")}
+      </div>
       <div
         aria-labelledby="integration-mode-tab-automatic"
         className="integration-mode-content"

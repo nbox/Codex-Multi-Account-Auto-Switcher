@@ -289,6 +289,7 @@ export type TranslationKey =
   | "renderer:integration.mode.loadError"
   | "renderer:integration.mode.native"
   | "renderer:integration.mode.nativeHint"
+  | "renderer:integration.mode.nativeProfileNote"
   | "renderer:integration.mode.nativeWarning"
   | "renderer:integration.mode.noChatChangesNeeded"
   | "renderer:integration.mode.operationFailed"

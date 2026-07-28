@@ -129,12 +129,7 @@ describe("SqliteRoutingUsageRepository", () => {
       undefined,
       "service-prewarm",
     );
-    await append(
-      REQUEST_C,
-      "request-completed",
-      "2026-07-26T00:02:01.000Z",
-      ACCOUNT_A,
-    );
+    await append(REQUEST_C, "request-completed", "2026-07-26T00:02:01.000Z", ACCOUNT_A);
 
     await expect(
       usage.summarize("2026-07-26T00:00:00.000Z", "2026-07-27T00:00:00.000Z"),

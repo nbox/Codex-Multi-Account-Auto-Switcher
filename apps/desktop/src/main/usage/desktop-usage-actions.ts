@@ -5,6 +5,7 @@ import {
   type SetUsageHistoryBudgetResponse,
   type UsageSummaryRequest,
   type UsageSummaryResponse,
+  type UsageHistoryStatusResponse,
 } from "@codex-switcher/shared-ipc";
 
 import type { UsageActions } from "./ipc-usage-service.js";
@@ -80,6 +81,14 @@ export class DesktopUsageActions implements UsageActions {
     return {
       apiVersion: IPC_API_VERSION,
       storage: await this.history.setBudgetBytes(budgetBytes),
+    };
+  }
+
+  public async historyStatus(): Promise<UsageHistoryStatusResponse> {
+    if (this.history === undefined) throw new Error("Usage history maintenance is unavailable");
+    return {
+      apiVersion: IPC_API_VERSION,
+      storage: await this.history.inspect(),
     };
   }
 

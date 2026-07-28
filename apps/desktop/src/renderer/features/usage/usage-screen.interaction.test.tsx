@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -127,5 +128,45 @@ describe("UsageScreen interactions", () => {
 
     expect(await screen.findByText("Collection paused in native manual mode")).toBeTruthy();
     expect(getIntegrationMode).toHaveBeenCalledTimes(2);
+  });
+
+  it("clears local usage statistics only after explicit confirmation", async () => {
+    const clearUsageHistory = vi.fn<RendererApi["clearUsageHistory"]>().mockResolvedValue({
+      apiVersion: 1,
+      deletedDecisionCount: 1,
+      deletedEventCount: 4,
+      deletedRequestCount: 1,
+      deletedTokenRecordCount: 1,
+      storage: {
+        budgetBytes: 100 * 1024 * 1024,
+        eventCount: 0,
+        oldestRetainedAt: null,
+        requestCount: 0,
+        tokenRecordCount: 0,
+        usedBytes: 0,
+      },
+    });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    installRendererApi({
+      clearUsageHistory,
+      getIntegrationMode: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        mode: "automatic-router",
+        activeAccountId: null,
+        available: true,
+        errorCode: null,
+      }),
+      getUsageSummary: vi.fn().mockResolvedValue(summary(1)),
+      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: [] }),
+    });
+
+    render(<UsageScreen />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Clear statistics" }));
+
+    expect(confirm).toHaveBeenCalledOnce();
+    await waitFor(() => expect(clearUsageHistory).toHaveBeenCalledOnce());
+    expect(clearUsageHistory).toHaveBeenCalledWith();
+    expect(await screen.findByText("Statistics cleared. Request groups removed: 1.")).toBeTruthy();
   });
 });

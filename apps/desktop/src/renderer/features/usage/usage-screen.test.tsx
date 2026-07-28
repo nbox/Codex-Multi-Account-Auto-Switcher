@@ -93,6 +93,9 @@ describe("UsagePanel", () => {
       />,
     );
     expect(markup).toContain("Request usage");
+    expect(markup).toContain("Usage history storage");
+    expect(markup).toContain("1 of 100 MiB used.");
+    expect(markup).toContain("Clear statistics");
     expect(markup).not.toContain("Routing: complete selected interval");
     expect(markup.match(/type="date"/gu)).toHaveLength(2);
     expect(markup).toContain("Token usage by account");
@@ -147,6 +150,7 @@ describe("UsagePanel", () => {
       />,
     );
     expect(markup).toContain("No routing events have been recorded yet.");
+    expect(markup).toContain("No usage statistics are stored yet.");
   });
 
   it("keeps historical data visible while explaining that native collection is paused", () => {

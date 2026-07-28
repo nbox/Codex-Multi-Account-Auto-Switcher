@@ -40,6 +40,7 @@ export const ipcChannels = {
   deleteStorageBackup: "codex-switcher:storage:backup:delete",
   deleteAllStorageBackups: "codex-switcher:storage:backup:delete-all",
   getUsageSummary: "codex-switcher:usage:summary",
+  getUsageHistoryStatus: "codex-switcher:usage:history:status",
   setUsageHistoryBudget: "codex-switcher:usage:history-budget:set",
   clearUsageHistory: "codex-switcher:usage:history:clear",
   usageChanged: "codex-switcher:usage:changed",
@@ -662,6 +663,8 @@ export const setUsageHistoryBudgetResponseSchema = z
     storage: usageHistoryStorageSchema,
   })
   .strict();
+export const usageHistoryStatusRequestSchema = appStatusRequestSchema;
+export const usageHistoryStatusResponseSchema = setUsageHistoryBudgetResponseSchema;
 export const clearUsageHistoryRequestSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
@@ -937,6 +940,7 @@ export type UsageSummaryRequest = z.infer<typeof usageSummaryRequestSchema>;
 export type UsageChangedEvent = z.infer<typeof usageChangedEventSchema>;
 export type UsageHistoryBudgetBytes = z.infer<typeof usageHistoryBudgetBytesSchema>;
 export type UsageHistoryStorage = z.infer<typeof usageHistoryStorageSchema>;
+export type UsageHistoryStatusResponse = z.infer<typeof usageHistoryStatusResponseSchema>;
 export type SetUsageHistoryBudgetResponse = z.infer<typeof setUsageHistoryBudgetResponseSchema>;
 export type ClearUsageHistoryResponse = z.infer<typeof clearUsageHistoryResponseSchema>;
 export const notificationPreferencesRequestSchema = appStatusRequestSchema;
@@ -1146,6 +1150,7 @@ export interface RendererApi {
   deleteStorageBackup(backupId: string): Promise<DeleteStorageBackupResponse>;
   deleteAllStorageBackups(): Promise<DeleteAllStorageBackupsResponse>;
   getUsageSummary(startAt: string, endAt: string): Promise<UsageSummaryResponse>;
+  getUsageHistoryStatus(): Promise<UsageHistoryStatusResponse>;
   setUsageHistoryBudget(
     budgetBytes: z.infer<typeof usageHistoryBudgetBytesSchema>,
   ): Promise<SetUsageHistoryBudgetResponse>;

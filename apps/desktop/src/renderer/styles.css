@@ -2721,6 +2721,61 @@ h1 {
   color: #7f9e93;
 }
 
+.usage-history-storage {
+  display: grid;
+  gap: 12px;
+  padding: 22px 24px;
+  border: 1px solid #263544;
+  border-radius: 15px;
+  background: #111a24;
+}
+
+.usage-history-storage__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.usage-history-storage__header h2 {
+  margin: 2px 0 7px;
+  color: #edf3fa;
+  font-size: 1rem;
+}
+
+.usage-history-storage__header p {
+  margin: 0;
+  color: #8b98aa;
+  font-size: 0.72rem;
+  line-height: 1.5;
+}
+
+.usage-history-storage progress {
+  width: 100%;
+  height: 7px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: #202a38;
+}
+
+.usage-history-storage progress::-webkit-progress-bar {
+  border-radius: 999px;
+  background: #202a38;
+}
+
+.usage-history-storage progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: linear-gradient(90deg, #45a9d4, #71d3b1);
+}
+
+.usage-history-storage__note {
+  margin: 0;
+  color: #78869a;
+  font-size: 0.68rem;
+  line-height: 1.5;
+}
+
 .usage-accounts,
 .usage-chart,
 .diagnostics-actions,
@@ -3164,11 +3219,16 @@ h1 {
   }
 
   .usage-intro,
+  .usage-history-storage__header,
   .diagnostics-intro,
   .diagnostic-logs__header,
   .automatic-routing-settings__header,
   .accounts-routing-state {
     display: block;
+  }
+
+  .usage-history-storage__header .button {
+    margin-top: 16px;
   }
 
   .storage-section-heading,

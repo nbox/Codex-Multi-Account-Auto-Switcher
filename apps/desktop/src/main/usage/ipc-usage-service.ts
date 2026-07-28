@@ -4,12 +4,15 @@ import {
   ipcChannels,
   setUsageHistoryBudgetRequestSchema,
   setUsageHistoryBudgetResponseSchema,
+  usageHistoryStatusRequestSchema,
+  usageHistoryStatusResponseSchema,
   usageSummaryRequestSchema,
   usageSummaryResponseSchema,
   type ClearUsageHistoryResponse,
   type SetUsageHistoryBudgetResponse,
   type UsageSummaryResponse,
   type UsageSummaryRequest,
+  type UsageHistoryStatusResponse,
 } from "@codex-switcher/shared-ipc";
 
 import type { IpcEndpoint } from "../bootstrap/ipc-endpoint.js";
@@ -17,6 +20,7 @@ import type { LifecycleService } from "../bootstrap/service-lifecycle.js";
 
 export interface UsageActions {
   summary(request: UsageSummaryRequest): Promise<UsageSummaryResponse>;
+  historyStatus(): Promise<UsageHistoryStatusResponse>;
   setHistoryBudget(budgetBytes: number): Promise<SetUsageHistoryBudgetResponse>;
   clearHistory(): Promise<ClearUsageHistoryResponse>;
 }
@@ -34,6 +38,10 @@ export class IpcUsageService implements LifecycleService {
       const parsed = usageSummaryRequestSchema.parse(request);
       return usageSummaryResponseSchema.parse(await this.actions.summary(parsed));
     });
+    this.endpoint.register(ipcChannels.getUsageHistoryStatus, async (request) => {
+      usageHistoryStatusRequestSchema.parse(request);
+      return usageHistoryStatusResponseSchema.parse(await this.actions.historyStatus());
+    });
     this.endpoint.register(ipcChannels.setUsageHistoryBudget, async (request) => {
       const parsed = setUsageHistoryBudgetRequestSchema.parse(request);
       return setUsageHistoryBudgetResponseSchema.parse(
@@ -48,6 +56,7 @@ export class IpcUsageService implements LifecycleService {
 
   public stop(): void {
     this.endpoint.unregister(ipcChannels.getUsageSummary);
+    this.endpoint.unregister(ipcChannels.getUsageHistoryStatus);
     this.endpoint.unregister(ipcChannels.setUsageHistoryBudget);
     this.endpoint.unregister(ipcChannels.clearUsageHistory);
   }

@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 
 import type { UsageSummaryResponse } from "@codex-switcher/shared-ipc";
-import { formatNumber } from "@codex-switcher/localization";
+import { formatDateTime, formatNumber } from "@codex-switcher/localization";
 
-import { LoadingState } from "../../components/activity-indicator.js";
+import { ActivityIndicator, LoadingState } from "../../components/activity-indicator.js";
 import { formatCompactAccountId } from "../accounts/format-account-id.js";
 import { useAppLocalization } from "../../localization.js";
 import { APP_SUMMARY_CHANGED_EVENT } from "../../app-summary-events.js";
@@ -20,6 +20,9 @@ export interface UsagePanelProps {
   readonly onCustomEndChange?: (value: string) => void;
   readonly accountLabels?: Readonly<Record<string, string>>;
   readonly collectionPaused?: boolean;
+  readonly clearingHistory?: boolean;
+  readonly clearHistoryResult?: string | null;
+  readonly onClearHistory?: () => void;
 }
 
 type UsageRange = "today" | "7d" | "30d" | "custom";
@@ -71,6 +74,9 @@ export function UsagePanel({
   onCustomEndChange = () => undefined,
   accountLabels = {},
   collectionPaused = false,
+  clearingHistory = false,
+  clearHistoryResult = null,
+  onClearHistory,
 }: UsagePanelProps) {
   const { locale, t } = useAppLocalization();
   const number = (value: number) => formatNumber(locale.formatLocale, value);
@@ -153,6 +159,65 @@ export function UsagePanel({
 
       {summary === null ? null : (
         <>
+          <section className="usage-history-storage" aria-labelledby="usage-storage-title">
+            <div className="usage-history-storage__header">
+              <div>
+                <p className="section-kicker">{t("renderer:usage.storageKicker")}</p>
+                <h2 id="usage-storage-title">{t("renderer:usage.storageTitle")}</h2>
+                <p>
+                  {t("renderer:usage.storageUsed", {
+                    used: formatNumber(
+                      locale.formatLocale,
+                      summary.storage.usedBytes / 1024 / 1024,
+                      { maximumFractionDigits: 1 },
+                    ),
+                    limit: formatNumber(
+                      locale.formatLocale,
+                      summary.storage.budgetBytes / 1024 / 1024,
+                    ),
+                  })}
+                </p>
+                <p>
+                  {summary.storage.oldestRetainedAt === null
+                    ? t("renderer:usage.storageEmpty")
+                    : t("renderer:usage.storageOldest", {
+                        date: formatDateTime(
+                          locale.formatLocale,
+                          Date.parse(summary.storage.oldestRetainedAt),
+                          { dateStyle: "medium", timeStyle: "short" },
+                        ),
+                      })}
+                </p>
+              </div>
+              <button
+                aria-busy={clearingHistory}
+                className="button button--danger"
+                disabled={
+                  clearingHistory ||
+                  onClearHistory === undefined ||
+                  (summary.storage.eventCount === 0 && summary.storage.tokenRecordCount === 0)
+                }
+                onClick={onClearHistory}
+                type="button"
+              >
+                {clearingHistory ? <ActivityIndicator /> : null}
+                {clearingHistory
+                  ? t("renderer:usage.clearingHistory")
+                  : t("renderer:usage.clearHistory")}
+              </button>
+            </div>
+            <progress
+              aria-label={t("renderer:usage.storageProgress")}
+              max={summary.storage.budgetBytes}
+              value={Math.min(summary.storage.usedBytes, summary.storage.budgetBytes)}
+            />
+            <p className="usage-history-storage__note">{t("renderer:usage.storageDescription")}</p>
+            {clearHistoryResult === null ? null : (
+              <p className="notice notice--success" role="status">
+                {clearHistoryResult}
+              </p>
+            )}
+          </section>
           <div className="usage-summary-grid" aria-label={t("renderer:usage.summary")}>
             <article className="summary-card">
               <span className="summary-card__label">{t("renderer:usage.requests")}</span>
@@ -404,7 +469,8 @@ export function UsagePanel({
 }
 
 export function UsageScreen() {
-  const { t } = useAppLocalization();
+  const localization = useAppLocalization();
+  const { t } = localization;
   const [summary, setSummary] = useState<UsageSummaryResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -415,6 +481,9 @@ export function UsageScreen() {
   });
   const [customEnd, setCustomEnd] = useState(() => localDate(new Date()));
   const [collectionPaused, setCollectionPaused] = useState(false);
+  const [clearingHistory, setClearingHistory] = useState(false);
+  const [clearHistoryResult, setClearHistoryResult] = useState<string | null>(null);
+  const [refreshRevision, setRefreshRevision] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -466,7 +535,7 @@ export function UsageScreen() {
       unsubscribe();
       if (timer !== null) clearTimeout(timer);
     };
-  }, [customEnd, customStart, range, t]);
+  }, [customEnd, customStart, range, refreshRevision, t]);
 
   useEffect(() => {
     let active = true;
@@ -512,10 +581,31 @@ export function UsageScreen() {
     setCustomEnd(dates.end);
   };
 
+  const clearHistory = () => {
+    if (!window.confirm(t("renderer:usage.clearHistoryConfirm"))) return;
+    setClearingHistory(true);
+    setClearHistoryResult(null);
+    setError(null);
+    void window.codexSwitcher
+      .clearUsageHistory()
+      .then((response) => {
+        setClearHistoryResult(
+          t("renderer:usage.clearHistorySuccess", {
+            requests: formatNumber(localization.locale.formatLocale, response.deletedRequestCount),
+          }),
+        );
+        setRefreshRevision((value) => value + 1);
+      })
+      .catch(() => setError(t("renderer:usage.clearHistoryError")))
+      .finally(() => setClearingHistory(false));
+  };
+
   return (
     <UsagePanel
       accountLabels={accountLabels}
       collectionPaused={collectionPaused}
+      clearingHistory={clearingHistory}
+      clearHistoryResult={clearHistoryResult}
       customEnd={customEnd}
       customStart={customStart}
       error={error}
@@ -529,6 +619,7 @@ export function UsageScreen() {
         setCustomStart(value);
       }}
       onRangeChange={updateRange}
+      onClearHistory={clearHistory}
       range={range}
       summary={summary}
     />

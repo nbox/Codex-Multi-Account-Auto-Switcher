@@ -33,6 +33,7 @@ const defaultApi: RendererApi = {
   getStorageInventory: unavailable,
   getSystemPreferences: unavailable,
   getUsageSummary: unavailable,
+  getUsageHistoryStatus: unavailable,
   listAccounts: unavailable,
   onUsageChanged: () => () => undefined,
   openManualUpgradePage: unavailable,

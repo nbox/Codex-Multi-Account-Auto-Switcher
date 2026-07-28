@@ -4,6 +4,8 @@ import type {
   AppStatusResponse,
   ManualUpgradeStatusResponse,
   SystemPreferencesResponse,
+  UsageHistoryBudgetBytes,
+  UsageHistoryStorage,
 } from "@codex-switcher/shared-ipc";
 import type { LocalePreference } from "@codex-switcher/localization";
 import { ActivityIndicator, LoadingState } from "../../components/activity-indicator.js";
@@ -19,6 +21,7 @@ export type SettingsPendingAction =
   | "launch-at-login"
   | "compatibility"
   | "quiet-mode"
+  | "usage-history-budget"
   | "check-upgrade"
   | "open-upgrade";
 
@@ -30,6 +33,7 @@ export interface SettingsPanelProps {
   readonly launchAtLogin?: SystemPreferencesResponse["launchAtLogin"];
   readonly compatibility?: SystemPreferencesResponse["compatibility"];
   readonly manualUpgrade?: ManualUpgradeStatusResponse | null;
+  readonly usageHistory?: UsageHistoryStorage | null;
   readonly loading?: boolean;
   readonly pendingAction?: SettingsPendingAction | null;
   readonly error?: string | null;
@@ -40,6 +44,7 @@ export interface SettingsPanelProps {
   readonly onCheckManualUpgrade?: () => void;
   readonly onOpenManualUpgradePage?: () => void;
   readonly onLanguagePreferenceChange?: (preference: LocalePreference) => void;
+  readonly onUsageHistoryBudgetChange?: (budgetBytes: UsageHistoryBudgetBytes) => void;
 }
 
 export function SettingsPanel({
@@ -55,6 +60,7 @@ export function SettingsPanel({
     activeFeatures: { quotaProbes: true, webSocketResponses: true },
   },
   manualUpgrade = null,
+  usageHistory = null,
   loading = false,
   pendingAction = null,
   error = null,
@@ -65,6 +71,7 @@ export function SettingsPanel({
   onCheckManualUpgrade,
   onOpenManualUpgradePage,
   onLanguagePreferenceChange,
+  onUsageHistoryBudgetChange,
 }: SettingsPanelProps) {
   const { locale, t } = useAppLocalization();
   const busy = pendingAction !== null;
@@ -115,6 +122,50 @@ export function SettingsPanel({
                 ? t("renderer:settings.saving")
                 : (locale.supported.find(({ locale: item }) => item === locale.resolved)?.label ??
                   locale.resolved)}
+            </span>
+          </label>
+        </article>
+        <article className="settings-row">
+          <div>
+            <strong>{t("renderer:settings.usageHistoryTitle")}</strong>
+            <span>{t("renderer:settings.usageHistoryDescription")}</span>
+          </div>
+          <label aria-busy={pendingAction === "usage-history-budget"} className="settings-mode">
+            <span>{t("renderer:settings.usageHistoryLimit")}</span>
+            <select
+              aria-label={t("renderer:settings.usageHistoryLimit")}
+              disabled={busy || usageHistory === null || onUsageHistoryBudgetChange === undefined}
+              onChange={(event) => {
+                const value = Number(event.target.value);
+                if (
+                  value === 50 * 1024 * 1024 ||
+                  value === 100 * 1024 * 1024 ||
+                  value === 250 * 1024 * 1024 ||
+                  value === 500 * 1024 * 1024
+                ) {
+                  onUsageHistoryBudgetChange?.(value);
+                }
+              }}
+              value={usageHistory?.budgetBytes ?? 100 * 1024 * 1024}
+            >
+              {[50, 100, 250, 500].map((megabytes) => (
+                <option key={megabytes} value={megabytes * 1024 * 1024}>
+                  {megabytes} MiB
+                </option>
+              ))}
+            </select>
+            <span className="settings-value">
+              {pendingAction === "usage-history-budget" ? <ActivityIndicator /> : null}
+              {pendingAction === "usage-history-budget"
+                ? t("renderer:settings.saving")
+                : usageHistory === null
+                  ? t("common:status.unavailable")
+                  : t("renderer:settings.usageHistoryCurrent", {
+                      used: new Intl.NumberFormat(locale.formatLocale, {
+                        maximumFractionDigits: 1,
+                      }).format(usageHistory.usedBytes / 1024 / 1024),
+                      limit: usageHistory.budgetBytes / 1024 / 1024,
+                    })}
             </span>
           </label>
         </article>
@@ -311,6 +362,7 @@ export function SettingsScreen() {
     activeFeatures: { quotaProbes: true, webSocketResponses: true },
   });
   const [manualUpgrade, setManualUpgrade] = useState<ManualUpgradeStatusResponse | null>(null);
+  const [usageHistory, setUsageHistory] = useState<UsageHistoryStorage | null>(null);
   const [diagnosticsVisible, setDiagnosticsVisible] = useState(readDiagnosticsVisibility);
   const [loading, setLoading] = useState(true);
   const [pendingAction, setPendingAction] = useState<SettingsPendingAction | null>(null);
@@ -322,6 +374,7 @@ export function SettingsScreen() {
     const notificationRequest = window.codexSwitcher.getNotificationPreferences();
     const systemPreferencesRequest = window.codexSwitcher.getSystemPreferences();
     const upgradeRequest = window.codexSwitcher.getManualUpgradeStatus();
+    const usageHistoryRequest = window.codexSwitcher.getUsageHistoryStatus();
     void appStatusRequest
       .then((response) => {
         if (active) setStatus(response);
@@ -353,11 +406,19 @@ export function SettingsScreen() {
       .catch(() => {
         if (active) setError(t("renderer:settings.loadUpgradeError"));
       });
+    void usageHistoryRequest
+      .then((response) => {
+        if (active) setUsageHistory(response.storage);
+      })
+      .catch(() => {
+        if (active) setError(t("renderer:settings.loadUsageHistoryError"));
+      });
     void Promise.allSettled([
       appStatusRequest,
       notificationRequest,
       systemPreferencesRequest,
       upgradeRequest,
+      usageHistoryRequest,
     ]).finally(() => {
       if (active) setLoading(false);
     });
@@ -421,6 +482,16 @@ export function SettingsScreen() {
       .finally(() => setPendingAction(null));
   };
 
+  const updateUsageHistoryBudget = (budgetBytes: UsageHistoryBudgetBytes) => {
+    setPendingAction("usage-history-budget");
+    setError(null);
+    void window.codexSwitcher
+      .setUsageHistoryBudget(budgetBytes)
+      .then((response) => setUsageHistory(response.storage))
+      .catch(() => setError(t("renderer:settings.updateUsageHistoryError")))
+      .finally(() => setPendingAction(null));
+  };
+
   return (
     <SettingsPanel
       error={error}
@@ -450,6 +521,8 @@ export function SettingsScreen() {
       pendingAction={pendingAction}
       quietMode={quietMode}
       status={status}
+      usageHistory={usageHistory}
+      onUsageHistoryBudgetChange={updateUsageHistoryBudget}
     />
   );
 }

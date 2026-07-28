@@ -59,6 +59,10 @@ describe("IpcUsageService", () => {
       apiVersion: IPC_API_VERSION,
       storage: { ...STORAGE, budgetBytes: 50 * 1024 * 1024 },
     });
+    const historyStatus = vi.fn().mockResolvedValue({
+      apiVersion: IPC_API_VERSION,
+      storage: STORAGE,
+    });
     const clearHistory = vi.fn().mockResolvedValue({
       apiVersion: IPC_API_VERSION,
       deletedRequestCount: 1,
@@ -77,6 +81,7 @@ describe("IpcUsageService", () => {
     const endpoint = new TestEndpoint();
     const service = new IpcUsageService(endpoint, {
       summary,
+      historyStatus,
       setHistoryBudget,
       clearHistory,
     });
@@ -89,6 +94,9 @@ describe("IpcUsageService", () => {
         endAt: "2026-07-29T00:00:00.000Z",
       }),
     ).resolves.toMatchObject({ requestCount: 1 });
+    await expect(
+      endpoint.handlers.get(ipcChannels.getUsageHistoryStatus)?.({ apiVersion: 1 }),
+    ).resolves.toMatchObject({ storage: STORAGE });
     await expect(
       endpoint.handlers.get(ipcChannels.setUsageHistoryBudget)?.({
         apiVersion: 1,

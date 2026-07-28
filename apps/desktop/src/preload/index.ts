@@ -67,6 +67,8 @@ import {
   usageSummaryRequestSchema,
   usageSummaryResponseSchema,
   usageChangedEventSchema,
+  usageHistoryStatusRequestSchema,
+  usageHistoryStatusResponseSchema,
   setUsageHistoryBudgetRequestSchema,
   setUsageHistoryBudgetResponseSchema,
   clearUsageHistoryRequestSchema,
@@ -380,6 +382,11 @@ const rendererApi: RendererApi = Object.freeze({
     });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.getUsageSummary, request);
     return usageSummaryResponseSchema.parse(response);
+  },
+  async getUsageHistoryStatus() {
+    const request = usageHistoryStatusRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.getUsageHistoryStatus, request);
+    return usageHistoryStatusResponseSchema.parse(response);
   },
   async setUsageHistoryBudget(budgetBytes: UsageHistoryBudgetBytes) {
     const request = setUsageHistoryBudgetRequestSchema.parse({

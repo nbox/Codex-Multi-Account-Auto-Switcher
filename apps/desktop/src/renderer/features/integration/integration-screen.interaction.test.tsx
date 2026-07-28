@@ -324,6 +324,53 @@ describe("IntegrationPanel interactions", () => {
     expect(screen.getAllByText("second@example.com")).toHaveLength(1);
   });
 
+  it("shows compact effective quota without adding another content row", async () => {
+    installRendererApi({
+      getIntegrationMode: vi
+        .fn<RendererApi["getIntegrationMode"]>()
+        .mockResolvedValue(modeStatus("native-manual", FIRST_ACCOUNT_ID)),
+      getIntegrationStatus: vi.fn().mockResolvedValue(NOT_CONNECTED),
+      getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+      getSessionHistoryStatus: vi.fn().mockResolvedValue(HISTORY),
+      listAccounts: vi.fn().mockResolvedValue({
+        accounts: [
+          {
+            ...ACCOUNTS[0],
+            displayName: "Primary",
+            quota: {
+              assessment: "fresh",
+              availability: "available",
+              capturedAt: TIMESTAMP,
+              staleAfter: "2026-07-27T00:05:00.000Z",
+              windows: [
+                {
+                  absolute: null,
+                  confidence: "exact",
+                  durationSeconds: 604_800,
+                  kind: "weekly",
+                  observedAt: TIMESTAMP,
+                  remainingPercent: 73,
+                  resetsAt: null,
+                  source: "upstream",
+                  state: "available",
+                  usedPercent: 27,
+                },
+              ],
+            },
+          },
+          ACCOUNTS[1],
+        ],
+        apiVersion: 1,
+      }),
+    });
+
+    render(<IntegrationScreen />);
+
+    expect(await screen.findByTitle("Primary — 73%")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "73 percent remaining" })).toBeTruthy();
+    expect(document.querySelector(".routing-account__quota-meter")).toBeTruthy();
+  });
+
   it("requires explicit confirmation and preserves existing chats automatically", async () => {
     const activateAutomaticIntegration = vi
       .fn<RendererApi["activateAutomaticIntegration"]>()

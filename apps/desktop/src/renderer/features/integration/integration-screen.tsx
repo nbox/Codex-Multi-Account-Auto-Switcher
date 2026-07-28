@@ -10,6 +10,7 @@ import type {
   SessionHistoryStatusResponse,
 } from "@codex-switcher/shared-ipc";
 import type { TranslationKey } from "@codex-switcher/localization";
+import { effectiveQuotaRemainingPercent } from "@codex-switcher/core";
 import { ActivityIndicator, LoadingState } from "../../components/activity-indicator.js";
 import { useAppLocalization } from "../../localization.js";
 import { notifyAppSummaryChanged } from "../../app-summary-events.js";
@@ -1041,13 +1042,41 @@ export function IntegrationScreen() {
                 displayName.length > 0 &&
                 displayName.toLocaleLowerCase() !== account.email.toLocaleLowerCase();
               const primaryLabel = hasDistinctDisplayName ? displayName : account.email;
+              const remainingPercent = effectiveQuotaRemainingPercent(account.quota?.windows);
+              const roundedRemaining =
+                remainingPercent === null ? null : Math.round(remainingPercent);
+              const quotaTone =
+                roundedRemaining === null
+                  ? "unknown"
+                  : roundedRemaining <= 0
+                    ? "exhausted"
+                    : roundedRemaining <= 15
+                      ? "low"
+                      : "available";
               return (
                 <li
-                  className={`routing-account${active ? " routing-account--selected" : ""}`}
+                  className={`routing-account routing-account--quota-${quotaTone}${
+                    active ? " routing-account--selected" : ""
+                  }`}
                   key={account.id}
                 >
                   <div className="routing-account__identity">
-                    <strong title={primaryLabel}>{primaryLabel}</strong>
+                    <strong
+                      className="routing-account__title"
+                      title={`${primaryLabel} — ${
+                        roundedRemaining === null
+                          ? t("renderer:app.quotaUnavailable")
+                          : `${roundedRemaining}%`
+                      }`}
+                    >
+                      <span className="routing-account__name">{primaryLabel}</span>
+                      <span className="routing-account__quota">
+                        —{" "}
+                        {roundedRemaining === null
+                          ? t("renderer:app.quotaUnavailable")
+                          : `${roundedRemaining}%`}
+                      </span>
+                    </strong>
                     {hasDistinctDisplayName ? (
                       <span title={account.email}>{account.email}</span>
                     ) : null}
@@ -1073,6 +1102,23 @@ export function IntegrationScreen() {
                       ? t("renderer:integration.mode.switching")
                       : t("renderer:integration.mode.useAndRestart")}
                   </button>
+                  <span
+                    aria-label={
+                      roundedRemaining === null
+                        ? t("renderer:app.quotaUnavailable")
+                        : t("renderer:quota.percentRemainingLabel", {
+                            value: roundedRemaining,
+                          })
+                    }
+                    className="routing-account__quota-meter"
+                    role="img"
+                  >
+                    <span
+                      style={{
+                        width: `${Math.max(0, Math.min(100, roundedRemaining ?? 0))}%`,
+                      }}
+                    />
+                  </span>
                 </li>
               );
             })}

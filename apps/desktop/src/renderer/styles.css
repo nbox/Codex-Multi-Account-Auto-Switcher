@@ -440,7 +440,7 @@ h1 {
   border-radius: 18px;
   display: grid;
   gap: 18px;
-  margin-bottom: 18px;
+  margin-bottom: 0;
   padding: 20px;
 }
 
@@ -1022,9 +1022,11 @@ h1 {
 }
 
 .routing-account {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
+  overflow: hidden;
   gap: 16px;
   min-height: 72px;
   padding: 13px 14px 13px 17px;
@@ -1056,11 +1058,78 @@ h1 {
   white-space: nowrap;
 }
 
+.routing-account .routing-account__title {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.routing-account__name {
+  min-width: 0;
+  overflow: hidden;
+  color: inherit !important;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.routing-account__quota {
+  flex: 0 0 auto;
+  color: #8fd7b9 !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.routing-account .routing-account__title > span {
+  font-size: inherit;
+}
+
 .routing-account__identity span {
   overflow: hidden;
   font-size: 0.69rem;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.routing-account__quota-meter {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: block;
+  height: 3px;
+  overflow: hidden;
+  background: #222c39;
+  pointer-events: none;
+}
+
+.routing-account__quota-meter > span {
+  display: block;
+  height: 100%;
+  background: #63c6a5;
+}
+
+.routing-account--quota-low .routing-account__quota {
+  color: #e6bd74 !important;
+}
+
+.routing-account--quota-low .routing-account__quota-meter > span {
+  background: #d9a84f;
+}
+
+.routing-account--quota-exhausted .routing-account__quota {
+  color: #dc8f98 !important;
+}
+
+.routing-account--quota-exhausted .routing-account__quota-meter > span {
+  background: #c45f6c;
+}
+
+.routing-account--quota-unknown .routing-account__quota {
+  color: #778498 !important;
+}
+
+.routing-account--quota-unknown .routing-account__quota-meter > span {
+  background: transparent;
 }
 
 .routing-account .routing-eligibility {

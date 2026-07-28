@@ -6,6 +6,7 @@ import { formatNumber } from "@codex-switcher/localization";
 import { LoadingState } from "../../components/activity-indicator.js";
 import { formatCompactAccountId } from "../accounts/format-account-id.js";
 import { useAppLocalization } from "../../localization.js";
+import { APP_SUMMARY_CHANGED_EVENT } from "../../app-summary-events.js";
 
 export interface UsagePanelProps {
   readonly summary: UsageSummaryResponse | null;
@@ -18,6 +19,7 @@ export interface UsagePanelProps {
   readonly onCustomStartChange?: (value: string) => void;
   readonly onCustomEndChange?: (value: string) => void;
   readonly accountLabels?: Readonly<Record<string, string>>;
+  readonly collectionPaused?: boolean;
 }
 
 type UsageRange = "today" | "7d" | "30d" | "custom";
@@ -68,12 +70,19 @@ export function UsagePanel({
   onCustomStartChange = () => undefined,
   onCustomEndChange = () => undefined,
   accountLabels = {},
+  collectionPaused = false,
 }: UsagePanelProps) {
   const { locale, t } = useAppLocalization();
   const number = (value: number) => formatNumber(locale.formatLocale, value);
   if (summary === null && error === null) {
     return (
       <section className="usage-panel usage-panel--loading">
+        {collectionPaused ? (
+          <div className="notice notice--warning usage-collection-notice" role="status">
+            <strong>{t("renderer:usage.collectionPausedTitle")}</strong>
+            <span>{t("renderer:usage.collectionPausedDescription")}</span>
+          </div>
+        ) : null}
         <LoadingState>{t("renderer:usage.loading")}</LoadingState>
       </section>
     );
@@ -120,6 +129,13 @@ export function UsagePanel({
           </div>
         </div>
       </div>
+
+      {collectionPaused ? (
+        <div className="notice notice--warning usage-collection-notice" role="status">
+          <strong>{t("renderer:usage.collectionPausedTitle")}</strong>
+          <span>{t("renderer:usage.collectionPausedDescription")}</span>
+        </div>
+      ) : null}
 
       <div className="usage-refresh-slot">
         {loading && summary !== null ? (
@@ -398,6 +414,7 @@ export function UsageScreen() {
     return datesForRange("7d").start;
   });
   const [customEnd, setCustomEnd] = useState(() => localDate(new Date()));
+  const [collectionPaused, setCollectionPaused] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -469,6 +486,24 @@ export function UsageScreen() {
     };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    const refreshMode = () => {
+      void window.codexSwitcher
+        .getIntegrationMode()
+        .then((response) => {
+          if (active) setCollectionPaused(response.mode === "native-manual");
+        })
+        .catch(() => undefined);
+    };
+    refreshMode();
+    window.addEventListener(APP_SUMMARY_CHANGED_EVENT, refreshMode);
+    return () => {
+      active = false;
+      window.removeEventListener(APP_SUMMARY_CHANGED_EVENT, refreshMode);
+    };
+  }, []);
+
   const updateRange = (next: UsageRange) => {
     setRange(next);
     if (next === "custom") return;
@@ -480,6 +515,7 @@ export function UsageScreen() {
   return (
     <UsagePanel
       accountLabels={accountLabels}
+      collectionPaused={collectionPaused}
       customEnd={customEnd}
       customStart={customStart}
       error={error}

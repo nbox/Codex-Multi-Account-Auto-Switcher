@@ -197,6 +197,8 @@
     "history": "Local history",
     "title": "Request usage",
     "privacy": "Aggregates local routing events only. Prompts, responses, credentials, and upstream payloads are not shown here.",
+    "collectionPausedTitle": "Collection paused in native manual mode",
+    "collectionPausedDescription": "New native Codex requests are not observable. Usage previously recorded through automatic integration remains available below.",
     "period": "Usage period",
     "range": {
       "today": "Today",

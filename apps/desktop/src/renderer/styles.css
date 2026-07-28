@@ -227,11 +227,13 @@ a {
 }
 
 .sidebar-status__content {
+  flex: 1 1 0;
   min-width: 0;
 }
 
 .sidebar-active-account {
   display: grid;
+  width: 100%;
   min-width: 0;
   gap: 5px;
   padding-top: 8px;
@@ -1249,6 +1251,15 @@ h1 {
   border: 1px solid #285846;
   color: #9ce0c5;
   background: #12251e;
+}
+
+.usage-collection-notice {
+  display: grid;
+  gap: 4px;
+}
+
+.usage-collection-notice strong {
+  color: #f3d69a;
 }
 
 .authorization-panel {

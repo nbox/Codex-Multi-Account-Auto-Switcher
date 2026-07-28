@@ -197,6 +197,8 @@
     "history": "Lokaler Verlauf",
     "title": "Anfragenutzung",
     "privacy": "Nur lokale Routing-Ereignisse werden zusammengefasst. Prompts, Antworten, Anmeldedaten und Inhalte werden nicht angezeigt.",
+    "collectionPausedTitle": "Erfassung im nativen manuellen Modus pausiert",
+    "collectionPausedDescription": "Neue native Codex-Anfragen können nicht erfasst werden. Die zuvor über die automatische Integration gespeicherte Nutzung bleibt unten verfügbar.",
     "period": "Nutzungszeitraum",
     "range": {
       "today": "Heute",

@@ -6,7 +6,12 @@
     "activeAccountUnknownQuota": "使用中：{{account}} · 上限不明",
     "nativeAccount": "Codex ネイティブアカウント：{{account}} · 残り {{percent}}%",
     "nativeAccountUnknownQuota": "Codex ネイティブアカウント：{{account}} · 上限不明",
+    "nativeAccountMenu": "Codex アカウント",
     "routingAccount": "ルーティングアカウント",
+    "accountWithQuota": "{{account}} · 残り {{percent}}%",
+    "accountWithUnknownQuota": "{{account}} · 上限不明",
+    "accountSwitchFailedTitle": "アカウントを切り替えられませんでした",
+    "accountSwitchFailedBody": "Codex アカウントを切り替えられませんでした。Codex Switcher を開いて詳細を確認し、もう一度お試しください。",
     "automatic": "自動",
     "quit": "終了",
     "routerState": {

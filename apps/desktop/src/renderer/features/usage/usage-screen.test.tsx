@@ -132,4 +132,13 @@ describe("UsagePanel", () => {
     );
     expect(markup).toContain("No routing events have been recorded yet.");
   });
+
+  it("keeps historical data visible while explaining that native collection is paused", () => {
+    const markup = renderToStaticMarkup(
+      <UsagePanel collectionPaused error={null} summary={null} />,
+    );
+
+    expect(markup).toContain("Collection paused in native manual mode");
+    expect(markup).toContain("previously recorded through automatic integration");
+  });
 });

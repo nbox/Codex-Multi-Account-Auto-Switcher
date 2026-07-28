@@ -6,7 +6,12 @@
     "activeAccountUnknownQuota": "Aktiv: {{account}} · Kontingent unbekannt",
     "nativeAccount": "Natives Codex-Konto: {{account}} · {{percent}} % verbleibend",
     "nativeAccountUnknownQuota": "Natives Codex-Konto: {{account}} · Kontingent unbekannt",
+    "nativeAccountMenu": "Codex-Konto",
     "routingAccount": "Routing-Konto",
+    "accountWithQuota": "{{account}} · {{percent}} % verbleibend",
+    "accountWithUnknownQuota": "{{account}} · Kontingent unbekannt",
+    "accountSwitchFailedTitle": "Kontowechsel fehlgeschlagen",
+    "accountSwitchFailedBody": "Das Codex-Konto konnte nicht gewechselt werden. Öffnen Sie Codex Switcher, um Details anzuzeigen und es erneut zu versuchen.",
     "automatic": "Automatisch",
     "quit": "Beenden",
     "routerState": {

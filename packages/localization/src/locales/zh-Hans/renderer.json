@@ -194,6 +194,8 @@
     "history": "本地历史",
     "title": "请求使用情况",
     "privacy": "这里只汇总本地路由事件，不显示提示词、响应、凭据或上游内容。",
+    "collectionPausedTitle": "原生手动模式下已暂停收集",
+    "collectionPausedDescription": "无法观测新的 Codex 原生请求。此前通过自动集成记录的用量仍会显示在下方。",
     "period": "使用周期",
     "range": {
       "today": "今天",

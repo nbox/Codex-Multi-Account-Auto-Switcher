@@ -45,7 +45,8 @@ instructions and checksum verification.
 5. To force one account, use **Use only this account** on its **Dashboard** card next to its current
    limits. Native-manual mode exposes **Use and restart Codex** in the same place.
 6. Start a new Codex session. Keep the application running; closing its window keeps it available
-   in the tray.
+   in the tray. Click the tray icon to open its menu. In native-manual mode, the menu can switch
+   accounts and restart Codex without first opening the Switcher window.
 
 Connecting is reversible. The application preserves unrelated Codex TOML settings and never
 modifies the official Codex executable, system shortcuts, or launchers.
@@ -102,7 +103,9 @@ the desktop main process. In explicit native-manual mode, the original Codex fil
 also kept as an OS-encrypted rollback value while Codex owns the selected rotating credential.
 The router listens on loopback, renderer views never receive access or refresh tokens, prompts and
 responses are not stored in usage history, and telemetry/crash uploads are disabled. Exact numeric
-token totals are stored only for responses observed through automatic routing.
+token totals are stored only for responses observed through automatic routing. In native-manual
+mode, the Usage screen keeps prior automatic-routing history visible and clearly marks current
+collection as paused.
 
 Read [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md) for the complete boundary.
 

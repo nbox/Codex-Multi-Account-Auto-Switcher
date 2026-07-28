@@ -71,7 +71,8 @@ In native manual mode, **Dashboard** shows which account Codex currently uses an
 restart Codex** on every eligible account. Switcher pauses token refresh ownership, synchronizes a
 rotated native credential back into its encrypted vault before another switch, and restores the
 exact pre-mode native authorization when automatic mode resumes. Unsupported keyring ownership
-fails closed.
+fails closed. The same safe switch-and-restart operation is available from the tray account menu;
+each account entry includes its last verified remaining quota.
 
 Changing integration mode is always a two-step action. Selecting **Automatic switching** only opens
 a confirmation; it does not change Codex. Review the chat option and choose **Enable automatic
@@ -100,7 +101,8 @@ snapshot before changing provider metadata.
 
 Without that migration, start a new Codex session after connecting. The application must remain
 running so its loopback router can serve requests. Closing the window keeps the service available
-in the tray; choose **Quit** from the tray when you want to stop it.
+in the tray. A left or right click on the tray icon opens the same menu; only **Open Codex
+Switcher** opens the application window. Choose **Quit** from the tray when you want to stop it.
 
 ## Daily use
 
@@ -114,8 +116,9 @@ in the tray; choose **Quit** from the tray when you want to stop it.
   changes. It also shows persistent exact input, cached-input, output, reasoning, and total token
   counts by account, model, and UTC day for today, 7 days, 30 days, or a custom interval. The
   complete selected interval is read from SQLite rather than a recent-event sample. It does not
-  store prompt or response content. Native-manual traffic bypasses Switcher and is explicitly not
-  counted.
+  store prompt or response content. Native-manual traffic bypasses Switcher and is not counted;
+  while that mode is active, the screen marks collection as paused but leaves previously recorded
+  automatic-routing history visible.
 - **Storage** measures active, subagent, archived, and recovery-snapshot data. It protects active
   top-level chats and can clean disposable history with a verified snapshot; see
   [Codex storage cleanup](storage-cleanup.md).

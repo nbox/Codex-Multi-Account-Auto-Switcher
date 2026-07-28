@@ -200,6 +200,8 @@
     "history": "Histórico local",
     "title": "Uso das solicitações",
     "privacy": "Agrega somente eventos locais de roteamento. Prompts, respostas, credenciais e conteúdo enviado ao serviço não são exibidos aqui.",
+    "collectionPausedTitle": "Coleta pausada no modo manual nativo",
+    "collectionPausedDescription": "Novas solicitações nativas do Codex não podem ser observadas. O uso registrado anteriormente pela integração automática continua disponível abaixo.",
     "period": "Período de uso",
     "range": {
       "today": "Hoje",

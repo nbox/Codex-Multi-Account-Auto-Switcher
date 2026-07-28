@@ -6,7 +6,12 @@
     "activeAccountUnknownQuota": "Активен: {{account}} · лимит неизвестен",
     "nativeAccount": "Нативный аккаунт Codex: {{account}} · осталось {{percent}}%",
     "nativeAccountUnknownQuota": "Нативный аккаунт Codex: {{account}} · лимит неизвестен",
+    "nativeAccountMenu": "Аккаунт Codex",
     "routingAccount": "Аккаунт маршрутизации",
+    "accountWithQuota": "{{account}} · осталось {{percent}}%",
+    "accountWithUnknownQuota": "{{account}} · лимит неизвестен",
+    "accountSwitchFailedTitle": "Не удалось сменить аккаунт",
+    "accountSwitchFailedBody": "Не удалось переключить аккаунт Codex. Откройте Codex Switcher, чтобы посмотреть подробности и повторить попытку.",
     "automatic": "Автоматически",
     "quit": "Выйти",
     "routerState": {

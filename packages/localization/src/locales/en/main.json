@@ -6,7 +6,12 @@
     "activeAccountUnknownQuota": "Active: {{account}} · quota unknown",
     "nativeAccount": "Native Codex account: {{account}} · {{percent}}% remaining",
     "nativeAccountUnknownQuota": "Native Codex account: {{account}} · quota unknown",
+    "nativeAccountMenu": "Codex account",
     "routingAccount": "Routing account",
+    "accountWithQuota": "{{account}} · {{percent}}% remaining",
+    "accountWithUnknownQuota": "{{account}} · quota unknown",
+    "accountSwitchFailedTitle": "Account switch failed",
+    "accountSwitchFailedBody": "The Codex account could not be switched. Open Codex Switcher for details and try again.",
     "automatic": "Automatic",
     "quit": "Quit",
     "routerState": {

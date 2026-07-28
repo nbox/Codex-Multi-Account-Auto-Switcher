@@ -6,7 +6,12 @@
     "activeAccountUnknownQuota": "सक्रिय: {{account}} · सीमा अज्ञात",
     "nativeAccount": "नेटिव Codex खाता: {{account}} · {{percent}}% शेष",
     "nativeAccountUnknownQuota": "नेटिव Codex खाता: {{account}} · सीमा अज्ञात",
+    "nativeAccountMenu": "Codex खाता",
     "routingAccount": "रूटिंग खाता",
+    "accountWithQuota": "{{account}} · {{percent}}% शेष",
+    "accountWithUnknownQuota": "{{account}} · सीमा अज्ञात",
+    "accountSwitchFailedTitle": "खाता नहीं बदला जा सका",
+    "accountSwitchFailedBody": "Codex खाता नहीं बदला जा सका। विवरण देखने और दोबारा प्रयास करने के लिए Codex Switcher खोलें।",
     "automatic": "स्वचालित",
     "quit": "बाहर निकलें",
     "routerState": {

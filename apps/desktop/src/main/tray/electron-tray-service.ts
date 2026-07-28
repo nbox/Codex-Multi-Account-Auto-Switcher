@@ -23,8 +23,10 @@ export interface TrayMenuData {
 export interface ElectronTrayServiceOptions {
   readonly getRouterState: () => TrayRouterState;
   readonly getMenuData: () => Promise<TrayMenuData>;
-  readonly selectAccount: (accountId: string) => Promise<void>;
-  readonly selectAutomatic: () => Promise<void>;
+  readonly selectAccount: (accountId: string, expectedMode: TrayIntegrationMode) => Promise<void>;
+  readonly selectAutomatic: (expectedMode: "automatic-router") => Promise<void>;
+  readonly reportActionError: () => void;
+  readonly recordMenuOpened: () => void;
   readonly openWindow: () => void;
   readonly requestQuit: () => void;
   readonly translate: LocalizationTranslator;
@@ -67,49 +69,70 @@ export class ElectronTrayService implements LifecycleService {
   readonly name = "electron-tray";
   readonly #options: ElectronTrayServiceOptions;
   #tray: Tray | undefined;
+  #menu: Menu | undefined;
   #unsubscribeLanguageChange: (() => void) | undefined;
   #refreshTimer: ReturnType<typeof setInterval> | undefined;
+  #actionInFlight = false;
 
   #setMenu(model: ReturnType<typeof createTrayMenuModel>): void {
-    if (!this.#tray) return;
-    const accountItems: MenuItemConstructorOptions[] = [
-      {
-        label: this.#options.translate("main:tray.automatic"),
-        type: "radio",
-        checked: model.accounts.every((account) => !account.selected),
-        click: () =>
-          void this.#options
-            .selectAutomatic()
-            .then(() => void this.#refresh())
-            .catch(() => undefined),
-      },
-      ...model.accounts.map((account) => ({
-        enabled: account.enabled,
-        label: account.label,
-        type: "radio" as const,
-        checked: account.selected,
-        click: () =>
-          void this.#options
-            .selectAccount(account.accountId)
-            .then(() => void this.#refresh())
-            .catch(() => undefined),
-      })),
-    ];
-    this.#tray.setContextMenu(
-      Menu.buildFromTemplate([
-        { label: model.openLabel, click: this.#options.openWindow },
-        { type: "separator" },
-        { enabled: false, label: model.routerLabel },
-        ...(model.activeAccountLabel === null
-          ? []
-          : [{ enabled: false, label: model.activeAccountLabel }]),
-        ...(model.routingLabel === null
-          ? []
-          : [{ label: model.routingLabel, submenu: accountItems }]),
-        { type: "separator" },
-        { label: model.quitLabel, click: this.#options.requestQuit },
-      ]),
-    );
+    const accountItems: MenuItemConstructorOptions[] =
+      model.accountMenu.kind === "automatic-routing"
+        ? [
+            {
+              label: model.accountMenu.automaticLabel,
+              type: "radio",
+              enabled:
+                !this.#actionInFlight &&
+                model.accountMenu.accounts.some((account) => account.selected),
+              checked: model.accountMenu.accounts.every((account) => !account.selected),
+              click: () =>
+                void this.#runAction(() => this.#options.selectAutomatic("automatic-router")),
+            },
+            ...model.accountMenu.accounts.map((account) =>
+              this.#accountMenuItem(account, "automatic-router"),
+            ),
+          ]
+        : model.accountMenu.accounts.map((account) =>
+            this.#accountMenuItem(account, "native-manual"),
+          );
+    this.#menu = Menu.buildFromTemplate([
+      { label: model.openLabel, click: this.#options.openWindow },
+      { type: "separator" },
+      { enabled: false, label: model.routerLabel },
+      ...(model.activeAccountLabel === null
+        ? []
+        : [{ enabled: false, label: model.activeAccountLabel }]),
+      { label: model.accountMenu.label, submenu: accountItems },
+      { type: "separator" },
+      { label: model.quitLabel, click: this.#options.requestQuit },
+    ]);
+  }
+
+  #accountMenuItem(
+    account: ReturnType<typeof createTrayMenuModel>["accountMenu"]["accounts"][number],
+    expectedMode: TrayIntegrationMode,
+  ): MenuItemConstructorOptions {
+    return {
+      enabled: account.enabled && !account.selected && !this.#actionInFlight,
+      label: account.menuLabel,
+      type: "radio",
+      checked: account.selected,
+      click: () =>
+        void this.#runAction(() => this.#options.selectAccount(account.accountId, expectedMode)),
+    };
+  }
+
+  async #runAction(action: () => Promise<void>): Promise<void> {
+    if (this.#actionInFlight) return;
+    this.#actionInFlight = true;
+    try {
+      await action();
+    } catch {
+      this.#options.reportActionError();
+    } finally {
+      this.#actionInFlight = false;
+      await this.#refresh();
+    }
   }
 
   async #refresh(): Promise<void> {
@@ -128,6 +151,13 @@ export class ElectronTrayService implements LifecycleService {
     } catch {
       // Tray remains usable with its last known menu when account state is unavailable.
     }
+  }
+
+  async #showMenu(): Promise<void> {
+    await this.#refresh();
+    if (!this.#tray || !this.#menu) return;
+    this.#options.recordMenuOpened();
+    this.#tray.popUpContextMenu(this.#menu);
   }
 
   constructor(options: ElectronTrayServiceOptions) {
@@ -154,8 +184,8 @@ export class ElectronTrayService implements LifecycleService {
       this.#tray?.setToolTip(this.#options.translate("common:brand.accessibleName"));
       void this.#refresh();
     });
-    tray.on("click", this.#options.openWindow);
-    tray.on("right-click", () => void this.#refresh());
+    tray.on("click", () => void this.#showMenu());
+    tray.on("right-click", () => void this.#showMenu());
     this.#refreshTimer = setInterval(() => void this.#refresh(), 30_000);
     this.#refreshTimer.unref?.();
   }
@@ -165,6 +195,7 @@ export class ElectronTrayService implements LifecycleService {
     this.#refreshTimer = undefined;
     this.#tray?.destroy();
     this.#tray = undefined;
+    this.#menu = undefined;
     this.#unsubscribeLanguageChange?.();
     this.#unsubscribeLanguageChange = undefined;
   }

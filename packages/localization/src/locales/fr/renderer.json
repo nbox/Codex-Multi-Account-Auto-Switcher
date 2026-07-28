@@ -200,6 +200,8 @@
     "history": "Historique local",
     "title": "Utilisation des requêtes",
     "privacy": "Seuls les événements locaux de routage sont agrégés. Les requêtes, réponses, identifiants et contenus transmis en amont ne sont pas affichés ici.",
+    "collectionPausedTitle": "Collecte suspendue en mode manuel natif",
+    "collectionPausedDescription": "Les nouvelles requêtes Codex natives ne sont pas observables. L’utilisation précédemment enregistrée via l’intégration automatique reste disponible ci-dessous.",
     "period": "Période d’utilisation",
     "range": {
       "today": "Aujourd’hui",

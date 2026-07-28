@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RendererApi, UsageSummaryResponse } from "@codex-switcher/shared-ipc";
 
 import { installRendererApi } from "../../../../test/install-renderer-api.js";
+import { notifyAppSummaryChanged } from "../../app-summary-events.js";
 import { UsageScreen } from "./usage-screen.js";
 
 function summary(requestCount: number): UsageSummaryResponse {
@@ -57,6 +58,13 @@ describe("UsageScreen interactions", () => {
       return unsubscribe;
     });
     installRendererApi({
+      getIntegrationMode: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        mode: "automatic-router",
+        activeAccountId: null,
+        available: true,
+        errorCode: null,
+      }),
       getUsageSummary,
       listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: [] }),
       onUsageChanged,
@@ -78,5 +86,38 @@ describe("UsageScreen interactions", () => {
 
     unmount();
     expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it("updates the collection notice when integration mode changes", async () => {
+    const getIntegrationMode = vi
+      .fn<RendererApi["getIntegrationMode"]>()
+      .mockResolvedValueOnce({
+        apiVersion: 1,
+        mode: "automatic-router",
+        activeAccountId: null,
+        available: true,
+        errorCode: null,
+      })
+      .mockResolvedValue({
+        apiVersion: 1,
+        mode: "native-manual",
+        activeAccountId: "00000000-0000-4000-8000-000000000081",
+        available: true,
+        errorCode: null,
+      });
+    installRendererApi({
+      getIntegrationMode,
+      getUsageSummary: vi.fn().mockResolvedValue(summary(1)),
+      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: [] }),
+    });
+
+    render(<UsageScreen />);
+    await waitFor(() => expect(getIntegrationMode).toHaveBeenCalledOnce());
+    expect(screen.queryByText("Collection paused in native manual mode")).toBeNull();
+
+    act(() => notifyAppSummaryChanged());
+
+    expect(await screen.findByText("Collection paused in native manual mode")).toBeTruthy();
+    expect(getIntegrationMode).toHaveBeenCalledTimes(2);
   });
 });

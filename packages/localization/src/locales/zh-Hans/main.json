@@ -6,7 +6,12 @@
     "activeAccountUnknownQuota": "当前：{{account}} · 额度未知",
     "nativeAccount": "Codex 原生账户：{{account}} · 剩余 {{percent}}%",
     "nativeAccountUnknownQuota": "Codex 原生账户：{{account}} · 额度未知",
+    "nativeAccountMenu": "Codex 账户",
     "routingAccount": "路由账户",
+    "accountWithQuota": "{{account}} · 剩余 {{percent}}%",
+    "accountWithUnknownQuota": "{{account}} · 额度未知",
+    "accountSwitchFailedTitle": "账户切换失败",
+    "accountSwitchFailedBody": "无法切换 Codex 账户。请打开 Codex Switcher 查看详情，然后重试。",
     "automatic": "自动",
     "quit": "退出",
     "routerState": {

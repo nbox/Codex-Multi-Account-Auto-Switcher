@@ -16,8 +16,7 @@ export interface TrayMenuModel {
   readonly openLabel: string;
   readonly routerLabel: string;
   readonly activeAccountLabel: string | null;
-  readonly routingLabel: string | null;
-  readonly accounts: readonly TrayAccountItem[];
+  readonly accountMenu: TrayAccountMenu;
   readonly quitLabel: string;
 }
 
@@ -29,6 +28,23 @@ export interface TrayAccountItem {
   readonly active: boolean;
   readonly remainingPercent: number | null;
 }
+
+export interface TrayMenuAccountItem extends TrayAccountItem {
+  readonly menuLabel: string;
+}
+
+export type TrayAccountMenu =
+  | {
+      readonly kind: "automatic-routing";
+      readonly label: string;
+      readonly automaticLabel: string;
+      readonly accounts: readonly TrayMenuAccountItem[];
+    }
+  | {
+      readonly kind: "native-manual";
+      readonly label: string;
+      readonly accounts: readonly TrayMenuAccountItem[];
+    };
 
 export type TrayTranslator = LocalizationTranslator;
 
@@ -43,6 +59,16 @@ export function createTrayMenuModel(
   const state = translate(`main:tray.routerState.${snapshot.routerState}`);
   const activeAccount = snapshot.accounts.find((account) => account.active);
   const nativeMode = snapshot.integrationMode === "native-manual";
+  const accounts = snapshot.accounts.map((account) => ({
+    ...account,
+    menuLabel:
+      account.remainingPercent === null
+        ? translate("main:tray.accountWithUnknownQuota", { account: account.label })
+        : translate("main:tray.accountWithQuota", {
+            account: account.label,
+            percent: Math.round(account.remainingPercent),
+          }),
+  }));
   return {
     openLabel: translate("main:tray.open"),
     routerLabel: translate("main:tray.router", { state }),
@@ -60,8 +86,18 @@ export function createTrayMenuModel(
               account: activeAccount.label,
               percent: Math.round(activeAccount.remainingPercent),
             }),
-    routingLabel: nativeMode ? null : translate("main:tray.routingAccount"),
-    accounts: snapshot.accounts,
+    accountMenu: nativeMode
+      ? {
+          kind: "native-manual",
+          label: translate("main:tray.nativeAccountMenu"),
+          accounts,
+        }
+      : {
+          kind: "automatic-routing",
+          label: translate("main:tray.routingAccount"),
+          automaticLabel: translate("main:tray.automatic"),
+          accounts,
+        },
     quitLabel: translate("main:tray.quit"),
   };
 }

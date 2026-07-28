@@ -6,7 +6,12 @@
     "activeAccountUnknownQuota": "Activa: {{account}} · límite desconocido",
     "nativeAccount": "Cuenta nativa de Codex: {{account}} · queda {{percent}} %",
     "nativeAccountUnknownQuota": "Cuenta nativa de Codex: {{account}} · límite desconocido",
+    "nativeAccountMenu": "Cuenta de Codex",
     "routingAccount": "Cuenta de enrutamiento",
+    "accountWithQuota": "{{account}} · queda {{percent}} %",
+    "accountWithUnknownQuota": "{{account}} · límite desconocido",
+    "accountSwitchFailedTitle": "No se pudo cambiar de cuenta",
+    "accountSwitchFailedBody": "No se pudo cambiar la cuenta de Codex. Abre Codex Switcher para ver los detalles e inténtalo de nuevo.",
     "automatic": "Automático",
     "quit": "Salir",
     "routerState": {

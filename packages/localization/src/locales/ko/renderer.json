@@ -194,6 +194,8 @@
     "history": "로컬 기록",
     "title": "요청 사용량",
     "privacy": "로컬 라우팅 이벤트만 집계합니다. 프롬프트, 응답, 인증 정보 및 업스트림 내용은 표시되지 않습니다.",
+    "collectionPausedTitle": "네이티브 수동 모드에서는 수집이 일시 중지됩니다",
+    "collectionPausedDescription": "새로운 네이티브 Codex 요청은 관찰할 수 없습니다. 자동 통합을 통해 이전에 기록된 사용량은 아래에 계속 표시됩니다.",
     "period": "사용 기간",
     "range": {
       "today": "오늘",

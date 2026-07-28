@@ -1,4 +1,4 @@
-import { app, BrowserWindow, crashReporter, dialog, ipcMain, shell } from "electron";
+import { app, BrowserWindow, crashReporter, dialog, ipcMain, Notification, shell } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -486,51 +486,49 @@ async function startDesktopApplication(): Promise<void> {
               label: account.displayName ?? account.email,
               enabled: account.enabled,
               selected:
-                modeResponse.mode === "automatic-router" &&
-                routingResponse.globalPinAccountId === account.id,
+                modeResponse.mode === "native-manual"
+                  ? modeResponse.activeAccountId === account.id
+                  : routingResponse.globalPinAccountId === account.id,
               active: activeAccountId === account.id,
               remainingPercent: effectiveQuotaRemainingPercent(account.quota?.windows),
             })),
           };
         },
-        selectAccount: async (accountId) => {
+        selectAccount: async (accountId, expectedMode) => {
           const startedAt = performance.now();
+          const action =
+            expectedMode === "native-manual"
+              ? "tray-select-native-account"
+              : "tray-select-routing-account";
           try {
-            if ((await integrationActions.modeStatus()).mode !== "automatic-router") {
-              openWindow();
-              developmentTrace.recordUserAction(
-                "tray-routing-selection-redirected",
-                "success",
-                performance.now() - startedAt,
-              );
-              return;
+            const currentMode = await integrationActions.modeStatus();
+            if (currentMode.mode !== expectedMode) {
+              throw new Error("Integration mode changed while the tray menu was open");
             }
-            await accounts.routingActions.setGlobalPin(accountId);
-            developmentTrace.recordUserAction(
-              "tray-select-account",
-              "success",
-              performance.now() - startedAt,
-            );
+            if (expectedMode === "native-manual") {
+              if (currentMode.activeAccountId === accountId) return;
+              const response = await integrationActions.activateNativeAccount(accountId, false);
+              if (
+                response.errorCode !== null ||
+                response.status.mode !== "native-manual" ||
+                response.status.activeAccountId !== accountId
+              ) {
+                throw new Error("Native account activation did not complete");
+              }
+            } else {
+              await accounts.routingActions.setGlobalPin(accountId);
+            }
+            developmentTrace.recordUserAction(action, "success", performance.now() - startedAt);
           } catch (error) {
-            developmentTrace.recordUserAction(
-              "tray-select-account",
-              "error",
-              performance.now() - startedAt,
-            );
+            developmentTrace.recordUserAction(action, "error", performance.now() - startedAt);
             throw error;
           }
         },
-        selectAutomatic: async () => {
+        selectAutomatic: async (expectedMode) => {
           const startedAt = performance.now();
           try {
-            if ((await integrationActions.modeStatus()).mode !== "automatic-router") {
-              openWindow();
-              developmentTrace.recordUserAction(
-                "tray-routing-selection-redirected",
-                "success",
-                performance.now() - startedAt,
-              );
-              return;
+            if ((await integrationActions.modeStatus()).mode !== expectedMode) {
+              throw new Error("Integration mode changed while the tray menu was open");
             }
             await accounts.routingActions.clearGlobalPin();
             developmentTrace.recordUserAction(
@@ -546,6 +544,17 @@ async function startDesktopApplication(): Promise<void> {
             );
             throw error;
           }
+        },
+        reportActionError: () => {
+          if (!Notification.isSupported()) return;
+          new Notification({
+            title: localization.t("main:tray.accountSwitchFailedTitle"),
+            body: localization.t("main:tray.accountSwitchFailedBody"),
+            silent: true,
+          }).show();
+        },
+        recordMenuOpened: () => {
+          developmentTrace.recordUserAction("tray-open-menu");
         },
         openWindow: () => {
           developmentTrace.recordUserAction("tray-open-window");

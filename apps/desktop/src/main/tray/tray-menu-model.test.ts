@@ -14,8 +14,12 @@ describe("createTrayMenuModel", () => {
       openLabel: "Open Codex Switcher",
       routerLabel: "Router: Running",
       activeAccountLabel: null,
-      routingLabel: "Routing account",
-      accounts: [],
+      accountMenu: {
+        kind: "automatic-routing",
+        label: "Routing account",
+        automaticLabel: "Automatic",
+        accounts: [],
+      },
       quitLabel: "Quit",
     });
     expect(
@@ -27,7 +31,7 @@ describe("createTrayMenuModel", () => {
     ).toBe("Router: Error");
   });
 
-  it("keeps tray account items label-only and marks the selected account", () => {
+  it("shows quota beside every routing account and marks the selected account", () => {
     const model = createTrayMenuModel({
       routerState: "running",
       integrationMode: "automatic-router",
@@ -42,15 +46,17 @@ describe("createTrayMenuModel", () => {
         },
       ],
     });
-    expect(model.accounts[0]).toEqual({
+    expect(model.accountMenu.accounts[0]).toEqual({
       accountId: "account-a",
       label: "owner@example.com",
+      menuLabel: "owner@example.com · 64% remaining",
       enabled: true,
       selected: true,
       active: true,
       remainingPercent: 64.4,
     });
     expect(model.activeAccountLabel).toBe("Active: owner@example.com · 64% remaining");
+    expect(model.accountMenu.kind).toBe("automatic-routing");
     expect(JSON.stringify(model)).not.toContain("token");
   });
 
@@ -63,7 +69,7 @@ describe("createTrayMenuModel", () => {
           accountId: "account-a",
           label: "Owner",
           enabled: true,
-          selected: false,
+          selected: true,
           active: true,
           remainingPercent: 9.2,
         },
@@ -71,8 +77,17 @@ describe("createTrayMenuModel", () => {
     });
 
     expect(model.activeAccountLabel).toBe("Native Codex account: Owner · 9% remaining");
-    expect(model.routingLabel).toBeNull();
-    expect(model.accounts[0]?.selected).toBe(false);
+    expect(model.accountMenu).toMatchObject({
+      kind: "native-manual",
+      label: "Codex account",
+      accounts: [
+        {
+          accountId: "account-a",
+          menuLabel: "Owner · 9% remaining",
+          selected: true,
+        },
+      ],
+    });
   });
 
   it("keeps unknown native quota explicit", () => {
@@ -92,5 +107,6 @@ describe("createTrayMenuModel", () => {
     });
 
     expect(model.activeAccountLabel).toBe("Native Codex account: Owner · quota unknown");
+    expect(model.accountMenu.accounts[0]?.menuLabel).toBe("Owner · quota unknown");
   });
 });

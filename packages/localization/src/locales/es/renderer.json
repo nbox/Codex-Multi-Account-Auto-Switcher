@@ -200,6 +200,8 @@
     "history": "Historial local",
     "title": "Uso de solicitudes",
     "privacy": "Solo agrega eventos locales de enrutamiento. No muestra instrucciones, respuestas, credenciales ni contenidos remotos.",
+    "collectionPausedTitle": "Recopilación pausada en el modo manual nativo",
+    "collectionPausedDescription": "Las nuevas solicitudes nativas de Codex no se pueden observar. El uso registrado anteriormente mediante la integración automática sigue disponible abajo.",
     "period": "Periodo de uso",
     "range": {
       "today": "Hoy",

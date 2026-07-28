@@ -151,6 +151,7 @@ and platform-specific paths.
 - [Installation and checksum verification](docs/installation.md)
 - [Getting started and daily use](docs/getting-started.md)
 - [Manual updates and rollback](docs/updates.md)
+- [Release readiness checklist](docs/release-readiness-checklist.md)
 - [Uninstall and recovery](docs/uninstall-and-recovery.md)
 - [Development diagnostics](docs/development-diagnostics.md)
 - [Codex storage cleanup](docs/storage-cleanup.md)

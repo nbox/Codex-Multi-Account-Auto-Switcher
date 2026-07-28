@@ -14,6 +14,7 @@ const publicFiles = [
   "CHANGELOG.md",
   "docs/installation.md",
   "docs/getting-started.md",
+  "docs/release-readiness-checklist.md",
   "docs/updates.md",
   "docs/uninstall-and-recovery.md",
   "docs/release-notes-template.md",

@@ -36,52 +36,59 @@ function event(kind: RoutingEvent["kind"]): RoutingEvent {
 
 function setup() {
   let budget = STATUS.budgetBytes;
+  const clear = vi.fn<SqliteUsageHistoryMaintenance["clear"]>().mockResolvedValue(RESULT);
+  const enforceBudget = vi
+    .fn<SqliteUsageHistoryMaintenance["enforceBudget"]>()
+    .mockResolvedValue(RESULT);
+  const inspect = vi.fn<SqliteUsageHistoryMaintenance["inspect"]>().mockResolvedValue(STATUS);
   const maintenance = {
-    clear: vi.fn().mockResolvedValue(RESULT),
-    enforceBudget: vi.fn().mockResolvedValue(RESULT),
-    inspect: vi.fn().mockResolvedValue(STATUS),
+    clear,
+    enforceBudget,
+    inspect,
   } as unknown as SqliteUsageHistoryMaintenance;
+  const writeBudgetBytes = vi.fn<UsageHistoryPreferencesStore["writeBudgetBytes"]>((value) => {
+    budget = value;
+    return Promise.resolve();
+  });
   const preferences: UsageHistoryPreferencesStore = {
     readBudgetBytes: () => budget,
-    writeBudgetBytes: vi.fn(async (value) => {
-      budget = value;
-    }),
+    writeBudgetBytes,
   };
-  return { maintenance, preferences };
+  return { clear, enforceBudget, inspect, maintenance, preferences, writeBudgetBytes };
 }
 
 describe("UsageHistoryController", () => {
   it("checks retention at startup and after a bounded terminal-request interval", async () => {
-    const { maintenance, preferences } = setup();
+    const { enforceBudget, maintenance, preferences } = setup();
     const controller = new UsageHistoryController(maintenance, preferences, {
       requestsPerCheck: 2,
     });
 
     controller.startAutomaticMaintenance();
-    await vi.waitFor(() => expect(maintenance.enforceBudget).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(enforceBudget).toHaveBeenCalledTimes(1));
 
     controller.observePersistedEvent(event("request-accepted"));
     controller.observePersistedEvent(event("request-completed"));
-    expect(maintenance.enforceBudget).toHaveBeenCalledTimes(1);
+    expect(enforceBudget).toHaveBeenCalledTimes(1);
     controller.observePersistedEvent(event("request-failed"));
-    await vi.waitFor(() => expect(maintenance.enforceBudget).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(enforceBudget).toHaveBeenCalledTimes(2));
   });
 
   it("applies retention before persisting a smaller budget", async () => {
-    const { maintenance, preferences } = setup();
+    const { enforceBudget, maintenance, preferences, writeBudgetBytes } = setup();
     const controller = new UsageHistoryController(maintenance, preferences);
 
     await controller.setBudgetBytes(50 * 1024 * 1024);
 
-    expect(maintenance.enforceBudget).toHaveBeenCalledWith(50 * 1024 * 1024);
-    expect(preferences.writeBudgetBytes).toHaveBeenCalledWith(50 * 1024 * 1024);
+    expect(enforceBudget).toHaveBeenCalledWith(50 * 1024 * 1024);
+    expect(writeBudgetBytes).toHaveBeenCalledWith(50 * 1024 * 1024);
   });
 
   it("isolates automatic maintenance failures but exposes explicit operation failures", async () => {
-    const { maintenance, preferences } = setup();
+    const { clear, enforceBudget, maintenance, preferences } = setup();
     const error = new Error("dbstat unavailable");
-    vi.mocked(maintenance.enforceBudget).mockRejectedValueOnce(error);
-    vi.mocked(maintenance.clear).mockRejectedValueOnce(error);
+    enforceBudget.mockRejectedValueOnce(error);
+    clear.mockRejectedValueOnce(error);
     const onError = vi.fn();
     const controller = new UsageHistoryController(maintenance, preferences, {
       onAutomaticMaintenanceError: onError,

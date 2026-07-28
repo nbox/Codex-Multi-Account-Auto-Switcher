@@ -1,8 +1,8 @@
 import type { RoutingEvent } from "@codex-switcher/core";
-import {
-  type SqliteUsageHistoryMaintenance,
-  type UsageHistoryMaintenanceResult,
-  type UsageHistoryStorageStatus,
+import type {
+  SqliteUsageHistoryMaintenance,
+  UsageHistoryMaintenanceResult,
+  UsageHistoryStorageStatus,
 } from "@codex-switcher/storage";
 
 import type { UsageHistoryPreferencesStore } from "./usage-history-preferences-store.js";

@@ -1,11 +1,11 @@
-import { IPC_API_VERSION, ipcChannels } from "@codex-switcher/shared-ipc";
+import { IPC_API_VERSION, ipcChannels, type UsageHistoryStorage } from "@codex-switcher/shared-ipc";
 import { describe, expect, it, vi } from "vitest";
 
 import type { InvokeHandler, IpcEndpoint } from "../bootstrap/ipc-endpoint.js";
 import { IpcUsageService } from "./ipc-usage-service.js";
 
-const STORAGE = {
-  budgetBytes: (100 * 1024 * 1024) as const,
+const STORAGE: UsageHistoryStorage = {
+  budgetBytes: 100 * 1024 * 1024,
   usedBytes: 1_048_576,
   oldestRetainedAt: "2026-07-28T00:00:00.000Z",
   eventCount: 4,

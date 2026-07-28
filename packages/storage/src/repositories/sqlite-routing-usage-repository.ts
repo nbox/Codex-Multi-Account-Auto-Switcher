@@ -11,7 +11,10 @@ const REQUEST_ROLLUP = `
   WITH scoped_requests AS (
     SELECT request_id, MIN(occurred_at) AS started_at
       FROM request_events
-     WHERE kind = 'request-accepted' AND occurred_at >= ? AND occurred_at < ?
+     WHERE kind = 'request-accepted'
+       AND operation_kind = 'user-generation'
+       AND occurred_at >= ?
+       AND occurred_at < ?
      GROUP BY request_id
   ),
   request_rollup AS (

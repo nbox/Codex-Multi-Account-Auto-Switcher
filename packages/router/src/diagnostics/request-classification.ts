@@ -1,6 +1,7 @@
 import { isReplayableJsonBody } from "../body/replayable-json-body.js";
 import type { ProxyRequestBody } from "../server/loopback-proxy-server.js";
 import type { RouterTraceRequestKind } from "./protocol-trace.js";
+import type { RoutingOperationKind } from "@codex-switcher/core";
 
 const COMPACT_BODY_BYTES = 64 * 1024;
 
@@ -34,4 +35,11 @@ export function classifyWebSocketRequestTraceKind(input: {
   if (input.background && anchor) return "anchored-background-continuation";
   if (input.background) return "background-generation";
   return classifyRequestTraceKind(input.body);
+}
+
+export function routingOperationKind(requestKind: RouterTraceRequestKind): RoutingOperationKind {
+  if (requestKind === "compact-anchored-continuation") return "service-compact";
+  if (requestKind === "prewarm") return "service-prewarm";
+  if (requestKind === "unknown") return "unknown";
+  return "user-generation";
 }

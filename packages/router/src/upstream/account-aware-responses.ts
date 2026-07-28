@@ -28,7 +28,10 @@ import {
   type RouterProtocolTraceSink,
   type RouterTraceTransport,
 } from "../diagnostics/protocol-trace.js";
-import { classifyRequestTraceKind } from "../diagnostics/request-classification.js";
+import {
+  classifyRequestTraceKind,
+  routingOperationKind,
+} from "../diagnostics/request-classification.js";
 
 export interface SelectedAccount {
   readonly accountId: AccountId;
@@ -112,6 +115,7 @@ function appendEvent(
     readonly kind: RoutingEvent["kind"];
     readonly accountId?: AccountId;
     readonly reasonCode?: string;
+    readonly operationKind?: RoutingEvent["operationKind"];
   },
 ): void {
   if (sink === undefined) return;
@@ -122,6 +126,7 @@ function appendEvent(
       ...(input.accountId === undefined ? {} : { accountId: input.accountId }),
       occurredAt: now().toISOString(),
       ...(input.reasonCode === undefined ? {} : { reasonCode: input.reasonCode }),
+      ...(input.operationKind === undefined ? {} : { operationKind: input.operationKind }),
     });
     void Promise.resolve(result).catch(() => undefined);
   } catch {
@@ -700,12 +705,18 @@ export function createAccountAwareResponsesHandler(options: {
         phase,
         ...details,
       });
-    const record = (kind: RoutingEvent["kind"], reasonCode: string, accountId?: AccountId) =>
+    const record = (
+      kind: RoutingEvent["kind"],
+      reasonCode: string,
+      accountId?: AccountId,
+      operationKind?: RoutingEvent["operationKind"],
+    ) =>
       appendEvent(options.events, now, {
         requestId: request.requestId,
         kind,
         reasonCode,
         ...(accountId === undefined ? {} : { accountId }),
+        ...(operationKind === undefined ? {} : { operationKind }),
       });
     const model = requestedModel(request.body);
     if (model === null) return errorResponse(400, "invalid_model");
@@ -717,7 +728,7 @@ export function createAccountAwareResponsesHandler(options: {
       return errorResponse(499, "request_cancelled");
     }
     trace("accepted");
-    record("request-accepted", "accepted");
+    record("request-accepted", "accepted", undefined, routingOperationKind(requestKind));
 
     let currentBody: ProxyRequestBody = isReplayableJsonBody(request.body)
       ? request.body

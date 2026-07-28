@@ -8,6 +8,8 @@ export const replayBarrierKinds = [
 
 export type ReplayBarrier = (typeof replayBarrierKinds)[number];
 export type RoutingStrategy = "manual" | "sticky" | "quota-aware" | "round-robin" | "active-first";
+export type RoutingOperationKind =
+  "user-generation" | "service-compact" | "service-prewarm" | "unknown";
 export type AutomaticRoutingStrategy = Extract<
   RoutingStrategy,
   "quota-aware" | "round-robin" | "active-first"
@@ -57,4 +59,5 @@ export interface RoutingEvent {
   readonly accountId?: AccountId;
   readonly occurredAt: string;
   readonly reasonCode?: string;
+  readonly operationKind?: RoutingOperationKind;
 }

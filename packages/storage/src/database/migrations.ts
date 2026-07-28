@@ -202,4 +202,29 @@ export const metadataMigrations: readonly SchemaMigration[] = [
       database.exec("DROP INDEX IF EXISTS request_events_kind_time_request");
     },
   },
+  {
+    version: 7,
+    name: "classified-routing-operations",
+    up(database) {
+      database.exec(`
+        ALTER TABLE request_events ADD COLUMN operation_kind TEXT
+          CHECK (
+            operation_kind IS NULL OR operation_kind IN (
+              'user-generation',
+              'service-compact',
+              'service-prewarm',
+              'unknown'
+            )
+          );
+        CREATE INDEX request_events_operation_time_request
+          ON request_events(operation_kind, kind, occurred_at, request_id);
+      `);
+    },
+    down(database) {
+      database.exec(`
+        DROP INDEX IF EXISTS request_events_operation_time_request;
+        ALTER TABLE request_events DROP COLUMN operation_kind;
+      `);
+    },
+  },
 ];

@@ -10,6 +10,7 @@ import {
   type RoutingEvent,
   type RoutingHistoryRepository,
   type RequestId,
+  type RoutingOperationKind,
   type RoutingStrategy,
 } from "@codex-switcher/core";
 import type { DatabaseSync } from "node:sqlite";
@@ -40,6 +41,12 @@ const ROUTING_EVENT_KINDS = new Set<RoutingEvent["kind"]>([
   "request-cancelled",
   "request-interrupted",
   "request-failed",
+]);
+const ROUTING_OPERATION_KINDS = new Set<RoutingOperationKind>([
+  "user-generation",
+  "service-compact",
+  "service-prewarm",
+  "unknown",
 ]);
 
 function requiredString(value: unknown, message: string, maxLength: number): string {
@@ -121,6 +128,10 @@ function validatedEvent(event: RoutingEvent): RoutingEvent {
   const session = event.sessionId === undefined ? undefined : runtimeSessionId(event.sessionId);
   const reasonCode =
     event.reasonCode === undefined ? undefined : validatedReasonCode(event.reasonCode);
+  const operationKind = event.operationKind;
+  if (operationKind !== undefined && !ROUTING_OPERATION_KINDS.has(operationKind)) {
+    throw new DomainError("INVALID_DOMAIN_VALUE", "Routing operation kind is invalid");
+  }
   return {
     requestId: eventRequestId,
     kind: event.kind,
@@ -128,6 +139,7 @@ function validatedEvent(event: RoutingEvent): RoutingEvent {
     ...(account === undefined ? {} : { accountId: account }),
     occurredAt: validatedTimestamp(event.occurredAt, "Routing event timestamp is invalid"),
     ...(reasonCode === undefined ? {} : { reasonCode }),
+    ...(operationKind === undefined ? {} : { operationKind }),
   };
 }
 
@@ -174,8 +186,8 @@ export class SqliteRoutingHistoryRepository implements RoutingHistoryRepository 
         this.#connection
           .prepare(
             `INSERT INTO request_events
-            (request_id, session_id, account_id, kind, occurred_at, reason_code)
-           VALUES (?, ?, ?, ?, ?, ?)`,
+            (request_id, session_id, account_id, kind, occurred_at, reason_code, operation_kind)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
             validated.requestId,
@@ -184,6 +196,7 @@ export class SqliteRoutingHistoryRepository implements RoutingHistoryRepository 
             validated.kind,
             validated.occurredAt,
             validated.reasonCode ?? null,
+            validated.operationKind ?? null,
           );
       })
       .catch((error: unknown) => Promise.reject(asError(error, "Routing event write failed")));
@@ -194,7 +207,8 @@ export class SqliteRoutingHistoryRepository implements RoutingHistoryRepository 
       const requestIdentifier = requestId(request);
       const rows = this.#connection
         .prepare(
-          `SELECT request_id, session_id, account_id, kind, occurred_at, reason_code
+          `SELECT request_id, session_id, account_id, kind, occurred_at, reason_code,
+                  operation_kind
              FROM request_events
             WHERE request_id = ?
             ORDER BY id ASC
@@ -214,7 +228,8 @@ export class SqliteRoutingHistoryRepository implements RoutingHistoryRepository 
       }
       const rows = this.#connection
         .prepare(
-          `SELECT request_id, session_id, account_id, kind, occurred_at, reason_code
+          `SELECT request_id, session_id, account_id, kind, occurred_at, reason_code,
+                  operation_kind
              FROM request_events
             ORDER BY id DESC
             LIMIT ?`,
@@ -249,5 +264,14 @@ function decodeEvent(row: Record<string, unknown>): RoutingEvent {
     ...(row["reason_code"] === null
       ? {}
       : { reasonCode: requiredString(row["reason_code"], "Routing reason code is invalid", 96) }),
+    ...(row["operation_kind"] === null
+      ? {}
+      : {
+          operationKind: requiredString(
+            row["operation_kind"],
+            "Routing operation kind is invalid",
+            32,
+          ) as RoutingOperationKind,
+        }),
   });
 }

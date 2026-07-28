@@ -116,6 +116,7 @@ function appendEvent(
     readonly kind: RoutingEvent["kind"];
     readonly accountId?: AccountId;
     readonly reasonCode: string;
+    readonly operationKind?: RoutingEvent["operationKind"];
   },
 ): void {
   if (sink === undefined) return;
@@ -126,6 +127,7 @@ function appendEvent(
       ...(input.accountId === undefined ? {} : { accountId: input.accountId }),
       occurredAt: now().toISOString(),
       reasonCode: input.reasonCode,
+      ...(input.operationKind === undefined ? {} : { operationKind: input.operationKind }),
     });
     void Promise.resolve(result).catch(() => undefined);
   } catch {
@@ -466,15 +468,21 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
       );
       return;
     }
-    const record = (kind: RoutingEvent["kind"], reasonCode: string, accountId?: AccountId) =>
+    const record = (
+      kind: RoutingEvent["kind"],
+      reasonCode: string,
+      accountId?: AccountId,
+      operationKind?: RoutingEvent["operationKind"],
+    ) =>
       appendEvent(options.events, now, {
         requestId,
         kind,
         reasonCode,
         ...(accountId === undefined ? {} : { accountId }),
+        ...(operationKind === undefined ? {} : { operationKind }),
       });
     trace("accepted");
-    record("request-accepted", "websocket-prewarm-accepted");
+    record("request-accepted", "websocket-prewarm-accepted", undefined, "service-prewarm");
 
     let requiredAccountId: AccountId | undefined;
     if (prewarm.responseAnchor !== undefined) {

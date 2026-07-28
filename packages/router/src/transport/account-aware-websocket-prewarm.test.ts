@@ -197,6 +197,9 @@ describe("createAccountAwareWebSocketPrewarmHandler", () => {
     );
     expect(state.sent.map((payload) => JSON.parse(payload) as unknown)).toHaveLength(3);
     expect(state.closed).toEqual([]);
+    expect(events.find(({ kind }) => kind === "request-accepted")?.operationKind).toBe(
+      "service-prewarm",
+    );
     expect(events.at(-1)?.reasonCode).toBe("websocket-prewarm-completed");
     expect(traces).toEqual(
       expect.arrayContaining([

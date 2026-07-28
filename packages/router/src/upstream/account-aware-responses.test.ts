@@ -415,6 +415,9 @@ describe("account-aware response handler", () => {
     expect(state.upstreamMock).toHaveBeenCalledTimes(2);
     expect(state.upstreamMock.mock.calls[1]?.[0].body).not.toHaveProperty("previous_response_id");
     expect(traces[0]?.requestKind).toBe("compact-anchored-continuation");
+    expect(events.find(({ kind }) => kind === "request-accepted")?.operationKind).toBe(
+      "service-compact",
+    );
     expect(JSON.stringify({ traces, events })).not.toContain(staleMessage);
     expect(JSON.stringify({ traces, events })).not.toContain("resp_private_anchor");
   });
@@ -759,6 +762,7 @@ describe("account-aware response handler", () => {
       "upstream-started",
       "request-completed",
     ]);
+    expect(events[0]?.operationKind).toBe("user-generation");
     expect(events.at(-1)).toMatchObject({
       requestId: REQUEST_ID,
       accountId: ACCOUNT_ID,

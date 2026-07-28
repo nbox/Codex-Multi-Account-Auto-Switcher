@@ -63,6 +63,7 @@ describe("SqliteRoutingHistoryRepository", () => {
       accountId: ACCOUNT,
       kind: "request-accepted",
       occurredAt: TIMESTAMP,
+      operationKind: "user-generation",
       reasonCode: "accepted",
     };
     const completed: RoutingEvent = {
@@ -106,6 +107,14 @@ describe("SqliteRoutingHistoryRepository", () => {
         kind: "request-failed",
         occurredAt: TIMESTAMP,
         reasonCode: "contains space",
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_DOMAIN_VALUE" });
+    await expect(
+      repository.appendEvent({
+        requestId: REQUEST,
+        kind: "request-accepted",
+        occurredAt: TIMESTAMP,
+        operationKind: "unsupported" as NonNullable<RoutingEvent["operationKind"]>,
       }),
     ).rejects.toMatchObject({ code: "INVALID_DOMAIN_VALUE" });
     await expect(

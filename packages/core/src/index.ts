@@ -87,6 +87,7 @@ export {
   type ReplayBarrier,
   type RoutingDecision,
   type RoutingEvent,
+  type RoutingOperationKind,
   type RoutingStrategy,
   type RuntimeSession,
 } from "./domain/routing.js";

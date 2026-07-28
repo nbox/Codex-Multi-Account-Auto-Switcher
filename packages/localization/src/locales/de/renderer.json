@@ -267,13 +267,11 @@
       "useAndRestart": "Verwenden und Codex neu starten",
       "automaticConfirmTitle": "Automatisches Umschalten aktivieren?",
       "automaticConfirmDescription": "Bis zur Bestätigung ändert sich nichts. Codex wird einmal neu gestartet; danach leitet Switcher neue Anfragen über verfügbare Konten.",
-      "keepChatsVisible": "Vorhandene Chats nach dem Wechsel verfügbar halten (empfohlen).",
-      "keepChatsVisibleHelp": "Vor Änderungen an lokalen Chatdaten erstellt Switcher einen Wiederherstellungssnapshot, den Sie später unter „Speicher“ löschen können.",
-      "chatsMayHideWarning": "Ihre Chats werden nicht gelöscht, einige vorhandene Chats können jedoch bis zur Rückkehr in den nativen Modus ausgeblendet sein.",
+      "chatVisibilityPreserved": "Vorhandene Chats bleiben automatisch verfügbar.",
+      "chatVisibilityPreservedHelp": "Switcher aktualisiert die Sichtbarkeit der Chats beim Moduswechsel und erstellt vor Änderungen am lokalen Verlauf einen Wiederherstellungssnapshot.",
       "noChatChangesNeeded": "Für vorhandene Chats sind keine Änderungen erforderlich.",
       "applyAutomatic": "Automatisches Umschalten aktivieren und Codex neu starten",
       "retryHistory": "Chats erneut prüfen",
-      "restoreChatsOnNative": "Bei der Auswahl eines nativen Kontos migrierte Chats in den nativen Codex zurückführen.",
       "operationFailed": "Der Integrationsmodus konnte nicht geändert werden. Die vorherige Konfiguration wurde beibehalten oder zur Wiederherstellung markiert."
     },
     "routing": {

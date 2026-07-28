@@ -507,7 +507,7 @@ async function startDesktopApplication(): Promise<void> {
             }
             if (expectedMode === "native-manual") {
               if (currentMode.activeAccountId === accountId) return;
-              const response = await integrationActions.activateNativeAccount(accountId, false);
+              const response = await integrationActions.activateNativeAccount(accountId);
               if (
                 response.errorCode !== null ||
                 response.status.mode !== "native-manual" ||

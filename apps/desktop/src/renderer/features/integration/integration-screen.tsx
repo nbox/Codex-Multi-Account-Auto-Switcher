@@ -532,7 +532,6 @@ export function IntegrationScreen() {
   const [accounts, setAccounts] = useState<readonly AccountDto[]>([]);
   const [routing, setRouting] = useState<RoutingStatusResponse | null>(null);
   const [draftMode, setDraftMode] = useState<IntegrationModeStatusResponse["mode"] | null>(null);
-  const [transitionChats, setTransitionChats] = useState(false);
 
   const rememberRecoveryFailure = (
     message: string,
@@ -802,7 +801,6 @@ export function IntegrationScreen() {
       notifyAppSummaryChanged();
       if (result.errorCode === null) {
         setDraftMode(null);
-        setTransitionChats(false);
         clearRecoveryFailure();
         setMessage(t("renderer:integration.mode.changed"));
         setStatus(await window.codexSwitcher.getIntegrationStatus());
@@ -881,7 +879,6 @@ export function IntegrationScreen() {
           onClick={() => {
             setError(null);
             setMessage(null);
-            setTransitionChats(nativeToAutomaticHistoryAvailable);
             setDraftMode(mode.mode === "automatic-router" ? null : "automatic-router");
           }}
           title={t("renderer:integration.mode.description.automatic-router")}
@@ -903,7 +900,6 @@ export function IntegrationScreen() {
           onClick={() => {
             setError(null);
             setMessage(null);
-            setTransitionChats(false);
             setDraftMode(mode.mode === "native-manual" ? null : "native-manual");
           }}
           title={t("renderer:integration.mode.nativeHint")}
@@ -962,22 +958,9 @@ export function IntegrationScreen() {
               <span>{t("renderer:integration.historyRepairRequired")}</span>
             </div>
           ) : nativeToAutomaticHistoryAvailable ? (
-            <div className="integration-mode-transition__history">
-              <label className="integration-consent">
-                <input
-                  checked={transitionChats}
-                  disabled={pending !== null}
-                  onChange={(event) => setTransitionChats(event.target.checked)}
-                  type="checkbox"
-                />
-                <span>{t("renderer:integration.mode.keepChatsVisible")}</span>
-              </label>
-              <small>{t("renderer:integration.mode.keepChatsVisibleHelp")}</small>
-              {transitionChats ? null : (
-                <div className="notice notice--warning" role="note">
-                  {t("renderer:integration.mode.chatsMayHideWarning")}
-                </div>
-              )}
+            <div className="integration-mode-transition__history" role="note">
+              <strong>{t("renderer:integration.mode.chatVisibilityPreserved")}</strong>
+              <small>{t("renderer:integration.mode.chatVisibilityPreservedHelp")}</small>
             </div>
           ) : (
             <div className="notice notice--success" role="status">
@@ -994,9 +977,7 @@ export function IntegrationScreen() {
               }
               onClick={() =>
                 void changeMode("automatic-mode", () =>
-                  window.codexSwitcher.activateAutomaticIntegration(
-                    transitionChats && nativeToAutomaticHistoryAvailable,
-                  ),
+                  window.codexSwitcher.activateAutomaticIntegration(),
                 )
               }
               type="button"
@@ -1011,7 +992,6 @@ export function IntegrationScreen() {
               disabled={pending !== null}
               onClick={() => {
                 setDraftMode(null);
-                setTransitionChats(false);
                 setError(null);
               }}
               type="button"
@@ -1036,15 +1016,10 @@ export function IntegrationScreen() {
         {error === null ? null : <div className="notice notice--error">{error}</div>}
         {message === null ? null : <div className="notice notice--success">{message}</div>}
         {transitionHistoryAvailable ? (
-          <label className="integration-consent integration-history__choice">
-            <input
-              checked={transitionChats}
-              disabled={pending !== null || historyLoading}
-              onChange={(event) => setTransitionChats(event.target.checked)}
-              type="checkbox"
-            />
-            <span>{t("renderer:integration.mode.restoreChatsOnNative")}</span>
-          </label>
+          <div className="integration-mode-transition__history" role="note">
+            <strong>{t("renderer:integration.mode.chatVisibilityPreserved")}</strong>
+            <small>{t("renderer:integration.mode.chatVisibilityPreservedHelp")}</small>
+          </div>
         ) : null}
         <section
           aria-labelledby="integration-mode-tab-native"
@@ -1088,10 +1063,7 @@ export function IntegrationScreen() {
                     disabled={active || pending !== null || historyLoading || !mode.available}
                     onClick={() =>
                       void changeMode(account.id, () =>
-                        window.codexSwitcher.activateNativeAccount(
-                          account.id,
-                          transitionChats && transitionHistoryAvailable,
-                        ),
+                        window.codexSwitcher.activateNativeAccount(account.id),
                       )
                     }
                     type="button"

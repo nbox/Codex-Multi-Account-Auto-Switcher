@@ -261,13 +261,11 @@
       "useAndRestart": "사용하고 Codex 다시 시작",
       "automaticConfirmTitle": "자동 전환을 사용하시겠습니까?",
       "automaticConfirmDescription": "확인하기 전에는 아무것도 변경되지 않습니다. Codex가 한 번 다시 시작된 후 Switcher가 새 요청을 사용 가능한 계정으로 라우팅합니다.",
-      "keepChatsVisible": "전환 후에도 기존 채팅을 계속 사용할 수 있게 유지(권장).",
-      "keepChatsVisibleHelp": "로컬 채팅 데이터를 변경하기 전에 Switcher가 복구 스냅샷을 만듭니다. 나중에 저장 공간에서 삭제할 수 있습니다.",
-      "chatsMayHideWarning": "채팅은 삭제되지 않지만 네이티브 모드로 돌아갈 때까지 일부 기존 채팅이 숨겨질 수 있습니다.",
+      "chatVisibilityPreserved": "기존 채팅은 자동으로 계속 사용할 수 있습니다.",
+      "chatVisibilityPreservedHelp": "Switcher는 모드를 변경할 때 채팅 표시 상태를 업데이트하고 로컬 기록을 수정하기 전에 복구 스냅샷을 만듭니다.",
       "noChatChangesNeeded": "기존 채팅은 변경할 필요가 없습니다.",
       "applyAutomatic": "자동 전환을 사용하고 Codex 다시 시작",
       "retryHistory": "채팅 다시 확인",
-      "restoreChatsOnNative": "네이티브 계정을 선택할 때 이전된 채팅을 네이티브 Codex로 되돌립니다.",
       "operationFailed": "연동 모드를 변경하지 못했습니다. 이전 구성이 유지되었거나 복구 대상으로 표시되었습니다."
     },
     "routing": {

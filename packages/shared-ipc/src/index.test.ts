@@ -413,25 +413,30 @@ describe("shared IPC contract", () => {
     ).toThrow();
   });
 
-  it("requires an explicit chat-history choice for every integration mode transition", () => {
+  it("keeps chat-visibility policy out of renderer-controlled mode-transition requests", () => {
     const accountId = "00000000-0000-4000-8000-000000000081";
     expect(
       activateNativeAccountRequestSchema.parse({
         apiVersion: IPC_API_VERSION,
         accountId,
-        restoreChatVisibility: false,
       }),
-    ).toMatchObject({ accountId, restoreChatVisibility: false });
+    ).toEqual({ apiVersion: IPC_API_VERSION, accountId });
     expect(
       activateAutomaticIntegrationRequestSchema.parse({
         apiVersion: IPC_API_VERSION,
-        migrateChatVisibility: true,
-      }).migrateChatVisibility,
-    ).toBe(true);
+      }),
+    ).toEqual({ apiVersion: IPC_API_VERSION });
     expect(() =>
       activateNativeAccountRequestSchema.parse({
         apiVersion: IPC_API_VERSION,
         accountId,
+        restoreChatVisibility: false,
+      }),
+    ).toThrow();
+    expect(() =>
+      activateAutomaticIntegrationRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        migrateChatVisibility: false,
       }),
     ).toThrow();
     expect(() =>

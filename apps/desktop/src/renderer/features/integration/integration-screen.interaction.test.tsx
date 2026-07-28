@@ -256,7 +256,7 @@ describe("IntegrationPanel interactions", () => {
     expect(getSessionHistoryStatus.mock.calls.length).toBeGreaterThanOrEqual(3);
   });
 
-  it("clears the automatic chat choice when its mode change is cancelled", async () => {
+  it("does not expose chat-history controls when switching within native mode", async () => {
     const activateNativeAccount = vi.fn<RendererApi["activateNativeAccount"]>().mockResolvedValue({
       apiVersion: 1,
       errorCode: null,
@@ -283,18 +283,10 @@ describe("IntegrationPanel interactions", () => {
     });
     await waitFor(() => expect(automaticMode.disabled).toBe(false));
     await user.click(automaticMode);
-    const migrationOption = await screen.findByRole("checkbox", {
-      name: "Keep existing chats available after switching (recommended).",
-    });
-    expect((migrationOption as HTMLInputElement).checked).toBe(true);
+    expect(await screen.findByText("Existing chats stay available automatically.")).toBeTruthy();
     expect(document.querySelector(".routing-accounts input[type='checkbox']")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(
-      screen.queryByRole("checkbox", {
-        name: "Keep existing chats available after switching (recommended).",
-      }),
-    ).toBeNull();
 
     const switchAccount = screen
       .getAllByRole<HTMLButtonElement>("button", { name: "Use and restart Codex" })
@@ -302,9 +294,7 @@ describe("IntegrationPanel interactions", () => {
     expect(switchAccount).toBeDefined();
     await user.click(switchAccount!);
 
-    await waitFor(() =>
-      expect(activateNativeAccount).toHaveBeenCalledWith(SECOND_ACCOUNT_ID, false),
-    );
+    await waitFor(() => expect(activateNativeAccount).toHaveBeenCalledWith(SECOND_ACCOUNT_ID));
   });
 
   it("shows an email only once when a native account has no distinct display name", async () => {
@@ -334,7 +324,7 @@ describe("IntegrationPanel interactions", () => {
     expect(screen.getAllByText("second@example.com")).toHaveLength(1);
   });
 
-  it("requires an explicit confirmation and keeps existing chats available by default", async () => {
+  it("requires explicit confirmation and preserves existing chats automatically", async () => {
     const activateAutomaticIntegration = vi
       .fn<RendererApi["activateAutomaticIntegration"]>()
       .mockResolvedValue({
@@ -364,10 +354,8 @@ describe("IntegrationPanel interactions", () => {
     await waitFor(() => expect(automaticMode.disabled).toBe(false));
     await user.click(automaticMode);
     expect(activateAutomaticIntegration).not.toHaveBeenCalled();
-    const migrationOption = screen.getByRole<HTMLInputElement>("checkbox", {
-      name: "Keep existing chats available after switching (recommended).",
-    });
-    expect(migrationOption.checked).toBe(true);
+    expect(screen.getByText("Existing chats stay available automatically.")).toBeTruthy();
+    expect(screen.queryByRole("checkbox")).toBeNull();
 
     await user.click(
       screen.getByRole("button", {
@@ -375,10 +363,10 @@ describe("IntegrationPanel interactions", () => {
       }),
     );
 
-    await waitFor(() => expect(activateAutomaticIntegration).toHaveBeenCalledWith(true));
+    await waitFor(() => expect(activateAutomaticIntegration).toHaveBeenCalledWith());
   });
 
-  it("allows automatic switching without changing chat visibility after a clear warning", async () => {
+  it("does not allow the renderer to opt out of preserving chat visibility", async () => {
     const activateAutomaticIntegration = vi
       .fn<RendererApi["activateAutomaticIntegration"]>()
       .mockResolvedValue({
@@ -407,23 +395,14 @@ describe("IntegrationPanel interactions", () => {
     });
     await waitFor(() => expect(automaticMode.disabled).toBe(false));
     await user.click(automaticMode);
-    await user.click(
-      screen.getByRole("checkbox", {
-        name: "Keep existing chats available after switching (recommended).",
-      }),
-    );
-    expect(
-      screen.getByText(
-        "Your chats will not be deleted, but some existing chats may be hidden until you return to native mode.",
-      ),
-    ).toBeInstanceOf(HTMLElement);
+    expect(screen.queryByRole("checkbox")).toBeNull();
     await user.click(
       screen.getByRole("button", {
         name: "Enable automatic switching and restart Codex",
       }),
     );
 
-    await waitFor(() => expect(activateAutomaticIntegration).toHaveBeenCalledWith(false));
+    await waitFor(() => expect(activateAutomaticIntegration).toHaveBeenCalledWith());
   });
 
   it("blocks automatic switching when chat analysis fails and offers a retry", async () => {
@@ -461,7 +440,7 @@ describe("IntegrationPanel interactions", () => {
     expect(activateAutomaticIntegration).not.toHaveBeenCalled();
   });
 
-  it("restores migrated chat visibility only when leaving automatic mode with consent", async () => {
+  it("restores migrated chat visibility automatically when leaving automatic mode", async () => {
     const activateNativeAccount = vi.fn<RendererApi["activateNativeAccount"]>().mockResolvedValue({
       apiVersion: 1,
       errorCode: null,
@@ -484,25 +463,12 @@ describe("IntegrationPanel interactions", () => {
     render(<IntegrationScreen />);
 
     await user.click(await screen.findByRole("tab", { name: "Native manual" }));
-    const restoreOption = screen.getByRole<HTMLInputElement>("checkbox", {
-      name: "When choosing a native account, return migrated chats to native Codex.",
-    });
-    await user.click(restoreOption);
-    expect(restoreOption.checked).toBe(true);
+    expect(screen.getByText("Existing chats stay available automatically.")).toBeTruthy();
+    expect(screen.queryByRole("checkbox")).toBeNull();
 
     await user.click(screen.getByRole("tab", { name: "Automatic switching" }));
-    expect(
-      screen.queryByRole("checkbox", {
-        name: "When choosing a native account, return migrated chats to native Codex.",
-      }),
-    ).toBeNull();
 
     await user.click(screen.getByRole("tab", { name: "Native manual" }));
-    const renewedRestoreOption = screen.getByRole<HTMLInputElement>("checkbox", {
-      name: "When choosing a native account, return migrated chats to native Codex.",
-    });
-    expect(renewedRestoreOption.checked).toBe(false);
-    await user.click(renewedRestoreOption);
 
     const switchAccount = screen
       .getAllByRole<HTMLButtonElement>("button", { name: "Use and restart Codex" })
@@ -510,6 +476,6 @@ describe("IntegrationPanel interactions", () => {
     expect(switchAccount).toBeDefined();
     await user.click(switchAccount!);
 
-    await waitFor(() => expect(activateNativeAccount).toHaveBeenCalledWith(FIRST_ACCOUNT_ID, true));
+    await waitFor(() => expect(activateNativeAccount).toHaveBeenCalledWith(FIRST_ACCOUNT_ID));
   });
 });

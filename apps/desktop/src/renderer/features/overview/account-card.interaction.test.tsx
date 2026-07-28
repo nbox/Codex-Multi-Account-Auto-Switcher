@@ -69,4 +69,32 @@ describe("OverviewAccountCard interactions", () => {
     await user.click(screen.getByRole("button", { name: "Test" }));
     expect(onTest).toHaveBeenCalledOnce();
   });
+
+  it("never exposes native activation while automatic routing is active", () => {
+    render(
+      <OverviewAccountCard
+        {...props({
+          automaticConnected: true,
+          automaticMode: true,
+          integrationMode: {
+            activeAccountId: null,
+            apiVersion: 1,
+            available: true,
+            errorCode: null,
+            mode: "automatic-router",
+          },
+          routing: {
+            activeAccountId: null,
+            apiVersion: 1,
+            automaticStrategy: "active-first",
+            globalPinAccountId: null,
+            mode: "automatic",
+          },
+        })}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Use and restart Codex" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Use only this account" })).toBeTruthy();
+  });
 });

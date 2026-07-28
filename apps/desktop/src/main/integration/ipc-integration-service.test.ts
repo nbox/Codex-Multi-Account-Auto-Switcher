@@ -167,24 +167,19 @@ describe("IpcIntegrationService", () => {
       endpoint.handlers.get(ipcChannels.activateNativeAccount)?.({
         apiVersion: 1,
         accountId: "00000000-0000-4000-8000-000000000081",
-        restoreChatVisibility: true,
       }),
     ).resolves.toMatchObject({ status: { mode: "native-manual" } });
-    expect(activateNativeAccount).toHaveBeenCalledWith(
-      "00000000-0000-4000-8000-000000000081",
-      true,
-    );
+    expect(activateNativeAccount).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000081");
     await expect(
       endpoint.handlers.get(ipcChannels.activateAutomaticIntegration)?.({
         apiVersion: 1,
-        migrateChatVisibility: true,
       }),
     ).resolves.toMatchObject({ status: { mode: "automatic-router" } });
-    expect(activateAutomaticIntegration).toHaveBeenCalledWith(true);
+    expect(activateAutomaticIntegration).toHaveBeenCalledWith();
     await expect(
       endpoint.handlers.get(ipcChannels.activateNativeAccount)?.({
         apiVersion: 1,
-        accountId: "00000000-0000-4000-8000-000000000081",
+        accountId: "not-a-valid-account-id",
       }),
     ).rejects.toThrow();
     await expect(

@@ -261,13 +261,11 @@
       "useAndRestart": "使用并重启 Codex",
       "automaticConfirmTitle": "启用自动切换？",
       "automaticConfirmDescription": "确认前不会进行任何更改。Codex 将重启一次，之后 Switcher 会将新请求路由到可用账户。",
-      "keepChatsVisible": "切换后保持现有聊天可用（推荐）。",
-      "keepChatsVisibleHelp": "更改本地聊天数据前，Switcher 会创建恢复快照；之后可在“存储”中将其删除。",
-      "chatsMayHideWarning": "聊天不会被删除，但在返回原生模式前，部分现有聊天可能会暂时隐藏。",
+      "chatVisibilityPreserved": "现有聊天会自动保持可用。",
+      "chatVisibilityPreservedHelp": "Switcher 会在切换模式时更新聊天可见性，并在修改本地历史记录前创建恢复快照。",
       "noChatChangesNeeded": "现有聊天无需更改。",
       "applyAutomatic": "启用自动切换并重启 Codex",
       "retryHistory": "重新检查聊天",
-      "restoreChatsOnNative": "选择原生账户时，将已迁移的聊天恢复到原生 Codex。",
       "operationFailed": "无法更改集成模式。已保留先前配置或将其标记为需要恢复。"
     },
     "routing": {

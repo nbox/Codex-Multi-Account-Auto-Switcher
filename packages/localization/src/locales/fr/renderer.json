@@ -273,13 +273,11 @@
       "useAndRestart": "Utiliser et redémarrer Codex",
       "automaticConfirmTitle": "Activer le basculement automatique ?",
       "automaticConfirmDescription": "Rien ne change avant votre confirmation. Codex redémarrera une fois, puis Switcher acheminera les nouvelles requêtes vers les comptes disponibles.",
-      "keepChatsVisible": "Conserver l’accès aux chats existants après le changement (recommandé).",
-      "keepChatsVisibleHelp": "Avant toute modification des données locales des chats, Switcher crée un instantané de récupération que vous pourrez supprimer ensuite dans Stockage.",
-      "chatsMayHideWarning": "Vos chats ne seront pas supprimés, mais certains chats existants pourront être masqués jusqu’au retour au mode natif.",
+      "chatVisibilityPreserved": "Les chats existants restent automatiquement accessibles.",
+      "chatVisibilityPreservedHelp": "Switcher met à jour la visibilité des chats lors du changement de mode et crée un instantané de récupération avant de modifier l’historique local.",
       "noChatChangesNeeded": "Aucune modification des chats existants n’est nécessaire.",
       "applyAutomatic": "Activer le basculement automatique et redémarrer Codex",
       "retryHistory": "Vérifier à nouveau les chats",
-      "restoreChatsOnNative": "Lors du choix d’un compte natif, rétablir les discussions migrées dans Codex natif.",
       "operationFailed": "Le mode d’intégration n’a pas pu être modifié. La configuration précédente a été conservée ou marquée pour récupération."
     },
     "routing": {

@@ -118,23 +118,25 @@ export class IntegrationModeTransitionCoordinator {
     },
   ) {}
 
-  public async activateNativeAccount(
-    accountId: string,
-    restoreChatVisibility: boolean,
-  ): Promise<IntegrationModeTransitionResult> {
+  public async activateNativeAccount(accountId: string): Promise<IntegrationModeTransitionResult> {
+    let previousMode: Awaited<ReturnType<NativeAuthModeManager["status"]>>;
     try {
-      await this.options.nativeAuthMode.preflightAccount(accountId);
+      [, previousMode] = await Promise.all([
+        this.options.nativeAuthMode.preflightAccount(accountId),
+        this.options.nativeAuthMode.status(),
+      ]);
     } catch (error) {
       const preflight = failure(error, "preflight", "operation-failed");
       return { outcome: null, errorCode: preflight.code, failurePhase: preflight.phase };
     }
 
+    const leavingAutomaticMode = previousMode.mode === "automatic-router";
     let integration: Awaited<ReturnType<CodexIntegrationService["inspect"]>>;
     let history: Awaited<ReturnType<CodexSessionRetagService["status"]>> | null;
     try {
       [integration, history] = await Promise.all([
         this.options.service.inspect(),
-        restoreChatVisibility ? this.options.sessionRetag.status() : Promise.resolve(null),
+        leavingAutomaticMode ? this.options.sessionRetag.status() : Promise.resolve(null),
       ]);
     } catch (error) {
       const preflight = failure(error, "preflight", "operation-failed");
@@ -158,7 +160,7 @@ export class IntegrationModeTransitionCoordinator {
     const outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
       try {
         if (
-          restoreChatVisibility &&
+          leavingAutomaticMode &&
           history !== null &&
           history.reverse.jsonlRecordsMatched + history.reverse.sqliteRowsMatched > 0
         ) {
@@ -219,20 +221,22 @@ export class IntegrationModeTransitionCoordinator {
     };
   }
 
-  public async activateAutomaticIntegration(
-    migrateChatVisibility: boolean,
-  ): Promise<IntegrationModeTransitionResult> {
+  public async activateAutomaticIntegration(): Promise<IntegrationModeTransitionResult> {
     const connection = this.options.router.connection();
     if (connection === null) {
       return { outcome: null, errorCode: "router-unavailable", failurePhase: "preflight" };
     }
     let previousMode: Awaited<ReturnType<NativeAuthModeManager["status"]>>;
+    try {
+      previousMode = await this.options.nativeAuthMode.status();
+    } catch (error) {
+      const preflight = failure(error, "preflight", "operation-failed");
+      return { outcome: null, errorCode: preflight.code, failurePhase: preflight.phase };
+    }
+    const leavingNativeMode = previousMode.mode === "native-manual";
     let history: Awaited<ReturnType<CodexSessionRetagService["status"]>> | null;
     try {
-      [previousMode, history] = await Promise.all([
-        this.options.nativeAuthMode.status(),
-        migrateChatVisibility ? this.options.sessionRetag.status() : Promise.resolve(null),
-      ]);
+      history = leavingNativeMode ? await this.options.sessionRetag.status() : null;
     } catch (error) {
       const preflight = failure(error, "preflight", "operation-failed");
       return { outcome: null, errorCode: preflight.code, failurePhase: preflight.phase };
@@ -263,7 +267,7 @@ export class IntegrationModeTransitionCoordinator {
           throw failure(error, "binding", "integration-connect-failed");
         }
         if (
-          migrateChatVisibility &&
+          leavingNativeMode &&
           history !== null &&
           history.forward.jsonlRecordsMatched + history.forward.sqliteRowsMatched > 0
         ) {

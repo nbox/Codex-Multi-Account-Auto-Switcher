@@ -151,7 +151,7 @@ describe("IntegrationModeTransitionCoordinator", () => {
   it("moves history, binding and native auth in one stopped-Codex window", async () => {
     const state = harness();
 
-    expectSuccess(await state.coordinator.activateNativeAccount(ACCOUNT, true));
+    expectSuccess(await state.coordinator.activateNativeAccount(ACCOUNT));
 
     expect(state.order).toEqual([
       "codex-stopped",
@@ -167,7 +167,7 @@ describe("IntegrationModeTransitionCoordinator", () => {
       activationError: new NativeAuthModeError("operation-failed", "injected failure"),
     });
 
-    await expect(state.coordinator.activateNativeAccount(ACCOUNT, true)).resolves.toEqual({
+    await expect(state.coordinator.activateNativeAccount(ACCOUNT)).resolves.toEqual({
       outcome: "restarted",
       errorCode: "operation-failed",
       failurePhase: "credential",
@@ -194,7 +194,7 @@ describe("IntegrationModeTransitionCoordinator", () => {
       },
     });
 
-    await expect(state.coordinator.activateAutomaticIntegration(true)).resolves.toEqual({
+    await expect(state.coordinator.activateAutomaticIntegration()).resolves.toEqual({
       outcome: "restarted",
       errorCode: "history-operation-failed",
       failurePhase: "history",
@@ -216,7 +216,7 @@ describe("IntegrationModeTransitionCoordinator", () => {
       reconnectError: new Error("injected compensation failure"),
     });
 
-    await expect(state.coordinator.activateNativeAccount(ACCOUNT, true)).resolves.toEqual({
+    await expect(state.coordinator.activateNativeAccount(ACCOUNT)).resolves.toEqual({
       outcome: "stopped-action-failed",
       errorCode: "compensation-failed",
       failurePhase: "compensation",
@@ -238,7 +238,7 @@ describe("IntegrationModeTransitionCoordinator", () => {
       },
     });
 
-    await expect(state.coordinator.activateAutomaticIntegration(true)).resolves.toEqual({
+    await expect(state.coordinator.activateAutomaticIntegration()).resolves.toEqual({
       outcome: "stopped-action-failed",
       errorCode: "history-repair-required",
       failurePhase: "history",
@@ -254,11 +254,33 @@ describe("IntegrationModeTransitionCoordinator", () => {
       new NativeAuthModeError("credential-store-unsupported", "unsupported"),
     );
 
-    await expect(state.coordinator.activateNativeAccount(ACCOUNT, false)).resolves.toEqual({
+    await expect(state.coordinator.activateNativeAccount(ACCOUNT)).resolves.toEqual({
       outcome: null,
       errorCode: "credential-store-unsupported",
       failurePhase: "preflight",
     });
     expect(state.desktopRestarter.restartWithCodexStopped).not.toHaveBeenCalled();
+  });
+
+  it("does not retag history when switching between native accounts", async () => {
+    const state = harness({
+      previousMode: {
+        mode: "native-manual",
+        activeAccountId: ACCOUNT as NativeAuthModeStatus["activeAccountId"],
+        available: true,
+        errorCode: null,
+      },
+    });
+
+    expectSuccess(await state.coordinator.activateNativeAccount(ACCOUNT));
+
+    expect(state.sessionRetag.status).not.toHaveBeenCalled();
+    expect(state.sessionRetag.reverse).not.toHaveBeenCalled();
+    expect(state.order).toEqual([
+      "codex-stopped",
+      "disconnect",
+      "native-activate",
+      "codex-launched",
+    ]);
   });
 });

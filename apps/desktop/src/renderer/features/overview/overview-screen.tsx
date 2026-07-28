@@ -521,10 +521,7 @@ export function OverviewScreen({
                     }
                     onUseNative={() =>
                       void run(`native:${account.id}`, async () => {
-                        const result = await window.codexSwitcher.activateNativeAccount(
-                          account.id,
-                          false,
-                        );
+                        const result = await window.codexSwitcher.activateNativeAccount(account.id);
                         setIntegrationMode(result.status);
                         return {
                           message:

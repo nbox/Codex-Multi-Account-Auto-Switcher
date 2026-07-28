@@ -195,7 +195,6 @@ export class DesktopIntegrationActions implements IntegrationActions {
 
   public async activateNativeAccount(
     rawAccountId: string,
-    restoreChatVisibility: boolean,
   ): Promise<IntegrationModeMutationResponse> {
     if (this.#modeTransitions === null) {
       return {
@@ -206,10 +205,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
         failurePhase: "preflight",
       };
     }
-    const result = await this.#modeTransitions.activateNativeAccount(
-      rawAccountId,
-      restoreChatVisibility,
-    );
+    const result = await this.#modeTransitions.activateNativeAccount(rawAccountId);
     return {
       apiVersion: IPC_API_VERSION,
       status: await this.modeStatus(),
@@ -219,9 +215,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
     };
   }
 
-  public async activateAutomaticIntegration(
-    migrateChatVisibility: boolean,
-  ): Promise<IntegrationModeMutationResponse> {
+  public async activateAutomaticIntegration(): Promise<IntegrationModeMutationResponse> {
     if (this.#modeTransitions === null) {
       return {
         apiVersion: IPC_API_VERSION,
@@ -231,7 +225,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
         failurePhase: "preflight",
       };
     }
-    const result = await this.#modeTransitions.activateAutomaticIntegration(migrateChatVisibility);
+    const result = await this.#modeTransitions.activateAutomaticIntegration();
     return {
       apiVersion: IPC_API_VERSION,
       status: await this.modeStatus(),

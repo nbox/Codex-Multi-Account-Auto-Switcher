@@ -267,13 +267,11 @@
       "useAndRestart": "Use and restart Codex",
       "automaticConfirmTitle": "Enable automatic switching?",
       "automaticConfirmDescription": "Nothing changes until you confirm. Codex will restart once, then Switcher will route new requests between available accounts.",
-      "keepChatsVisible": "Keep existing chats available after switching (recommended).",
-      "keepChatsVisibleHelp": "Before changing local chat data, Switcher creates a recovery snapshot that you can remove later in Storage.",
-      "chatsMayHideWarning": "Your chats will not be deleted, but some existing chats may be hidden until you return to native mode.",
+      "chatVisibilityPreserved": "Existing chats stay available automatically.",
+      "chatVisibilityPreservedHelp": "Switcher updates chat visibility as part of the mode change and creates a recovery snapshot before modifying local history.",
       "noChatChangesNeeded": "No changes are needed for existing chats.",
       "applyAutomatic": "Enable automatic switching and restart Codex",
       "retryHistory": "Check chats again",
-      "restoreChatsOnNative": "When choosing a native account, return migrated chats to native Codex.",
       "operationFailed": "The integration mode could not be changed. The previous configuration was preserved or marked for recovery."
     },
     "routing": {

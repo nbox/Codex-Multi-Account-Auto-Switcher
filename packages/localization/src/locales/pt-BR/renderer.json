@@ -273,13 +273,11 @@
       "useAndRestart": "Usar e reiniciar o Codex",
       "automaticConfirmTitle": "Ativar a alternância automática?",
       "automaticConfirmDescription": "Nada mudará até você confirmar. O Codex será reiniciado uma vez e o Switcher passará a rotear novas solicitações entre as contas disponíveis.",
-      "keepChatsVisible": "Manter os chats existentes disponíveis após a troca (recomendado).",
-      "keepChatsVisibleHelp": "Antes de alterar os dados locais dos chats, o Switcher cria um snapshot de recuperação que você pode excluir depois em Armazenamento.",
-      "chatsMayHideWarning": "Seus chats não serão excluídos, mas alguns chats existentes poderão ficar ocultos até você voltar ao modo nativo.",
+      "chatVisibilityPreserved": "Os chats existentes continuarão disponíveis automaticamente.",
+      "chatVisibilityPreservedHelp": "O Switcher atualiza a visibilidade dos chats durante a mudança de modo e cria um snapshot de recuperação antes de alterar o histórico local.",
       "noChatChangesNeeded": "Nenhuma alteração é necessária para os chats existentes.",
       "applyAutomatic": "Ativar a alternância automática e reiniciar o Codex",
       "retryHistory": "Verificar os chats novamente",
-      "restoreChatsOnNative": "Ao escolher uma conta nativa, devolver as conversas migradas ao Codex nativo.",
       "operationFailed": "Não foi possível alterar o modo de integração. A configuração anterior foi preservada ou marcada para recuperação."
     },
     "routing": {

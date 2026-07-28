@@ -261,13 +261,11 @@
       "useAndRestart": "使用して Codex を再起動",
       "automaticConfirmTitle": "自動切り替えを有効にしますか？",
       "automaticConfirmDescription": "確認するまでは何も変更されません。Codex が一度再起動し、その後は Switcher が新しいリクエストを利用可能なアカウントへ振り分けます。",
-      "keepChatsVisible": "切り替え後も既存のチャットを利用できるようにする（推奨）。",
-      "keepChatsVisibleHelp": "ローカルのチャットデータを変更する前に Switcher が復旧スナップショットを作成します。後からストレージで削除できます。",
-      "chatsMayHideWarning": "チャットは削除されませんが、ネイティブモードに戻るまで一部の既存チャットが非表示になる場合があります。",
+      "chatVisibilityPreserved": "既存のチャットは自動的に引き続き利用できます。",
+      "chatVisibilityPreservedHelp": "Switcher はモード変更時にチャットの表示設定を更新し、ローカル履歴を変更する前に復旧スナップショットを作成します。",
       "noChatChangesNeeded": "既存のチャットを変更する必要はありません。",
       "applyAutomatic": "自動切り替えを有効にして Codex を再起動",
       "retryHistory": "チャットを再確認",
-      "restoreChatsOnNative": "ネイティブアカウントを選択する際、移行済みチャットをネイティブ Codex に戻します。",
       "operationFailed": "連携モードを変更できませんでした。以前の構成は保持されたか、復旧対象として記録されています。"
     },
     "routing": {

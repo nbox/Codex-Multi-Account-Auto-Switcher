@@ -676,13 +676,11 @@ export const activateNativeAccountRequestSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
     accountId: accountIdSchema,
-    restoreChatVisibility: z.boolean(),
   })
   .strict();
 export const activateAutomaticIntegrationRequestSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
-    migrateChatVisibility: z.boolean(),
   })
   .strict();
 export const integrationModeMutationResponseSchema = z
@@ -1076,13 +1074,8 @@ export interface RendererApi {
   restoreSessionHistory(): Promise<RestartCodexResponse>;
   restartCodex(migrateChats: boolean): Promise<RestartCodexResponse>;
   getIntegrationMode(): Promise<IntegrationModeStatusResponse>;
-  activateNativeAccount(
-    accountId: string,
-    restoreChatVisibility: boolean,
-  ): Promise<IntegrationModeMutationResponse>;
-  activateAutomaticIntegration(
-    migrateChatVisibility: boolean,
-  ): Promise<IntegrationModeMutationResponse>;
+  activateNativeAccount(accountId: string): Promise<IntegrationModeMutationResponse>;
+  activateAutomaticIntegration(): Promise<IntegrationModeMutationResponse>;
   getStorageInventory(): Promise<StorageInventoryResponse>;
   previewStorageCleanup(input: {
     readonly preset?: z.infer<typeof storageCleanupPresetSchema>;

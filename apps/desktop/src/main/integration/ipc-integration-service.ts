@@ -38,13 +38,8 @@ export interface IntegrationActions {
   restoreSessionHistory(): Promise<RestartCodexResponse>;
   restartCodex(migrateChats: boolean): Promise<RestartCodexResponse>;
   modeStatus(): Promise<IntegrationModeStatusResponse>;
-  activateNativeAccount(
-    accountId: string,
-    restoreChatVisibility: boolean,
-  ): Promise<IntegrationModeMutationResponse>;
-  activateAutomaticIntegration(
-    migrateChatVisibility: boolean,
-  ): Promise<IntegrationModeMutationResponse>;
+  activateNativeAccount(accountId: string): Promise<IntegrationModeMutationResponse>;
+  activateAutomaticIntegration(): Promise<IntegrationModeMutationResponse>;
 }
 
 export class IpcIntegrationService implements LifecycleService {
@@ -97,13 +92,13 @@ export class IpcIntegrationService implements LifecycleService {
     this.endpoint.register(ipcChannels.activateNativeAccount, async (request) => {
       const parsed = activateNativeAccountRequestSchema.parse(request);
       return integrationModeMutationResponseSchema.parse(
-        await this.actions.activateNativeAccount(parsed.accountId, parsed.restoreChatVisibility),
+        await this.actions.activateNativeAccount(parsed.accountId),
       );
     });
     this.endpoint.register(ipcChannels.activateAutomaticIntegration, async (request) => {
-      const parsed = activateAutomaticIntegrationRequestSchema.parse(request);
+      activateAutomaticIntegrationRequestSchema.parse(request);
       return integrationModeMutationResponseSchema.parse(
-        await this.actions.activateAutomaticIntegration(parsed.migrateChatVisibility),
+        await this.actions.activateAutomaticIntegration(),
       );
     });
   }

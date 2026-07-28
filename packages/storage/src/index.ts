@@ -28,6 +28,14 @@ export {
   type DataResetResult,
 } from "./maintenance/data-maintenance.js";
 export {
+  DEFAULT_USAGE_HISTORY_BUDGET_BYTES,
+  SqliteUsageHistoryMaintenance,
+  USAGE_HISTORY_BUDGET_PRESETS,
+  type UsageHistoryMaintenanceOptions,
+  type UsageHistoryMaintenanceResult,
+  type UsageHistoryStorageStatus,
+} from "./maintenance/usage-history-maintenance.js";
+export {
   FileVaultDocumentStore,
   type FileVaultDocumentStoreOptions,
 } from "./vault/file-vault-document-store.js";

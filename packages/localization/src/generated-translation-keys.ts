@@ -454,6 +454,7 @@ export type TranslationKey =
   | "renderer:settings.usageHistoryCurrent"
   | "renderer:settings.usageHistoryDescription"
   | "renderer:settings.usageHistoryLimit"
+  | "renderer:settings.usageHistoryLimitOption"
   | "renderer:settings.usageHistoryTitle"
   | "renderer:storage.allBackups"
   | "renderer:storage.archivedBadge"

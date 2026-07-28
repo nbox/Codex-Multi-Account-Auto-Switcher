@@ -28,6 +28,7 @@ const intentionalEnglishLiteralKeys = new Set([
   "renderer:settings.mode",
   "renderer:settings.notificationsTitle",
   "renderer:settings.port",
+  "renderer:settings.usageHistoryLimitOption",
   "renderer:settings.updatesTitle",
   "renderer:storage.backupCountAndSize",
   "renderer:usage.date",
@@ -40,6 +41,7 @@ const countNeutralKeys = new Set([
   "renderer:quota.resetsMinutes",
   "renderer:storage.backupCountAndSize",
   "renderer:storage.selected",
+  "renderer:settings.usageHistoryLimitOption",
   "renderer:usage.cachedTokens",
   "renderer:usage.reasoningTokens",
 ]);
@@ -55,6 +57,7 @@ const intentionalLatinWords = new Set([
   "HTTP",
   "ID",
   "JSON",
+  "MiB",
   "Multi-Account",
   "Responses",
   "SQLite",

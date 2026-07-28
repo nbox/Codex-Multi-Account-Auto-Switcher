@@ -575,6 +575,7 @@
     "usageHistoryTitle": "उपयोग इतिहास का संग्रहण",
     "usageHistoryDescription": "स्थानीय स्वचालित रूटिंग और टोकन आँकड़ों को तय डिस्क सीमा के भीतर रखता है। सबसे पुराने पूर्ण अनुरोध पहले हटाए जाते हैं।",
     "usageHistoryLimit": "संग्रहण सीमा",
+    "usageHistoryLimitOption": "{{count}} MiB",
     "usageHistoryCurrent": "{{limit}} MiB में से {{used}}",
     "packagedOnly": "केवल इंस्टॉल किए गए बिल्ड",
     "protocolTitle": "प्रोटोकॉल संगतता",

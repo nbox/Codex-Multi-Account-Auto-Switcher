@@ -150,7 +150,9 @@ export function SettingsPanel({
             >
               {[50, 100, 250, 500].map((megabytes) => (
                 <option key={megabytes} value={megabytes * 1024 * 1024}>
-                  {megabytes} MiB
+                  {t("renderer:settings.usageHistoryLimitOption", {
+                    count: megabytes,
+                  })}
                 </option>
               ))}
             </select>

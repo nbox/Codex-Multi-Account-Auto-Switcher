@@ -601,6 +601,7 @@
     "usageHistoryTitle": "Хранение статистики использования",
     "usageHistoryDescription": "Ограничивать объём локальной статистики автоматической маршрутизации и токенов. Сначала удаляются самые старые завершённые запросы.",
     "usageHistoryLimit": "Ограничение хранилища",
+    "usageHistoryLimitOption": "{{count}} МиБ",
     "usageHistoryCurrent": "{{used}} из {{limit}} МиБ",
     "packagedOnly": "Только в установленной версии",
     "protocolTitle": "Совместимость протокола",

@@ -575,6 +575,7 @@
     "usageHistoryTitle": "Usage history storage",
     "usageHistoryDescription": "Keep local automatic-routing and token statistics within a fixed disk budget. Oldest completed requests are removed first.",
     "usageHistoryLimit": "Storage limit",
+    "usageHistoryLimitOption": "{{count}} MiB",
     "usageHistoryCurrent": "{{used}} of {{limit}} MiB",
     "packagedOnly": "Packaged builds only",
     "protocolTitle": "Protocol compatibility",

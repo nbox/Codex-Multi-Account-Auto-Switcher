@@ -588,6 +588,7 @@
     "usageHistoryTitle": "Almacenamiento del historial de uso",
     "usageHistoryDescription": "Mantiene las estadísticas locales de enrutamiento automático y tokens dentro de un límite fijo de disco. Primero se eliminan las solicitudes completadas más antiguas.",
     "usageHistoryLimit": "Límite de almacenamiento",
+    "usageHistoryLimitOption": "{{count}} MiB",
     "usageHistoryCurrent": "{{used}} de {{limit}} MiB",
     "packagedOnly": "Solo en la versión instalada",
     "protocolTitle": "Compatibilidad del protocolo",

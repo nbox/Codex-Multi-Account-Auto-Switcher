@@ -562,6 +562,7 @@
     "usageHistoryTitle": "使用历史存储",
     "usageHistoryDescription": "将本地自动路由和 Token 统计限制在固定磁盘空间内，并优先删除最早的已完成请求。",
     "usageHistoryLimit": "存储上限",
+    "usageHistoryLimitOption": "{{count}} MiB",
     "usageHistoryCurrent": "已使用 {{used}} MiB，共 {{limit}} MiB",
     "packagedOnly": "仅限已安装版本",
     "protocolTitle": "协议兼容性",

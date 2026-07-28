@@ -588,6 +588,7 @@
     "usageHistoryTitle": "Armazenamento do histórico de uso",
     "usageHistoryDescription": "Mantém as estatísticas locais de roteamento automático e tokens dentro de um limite fixo de disco. As solicitações concluídas mais antigas são removidas primeiro.",
     "usageHistoryLimit": "Limite de armazenamento",
+    "usageHistoryLimitOption": "{{count}} MiB",
     "usageHistoryCurrent": "{{used}} de {{limit}} MiB",
     "packagedOnly": "Somente versões instaladas",
     "protocolTitle": "Compatibilidade do protocolo",

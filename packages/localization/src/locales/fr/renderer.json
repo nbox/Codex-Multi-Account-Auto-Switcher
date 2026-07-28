@@ -588,6 +588,7 @@
     "usageHistoryTitle": "Stockage de l’historique d’utilisation",
     "usageHistoryDescription": "Conserve les statistiques locales de routage automatique et de jetons dans une limite de disque fixe. Les requêtes terminées les plus anciennes sont supprimées en premier.",
     "usageHistoryLimit": "Limite de stockage",
+    "usageHistoryLimitOption": "{{count}} Mio",
     "usageHistoryCurrent": "{{used}} sur {{limit}} Mio",
     "packagedOnly": "Versions installées uniquement",
     "protocolTitle": "Compatibilité du protocole",

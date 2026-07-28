@@ -575,6 +575,7 @@
     "usageHistoryTitle": "Speicher für den Nutzungsverlauf",
     "usageHistoryDescription": "Begrenzt lokale Statistiken zu automatischem Routing und Tokens auf ein festes Speicherbudget. Die ältesten abgeschlossenen Anfragen werden zuerst gelöscht.",
     "usageHistoryLimit": "Speicherlimit",
+    "usageHistoryLimitOption": "{{count}} MiB",
     "usageHistoryCurrent": "{{used}} von {{limit}} MiB",
     "packagedOnly": "Nur installierte Version",
     "protocolTitle": "Protokollkompatibilität",

@@ -562,6 +562,7 @@
     "usageHistoryTitle": "使用履歴の保存容量",
     "usageHistoryDescription": "ローカルの自動ルーティング統計とトークン統計を一定のディスク上限内に保ちます。完了済みの古いリクエストから削除されます。",
     "usageHistoryLimit": "保存上限",
+    "usageHistoryLimitOption": "{{count}} MiB",
     "usageHistoryCurrent": "{{limit}} MiB 中 {{used}} MiB",
     "packagedOnly": "インストール済みビルドのみ",
     "protocolTitle": "プロトコル互換性",

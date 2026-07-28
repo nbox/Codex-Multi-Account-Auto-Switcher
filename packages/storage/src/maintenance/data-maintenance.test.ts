@@ -83,6 +83,14 @@ function seedMetadata(database: Awaited<ReturnType<typeof openMetadataDatabase>>
     .run(TEST_ACCOUNT_ID, timestamp);
   connection
     .prepare(
+      `INSERT INTO response_token_usage
+        (request_id, account_id, model, captured_at, input_tokens, cached_input_tokens,
+         output_tokens, reasoning_output_tokens, total_tokens)
+       VALUES ('request-1', ?, 'gpt-5', ?, 10, 0, 5, 0, 15)`,
+    )
+    .run(TEST_ACCOUNT_ID, timestamp);
+  connection
+    .prepare(
       `INSERT INTO request_events
         (request_id, session_id, account_id, kind, occurred_at)
        VALUES ('request-1', 'session-1', ?, 'completed', ?)`,
@@ -97,6 +105,7 @@ function rowCount(
   const supportedTables = new Set([
     "accounts",
     "quota_snapshots",
+    "response_token_usage",
     "routing_decisions",
     "request_events",
     "runtime_sessions",
@@ -150,7 +159,8 @@ describe("data maintenance", () => {
     expect(result.scope).toBe("usage-history");
     expect(rowCount(database, "accounts")).toBe(1);
     expect(rowCount(database, "runtime_sessions")).toBe(1);
-    expect(rowCount(database, "quota_snapshots")).toBe(0);
+    expect(rowCount(database, "quota_snapshots")).toBe(1);
+    expect(rowCount(database, "response_token_usage")).toBe(0);
     expect(rowCount(database, "routing_decisions")).toBe(0);
     expect(rowCount(database, "request_events")).toBe(0);
     expect(Object.keys((await loadVault(vaultStore)).records)).toEqual([TEST_ACCOUNT_ID]);

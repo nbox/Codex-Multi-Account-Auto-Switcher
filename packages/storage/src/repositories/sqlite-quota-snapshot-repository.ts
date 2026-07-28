@@ -288,6 +288,8 @@ function validatedSnapshot(snapshot: AccountQuotaSnapshot): AccountQuotaSnapshot
 }
 
 export class SqliteQuotaSnapshotRepository implements QuotaSnapshotRepository {
+  static readonly retainedSnapshotsPerAccountAndModel = 8;
+
   readonly #connection: DatabaseSync;
   readonly #writeMutex: AsyncMutex;
 
@@ -333,6 +335,22 @@ export class SqliteQuotaSnapshotRepository implements QuotaSnapshotRepository {
             validated.resetCredits === undefined ? null : JSON.stringify(validated.resetCredits),
             validated.capturedAt,
             validated.staleAfter,
+          );
+        this.#connection
+          .prepare(
+            `DELETE FROM quota_snapshots
+              WHERE id IN (
+                SELECT id
+                  FROM quota_snapshots
+                 WHERE account_id = ? AND model_family IS ?
+                 ORDER BY captured_at DESC, id DESC
+                 LIMIT -1 OFFSET ?
+              )`,
+          )
+          .run(
+            validated.accountId,
+            validated.modelFamily ?? null,
+            SqliteQuotaSnapshotRepository.retainedSnapshotsPerAccountAndModel,
           );
         this.#connection.exec("COMMIT");
       } catch (error) {

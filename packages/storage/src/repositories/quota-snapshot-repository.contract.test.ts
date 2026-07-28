@@ -138,4 +138,35 @@ describe("SqliteQuotaSnapshotRepository", () => {
       "Quota windows JSON is invalid",
     );
   });
+
+  it("retains only a compact recent history for each account and model family", async () => {
+    const database = await open();
+    const repository = new SqliteQuotaSnapshotRepository(database);
+
+    for (let index = 0; index < 12; index += 1) {
+      await repository.save({
+        ...snapshot("codex"),
+        capturedAt: `2026-07-22T00:${index.toString().padStart(2, "0")}:00.000Z`,
+        staleAfter: `2026-07-22T01:${index.toString().padStart(2, "0")}:00.000Z`,
+      });
+    }
+    await repository.save(snapshot("other"));
+
+    const rows = getConnection(database)
+      .prepare(
+        `SELECT model_family, captured_at
+           FROM quota_snapshots
+          ORDER BY model_family, captured_at`,
+      )
+      .all();
+    const codexRows = rows.filter((row) => row["model_family"] === "codex");
+    const otherRows = rows.filter((row) => row["model_family"] === "other");
+
+    expect(codexRows).toHaveLength(
+      SqliteQuotaSnapshotRepository.retainedSnapshotsPerAccountAndModel,
+    );
+    expect(codexRows.at(0)?.["captured_at"]).toBe("2026-07-22T00:04:00.000Z");
+    expect(codexRows.at(-1)?.["captured_at"]).toBe("2026-07-22T00:11:00.000Z");
+    expect(otherRows).toHaveLength(1);
+  });
 });

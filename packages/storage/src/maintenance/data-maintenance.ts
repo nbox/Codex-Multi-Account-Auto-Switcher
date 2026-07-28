@@ -286,7 +286,7 @@ export class DataMaintenanceService {
         connection.exec(`
           DELETE FROM request_events;
           DELETE FROM routing_decisions;
-          DELETE FROM quota_snapshots;
+          DELETE FROM response_token_usage;
         `);
         connection.exec("COMMIT");
       } catch (error) {

@@ -105,9 +105,12 @@ the desktop main process. In explicit native-manual mode, the original Codex fil
 also kept as an OS-encrypted rollback value while Codex owns the selected rotating credential.
 The router listens on loopback, renderer views never receive access or refresh tokens, prompts and
 responses are not stored in usage history, and telemetry/crash uploads are disabled. Exact numeric
-token totals are stored only for responses observed through automatic routing. In native-manual
-mode, the Usage screen keeps prior automatic-routing history visible and clearly marks current
-collection as paused.
+token totals are stored only for responses observed through automatic routing. Routing and token
+statistics share a configurable local disk budget of 50, 100, 250, or 500 MiB (100 MiB by
+default); the oldest completed request groups are removed first. The Usage screen can clear these
+statistics without removing accounts, credentials, quota state, or chats. In native-manual mode,
+the Usage screen keeps prior automatic-routing history visible and clearly marks current collection
+as paused.
 
 Read [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md) for the complete boundary.
 

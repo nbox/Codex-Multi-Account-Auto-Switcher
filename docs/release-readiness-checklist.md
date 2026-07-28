@@ -21,8 +21,9 @@ A release is ready only when all of the following are true:
 
 Do these before spending time on the final manual test.
 
-1. Implement real routing-history retention or correct the public privacy promise. The preferred
-   result is bounded detailed routing history with persistent aggregate token statistics.
+1. Verify usage-history retention with the 50 MiB setting and verify **Clear statistics**. Confirm
+   that the oldest completed request groups are removed while accounts, credentials, current quota
+   data, chats, and recent in-progress requests remain intact.
 2. Add `test:coverage` and `test:chaos` to CI so their existing thresholds and recovery checks
    cannot be skipped by a pull request.
 3. Run the complete local verification suite:
@@ -222,6 +223,15 @@ Verify live updates without reloading:
 - failover requests and active-account changes remain separate metrics;
 - native-manual requests did not appear in token collection.
 
+Then open **Settings → Usage history storage**:
+
+1. Change the limit from 100 MiB to 50 MiB.
+2. Return to Usage and verify that the displayed limit changes without deleting recent statistics.
+3. Restore the intended 100 MiB default.
+
+Automatic retention at the size boundary is covered by storage tests; do not generate artificial
+traffic merely to fill 50 MiB during the manual test.
+
 ## Phase 10: leave automatic mode and preserve chats
 
 1. Select **Native manual**.
@@ -265,6 +275,15 @@ Verify:
 - quiet mode persists;
 - Diagnostics is always visible and forced on in development;
 - compatibility mode persists.
+
+Before clearing statistics, save one Diagnostics bundle as the manual-test evidence. Then:
+
+1. Open Usage and choose **Clear statistics**.
+2. Cancel the first confirmation and verify nothing changes.
+3. Confirm the second attempt.
+4. Verify request, routing, and token totals become empty while accounts, credentials, current
+   quotas, chats, and the saved Diagnostics bundle remain available.
+5. Send one new automatic-mode request and verify collection starts again normally.
 
 Test compatibility mode in a separate short session:
 

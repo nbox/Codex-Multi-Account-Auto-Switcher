@@ -10,8 +10,9 @@ The application may store:
 - account email/display/workspace metadata and enabled/health state;
 - OAuth access, refresh, and identity tokens in an encrypted vault;
 - in native-manual mode, one OS-encrypted rollback copy of the pre-mode Codex file credential;
-- normalized quota snapshots;
-- a bounded history of up to 10,000 routing events and persistent numeric response-token totals;
+- up to eight recent normalized quota snapshots per account and model family;
+- bounded local routing and numeric response-token statistics within a configurable disk budget
+  (100 MiB by default; available limits are 50, 100, 250, and 500 MiB);
 - routing, notification, launch-at-login, and compatibility preferences;
 - a private local-router identity;
 - reversible Codex configuration backups and binding state;
@@ -20,7 +21,9 @@ The application may store:
 
 Prompts, responses, source files, upstream response identifiers, and raw upstream payloads are not
 stored in usage history. Token totals cover only automatic-router traffic; native-manual Codex
-traffic is not observable by Switcher.
+traffic is not observable by Switcher. When the configured budget is exceeded, the oldest
+completed request groups and their associated routing and token records are removed first. A
+recent in-progress request is not removed by automatic retention.
 
 The Storage screen reads bounded chat titles and workspace folder names locally so the user can
 identify cleanup targets. These values and chat contents are excluded from application logs and
@@ -67,5 +70,9 @@ application, and then remove the platform data directory described above. Homebr
 Storage cleanup permanently deletes selected Codex chats through the installed Codex service.
 Active top-level chats and unrecognized records are protected. Recovery snapshots are retained
 until the user deletes them and can therefore continue to occupy disk space.
+
+**Usage → Clear statistics** permanently removes local routing and token statistics without
+removing accounts, credentials, current quota snapshots, chats, or recovery snapshots. The
+usage-history disk budget can be changed under **Settings → Usage history storage**.
 
 See [Uninstall and recovery](docs/uninstall-and-recovery.md) for the safe sequence.

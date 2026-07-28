@@ -113,18 +113,20 @@ Switcher** opens the application window. Choose **Quit** from the tray when you 
 - **Integration** selects automatic or native-manual operation. Automatic account-selection
   behavior is configured there as part of the same workflow.
 - **Usage** separately shows requests with pre-visible failover and confirmed active-account
-  changes. It also shows persistent exact input, cached-input, output, reasoning, and total token
+  changes. It also shows exact retained input, cached-input, output, reasoning, and total token
   counts by account, model, and UTC day for today, 7 days, 30 days, or a custom interval. The
-  complete selected interval is read from SQLite rather than a recent-event sample. It does not
-  store prompt or response content. Native-manual traffic bypasses Switcher and is not counted;
-  while that mode is active, the screen marks collection as paused but leaves previously recorded
-  automatic-routing history visible.
+  complete retained portion of the selected interval is read from SQLite rather than a recent-event
+  sample. It does not store prompt or response content. Native-manual traffic bypasses Switcher and
+  is not counted; while that mode is active, the screen marks collection as paused but leaves
+  previously recorded automatic-routing history visible. Routing and token statistics use a
+  configurable disk budget (100 MiB by default). **Clear statistics** removes only this usage
+  history.
 - **Storage** measures active, subagent, archived, and recovery-snapshot data. It protects active
   top-level chats and can clean disposable history with a verified snapshot; see
   [Codex storage cleanup](storage-cleanup.md).
 - **Diagnostics** shows redacted health information and can save a local diagnostic JSON file.
-- **Settings** controls launch at login, notifications, compatibility mode, and manual update
-  checks.
+- **Settings** controls launch at login, notifications, compatibility mode, the usage-history disk
+  budget, and manual update checks.
 
 ## Compatibility mode
 

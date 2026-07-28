@@ -460,6 +460,16 @@ interface MaterializedFailureResponse {
   readonly response: ResponsesProxyResponse;
   readonly staleAnchorFailure: { readonly code: string; readonly parameter?: string } | null;
   readonly failureCode: string | null;
+  readonly failureEnvelope:
+    | "no-body"
+    | "empty"
+    | "json-error"
+    | "json-object"
+    | "sse-error"
+    | "sse-error-no-code"
+    | "sse-unclassified"
+    | "text"
+    | "oversized";
 }
 
 interface TypedUpstreamFailure {
@@ -550,15 +560,24 @@ function typedStaleAnchorFailure(
   };
 }
 
-function failureInspection(
+function jsonFailureInspection(
   text: string,
-): Pick<MaterializedFailureResponse, "staleAnchorFailure" | "failureCode"> {
+): Pick<MaterializedFailureResponse, "staleAnchorFailure" | "failureCode" | "failureEnvelope"> {
   const failure = typedUpstreamFailure(text);
   let message: unknown;
+  let parsedObject = false;
+  let errorEnvelope = false;
   try {
     const parsed = JSON.parse(text) as unknown;
     if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      parsedObject = true;
       const root = parsed as Record<string, unknown>;
+      errorEnvelope =
+        root["type"] === "error" ||
+        root["type"] === "response.failed" ||
+        (typeof root["error"] === "object" &&
+          root["error"] !== null &&
+          !Array.isArray(root["error"]));
       const error =
         typeof root["error"] === "object" && root["error"] !== null && !Array.isArray(root["error"])
           ? (root["error"] as Record<string, unknown>)
@@ -571,6 +590,54 @@ function failureInspection(
   return {
     staleAnchorFailure: typedStaleAnchorFailure(failure, message),
     failureCode: failure?.reasonCode ?? null,
+    failureEnvelope: parsedObject ? (errorEnvelope ? "json-error" : "json-object") : "text",
+  };
+}
+
+function contentType(response: ResponsesProxyResponse): string {
+  const value = response.headers?.["content-type"];
+  return typeof value === "string" ? value.toLowerCase() : "";
+}
+
+function failureInspection(
+  text: string,
+  response: ResponsesProxyResponse,
+): Pick<MaterializedFailureResponse, "staleAnchorFailure" | "failureCode" | "failureEnvelope"> {
+  if (text.trim().length === 0) {
+    return { staleAnchorFailure: null, failureCode: null, failureEnvelope: "empty" };
+  }
+  const direct = jsonFailureInspection(text);
+  const looksLikeSse =
+    contentType(response).includes("text/event-stream") || /(?:^|\r?\n)data:/u.test(text);
+  if (!looksLikeSse || direct.failureEnvelope !== "text") return direct;
+
+  let sawEvent = false;
+  let sawErrorWithoutCode = false;
+  for (const block of text.split(/\r?\n\r?\n/u).slice(0, 64)) {
+    const data = block
+      .split(/\r?\n/u)
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trimStart())
+      .join("\n");
+    if (data.length === 0 || data === "[DONE]") continue;
+    sawEvent = true;
+    const inspected = jsonFailureInspection(data);
+    if (inspected.failureEnvelope === "json-error") sawErrorWithoutCode = true;
+    if (inspected.failureCode !== null || inspected.staleAnchorFailure !== null) {
+      return {
+        ...inspected,
+        failureEnvelope: "sse-error",
+      };
+    }
+  }
+  return {
+    staleAnchorFailure: null,
+    failureCode: null,
+    failureEnvelope: sawErrorWithoutCode
+      ? "sse-error-no-code"
+      : sawEvent
+        ? "sse-unclassified"
+        : "empty",
   };
 }
 
@@ -583,12 +650,19 @@ async function materializeFailureResponse(
   response: ResponsesProxyResponse,
 ): Promise<MaterializedFailureResponse> {
   const body = response.body;
-  if (body === undefined) return { response, staleAnchorFailure: null, failureCode: null };
+  if (body === undefined) {
+    return {
+      response,
+      staleAnchorFailure: null,
+      failureCode: null,
+      failureEnvelope: "no-body",
+    };
+  }
   if (typeof body === "string") {
     const inspection =
       Buffer.byteLength(body, "utf8") <= MAX_FAILURE_BODY_BYTES
-        ? failureInspection(body)
-        : { staleAnchorFailure: null, failureCode: null };
+        ? failureInspection(body, response)
+        : { staleAnchorFailure: null, failureCode: null, failureEnvelope: "oversized" as const };
     return {
       response,
       ...inspection,
@@ -599,8 +673,8 @@ async function materializeFailureResponse(
     return {
       response,
       ...(text.length > 0
-        ? failureInspection(text)
-        : { staleAnchorFailure: null, failureCode: null }),
+        ? failureInspection(text, response)
+        : { staleAnchorFailure: null, failureCode: null, failureEnvelope: "empty" as const }),
     };
   }
 
@@ -650,6 +724,7 @@ async function materializeFailureResponse(
       response: errorResponse(response.status, "upstream_error"),
       staleAnchorFailure: null,
       failureCode: null,
+      failureEnvelope: "oversized",
     };
   }
   const bytes = new Uint8Array(total);
@@ -661,7 +736,7 @@ async function materializeFailureResponse(
   const text = new TextDecoder().decode(bytes);
   return {
     response: { ...response, body: text },
-    ...failureInspection(text),
+    ...failureInspection(text, response),
   };
 }
 
@@ -927,6 +1002,7 @@ export function createAccountAwareResponsesHandler(options: {
           trace("upstream-response", {
             attempt,
             upstreamStatus: response.status,
+            eventType: `failure:${inspected.failureEnvelope}`,
             ...(failureReasonCode === null ? {} : { upstreamErrorCode: failureReasonCode }),
           });
           if (

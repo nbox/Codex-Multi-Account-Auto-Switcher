@@ -462,6 +462,86 @@ describe("account-aware response handler", () => {
     expect(state.upstreamMock).toHaveBeenCalledOnce();
   });
 
+  it("extracts only safe failure metadata from a bounded SSE error envelope", async () => {
+    const state = ports();
+    const secretMessage = "private compact payload details";
+    state.upstreamMock.mockResolvedValueOnce({
+      status: 400,
+      headers: { "content-type": "text/event-stream; charset=utf-8" },
+      body: `event: error\ndata: ${JSON.stringify({
+        type: "error",
+        error: {
+          code: "compact_request_invalid",
+          message: secretMessage,
+        },
+      })}\n\n`,
+    });
+    const traces: RouterProtocolTraceEvent[] = [];
+    const events: RoutingEvent[] = [];
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      events: { append: (event) => void events.push(event) },
+      protocolTrace: (event) => traces.push(event),
+      responseAnchors: {
+        resolveOwner: () => Promise.resolve(ACCOUNT_ID),
+        recordOwner: () => Promise.resolve(),
+      },
+    });
+
+    await expect(
+      handler(
+        request({
+          body: {
+            model: "gpt-5.6-sol",
+            input: "continue",
+            previous_response_id: "resp_owned",
+          },
+        }),
+      ),
+    ).resolves.toMatchObject({ status: 400 });
+
+    expect(traces).toContainEqual(
+      expect.objectContaining({
+        eventType: "failure:sse-error",
+        upstreamErrorCode: "compact_request_invalid",
+        upstreamStatus: 400,
+      }),
+    );
+    expect(events.at(-1)?.reasonCode).toBe("upstream-400-compact_request_invalid");
+    expect(JSON.stringify({ events, traces })).not.toContain(secretMessage);
+    expect(JSON.stringify({ events, traces })).not.toContain("resp_owned");
+  });
+
+  it("classifies an SSE error without inventing an upstream code", async () => {
+    const state = ports();
+    state.upstreamMock.mockResolvedValueOnce({
+      status: 400,
+      headers: { "content-type": "text/event-stream" },
+      body: 'event: error\ndata: {"type":"error","error":{"message":"private"}}\n\n',
+    });
+    const traces: RouterProtocolTraceEvent[] = [];
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      protocolTrace: (event) => traces.push(event),
+    });
+
+    await handler(request());
+
+    expect(traces).toContainEqual(
+      expect.objectContaining({
+        eventType: "failure:sse-error-no-code",
+        upstreamStatus: 400,
+      }),
+    );
+    expect(
+      traces.find(
+        ({ eventType, upstreamStatus }) =>
+          eventType === "failure:sse-error-no-code" && upstreamStatus === 400,
+      )?.upstreamErrorCode,
+    ).toBeUndefined();
+    expect(JSON.stringify(traces)).not.toContain("private");
+  });
+
   it.each([
     [{ model: "gpt-5.6-sol", input: "hello" }, "ordinary-generation"],
     [{ model: "gpt-5.6-sol", input: "hello", background: true }, "background-generation"],

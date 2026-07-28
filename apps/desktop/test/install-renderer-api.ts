@@ -11,6 +11,7 @@ const defaultApi: RendererApi = {
   authorizeAccount: unavailable,
   cancelAuthorization: unavailable,
   checkManualUpgrade: unavailable,
+  clearUsageHistory: unavailable,
   clearGlobalPin: unavailable,
   connectIntegration: unavailable,
   consumeQuotaReset: unavailable,
@@ -53,6 +54,7 @@ const defaultApi: RendererApi = {
   setLanguagePreference: unavailable,
   setLaunchAtLogin: unavailable,
   setNotificationQuietMode: unavailable,
+  setUsageHistoryBudget: unavailable,
   startAuthorization: unavailable,
   testAccount: unavailable,
 };

@@ -392,6 +392,14 @@ describe("shared IPC contract", () => {
           activeAccountSwitchCount: 1,
         },
       ],
+      storage: {
+        budgetBytes: 100 * 1024 * 1024,
+        usedBytes: 1_048_576,
+        oldestRetainedAt: "2026-07-23T00:00:00.000Z",
+        eventCount: 4,
+        requestCount: 2,
+        tokenRecordCount: 1,
+      },
       tokenUsage: {
         totals: {
           responseCount: 1,

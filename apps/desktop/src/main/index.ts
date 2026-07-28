@@ -250,7 +250,16 @@ async function startDesktopApplication(): Promise<void> {
   );
   const activeCompatibilityMode = compatibilityModeStore.readMode();
   const protocolFeatures = protocolFeaturesForMode(activeCompatibilityMode);
-  const accounts = await createAccountRuntime(app, protocolFeatures, applicationDataDirectory);
+  const accounts = await createAccountRuntime(
+    app,
+    protocolFeatures,
+    applicationDataDirectory,
+    (error) => {
+      logger.warn("USAGE_HISTORY_RETENTION_FAILED", "Automatic usage history retention failed", {
+        error,
+      });
+    },
+  );
   logSinks.add(
     new ConsecutiveCoalescingLogSink(
       new RotatingJsonFileLogSink(path.join(accounts.dataDirectory, "logs", "application.jsonl")),

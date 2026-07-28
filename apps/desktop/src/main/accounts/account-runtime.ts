@@ -58,6 +58,7 @@ import {
   SqliteRoutingUsageRepository,
   SqliteRuntimeSessionRepository,
   SqliteTokenUsageRepository,
+  SqliteUsageHistoryMaintenance,
   VAULT_SCHEMA_VERSION,
   type CredentialVault,
   type MetadataDatabase,
@@ -75,6 +76,8 @@ import { DesktopRoutingActions } from "../routing/desktop-routing-actions.js";
 import type { RoutingActions } from "../routing/ipc-routing-service.js";
 import { DesktopUsageActions } from "../usage/desktop-usage-actions.js";
 import type { UsageActions } from "../usage/ipc-usage-service.js";
+import { UsageHistoryController } from "../usage/usage-history-controller.js";
+import { FileUsageHistoryPreferencesStore } from "../usage/usage-history-preferences-store.js";
 import { MetadataResetNotificationSource } from "../notifications/reset-notification-service.js";
 import type { ResetNotificationSource } from "../notifications/reset-notification-service.js";
 import { RoutingHistoryAccountSwitchSource } from "../notifications/account-switch-notification-service.js";
@@ -125,11 +128,13 @@ class AccountRuntimeLifecycle implements LifecycleService {
     private readonly metadata: AccountMetadataReconciler,
     private readonly background: AccountBackgroundWorkController,
     private readonly nativeAuthMode: NativeAuthModeManager,
+    private readonly usageHistory: UsageHistoryController,
     private readonly vault: CredentialVault,
     private readonly database: MetadataDatabase,
   ) {}
 
   public async start(): Promise<void> {
+    this.usageHistory.startAutomaticMaintenance();
     await this.metadata.reconcileAll();
     if (!this.nativeAuthMode.isNativeManual()) this.background.resume();
   }
@@ -445,6 +450,7 @@ export async function createAccountRuntime(
   electronApp: App,
   features: ProtocolFeatureFlags = DEFAULT_PROTOCOL_FEATURE_FLAGS,
   dataDirectoryOverride?: string,
+  onUsageMaintenanceError?: (error: Error) => void,
 ): Promise<AccountRuntime> {
   const dataDirectory =
     dataDirectoryOverride ??
@@ -473,6 +479,24 @@ export async function createAccountRuntime(
   const runtimeSessions = new SqliteRuntimeSessionRepository(database);
   const automaticPolicy = new SqliteAutomaticRoutingPolicyRepository(database);
   const tokenUsage = new SqliteTokenUsageRepository(database);
+  const usageHistory = new UsageHistoryController(
+    new SqliteUsageHistoryMaintenance(database),
+    new FileUsageHistoryPreferencesStore(
+      path.join(dataDirectory, "usage-history-preferences.json"),
+      process.platform,
+    ),
+    {
+      ...(onUsageMaintenanceError === undefined
+        ? {}
+        : { onAutomaticMaintenanceError: onUsageMaintenanceError }),
+    },
+  );
+  const routingEvents: RoutingEventSink = {
+    append: async (event) => {
+      await routingHistory.appendEvent(event);
+      usageHistory.observePersistedEvent(event);
+    },
+  };
   const vault = new RequiredCredentialVaultAdapter(vaultResult.vault);
   const metadata = new AccountMetadataReconciler({
     repository,
@@ -540,7 +564,7 @@ export async function createAccountRuntime(
     repository,
     quotaSnapshots,
     automaticPolicy,
-    { append: (event) => routingHistory.appendEvent(event) },
+    routingEvents,
     clock,
   );
   const sessionSelector = new SessionAffinitySelector({
@@ -554,14 +578,14 @@ export async function createAccountRuntime(
   return {
     actions,
     routingActions,
-    usageActions: new DesktopUsageActions(routingUsage, tokenUsage),
+    usageActions: new DesktopUsageActions(routingUsage, tokenUsage, usageHistory),
     resetNotificationSource: new MetadataResetNotificationSource(repository, quotaSnapshots),
     accountSwitchNotificationSource: new RoutingHistoryAccountSwitchSource(routingHistory),
     nativeAuthMode,
     routerPorts: {
       selector: sessionSelector,
       credentials: new DesktopRouterCredentialPort(vaultResult.vault),
-      events: { append: (event) => routingHistory.appendEvent(event) },
+      events: routingEvents,
       tokenUsage,
       routedQuota: new RoutedQuotaObserver(quotaSnapshots),
       responseAnchors: new DesktopResponseAnchorOwnership(runtimeSessions, clock),
@@ -576,6 +600,7 @@ export async function createAccountRuntime(
       metadata,
       background,
       nativeAuthMode,
+      usageHistory,
       vaultResult.vault,
       database,
     ),

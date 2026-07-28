@@ -24,6 +24,14 @@ function summary(requestCount: number): UsageSummaryResponse {
     startAt: "2026-07-21T00:00:00.000Z",
     switchedRequestCount: 0,
     timeline: [],
+    storage: {
+      budgetBytes: 100 * 1024 * 1024,
+      usedBytes: 1_048_576,
+      oldestRetainedAt: "2026-07-21T00:00:00.000Z",
+      eventCount: requestCount,
+      requestCount,
+      tokenRecordCount: requestCount,
+    },
     tokenUsage: {
       accounts: [],
       days: [],

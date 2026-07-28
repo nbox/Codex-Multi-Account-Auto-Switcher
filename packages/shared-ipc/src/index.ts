@@ -40,6 +40,8 @@ export const ipcChannels = {
   deleteStorageBackup: "codex-switcher:storage:backup:delete",
   deleteAllStorageBackups: "codex-switcher:storage:backup:delete-all",
   getUsageSummary: "codex-switcher:usage:summary",
+  setUsageHistoryBudget: "codex-switcher:usage:history-budget:set",
+  clearUsageHistory: "codex-switcher:usage:history:clear",
   usageChanged: "codex-switcher:usage:changed",
   getNotificationPreferences: "codex-switcher:notifications:preferences:get",
   setNotificationQuietMode: "codex-switcher:notifications:quiet-mode:set",
@@ -589,6 +591,22 @@ export const usageSummaryRequestSchema = z
     { message: "Usage interval is too large" },
   );
 export const usageChangedEventSchema = appStatusRequestSchema;
+export const usageHistoryBudgetBytesSchema = z.union([
+  z.literal(50 * 1024 * 1024),
+  z.literal(100 * 1024 * 1024),
+  z.literal(250 * 1024 * 1024),
+  z.literal(500 * 1024 * 1024),
+]);
+export const usageHistoryStorageSchema = z
+  .object({
+    budgetBytes: usageHistoryBudgetBytesSchema,
+    usedBytes: z.number().int().nonnegative(),
+    oldestRetainedAt: timestampSchema.nullable(),
+    eventCount: z.number().int().nonnegative(),
+    requestCount: z.number().int().nonnegative(),
+    tokenRecordCount: z.number().int().nonnegative(),
+  })
+  .strict();
 const tokenTotalsSchema = z
   .object({
     responseCount: z.number().int().nonnegative(),
@@ -613,6 +631,7 @@ export const usageSummaryResponseSchema = z
     activeAccountSwitchCount: z.number().int().nonnegative(),
     accounts: z.array(usageAccountSummarySchema).max(1_024),
     timeline: z.array(usageTimelinePointSchema).max(366),
+    storage: usageHistoryStorageSchema,
     tokenUsage: z
       .object({
         totals: tokenTotalsSchema,
@@ -629,6 +648,34 @@ export const usageSummaryResponseSchema = z
           .max(366),
       })
       .strict(),
+  })
+  .strict();
+export const setUsageHistoryBudgetRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    budgetBytes: usageHistoryBudgetBytesSchema,
+  })
+  .strict();
+export const setUsageHistoryBudgetResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    storage: usageHistoryStorageSchema,
+  })
+  .strict();
+export const clearUsageHistoryRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    confirmed: z.literal(true),
+  })
+  .strict();
+export const clearUsageHistoryResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    deletedRequestCount: z.number().int().nonnegative(),
+    deletedEventCount: z.number().int().nonnegative(),
+    deletedDecisionCount: z.number().int().nonnegative(),
+    deletedTokenRecordCount: z.number().int().nonnegative(),
+    storage: usageHistoryStorageSchema,
   })
   .strict();
 
@@ -888,6 +935,10 @@ export type DeleteAllStorageBackupsResponse = z.infer<typeof deleteAllStorageBac
 export type UsageSummaryResponse = z.infer<typeof usageSummaryResponseSchema>;
 export type UsageSummaryRequest = z.infer<typeof usageSummaryRequestSchema>;
 export type UsageChangedEvent = z.infer<typeof usageChangedEventSchema>;
+export type UsageHistoryBudgetBytes = z.infer<typeof usageHistoryBudgetBytesSchema>;
+export type UsageHistoryStorage = z.infer<typeof usageHistoryStorageSchema>;
+export type SetUsageHistoryBudgetResponse = z.infer<typeof setUsageHistoryBudgetResponseSchema>;
+export type ClearUsageHistoryResponse = z.infer<typeof clearUsageHistoryResponseSchema>;
 export const notificationPreferencesRequestSchema = appStatusRequestSchema;
 export const notificationPreferencesResponseSchema = z
   .object({ apiVersion: z.literal(IPC_API_VERSION), quietMode: z.boolean() })
@@ -1095,6 +1146,10 @@ export interface RendererApi {
   deleteStorageBackup(backupId: string): Promise<DeleteStorageBackupResponse>;
   deleteAllStorageBackups(): Promise<DeleteAllStorageBackupsResponse>;
   getUsageSummary(startAt: string, endAt: string): Promise<UsageSummaryResponse>;
+  setUsageHistoryBudget(
+    budgetBytes: z.infer<typeof usageHistoryBudgetBytesSchema>,
+  ): Promise<SetUsageHistoryBudgetResponse>;
+  clearUsageHistory(): Promise<ClearUsageHistoryResponse>;
   onUsageChanged(listener: () => void): () => void;
   getNotificationPreferences(): Promise<NotificationPreferencesResponse>;
   setNotificationQuietMode(enabled: boolean): Promise<NotificationPreferencesResponse>;

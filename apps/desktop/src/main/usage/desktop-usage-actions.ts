@@ -1,16 +1,20 @@
 import type { RoutingUsageRepository, TokenUsageRepository } from "@codex-switcher/core";
 import {
   IPC_API_VERSION,
+  type ClearUsageHistoryResponse,
+  type SetUsageHistoryBudgetResponse,
   type UsageSummaryRequest,
   type UsageSummaryResponse,
 } from "@codex-switcher/shared-ipc";
 
 import type { UsageActions } from "./ipc-usage-service.js";
+import type { UsageHistoryController } from "./usage-history-controller.js";
 
 export class DesktopUsageActions implements UsageActions {
   public constructor(
     private readonly routingUsage: RoutingUsageRepository,
     private readonly tokenUsage?: TokenUsageRepository,
+    private readonly history?: UsageHistoryController,
   ) {}
 
   public async summary(
@@ -33,10 +37,19 @@ export class DesktopUsageActions implements UsageActions {
       models: [],
       days: [],
     };
-    const [routingUsage, tokenUsage] = await Promise.all([
+    const [routingUsage, tokenUsage, storage] = await Promise.all([
       this.routingUsage.summarize(request.startAt, request.endAt),
       this.tokenUsage?.summarize(request.startAt, request.endAt) ??
         Promise.resolve(emptyTokenUsage),
+      this.history?.inspect() ??
+        Promise.resolve({
+          budgetBytes: 100 * 1024 * 1024,
+          usedBytes: 0,
+          oldestRetainedAt: null,
+          eventCount: 0,
+          requestCount: 0,
+          tokenRecordCount: 0,
+        }),
     ]);
 
     return {
@@ -52,12 +65,34 @@ export class DesktopUsageActions implements UsageActions {
       activeAccountSwitchCount: routingUsage.activeAccountSwitchCount,
       accounts: [...routingUsage.accounts],
       timeline: [...routingUsage.days],
+      storage,
       tokenUsage: {
         totals: tokenUsage.totals,
         accounts: [...tokenUsage.accounts],
         models: [...tokenUsage.models],
         days: [...tokenUsage.days],
       },
+    };
+  }
+
+  public async setHistoryBudget(budgetBytes: number): Promise<SetUsageHistoryBudgetResponse> {
+    if (this.history === undefined) throw new Error("Usage history maintenance is unavailable");
+    return {
+      apiVersion: IPC_API_VERSION,
+      storage: await this.history.setBudgetBytes(budgetBytes),
+    };
+  }
+
+  public async clearHistory(): Promise<ClearUsageHistoryResponse> {
+    if (this.history === undefined) throw new Error("Usage history maintenance is unavailable");
+    const result = await this.history.clear();
+    return {
+      apiVersion: IPC_API_VERSION,
+      deletedRequestCount: result.deletedRequestCount,
+      deletedEventCount: result.deletedEventCount,
+      deletedDecisionCount: result.deletedDecisionCount,
+      deletedTokenRecordCount: result.deletedTokenRecordCount,
+      storage: result.after,
     };
   }
 }

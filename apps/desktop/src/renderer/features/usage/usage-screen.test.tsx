@@ -28,6 +28,14 @@ describe("UsagePanel", () => {
               failedCount: 1,
             },
           ],
+          storage: {
+            budgetBytes: 100 * 1024 * 1024,
+            usedBytes: 1_048_576,
+            oldestRetainedAt: "2026-07-23T00:00:00.000Z",
+            eventCount: 5,
+            requestCount: 2,
+            tokenRecordCount: 1,
+          },
           timeline: [
             {
               date: "2026-07-23",
@@ -113,6 +121,14 @@ describe("UsagePanel", () => {
           switchedRequestCount: 0,
           activeAccountSwitchCount: 0,
           accounts: [],
+          storage: {
+            budgetBytes: 100 * 1024 * 1024,
+            usedBytes: 0,
+            oldestRetainedAt: null,
+            eventCount: 0,
+            requestCount: 0,
+            tokenRecordCount: 0,
+          },
           timeline: [],
           tokenUsage: {
             totals: {

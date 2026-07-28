@@ -67,6 +67,10 @@ import {
   usageSummaryRequestSchema,
   usageSummaryResponseSchema,
   usageChangedEventSchema,
+  setUsageHistoryBudgetRequestSchema,
+  setUsageHistoryBudgetResponseSchema,
+  clearUsageHistoryRequestSchema,
+  clearUsageHistoryResponseSchema,
   notificationPreferencesRequestSchema,
   notificationPreferencesResponseSchema,
   setNotificationQuietModeRequestSchema,
@@ -87,6 +91,7 @@ import {
   type RendererTraceSample,
   type RendererApi,
   type AutomaticRoutingStrategy,
+  type UsageHistoryBudgetBytes,
 } from "@codex-switcher/shared-ipc";
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 
@@ -375,6 +380,22 @@ const rendererApi: RendererApi = Object.freeze({
     });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.getUsageSummary, request);
     return usageSummaryResponseSchema.parse(response);
+  },
+  async setUsageHistoryBudget(budgetBytes: UsageHistoryBudgetBytes) {
+    const request = setUsageHistoryBudgetRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      budgetBytes,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.setUsageHistoryBudget, request);
+    return setUsageHistoryBudgetResponseSchema.parse(response);
+  },
+  async clearUsageHistory() {
+    const request = clearUsageHistoryRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      confirmed: true,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.clearUsageHistory, request);
+    return clearUsageHistoryResponseSchema.parse(response);
   },
   onUsageChanged(listener: () => void) {
     const handler = (_event: IpcRendererEvent, payload: unknown) => {

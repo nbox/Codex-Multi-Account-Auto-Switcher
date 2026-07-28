@@ -87,6 +87,40 @@ describe("account-aware response handler", () => {
     expect(JSON.stringify(result)).not.toContain(ACCESS_TOKEN);
   });
 
+  it("observes only safe response metadata and never lets observation replace a response", async () => {
+    const state = ports();
+    state.upstreamMock.mockResolvedValue({
+      status: 200,
+      headers: {
+        "content-type": "text/event-stream",
+        "x-codex-primary-used-percent": "25",
+        authorization: "Bearer upstream-secret",
+        "set-cookie": "private-cookie",
+      },
+      body: "data: ok\n\n",
+    });
+    const observe = vi.fn().mockRejectedValue(new Error("metadata unavailable"));
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      responseMetadata: { observe },
+      now: () => new Date("2026-07-28T00:00:00.000Z"),
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({ status: 200 });
+    expect(observe).toHaveBeenCalledWith({
+      accountId: ACCOUNT_ID,
+      model: "gpt-5.6-sol",
+      status: 200,
+      observedAt: "2026-07-28T00:00:00.000Z",
+      headers: {
+        "content-type": "text/event-stream",
+        "x-codex-primary-used-percent": "25",
+      },
+    });
+    expect(JSON.stringify(observe.mock.calls)).not.toContain("upstream-secret");
+    expect(JSON.stringify(observe.mock.calls)).not.toContain("private-cookie");
+  });
+
   it("records exact completed token usage without retaining response content", async () => {
     const state = ports();
     const record = vi.fn().mockResolvedValue(true);

@@ -50,6 +50,8 @@ export {
 export {
   createAccountAwareResponsesHandler,
   type AccountCredentialPort,
+  type AccountResponseMetadata,
+  type AccountResponseMetadataSink,
   type AccountSelectionAcceptance,
   type AccountSelectionFailure,
   type AccountSelectionPort,

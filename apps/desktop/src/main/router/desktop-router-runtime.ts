@@ -6,6 +6,7 @@ import {
   createWebSocketHttpBridge,
   LoopbackCodexRouterServer,
   type AccountCredentialPort,
+  type AccountResponseMetadataSink,
   type AccountSelectionPort,
   type AccountUpstreamPort,
   type AccountWebSocketUpstreamPort,
@@ -210,6 +211,7 @@ export interface DesktopRouterRuntimeOptions {
   readonly events: RoutingEventSink;
   readonly responseAnchors: ResponseAnchorOwnershipPort;
   readonly tokenUsage?: ResponseTokenUsageSink;
+  readonly responseMetadata?: AccountResponseMetadataSink;
   readonly features?: ProtocolFeatureFlags;
   readonly upstream?: AccountUpstreamPort;
   readonly websocketUpstream?: AccountWebSocketUpstreamPort;
@@ -241,6 +243,9 @@ export class DesktopRouterRuntime implements LifecycleService {
       events: options.events,
       responseAnchors: options.responseAnchors,
       ...(options.tokenUsage === undefined ? {} : { tokenUsage: options.tokenUsage }),
+      ...(options.responseMetadata === undefined
+        ? {}
+        : { responseMetadata: options.responseMetadata }),
       ...(options.protocolTrace === undefined ? {} : { protocolTrace: options.protocolTrace }),
     });
     const models = createModelCatalogProvider(() => Promise.resolve(LOCAL_MODELS));

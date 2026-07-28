@@ -15,6 +15,7 @@ import type {
   ResponsesProxyRequest,
   ResponsesProxyResponse,
 } from "../server/loopback-proxy-server.js";
+import { isSafeUpstreamResponseHeader } from "./response-headers.js";
 import { isReplayableJsonBody } from "../body/replayable-json-body.js";
 import {
   analyzeFreshReplayInput,
@@ -105,6 +106,29 @@ export interface RoutingEventSink {
 
 export interface ResponseTokenUsageSink {
   record(usage: ResponseTokenUsage): void | Promise<void>;
+}
+
+export interface AccountResponseMetadata {
+  readonly accountId: AccountId;
+  readonly model: string;
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly observedAt: string;
+}
+
+export interface AccountResponseMetadataSink {
+  observe(metadata: AccountResponseMetadata): void | Promise<void>;
+}
+
+function safeResponseMetadataHeaders(
+  headers: Readonly<Record<string, string>> | undefined,
+): Readonly<Record<string, string>> {
+  if (headers === undefined) return {};
+  return Object.fromEntries(
+    Object.entries(headers)
+      .map(([name, value]) => [name.trim().toLowerCase(), value] as const)
+      .filter(([name, value]) => isSafeUpstreamResponseHeader(name) && value.length <= 8_192),
+  );
 }
 
 function appendEvent(
@@ -758,6 +782,7 @@ export function createAccountAwareResponsesHandler(options: {
   readonly freshReplayContinuity?: FreshReplayContinuityPort;
   readonly events?: RoutingEventSink;
   readonly tokenUsage?: ResponseTokenUsageSink;
+  readonly responseMetadata?: AccountResponseMetadataSink;
   readonly protocolTrace?: RouterProtocolTraceSink;
   readonly now?: () => Date;
 }): (request: ResponsesProxyRequest) => Promise<ResponsesProxyResponse> {
@@ -1070,6 +1095,19 @@ export function createAccountAwareResponsesHandler(options: {
             attempt,
             upstreamStatus: responseStatus,
           });
+          if (options.responseMetadata !== undefined) {
+            try {
+              await options.responseMetadata.observe({
+                accountId: currentSelection.accountId,
+                model,
+                status: responseStatus,
+                headers: safeResponseMetadataHeaders(response.headers),
+                observedAt: now().toISOString(),
+              });
+            } catch {
+              // Response metadata is observability and cannot replace a valid upstream response.
+            }
+          }
           try {
             await options.selector.recordAccepted?.({
               requestId: request.requestId,

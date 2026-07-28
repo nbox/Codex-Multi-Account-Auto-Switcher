@@ -83,6 +83,7 @@ import {
   NativeAuthModeManager,
   type AccountBackgroundWorkControl,
 } from "../integration/native-auth-mode.js";
+import { RoutedQuotaObserver } from "./routed-quota-observer.js";
 
 class RequiredCredentialVaultAdapter implements OAuthCredentialVaultPort {
   public constructor(private readonly vault: CredentialVault) {}
@@ -249,6 +250,7 @@ export interface AccountRuntime {
     readonly events: RoutingEventSink;
     readonly responseAnchors: ResponseAnchorOwnershipPort;
     readonly tokenUsage: TokenUsageRepository;
+    readonly routedQuota: RoutedQuotaObserver;
   };
   readonly dataDirectory: string;
   readonly storageDiagnostics: {
@@ -561,6 +563,7 @@ export async function createAccountRuntime(
       credentials: new DesktopRouterCredentialPort(vaultResult.vault),
       events: { append: (event) => routingHistory.appendEvent(event) },
       tokenUsage,
+      routedQuota: new RoutedQuotaObserver(quotaSnapshots),
       responseAnchors: new DesktopResponseAnchorOwnership(runtimeSessions, clock),
     },
     dataDirectory,

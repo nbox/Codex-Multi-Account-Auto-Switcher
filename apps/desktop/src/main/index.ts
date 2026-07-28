@@ -282,11 +282,15 @@ async function startDesktopApplication(): Promise<void> {
     filePath: path.join(accounts.dataDirectory, "router", "identity.json"),
     platform: process.platform,
   });
-  const usageEvents = new UsageChangeRoutingEventSink(accounts.routerPorts.events, () => {
+  const notifyUsageChanged = () => {
     const target = window?.webContents;
     if (target === undefined || target.isDestroyed()) return;
     target.send(ipcChannels.usageChanged, { apiVersion: IPC_API_VERSION });
-  });
+  };
+  const usageEvents = new UsageChangeRoutingEventSink(
+    accounts.routerPorts.events,
+    notifyUsageChanged,
+  );
   const router = new DesktopRouterRuntime({
     host: runtimeConfig.router.host,
     port: runtimeConfig.router.port,
@@ -295,13 +299,16 @@ async function startDesktopApplication(): Promise<void> {
     credentials: accounts.routerPorts.credentials,
     events: new DevelopmentRoutingEventSink(usageEvents, developmentTrace),
     responseAnchors: accounts.routerPorts.responseAnchors,
+    responseMetadata: {
+      observe: async (metadata) => {
+        if (await accounts.routerPorts.routedQuota.observe(metadata)) notifyUsageChanged();
+      },
+    },
     tokenUsage: {
       record: async (usage) => {
         const inserted = await accounts.routerPorts.tokenUsage.record(usage);
         if (!inserted) return;
-        const target = window?.webContents;
-        if (target === undefined || target.isDestroyed()) return;
-        target.send(ipcChannels.usageChanged, { apiVersion: IPC_API_VERSION });
+        notifyUsageChanged();
       },
     },
     features: protocolFeatures,

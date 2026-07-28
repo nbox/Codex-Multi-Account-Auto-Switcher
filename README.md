@@ -7,8 +7,9 @@ quota state, and select an eligible account for each new session.
 [First use](docs/getting-started.md) · [Storage cleanup](docs/storage-cleanup.md) ·
 [Recovery](docs/uninstall-and-recovery.md)
 
-> Release builds are unsigned and unnotarized. Verify `SHA256SUMS.txt` before installing. Direct
-> macOS downloads may require Gatekeeper confirmation, and Windows may display SmartScreen.
+> Release builds do not use a trusted publisher certificate or notarization. macOS bundles carry
+> only an ad-hoc integrity signature. Verify `SHA256SUMS.txt` before installing. Direct macOS
+> downloads may require Gatekeeper confirmation, and Windows may display SmartScreen.
 
 ## Download and install
 
@@ -30,9 +31,10 @@ Use the tap command shown in the Latest Release, then install the Cask:
 brew install --cask codex-multi-account-auto-switcher
 ```
 
-The Cask removes the download quarantine attribute only from the installed application. It does
-not sign or modify the application. See [Installation](docs/installation.md) for direct-download
-instructions and checksum verification.
+The Cask removes the download quarantine attribute only from the installed application. The
+application already carries the same untrusted ad-hoc integrity signature as the direct download.
+See [Installation](docs/installation.md) for direct-download instructions and checksum
+verification.
 
 ## First use
 

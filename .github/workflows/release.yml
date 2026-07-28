@@ -136,7 +136,7 @@ jobs:
           corepack pnpm format:check
 
   package-macos:
-    name: Package unsigned macOS DMGs
+    name: Package ad-hoc-signed macOS DMGs
     if: needs.plan.outputs.should_build == 'true'
     needs:
       - plan
@@ -167,7 +167,7 @@ jobs:
       - name: Build arm64 and x64 DMGs
         run: corepack pnpm --dir apps/desktop dist:mac
 
-      - name: Inspect unsigned application bundles and DMGs
+      - name: Inspect ad-hoc-signed application bundles and DMGs
         shell: bash
         run: |
           set -euo pipefail
@@ -184,10 +184,11 @@ jobs:
               echo "A signing team is present in $app_bundle" >&2
               exit 1
             fi
-            if codesign --verify --deep --strict "$app_bundle"; then
-              echo "A distributable code signature is unexpectedly present in $app_bundle" >&2
+            if ! grep -q '^Signature=adhoc$' <<< "$details"; then
+              echo "The expected ad-hoc signature is missing from $app_bundle" >&2
               exit 1
             fi
+            codesign --verify --deep --strict --verbose=4 "$app_bundle"
           done
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$arm_app/Contents/Info.plist" |
             grep -Fx "com.codexswitcher.desktop"

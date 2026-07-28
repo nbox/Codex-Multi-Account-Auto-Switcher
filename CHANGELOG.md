@@ -41,5 +41,6 @@ Notable user-visible changes are recorded here.
 
 ### Distribution
 
-- Releases are intentionally unsigned and unnotarized.
+- macOS bundles receive an ad-hoc integrity signature but no trusted Developer ID signature or
+  notarization. Windows installers remain unsigned.
 - The application does not self-update; upgrades are manual through GitHub Releases or Homebrew.

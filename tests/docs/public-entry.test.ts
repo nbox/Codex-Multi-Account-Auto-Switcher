@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const publicFiles = [
+  "LICENSE",
   "README.md",
   "SECURITY.md",
   "PRIVACY.md",
@@ -34,7 +35,7 @@ describe("public repository entry", () => {
     await Promise.all(publicFiles.map((file) => access(path.join(root, file))));
   });
 
-  it("REL-B01 keeps download, Homebrew, first-use, unsigned, and non-affiliation guidance visible", async () => {
+  it("REL-B01 keeps download, Homebrew, first-use, signing, and non-affiliation guidance visible", async () => {
     const readme = (await contents())["README.md"];
     const orderedMarkers = [
       "[Latest Release]",
@@ -54,7 +55,8 @@ describe("public repository entry", () => {
     expect(readme).toContain("macos-arm64.dmg");
     expect(readme).toContain("macos-x64.dmg");
     expect(readme).toContain("windows-x64-setup.exe");
-    expect(readme).toMatch(/unsigned and unnotarized/i);
+    expect(readme).toMatch(/ad-hoc integrity signature/i);
+    expect(readme).toMatch(/trusted publisher certificate or notarization/i);
     expect(readme).toMatch(/Gatekeeper/);
     expect(readme).toMatch(/SmartScreen/);
     expect(readme).toMatch(/not affiliated with,\s+endorsed by,\s+or supported by\s+OpenAI/i);

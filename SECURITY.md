@@ -43,15 +43,16 @@ requested and safe.
   or ambiguous recovery state.
 - Logs and diagnostic exports redact credential-like values and do not include prompts or
   responses.
-- Telemetry, automatic crash uploads, automatic updates, signing, and notarization are not used in
-  version 1.
+- Telemetry, automatic crash uploads, automatic updates, trusted publisher signing, and
+  notarization are not used in version 1. macOS bundles receive only an ad-hoc integrity signature.
 
 ## Unsigned releases
 
-Release artifacts are unsigned and unnotarized. This is a known distribution limitation, not a
-security guarantee. Verify `SHA256SUMS.txt` from the same GitHub Release before installing. The
-Homebrew Cask removes quarantine only from the installed application; it does not create or alter a
-signature.
+Release artifacts have no trusted publisher signature and are not notarized. macOS bundles carry
+only an ad-hoc integrity signature, which does not establish publisher identity or Gatekeeper
+trust. This is a known distribution limitation, not a security guarantee. Verify `SHA256SUMS.txt`
+from the same GitHub Release before installing. The Homebrew Cask removes quarantine only from the
+installed application; it does not create or replace its signature.
 
 ## Out of scope
 

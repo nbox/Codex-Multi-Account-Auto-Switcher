@@ -1,7 +1,8 @@
 # Installation
 
 Version 1 targets macOS 26 Tahoe (arm64 and x64) and Windows 11 x64, matching the current Codex CLI
-support policy. All release artifacts are unsigned and unnotarized.
+support policy. macOS application bundles use an ad-hoc integrity signature without an Apple
+Developer ID and are not notarized. Windows installers are unsigned.
 
 ## Before installing
 
@@ -31,9 +32,10 @@ Use the tap command shown in the Latest Release, then install:
 brew install --cask codex-multi-account-auto-switcher
 ```
 
-The Cask visibly removes `com.apple.quarantine` only from the installed application bundle. It
-does not run `codesign`, apply an ad-hoc signature, use a certificate, or modify another
-application. Homebrew also exposes the bundled recovery command as `codex-routerctl`.
+The application bundle is ad-hoc signed during packaging. The Cask visibly removes
+`com.apple.quarantine` only from that installed bundle; it does not add a trusted certificate,
+notarize the application, or modify another application. Homebrew also exposes the bundled
+recovery command as `codex-routerctl`.
 
 Start the application:
 
@@ -55,8 +57,14 @@ downloads do not run the Homebrew postflight. If Gatekeeper blocks first launch:
 2. Open **System Settings → Privacy & Security**, find the blocked-application notice, and choose
    **Open Anyway**.
 
-Only bypass Gatekeeper after the checksum matches the release. The application remains unsigned;
-the confirmation does not add a signature.
+Only bypass Gatekeeper after the checksum matches the release. The application remains unsigned
+by a trusted publisher; the existing ad-hoc signature does not establish publisher identity. As
+an alternative to the two UI options above, remove quarantine only from the verified installed
+bundle:
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/Codex Multi-Account Auto-Switcher.app"
+```
 
 ## Windows
 

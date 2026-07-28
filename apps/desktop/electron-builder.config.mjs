@@ -33,6 +33,7 @@ export default {
     },
   ],
   compression: "normal",
+  afterPack: "scripts/after-pack.cjs",
   directories: {
     output: "../../release",
   },

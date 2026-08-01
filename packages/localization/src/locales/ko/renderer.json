@@ -281,6 +281,7 @@
       "noChatChangesNeeded": "기존 채팅은 변경할 필요가 없습니다.",
       "applyAutomatic": "자동 전환을 사용하고 Codex 다시 시작",
       "retryHistory": "채팅 다시 확인",
+      "nativeHistoryRequired": "자동 전환 모드를 종료하기 전에 채팅 기록을 분석해야 합니다. 계속하려면 채팅을 다시 확인하세요.",
       "operationFailed": "연동 모드를 변경하지 못했습니다. 이전 구성이 유지되었거나 복구 대상으로 표시되었습니다."
     },
     "routing": {

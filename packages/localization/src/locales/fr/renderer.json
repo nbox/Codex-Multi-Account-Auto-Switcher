@@ -293,6 +293,7 @@
       "noChatChangesNeeded": "Aucune modification des chats existants n’est nécessaire.",
       "applyAutomatic": "Activer le basculement automatique et redémarrer Codex",
       "retryHistory": "Vérifier à nouveau les chats",
+      "nativeHistoryRequired": "L’historique des chats doit être analysé avant de quitter le basculement automatique. Vérifiez à nouveau les chats pour continuer.",
       "operationFailed": "Le mode d’intégration n’a pas pu être modifié. La configuration précédente a été conservée ou marquée pour récupération."
     },
     "routing": {

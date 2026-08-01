@@ -287,6 +287,7 @@
       "noChatChangesNeeded": "No changes are needed for existing chats.",
       "applyAutomatic": "Enable automatic switching and restart Codex",
       "retryHistory": "Check chats again",
+      "nativeHistoryRequired": "Chat history must be analyzed before leaving automatic switching. Check the chats again to continue.",
       "operationFailed": "The integration mode could not be changed. The previous configuration was preserved or marked for recovery."
     },
     "routing": {

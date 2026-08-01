@@ -281,6 +281,7 @@
       "noChatChangesNeeded": "现有聊天无需更改。",
       "applyAutomatic": "启用自动切换并重启 Codex",
       "retryHistory": "重新检查聊天",
+      "nativeHistoryRequired": "退出自动切换模式前必须分析聊天记录。请重新检查聊天以继续。",
       "operationFailed": "无法更改集成模式。已保留先前配置或将其标记为需要恢复。"
     },
     "routing": {

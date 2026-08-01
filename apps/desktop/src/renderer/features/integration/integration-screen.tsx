@@ -1006,8 +1006,14 @@ export function IntegrationScreen() {
   }
 
   if (selectedMode === "native-manual") {
+    const leavingAutomaticMode = mode.mode === "automatic-router";
+    const nativeTransitionHistoryReady =
+      !leavingAutomaticMode ||
+      (history !== null && historyError === null && !historyLoading && !history.repairRequired);
+    const nativeTransitionHistoryFailed =
+      leavingAutomaticMode && !historyLoading && (historyError !== null || history === null);
     const transitionHistoryAvailable =
-      mode.mode === "automatic-router" &&
+      leavingAutomaticMode &&
       history !== null &&
       history.reverse.jsonlRecordsMatched + history.reverse.sqliteRowsMatched > 0 &&
       !history.repairRequired;
@@ -1016,7 +1022,27 @@ export function IntegrationScreen() {
         {modeChooser}
         {error === null ? null : <div className="notice notice--error">{error}</div>}
         {message === null ? null : <div className="notice notice--success">{message}</div>}
-        {transitionHistoryAvailable ? (
+        {nativeTransitionHistoryFailed ? (
+          <div className="integration-history integration-history--warning" role="alert">
+            <strong>{t("renderer:integration.historyTitle")}</strong>
+            <span>{t("renderer:integration.mode.nativeHistoryRequired")}</span>
+            <button
+              aria-busy={historyLoading}
+              className="button integration-history__action"
+              disabled={historyLoading || pending !== null}
+              onClick={() => void refreshHistory()}
+              type="button"
+            >
+              {historyLoading ? <ActivityIndicator /> : null}
+              {t("renderer:integration.mode.retryHistory")}
+            </button>
+          </div>
+        ) : leavingAutomaticMode && history?.repairRequired === true ? (
+          <div className="integration-history integration-history--warning" role="alert">
+            <strong>{t("renderer:integration.historyTitle")}</strong>
+            <span>{t("renderer:integration.historyRepairRequired")}</span>
+          </div>
+        ) : transitionHistoryAvailable ? (
           <div className="integration-mode-transition__history" role="note">
             <strong>{t("renderer:integration.mode.chatVisibilityPreserved")}</strong>
             <small>{t("renderer:integration.mode.chatVisibilityPreservedHelp")}</small>
@@ -1089,7 +1115,9 @@ export function IntegrationScreen() {
                   <button
                     aria-busy={pending === account.id}
                     className="button"
-                    disabled={active || pending !== null || historyLoading || !mode.available}
+                    disabled={
+                      active || pending !== null || !nativeTransitionHistoryReady || !mode.available
+                    }
                     onClick={() =>
                       void changeMode(account.id, () =>
                         window.codexSwitcher.activateNativeAccount(account.id),

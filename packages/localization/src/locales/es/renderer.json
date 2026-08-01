@@ -293,6 +293,7 @@
       "noChatChangesNeeded": "No es necesario cambiar los chats existentes.",
       "applyAutomatic": "Activar el cambio automático y reiniciar Codex",
       "retryHistory": "Comprobar los chats de nuevo",
+      "nativeHistoryRequired": "Es necesario analizar el historial de chats antes de salir del cambio automático. Vuelve a comprobar los chats para continuar.",
       "operationFailed": "No se pudo cambiar el modo de integración. Se conservó la configuración anterior o se marcó para recuperación."
     },
     "routing": {

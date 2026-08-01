@@ -297,6 +297,44 @@ describe("IntegrationPanel interactions", () => {
     await waitFor(() => expect(activateNativeAccount).toHaveBeenCalledWith(SECOND_ACCOUNT_ID));
   });
 
+  it("allows switching native accounts while the unrelated history analysis is running", async () => {
+    let resolveHistory!: (value: SessionHistoryStatusResponse) => void;
+    const historyRequest = new Promise<SessionHistoryStatusResponse>((resolve) => {
+      resolveHistory = resolve;
+    });
+    const activateNativeAccount = vi.fn<RendererApi["activateNativeAccount"]>().mockResolvedValue({
+      apiVersion: 1,
+      errorCode: null,
+      failurePhase: null,
+      outcome: "restarted",
+      status: modeStatus("native-manual", SECOND_ACCOUNT_ID),
+    });
+    installRendererApi({
+      activateNativeAccount,
+      getIntegrationMode: vi
+        .fn<RendererApi["getIntegrationMode"]>()
+        .mockResolvedValue(modeStatus("native-manual", FIRST_ACCOUNT_ID)),
+      getIntegrationStatus: vi.fn().mockResolvedValue(NOT_CONNECTED),
+      getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+      getSessionHistoryStatus: vi.fn(() => historyRequest),
+      listAccounts: vi.fn().mockResolvedValue({ accounts: ACCOUNTS, apiVersion: 1 }),
+    });
+
+    const user = userEvent.setup();
+    render(<IntegrationScreen />);
+
+    const switchAccount = (
+      await screen.findAllByRole<HTMLButtonElement>("button", {
+        name: "Use and restart Codex",
+      })
+    ).find((button) => !button.disabled);
+    expect(switchAccount).toBeDefined();
+    await user.click(switchAccount!);
+
+    await waitFor(() => expect(activateNativeAccount).toHaveBeenCalledWith(SECOND_ACCOUNT_ID));
+    resolveHistory(HISTORY);
+  });
+
   it("shows an email only once when a native account has no distinct display name", async () => {
     installRendererApi({
       getIntegrationMode: vi
@@ -485,6 +523,57 @@ describe("IntegrationPanel interactions", () => {
     await waitFor(() => expect(getSessionHistoryStatus).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(apply.disabled).toBe(false));
     expect(activateAutomaticIntegration).not.toHaveBeenCalled();
+  });
+
+  it("blocks leaving automatic mode after a failed history analysis and offers a retry", async () => {
+    const getSessionHistoryStatus = vi
+      .fn<RendererApi["getSessionHistoryStatus"]>()
+      .mockRejectedValueOnce(new Error("scan failed"))
+      .mockResolvedValue(historyWithMatches("reverse"));
+    const activateNativeAccount = vi.fn<RendererApi["activateNativeAccount"]>().mockResolvedValue({
+      apiVersion: 1,
+      errorCode: null,
+      failurePhase: null,
+      outcome: "restarted",
+      status: modeStatus("native-manual", FIRST_ACCOUNT_ID),
+    });
+    installRendererApi({
+      activateNativeAccount,
+      getIntegrationMode: vi
+        .fn<RendererApi["getIntegrationMode"]>()
+        .mockResolvedValue(modeStatus("automatic-router", null)),
+      getIntegrationStatus: vi.fn().mockResolvedValue(NOT_CONNECTED),
+      getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+      getSessionHistoryStatus,
+      listAccounts: vi.fn().mockResolvedValue({ accounts: ACCOUNTS, apiVersion: 1 }),
+    });
+
+    const user = userEvent.setup();
+    render(<IntegrationScreen />);
+
+    const nativeMode = await screen.findByRole<HTMLButtonElement>("tab", {
+      name: "Native manual",
+    });
+    await waitFor(() => expect(nativeMode.disabled).toBe(false));
+    await user.click(nativeMode);
+
+    const nativeAccountActions = screen.getAllByRole<HTMLButtonElement>("button", {
+      name: "Use and restart Codex",
+    });
+    expect(nativeAccountActions.every((button) => button.disabled)).toBe(true);
+    expect(
+      screen.getByText(
+        "Chat history must be analyzed before leaving automatic switching. Check the chats again to continue.",
+      ),
+    ).toBeInstanceOf(HTMLElement);
+    expect(activateNativeAccount).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Check chats again" }));
+    await waitFor(() => expect(getSessionHistoryStatus).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(nativeAccountActions.some((button) => !button.disabled)).toBe(true));
+
+    await user.click(nativeAccountActions.find((button) => !button.disabled)!);
+    await waitFor(() => expect(activateNativeAccount).toHaveBeenCalled());
   });
 
   it("restores migrated chat visibility automatically when leaving automatic mode", async () => {

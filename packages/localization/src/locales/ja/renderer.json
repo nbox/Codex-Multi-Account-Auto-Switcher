@@ -281,6 +281,7 @@
       "noChatChangesNeeded": "既存のチャットを変更する必要はありません。",
       "applyAutomatic": "自動切り替えを有効にして Codex を再起動",
       "retryHistory": "チャットを再確認",
+      "nativeHistoryRequired": "自動切り替えを終了する前に、チャット履歴の解析が必要です。続行するにはチャットを再確認してください。",
       "operationFailed": "連携モードを変更できませんでした。以前の構成は保持されたか、復旧対象として記録されています。"
     },
     "routing": {

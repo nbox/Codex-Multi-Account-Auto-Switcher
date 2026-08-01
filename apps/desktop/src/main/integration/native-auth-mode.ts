@@ -196,6 +196,7 @@ export class NativeAuthModeManager {
       readonly platform: NodeJS.Platform;
       readonly now: () => Date;
       readonly writeFile: typeof atomicWriteFile;
+      readonly removeFile: (target: string) => Promise<void>;
     },
     state: NativeAuthModeState,
   ) {
@@ -213,6 +214,7 @@ export class NativeAuthModeManager {
     readonly platform?: NodeJS.Platform;
     readonly now?: () => Date;
     readonly writeFile?: typeof atomicWriteFile;
+    readonly removeFile?: (target: string) => Promise<void>;
   }): Promise<NativeAuthModeManager> {
     const now = options.now ?? (() => new Date());
     const statePath = path.join(options.dataDirectory, "native-auth-mode.json");
@@ -241,6 +243,7 @@ export class NativeAuthModeManager {
         platform: options.platform ?? process.platform,
         now,
         writeFile: options.writeFile ?? atomicWriteFile,
+        removeFile: options.removeFile ?? fs.unlink,
       },
       state,
     );
@@ -339,9 +342,103 @@ export class NativeAuthModeManager {
     await this.#prepareAccount(rawAccountId);
   }
 
+  /**
+   * Installs a newly authorized credential for the account currently owned by
+   * native mode. Codex must already be stopped by the caller. Unlike a normal
+   * account switch, the stored OAuth result is authoritative here: syncing the
+   * old auth.json first could overwrite a freshly rotated refresh token.
+   */
+  public async replaceAuthorizedActiveCredentialWhileStopped(
+    rawAccountId: string,
+  ): Promise<boolean> {
+    const id = accountId(rawAccountId);
+    if (this.#state.mode !== "native-manual" || this.#state.activeAccountId !== id) return false;
+    const prepared = await this.#prepareStoredCredential(id);
+    const beforeState = this.#state;
+    let beforeAuth: string | null = null;
+    await this.options.background.pause();
+    try {
+      beforeAuth = await this.#readAuthForReplacement();
+      if (beforeAuth !== null) {
+        let current: ReturnType<typeof parseNativeCredential> | null = null;
+        try {
+          current = parseNativeCredential(beforeAuth);
+        } catch {
+          // A logged-out or incomplete auth document is recoverable after an
+          // explicit successful OAuth flow for the same active account.
+        }
+        if (current !== null && current.providerAccountId !== prepared.providerAccountId) {
+          throw new NativeAuthModeError(
+            "native-auth-drift",
+            "Native auth belongs to a different account",
+          );
+        }
+      }
+      await this.#writeState({
+        ...this.#state,
+        operation: "installing",
+        updatedAt: this.options.now().toISOString(),
+      });
+      await this.options.writeFile(this.options.authPath, prepared.nextAuth, {
+        platform: this.options.platform,
+      });
+      await this.#writeState({
+        ...beforeState,
+        installedAuthSha256: sha256(prepared.nextAuth),
+        operation: null,
+        updatedAt: this.options.now().toISOString(),
+      });
+      return true;
+    } catch (error) {
+      if (this.#state.operation !== null) {
+        try {
+          if (beforeAuth === null) {
+            await this.options.removeFile(this.options.authPath).catch((removeError: unknown) => {
+              if ((removeError as NodeJS.ErrnoException).code !== "ENOENT") throw removeError;
+            });
+          } else {
+            await this.options.writeFile(this.options.authPath, beforeAuth, {
+              platform: this.options.platform,
+            });
+          }
+          await this.#writeState(beforeState);
+        } catch (compensationError) {
+          throw new NativeAuthModeError(
+            "recovery-required",
+            "Authorized native credential compensation failed",
+            {
+              cause: new AggregateError(
+                [
+                  error instanceof Error
+                    ? error
+                    : new Error("Authorized native credential installation failed"),
+                  compensationError instanceof Error
+                    ? compensationError
+                    : new Error("Authorized native credential compensation failed"),
+                ],
+                "Authorized native credential installation and compensation failed",
+              ),
+            },
+          );
+        }
+      }
+      throw error;
+    }
+  }
+
   async #prepareAccount(rawAccountId: string): Promise<{
     readonly id: AccountId;
     readonly nextAuth: string;
+  }> {
+    const prepared = await this.#prepareStoredCredential(accountId(rawAccountId));
+    await this.#readAuth().then(parseNativeCredential);
+    return { id: prepared.id, nextAuth: prepared.nextAuth };
+  }
+
+  async #prepareStoredCredential(id: AccountId): Promise<{
+    readonly id: AccountId;
+    readonly nextAuth: string;
+    readonly providerAccountId: string;
   }> {
     if (this.#state.operation !== null) {
       throw new NativeAuthModeError("recovery-required", "Native mode recovery is required");
@@ -352,22 +449,24 @@ export class NativeAuthModeManager {
         "OS-backed encryption is unavailable",
       );
     }
-    if (!(await this.#fileCredentialStoreSupported())) {
+    if (!(await this.#configuredFileCredentialStoreSupported())) {
       throw new NativeAuthModeError(
         "credential-store-unsupported",
         "Codex is not using the file credential store",
       );
     }
-    const id = accountId(rawAccountId);
     if ((await this.options.accounts.findById(id)) === null) {
       throw new NativeAuthModeError("account-not-found", "Account was not found");
     }
     const selected = await this.options.vault.get(id);
-    if (selected === null) {
+    if (selected === null || selected.accountId === undefined) {
       throw new NativeAuthModeError("credential-incomplete", "Account credential is missing");
     }
-    await this.#readAuth().then(parseNativeCredential);
-    return { id, nextAuth: nativeAuthDocument(selected) };
+    return {
+      id,
+      nextAuth: nativeAuthDocument(selected),
+      providerAccountId: selected.accountId,
+    };
   }
 
   public async restoreAutomaticWhileStopped(): Promise<void> {
@@ -472,6 +571,16 @@ export class NativeAuthModeManager {
   }
 
   async #fileCredentialStoreSupported(): Promise<boolean> {
+    if (!(await this.#configuredFileCredentialStoreSupported())) return false;
+    try {
+      parseNativeCredential(await this.#readAuth());
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async #configuredFileCredentialStoreSupported(): Promise<boolean> {
     let config = "";
     try {
       config = await fs.readFile(this.options.configPath, "utf8");
@@ -487,12 +596,21 @@ export class NativeAuthModeManager {
     const store = match?.[1] ?? match?.[2];
     if (store === "keyring") return false;
     if (store !== undefined && store !== "file" && store !== "auto") return false;
+    return true;
+  }
+
+  async #readAuthForReplacement(): Promise<string | null> {
+    let stat;
     try {
-      parseNativeCredential(await this.#readAuth());
-      return true;
-    } catch {
-      return false;
+      stat = await fs.lstat(this.options.authPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
     }
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size <= 0 || stat.size > MAX_AUTH_BYTES) {
+      throw new NativeAuthModeError("native-auth-drift", "Native auth path is unsafe");
+    }
+    return fs.readFile(this.options.authPath, "utf8");
   }
 
   async #readAuth(): Promise<string> {

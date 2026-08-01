@@ -163,6 +163,97 @@ describe("NativeAuthModeManager", () => {
     expect(background.resume).toHaveBeenCalledOnce();
   });
 
+  it("installs a newly authorized active credential without restoring the stale native token", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-reauthorized-"));
+    tempDirectories.push(root);
+    const dataDirectory = path.join(root, "data");
+    const codexHome = path.join(root, ".codex");
+    await fs.mkdir(codexHome, { recursive: true });
+    const original = auth("native-original", "original");
+    await fs.writeFile(path.join(codexHome, "auth.json"), original, { mode: 0o600 });
+    const values = new Map<AccountId, OAuthCredentialSecret>([
+      [ACCOUNT_A, credential("provider-a", "expired")],
+    ]);
+    const vault: CredentialVault = {
+      has: (id) => values.has(id),
+      get: (id) => Promise.resolve(values.get(id) ?? null),
+      put: (id, value) => {
+        values.set(id, value);
+        return Promise.resolve();
+      },
+      remove: (id) => Promise.resolve(values.delete(id)),
+      close: () => Promise.resolve(),
+    };
+    const manager = await NativeAuthModeManager.open({
+      dataDirectory,
+      codexHome,
+      accounts: accounts(),
+      vault,
+      background: { pause: vi.fn().mockResolvedValue(undefined), resume: vi.fn() },
+      secureStorage,
+      platform: "darwin",
+      now: () => new Date("2026-07-26T00:00:00.000Z"),
+    });
+    await manager.activateAccountWhileStopped(ACCOUNT_A);
+    values.set(ACCOUNT_A, credential("provider-a", "fresh-oauth"));
+
+    await expect(manager.replaceAuthorizedActiveCredentialWhileStopped(ACCOUNT_A)).resolves.toBe(
+      true,
+    );
+    expect(JSON.parse(await fs.readFile(path.join(codexHome, "auth.json"), "utf8"))).toMatchObject({
+      tokens: {
+        account_id: "provider-a",
+        refresh_token: "refresh-fresh-oauth",
+      },
+    });
+    expect((await vault.get(ACCOUNT_A))?.refreshToken).toBe("refresh-fresh-oauth");
+    await manager.restoreAutomaticWhileStopped();
+    await expect(fs.readFile(path.join(codexHome, "auth.json"), "utf8")).resolves.toBe(original);
+  });
+
+  it("recovers a logged-out native auth file after explicit reauthorization", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-logged-out-"));
+    tempDirectories.push(root);
+    const dataDirectory = path.join(root, "data");
+    const codexHome = path.join(root, ".codex");
+    await fs.mkdir(codexHome, { recursive: true });
+    await fs.writeFile(path.join(codexHome, "auth.json"), auth("native-original", "original"), {
+      mode: 0o600,
+    });
+    const values = new Map<AccountId, OAuthCredentialSecret>([
+      [ACCOUNT_A, credential("provider-a", "expired")],
+    ]);
+    const vault: CredentialVault = {
+      has: (id) => values.has(id),
+      get: (id) => Promise.resolve(values.get(id) ?? null),
+      put: (id, value) => {
+        values.set(id, value);
+        return Promise.resolve();
+      },
+      remove: (id) => Promise.resolve(values.delete(id)),
+      close: () => Promise.resolve(),
+    };
+    const manager = await NativeAuthModeManager.open({
+      dataDirectory,
+      codexHome,
+      accounts: accounts(),
+      vault,
+      background: { pause: vi.fn().mockResolvedValue(undefined), resume: vi.fn() },
+      secureStorage,
+      platform: "darwin",
+    });
+    await manager.activateAccountWhileStopped(ACCOUNT_A);
+    await fs.unlink(path.join(codexHome, "auth.json"));
+    values.set(ACCOUNT_A, credential("provider-a", "fresh-oauth"));
+
+    await expect(manager.replaceAuthorizedActiveCredentialWhileStopped(ACCOUNT_A)).resolves.toBe(
+      true,
+    );
+    expect(JSON.parse(await fs.readFile(path.join(codexHome, "auth.json"), "utf8"))).toMatchObject({
+      tokens: { account_id: "provider-a", refresh_token: "refresh-fresh-oauth" },
+    });
+  });
+
   it("fails closed for keyring ownership without changing auth", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-keyring-"));
     tempDirectories.push(root);

@@ -159,6 +159,10 @@ describe("DevelopmentTrace", () => {
     expect(serialized).toContain('"firstSequence":1');
     expect(serialized).toContain('"status":200');
     expect(serialized).not.toContain("00000000-0000-4000-8000-000000000902");
+    expect(entries.find((entry) => entry.eventCode === "DEV_IPC_ACTION")).toMatchObject({
+      level: "error",
+      message: "Renderer action failed",
+    });
   });
 
   it("is a no-op when disabled", () => {

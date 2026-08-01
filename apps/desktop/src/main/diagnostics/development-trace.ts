@@ -185,14 +185,19 @@ export class DevelopmentTrace implements IpcInvocationObserver {
   }): void {
     if (!this.enabled || input.channel === ipcChannels.recordRendererTrace) return;
     if (ACTION_CHANNELS.has(input.channel)) {
-      this.#options.logger.info("DEV_IPC_ACTION", "Renderer action completed", {
+      const details = {
         sessionId: this.#sessionId,
         channel: diagnosticChannel(input.channel),
         outcome: input.outcome,
         ...(input.resultCode === undefined ? {} : { resultCode: input.resultCode }),
         ...(input.error === undefined ? {} : { error: input.error }),
         durationMs: roundedDuration(input.durationMs),
-      });
+      };
+      if (input.outcome === "error") {
+        this.#options.logger.error("DEV_IPC_ACTION", "Renderer action failed", details);
+      } else {
+        this.#options.logger.info("DEV_IPC_ACTION", "Renderer action completed", details);
+      }
       return;
     }
 

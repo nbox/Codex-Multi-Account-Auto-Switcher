@@ -69,7 +69,7 @@ describe("NativeAuthorizedCredentialCoordinator", () => {
       desktopRestarter: {
         restartWithCodexStopped: vi.fn(async (action?: () => Promise<void>) => {
           await action?.().catch(() => undefined);
-          return "stopped-action-failed";
+          return "stopped-action-failed" as const;
         }),
       },
     });

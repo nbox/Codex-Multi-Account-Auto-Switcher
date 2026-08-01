@@ -259,6 +259,13 @@ async function startDesktopApplication(): Promise<void> {
     discover: discoverInstalledCodex,
     platform: process.platform,
     runtime: new NodeCodexDesktopProcessRuntime(process.platform),
+    onDiagnosticError: (error, phase) => {
+      logger.error(
+        "CODEX_DESKTOP_RESTART_INTERNAL_ERROR",
+        "Codex desktop restart operation failed",
+        { phase, error },
+      );
+    },
   });
   const accounts = await createAccountRuntime(
     app,

@@ -35,6 +35,7 @@ function setup(processStates: readonly (readonly number[])[]) {
     launch,
   };
   const delay = vi.fn().mockResolvedValue(undefined);
+  const onDiagnosticError = vi.fn();
   const restarter = new CodexDesktopRestarter({
     discover: () => DISCOVERY,
     platform: "darwin",
@@ -45,6 +46,7 @@ function setup(processStates: readonly (readonly number[])[]) {
     quitTimeoutMs: 20,
     launchTimeoutMs: 20,
     settleDelayMs: 5,
+    onDiagnosticError,
   });
   return {
     restarter,
@@ -53,6 +55,7 @@ function setup(processStates: readonly (readonly number[])[]) {
     requestGracefulQuit,
     launch,
     delay,
+    onDiagnosticError,
   };
 }
 
@@ -141,12 +144,16 @@ describe("Codex desktop restart", () => {
   });
 
   it("does not relaunch Codex after a stopped-state transaction failure", async () => {
-    const { restarter, launch } = setup([[41], []]);
+    const { restarter, launch, onDiagnosticError } = setup([[41], []]);
+    const failure = Object.assign(new Error("unsafe state"), {
+      code: "ATOMIC_WRITE_FAILED",
+    });
 
-    await expect(
-      restarter.restartWithCodexStopped(() => Promise.reject(new Error("unsafe state"))),
-    ).resolves.toBe("stopped-action-failed");
+    await expect(restarter.restartWithCodexStopped(() => Promise.reject(failure))).resolves.toBe(
+      "stopped-action-failed",
+    );
     expect(launch).not.toHaveBeenCalled();
+    expect(onDiagnosticError).toHaveBeenCalledWith(failure, "stopped-action");
   });
 
   it("refuses session mutations before closing Codex while an independent CLI process is active", async () => {

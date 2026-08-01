@@ -53,6 +53,17 @@ export interface CodexDesktopRestarterOptions {
   readonly quitTimeoutMs?: number;
   readonly launchTimeoutMs?: number;
   readonly settleDelayMs?: number;
+  readonly onDiagnosticError?: (
+    error: unknown,
+    phase:
+      | "process-inventory"
+      | "process-parent-inventory"
+      | "descendant-check"
+      | "graceful-quit"
+      | "process-poll"
+      | "stopped-action"
+      | "launch",
+  ) => void;
 }
 
 function defaultIsFile(candidate: string): boolean {
@@ -218,13 +229,15 @@ export class CodexDesktopRestarter {
         if (await this.#options.runtime.isCurrentProcessDescendantOf(running)) {
           return "switcher-dependent";
         }
-      } catch {
+      } catch (error) {
+        this.#report(error, "descendant-check");
         return "process-check-failed";
       }
       let quitAccepted: boolean;
       try {
         quitAccepted = await this.#options.runtime.requestGracefulQuit(running);
-      } catch {
+      } catch (error) {
+        this.#report(error, "graceful-quit");
         return "quit-failed";
       }
       if (!quitAccepted) return "quit-failed";
@@ -248,7 +261,8 @@ export class CodexDesktopRestarter {
     if (action !== undefined) {
       try {
         await action();
-      } catch {
+      } catch (error) {
+        this.#report(error, "stopped-action");
         return "stopped-action-failed";
       }
     }
@@ -273,7 +287,8 @@ export class CodexDesktopRestarter {
     let running: readonly number[];
     try {
       running = await this.#options.runtime.listProcessIds(target.executablePath);
-    } catch {
+    } catch (error) {
+      this.#report(error, "process-inventory");
       return { error: "process-check-failed" };
     }
     const auxiliaryExecutablePath = defaultRealpath(
@@ -292,7 +307,8 @@ export class CodexDesktopRestarter {
         this.#options.runtime.listProcessParents === undefined
           ? []
           : await this.#options.runtime.listProcessParents();
-    } catch {
+    } catch (error) {
+      this.#report(error, "process-parent-inventory");
       return { error: "process-check-failed" };
     }
     if (auxiliaryProcesses.length > 0 && this.#options.runtime.listProcessParents === undefined) {
@@ -318,7 +334,8 @@ export class CodexDesktopRestarter {
       try {
         const processIds = await this.#options.runtime.listAuxiliaryProcessIds!(executablePath);
         if (!processIds.some((processId) => tracked.has(processId))) return true;
-      } catch {
+      } catch (error) {
+        this.#report(error, "process-poll");
         return "error";
       }
       if (elapsed < this.#quitTimeoutMs) {
@@ -333,7 +350,8 @@ export class CodexDesktopRestarter {
   ): Promise<"launch-failed" | "launch-timeout" | "process-check-failed" | null> {
     try {
       await this.#options.runtime.launch(target.applicationPath);
-    } catch {
+    } catch (error) {
+      this.#report(error, "launch");
       return "launch-failed";
     }
     const launched = await this.#waitForProcessState(target.executablePath, true);
@@ -351,7 +369,8 @@ export class CodexDesktopRestarter {
       try {
         const processIds = await this.#options.runtime.listProcessIds(executablePath);
         if (processIds.length > 0 === expectedRunning) return true;
-      } catch {
+      } catch (error) {
+        this.#report(error, "process-poll");
         return "error";
       }
       if (elapsed < timeout) {
@@ -359,6 +378,17 @@ export class CodexDesktopRestarter {
       }
     }
     return false;
+  }
+
+  #report(
+    error: unknown,
+    phase: Parameters<NonNullable<CodexDesktopRestarterOptions["onDiagnosticError"]>>[1],
+  ): void {
+    try {
+      this.#options.onDiagnosticError?.(error, phase);
+    } catch {
+      // Diagnostics must never change restart or recovery behavior.
+    }
   }
 }
 

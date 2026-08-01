@@ -232,11 +232,11 @@ describe("OAuth authorization-code exchange", () => {
     });
   });
 
-  it("does not expose a provider error body or submitted secrets", async () => {
+  it("retains a bounded provider error body without exposing it through the error message", async () => {
     const providerSecret = "fixture-provider-body-secret";
     const fakeFetch: typeof fetch = () =>
       Promise.resolve(
-        new Response(JSON.stringify({ error: providerSecret, access_token: providerSecret }), {
+        new Response(JSON.stringify({ error: "invalid_grant", access_token: providerSecret }), {
           status: 400,
         }),
       );
@@ -251,7 +251,13 @@ describe("OAuth authorization-code exchange", () => {
     } catch (caught) {
       error = caught;
     }
-    expect(error).toMatchObject({ code: "TOKEN_HTTP_ERROR", statusCode: 400 });
+    expect(error).toMatchObject({
+      code: "TOKEN_HTTP_ERROR",
+      statusCode: 400,
+      responseDiagnostic: {
+        responseBody: { error: "invalid_grant", access_token: providerSecret },
+      },
+    });
     expect(String(error)).not.toContain(providerSecret);
     expect(String(error)).not.toContain("fixture-authorization-code");
     expect(String(error)).not.toContain(verifier);

@@ -3,7 +3,9 @@ import { parseOAuthTokenCredential, type OAuthTokenCredential } from "./token-ex
 import {
   BoundedJsonResponseError,
   createOAuthRequestGuard,
+  readOAuthErrorResponseDiagnostic,
   readBoundedOAuthJsonResponse,
+  type OAuthErrorResponseDiagnostic,
 } from "./bounded-json-response.js";
 
 const MAX_REFRESH_TOKEN_LENGTH = 256 * 1024;
@@ -15,8 +17,10 @@ export class OAuthRefreshClientError extends Error {
     public readonly kind: OAuthRefreshFailureKind,
     message: string,
     public readonly statusCode?: number,
+    public readonly responseDiagnostic?: OAuthErrorResponseDiagnostic,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = "OAuthRefreshClientError";
   }
 }
@@ -69,16 +73,27 @@ export function createOAuthRefreshClient(
           );
         } catch (error) {
           if (signal?.aborted) throw error;
-          throw new OAuthRefreshClientError("transient", "Token refresh request failed");
+          throw new OAuthRefreshClientError(
+            "transient",
+            "Token refresh request failed",
+            undefined,
+            undefined,
+            { cause: error },
+          );
         }
 
         if (!response.ok) {
+          const responseDiagnostic = await readOAuthErrorResponseDiagnostic(
+            response,
+            requestGuard.signal,
+          );
           throw new OAuthRefreshClientError(
             statusKind(response.status),
             statusKind(response.status) === "invalid-grant"
               ? "Refresh token was rejected"
               : "Token refresh service is temporarily unavailable",
             response.status,
+            responseDiagnostic,
           );
         }
 
@@ -88,9 +103,21 @@ export function createOAuthRefreshClient(
         } catch (error) {
           if (signal?.aborted) throw error;
           if (error instanceof BoundedJsonResponseError && error.failure === "aborted") {
-            throw new OAuthRefreshClientError("transient", "Token refresh request failed");
+            throw new OAuthRefreshClientError(
+              "transient",
+              "Token refresh request failed",
+              undefined,
+              undefined,
+              { cause: error },
+            );
           }
-          throw new OAuthRefreshClientError("protocol", "Token refresh response is invalid");
+          throw new OAuthRefreshClientError(
+            "protocol",
+            "Token refresh response is invalid",
+            undefined,
+            undefined,
+            { cause: error },
+          );
         }
         const credential = parseOAuthTokenCredential(payload);
         if (credential === null) {

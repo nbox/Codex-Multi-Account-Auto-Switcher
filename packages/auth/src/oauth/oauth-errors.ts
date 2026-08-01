@@ -1,3 +1,5 @@
+import type { OAuthErrorResponseDiagnostic } from "./bounded-json-response.js";
+
 export type OAuthProtocolErrorCode =
   | "CALLBACK_BIND_FAILED"
   | "CALLBACK_CANCELLED"
@@ -14,8 +16,10 @@ export class OAuthProtocolError extends Error {
     public readonly code: OAuthProtocolErrorCode,
     message: string,
     public readonly statusCode?: number,
+    public readonly responseDiagnostic?: OAuthErrorResponseDiagnostic,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = "OAuthProtocolError";
   }
 }

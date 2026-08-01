@@ -4,6 +4,10 @@ const MAX_OAUTH_REQUEST_TIMEOUT_MS = 5 * 60_000;
 
 export type BoundedJsonResponseFailure = "aborted" | "invalid-json" | "too-large";
 
+export type OAuthErrorResponseDiagnostic =
+  | { readonly responseBody: unknown }
+  | { readonly responseBodyReadFailure: BoundedJsonResponseFailure | "read-failed" };
+
 export class BoundedJsonResponseError extends Error {
   public constructor(public readonly failure: BoundedJsonResponseFailure) {
     super("OAuth response could not be read");
@@ -134,5 +138,19 @@ export async function readBoundedOAuthJsonResponse(
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)) as unknown;
   } catch {
     throw new BoundedJsonResponseError("invalid-json");
+  }
+}
+
+export async function readOAuthErrorResponseDiagnostic(
+  response: Response,
+  signal: AbortSignal,
+): Promise<OAuthErrorResponseDiagnostic> {
+  try {
+    return { responseBody: await readBoundedOAuthJsonResponse(response, signal) };
+  } catch (error) {
+    return {
+      responseBodyReadFailure:
+        error instanceof BoundedJsonResponseError ? error.failure : "read-failed",
+    };
   }
 }

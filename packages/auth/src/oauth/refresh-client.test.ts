@@ -32,17 +32,25 @@ describe("OAuth refresh client", () => {
     });
   });
 
-  it("classifies permanent and transient HTTP failures without exposing body text", async () => {
+  it("classifies HTTP failures and retains bounded JSON diagnostics outside the message", async () => {
     const invalid = createOAuthRefreshClient({
-      fetch: vi.fn(() => Promise.resolve(new Response("secret-provider-body", { status: 401 }))),
+      fetch: vi.fn(() =>
+        Promise.resolve(new Response(JSON.stringify({ error: "invalid_grant" }), { status: 401 })),
+      ),
     });
-    await expect(invalid.refresh("token")).rejects.toMatchObject({ kind: "invalid-grant" });
-    await expect(invalid.refresh("token")).rejects.not.toThrow("secret-provider-body");
+    await expect(invalid.refresh("token")).rejects.toMatchObject({
+      kind: "invalid-grant",
+      responseDiagnostic: { responseBody: { error: "invalid_grant" } },
+    });
+    await expect(invalid.refresh("token")).rejects.not.toThrow("invalid_grant");
 
     const transient = createOAuthRefreshClient({
       fetch: vi.fn(() => Promise.resolve(new Response("provider-down", { status: 503 }))),
     });
-    await expect(transient.refresh("token")).rejects.toMatchObject({ kind: "transient" });
+    await expect(transient.refresh("token")).rejects.toMatchObject({
+      kind: "transient",
+      responseDiagnostic: { responseBodyReadFailure: "invalid-json" },
+    });
     await expect(transient.refresh("token")).rejects.not.toThrow("provider-down");
   });
 

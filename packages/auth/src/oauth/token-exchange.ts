@@ -3,6 +3,7 @@ import { OAuthProtocolError } from "./oauth-errors.js";
 import {
   BoundedJsonResponseError,
   createOAuthRequestGuard,
+  readOAuthErrorResponseDiagnostic,
   readBoundedOAuthJsonResponse,
 } from "./bounded-json-response.js";
 
@@ -86,15 +87,26 @@ export async function exchangeAuthorizationCode(
         signal: requestGuard.signal,
       };
       response = await (options.fetch ?? globalThis.fetch)(OAUTH_TOKEN_URL, request);
-    } catch {
-      throw new OAuthProtocolError("TOKEN_NETWORK_ERROR", "Token exchange request failed");
+    } catch (error) {
+      throw new OAuthProtocolError(
+        "TOKEN_NETWORK_ERROR",
+        "Token exchange request failed",
+        undefined,
+        undefined,
+        { cause: error },
+      );
     }
 
     if (!response.ok) {
+      const responseDiagnostic = await readOAuthErrorResponseDiagnostic(
+        response,
+        requestGuard.signal,
+      );
       throw new OAuthProtocolError(
         "TOKEN_HTTP_ERROR",
         "Token endpoint rejected the authorization code",
         response.status,
+        responseDiagnostic,
       );
     }
 
@@ -103,9 +115,21 @@ export async function exchangeAuthorizationCode(
       payload = await readBoundedOAuthJsonResponse(response, requestGuard.signal);
     } catch (error) {
       if (error instanceof BoundedJsonResponseError && error.failure === "aborted") {
-        throw new OAuthProtocolError("TOKEN_NETWORK_ERROR", "Token exchange request failed");
+        throw new OAuthProtocolError(
+          "TOKEN_NETWORK_ERROR",
+          "Token exchange request failed",
+          undefined,
+          undefined,
+          { cause: error },
+        );
       }
-      throw new OAuthProtocolError("INVALID_TOKEN_RESPONSE", "Token response is invalid");
+      throw new OAuthProtocolError(
+        "INVALID_TOKEN_RESPONSE",
+        "Token response is invalid",
+        undefined,
+        undefined,
+        { cause: error },
+      );
     }
     const credential = parseOAuthTokenCredential(payload);
     if (credential === null) {

@@ -1645,6 +1645,14 @@ h1 {
   width: 100%;
 }
 
+.account-more-actions__note {
+  max-width: 280px;
+  margin: 0 2px 3px;
+  color: #96a4b8;
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
 .quota-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

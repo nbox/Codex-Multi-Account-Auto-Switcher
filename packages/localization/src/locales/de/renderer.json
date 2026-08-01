@@ -85,6 +85,7 @@
     "authorizationCancelled": "Autorisierung abgebrochen.",
     "authorizationCancelFailed": "Autorisierung konnte nicht abgebrochen werden. Erneut versuchen.",
     "authorizationFailed": "Autorisierung konnte nicht abgeschlossen werden. Erneut versuchen.",
+    "authorizationNativeSyncFailed": "Die Autorisierung wurde aktualisiert, Codex konnte jedoch nicht mit der neuen Anmeldung neu gestartet werden. Wählen Sie dieses Konto erneut aus.",
     "added": "Konto hinzugefügt.",
     "authorizationUpdated": "Kontoautorisierung aktualisiert.",
     "emptyTitle": "Keine Konten hinzugefügt",
@@ -102,6 +103,7 @@
     "enabled": "Konto aktiviert.",
     "removeConfirm": "{{email}} entfernen? Die lokalen Anmeldedaten werden gelöscht.",
     "removed": "Konto entfernt.",
+    "nativeActiveMutationHint": "Codex verwendet derzeit dieses Konto. Wechseln Sie vor dem Prüfen, Deaktivieren oder Entfernen zu einem anderen nativen Konto.",
     "status": {
       "unknown": "Nicht getestet",
       "ready": "Bereit",

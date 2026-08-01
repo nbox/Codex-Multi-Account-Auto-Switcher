@@ -83,6 +83,7 @@
     "authorizationCancelled": "認証をキャンセルしました。",
     "authorizationCancelFailed": "認証をキャンセルできませんでした。もう一度お試しください。",
     "authorizationFailed": "認証を完了できませんでした。もう一度お試しください。",
+    "authorizationNativeSyncFailed": "認証は更新されましたが、新しいサインインで Codex を再起動できませんでした。このアカウントをもう一度選択してください。",
     "added": "アカウントを追加しました。",
     "authorizationUpdated": "アカウントの認証を更新しました。",
     "emptyTitle": "アカウントがありません",
@@ -100,6 +101,7 @@
     "enabled": "アカウントを有効にしました。",
     "removeConfirm": "{{email}} を削除しますか？このアカウントのローカル認証情報も削除されます。",
     "removed": "アカウントを削除しました。",
+    "nativeActiveMutationHint": "Codex は現在このアカウントを使用しています。テスト、無効化、削除の前に別のネイティブアカウントへ切り替えてください。",
     "status": {
       "unknown": "未テスト",
       "ready": "準備完了",

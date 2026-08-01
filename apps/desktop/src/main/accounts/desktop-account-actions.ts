@@ -50,7 +50,12 @@ export interface DesktopAccountActionsOptions {
   readonly clock: Clock;
   readonly bulkQuotaRefreshDelayMs?: number;
   readonly bulkQuotaRefreshSleep?: (delayMs: number) => Promise<void>;
-  readonly credentialMutationAllowed?: () => boolean;
+  readonly activeNativeAccountId?: () => Promise<AccountId | null>;
+  readonly onCredentialAuthorized?: (accountId: AccountId) => Promise<void>;
+  readonly onAuthorizationSessionError?: (
+    error: unknown,
+    code: PendingAuthorizationSessionErrorCode,
+  ) => void;
 }
 
 export interface QuotaRefreshPort {
@@ -72,7 +77,23 @@ interface PendingAuthorizationSession {
   state: "pending" | "completed" | "failed" | "cancelled";
   authorizationUrl: string;
   response?: AuthorizeAccountResponse;
-  errorCode?: "AUTHORIZATION_CANCELLED" | "AUTHORIZATION_FAILED" | "AUTHORIZATION_SERVICE_DISPOSED";
+  errorCode?: PendingAuthorizationSessionErrorCode;
+}
+
+type PendingAuthorizationSessionErrorCode =
+  | "AUTHORIZATION_CANCELLED"
+  | "AUTHORIZATION_FAILED"
+  | "AUTHORIZATION_SERVICE_DISPOSED"
+  | "AUTHORIZATION_NATIVE_SYNC_FAILED";
+
+class AccountActionError extends Error {
+  public constructor(
+    public readonly code: "ACCOUNT_ACTIVE_IN_NATIVE_MODE",
+    message: string,
+  ) {
+    super(message);
+    this.name = "AccountActionError";
+  }
 }
 
 const DEFAULT_BULK_QUOTA_REFRESH_DELAY_MS = 300;
@@ -178,7 +199,12 @@ export class DesktopAccountActions implements AccountActions {
   readonly #clock: Clock;
   readonly #bulkQuotaRefreshDelayMs: number;
   readonly #bulkQuotaRefreshSleep: (delayMs: number) => Promise<void>;
-  readonly #credentialMutationAllowed: () => boolean;
+  readonly #activeNativeAccountId: () => Promise<AccountId | null>;
+  readonly #onCredentialAuthorized: (accountId: AccountId) => Promise<void>;
+  readonly #onAuthorizationSessionError: (
+    error: unknown,
+    code: PendingAuthorizationSessionErrorCode,
+  ) => void;
   readonly #authorizationSessions = new Map<string, PendingAuthorizationSession>();
   #bulkQuotaRefresh: Promise<RefreshAllQuotasResponse> | undefined;
 
@@ -202,7 +228,9 @@ export class DesktopAccountActions implements AccountActions {
     this.#clock = options.clock;
     this.#bulkQuotaRefreshDelayMs = bulkRefreshDelay(options.bulkQuotaRefreshDelayMs);
     this.#bulkQuotaRefreshSleep = options.bulkQuotaRefreshSleep ?? sleep;
-    this.#credentialMutationAllowed = options.credentialMutationAllowed ?? (() => true);
+    this.#activeNativeAccountId = options.activeNativeAccountId ?? (() => Promise.resolve(null));
+    this.#onCredentialAuthorized = options.onCredentialAuthorized ?? (() => Promise.resolve());
+    this.#onAuthorizationSessionError = options.onAuthorizationSessionError ?? (() => undefined);
   }
 
   public async list(): Promise<ListAccountsResponse> {
@@ -222,10 +250,10 @@ export class DesktopAccountActions implements AccountActions {
   }
 
   public async authorize(targetAccountId?: string): Promise<AuthorizeAccountResponse> {
-    this.#assertCredentialMutationAllowed();
     const result = await this.#authorization.authorize({
       ...(targetAccountId === undefined ? {} : { targetAccountId: accountId(targetAccountId) }),
     });
+    await this.#onCredentialAuthorized(result.account.entity.id);
     await this.#quotaRefresh.refresh(result.account.entity.id).catch(() => undefined);
     const current = await this.#requireAccount(result.account.entity.id);
     return {
@@ -243,7 +271,6 @@ export class DesktopAccountActions implements AccountActions {
   }
 
   public async startAuthorization(targetAccountId?: string): Promise<StartAuthorizationResponse> {
-    this.#assertCredentialMutationAllowed();
     const started = await this.#authorization.start({
       ...(targetAccountId === undefined ? {} : { targetAccountId: accountId(targetAccountId) }),
     });
@@ -307,8 +334,8 @@ export class DesktopAccountActions implements AccountActions {
     rawAccountId: string,
     enabled: boolean,
   ): Promise<AccountMutationResponse> {
-    this.#assertCredentialMutationAllowed();
     const id = accountId(rawAccountId);
+    await this.#assertAccountMutationAllowed(id);
     const current = await this.#requireAccount(id);
     const now = this.#clock.now().toISOString();
     const updated: ManagedAccount = {
@@ -337,8 +364,8 @@ export class DesktopAccountActions implements AccountActions {
   }
 
   public async test(rawAccountId: string): Promise<TestAccountResponse> {
-    this.#assertCredentialMutationAllowed();
     const id = accountId(rawAccountId);
+    await this.#assertAccountMutationAllowed(id);
     const result = await this.#refresh.refresh(id);
     const current = await this.#requireAccount(id);
     const mapped =
@@ -438,8 +465,8 @@ export class DesktopAccountActions implements AccountActions {
   }
 
   public async remove(rawAccountId: string): Promise<RemoveAccountResponse> {
-    this.#assertCredentialMutationAllowed();
     const id = accountId(rawAccountId);
+    await this.#assertAccountMutationAllowed(id);
     const current = await this.#requireAccount(id);
     const previousCredential = await this.#vault.get(id);
     this.#quotaRefresh.cancel(id);
@@ -460,10 +487,11 @@ export class DesktopAccountActions implements AccountActions {
     }
   }
 
-  #assertCredentialMutationAllowed(): void {
-    if (!this.#credentialMutationAllowed()) {
-      throw new Error(
-        "Account credentials are owned by native Codex mode; switch to automatic integration first",
+  async #assertAccountMutationAllowed(id: AccountId): Promise<void> {
+    if ((await this.#activeNativeAccountId()) === id) {
+      throw new AccountActionError(
+        "ACCOUNT_ACTIVE_IN_NATIVE_MODE",
+        "The active native account must be switched before this credential operation",
       );
     }
   }
@@ -505,6 +533,7 @@ export class DesktopAccountActions implements AccountActions {
     session: PendingAuthorizationSession,
     resultPromise: Promise<Awaited<ReturnType<AccountAuthorizationService["authorize"]>>>,
   ): Promise<void> {
+    let nativeSyncStarted = false;
     try {
       const result = await resultPromise;
       const quotaResult = await this.#quotaRefresh
@@ -521,6 +550,8 @@ export class DesktopAccountActions implements AccountActions {
           current.revision,
         );
       }
+      nativeSyncStarted = true;
+      await this.#onCredentialAuthorized(result.account.entity.id);
       session.response = {
         apiVersion: IPC_API_VERSION,
         account: toDto(
@@ -539,12 +570,16 @@ export class DesktopAccountActions implements AccountActions {
         (error as Partial<AccountAuthorizationError>).code === "AUTHORIZATION_CANCELLED"
           ? "cancelled"
           : "failed";
-      session.errorCode =
-        (error as Partial<AccountAuthorizationError>).code === "AUTHORIZATION_SERVICE_DISPOSED"
+      session.errorCode = nativeSyncStarted
+        ? "AUTHORIZATION_NATIVE_SYNC_FAILED"
+        : (error as Partial<AccountAuthorizationError>).code === "AUTHORIZATION_SERVICE_DISPOSED"
           ? "AUTHORIZATION_SERVICE_DISPOSED"
           : session.state === "cancelled"
             ? "AUTHORIZATION_CANCELLED"
             : "AUTHORIZATION_FAILED";
+      if (session.state === "failed") {
+        this.#onAuthorizationSessionError(error, session.errorCode);
+      }
     }
   }
 

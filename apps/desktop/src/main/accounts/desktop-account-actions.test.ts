@@ -139,6 +139,9 @@ function setup(
   bulkOptions: {
     readonly delayMs?: number;
     readonly sleep?: (delayMs: number) => Promise<void>;
+    readonly activeNativeAccountId?: () => Promise<AccountId | null>;
+    readonly onCredentialAuthorized?: (accountId: AccountId) => Promise<void>;
+    readonly onAuthorizationSessionError?: (error: unknown, code: string) => void;
   } = {},
 ) {
   const repository = new MemoryRepository();
@@ -182,6 +185,15 @@ function setup(
     vault,
     ...(bulkOptions.delayMs === undefined ? {} : { bulkQuotaRefreshDelayMs: bulkOptions.delayMs }),
     ...(bulkOptions.sleep === undefined ? {} : { bulkQuotaRefreshSleep: bulkOptions.sleep }),
+    ...(bulkOptions.activeNativeAccountId === undefined
+      ? {}
+      : { activeNativeAccountId: bulkOptions.activeNativeAccountId }),
+    ...(bulkOptions.onCredentialAuthorized === undefined
+      ? {}
+      : { onCredentialAuthorized: bulkOptions.onCredentialAuthorized }),
+    ...(bulkOptions.onAuthorizationSessionError === undefined
+      ? {}
+      : { onAuthorizationSessionError: bulkOptions.onAuthorizationSessionError }),
   });
   return {
     actions,
@@ -378,6 +390,63 @@ describe("DesktopAccountActions", () => {
       cancelled: true,
     });
     expect(state.cancelMock).toHaveBeenCalledWith(started.flowId);
+  });
+
+  it("allows OAuth in native mode and reconciles a newly authorized active account", async () => {
+    const onCredentialAuthorized = vi.fn().mockResolvedValue(undefined);
+    const state = setup(result("refreshed"), {
+      activeNativeAccountId: () => Promise.resolve(ID),
+      onCredentialAuthorized,
+    });
+
+    const started = await state.actions.startAuthorization(ID);
+    await vi.waitFor(() => {
+      expect(state.actions.authorizationStatus(started.flowId).state).toBe("completed");
+    });
+    expect(onCredentialAuthorized).toHaveBeenCalledWith(ID);
+    expect(state.startMock).toHaveBeenCalledWith({ targetAccountId: ID });
+  });
+
+  it("blocks destructive or rotating operations only for the active native account", async () => {
+    const state = setup(result("refreshed"), {
+      activeNativeAccountId: () => Promise.resolve(ID),
+    });
+
+    await expect(state.actions.test(ID)).rejects.toMatchObject({
+      code: "ACCOUNT_ACTIVE_IN_NATIVE_MODE",
+    });
+    await expect(state.actions.setEnabled(ID, false)).rejects.toMatchObject({
+      code: "ACCOUNT_ACTIVE_IN_NATIVE_MODE",
+    });
+    await expect(state.actions.remove(ID)).rejects.toMatchObject({
+      code: "ACCOUNT_ACTIVE_IN_NATIVE_MODE",
+    });
+    await expect(state.actions.startAuthorization(ID)).resolves.toMatchObject({
+      flowId: "00000000-0000-4000-8000-000000000041",
+    });
+  });
+
+  it("reports a native credential reconciliation failure with its original error", async () => {
+    const failure = Object.assign(new Error("Codex restart failed"), {
+      code: "operation-failed",
+    });
+    const onAuthorizationSessionError = vi.fn();
+    const state = setup(result("refreshed"), {
+      onCredentialAuthorized: vi.fn().mockRejectedValue(failure),
+      onAuthorizationSessionError,
+    });
+
+    const started = await state.actions.startAuthorization(ID);
+    await vi.waitFor(() => {
+      expect(state.actions.authorizationStatus(started.flowId)).toMatchObject({
+        state: "failed",
+        errorCode: "AUTHORIZATION_NATIVE_SYNC_FAILED",
+      });
+    });
+    expect(onAuthorizationSessionError).toHaveBeenCalledWith(
+      failure,
+      "AUTHORIZATION_NATIVE_SYNC_FAILED",
+    );
   });
 
   it("copies the pending authorization URL through the main-process clipboard", async () => {

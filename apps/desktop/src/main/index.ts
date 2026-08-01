@@ -250,6 +250,16 @@ async function startDesktopApplication(): Promise<void> {
   );
   const activeCompatibilityMode = compatibilityModeStore.readMode();
   const protocolFeatures = protocolFeaturesForMode(activeCompatibilityMode);
+  const discoverInstalledCodex = () =>
+    discoverCodexCli({
+      platform: process.platform,
+      environment: process.env,
+    });
+  const desktopRestarter = new CodexDesktopRestarter({
+    discover: discoverInstalledCodex,
+    platform: process.platform,
+    runtime: new NodeCodexDesktopProcessRuntime(process.platform),
+  });
   const accounts = await createAccountRuntime(
     app,
     protocolFeatures,
@@ -258,6 +268,16 @@ async function startDesktopApplication(): Promise<void> {
       logger.warn("USAGE_HISTORY_RETENTION_FAILED", "Automatic usage history retention failed", {
         error,
       });
+    },
+    {
+      desktopRestarter,
+      onAuthorizationSessionError: (error, code) => {
+        logger.error(
+          "ACCOUNT_AUTHORIZATION_SESSION_FAILED",
+          "Account authorization session failed",
+          { code, error },
+        );
+      },
     },
   );
   logSinks.add(
@@ -388,16 +408,6 @@ async function startDesktopApplication(): Promise<void> {
     codexHome: codexHome.codexHome,
     platform: process.platform,
     leaseManager: integrationLease,
-  });
-  const discoverInstalledCodex = () =>
-    discoverCodexCli({
-      platform: process.platform,
-      environment: process.env,
-    });
-  const desktopRestarter = new CodexDesktopRestarter({
-    discover: discoverInstalledCodex,
-    platform: process.platform,
-    runtime: new NodeCodexDesktopProcessRuntime(process.platform),
   });
   const integrationActions = new DesktopIntegrationActions({
     service: integration,

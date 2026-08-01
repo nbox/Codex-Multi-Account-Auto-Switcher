@@ -196,7 +196,12 @@ export const authorizationStatusResponseSchema = z
     state: z.enum(["pending", "completed", "failed", "cancelled"]),
     result: authorizeAccountResponseSchema.optional(),
     errorCode: z
-      .enum(["AUTHORIZATION_CANCELLED", "AUTHORIZATION_FAILED", "AUTHORIZATION_SERVICE_DISPOSED"])
+      .enum([
+        "AUTHORIZATION_CANCELLED",
+        "AUTHORIZATION_FAILED",
+        "AUTHORIZATION_SERVICE_DISPOSED",
+        "AUTHORIZATION_NATIVE_SYNC_FAILED",
+      ])
       .optional(),
   })
   .strict();

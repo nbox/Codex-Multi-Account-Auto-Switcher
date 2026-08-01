@@ -85,6 +85,7 @@
     "authorizationCancelled": "Authorization cancelled.",
     "authorizationCancelFailed": "Could not cancel authorization. Try again.",
     "authorizationFailed": "Authorization could not be completed. Please try again.",
+    "authorizationNativeSyncFailed": "Authorization was updated, but Codex could not be restarted with the new sign-in. Select this account again to retry.",
     "added": "Account added.",
     "authorizationUpdated": "Account authorization updated.",
     "emptyTitle": "No accounts added",
@@ -102,6 +103,7 @@
     "enabled": "Account enabled.",
     "removeConfirm": "Remove {{email}}? This deletes its local credentials.",
     "removed": "Account removed.",
+    "nativeActiveMutationHint": "Codex is using this account. Switch to another native account before testing, disabling, or removing it.",
     "status": {
       "unknown": "Not tested",
       "ready": "Ready",

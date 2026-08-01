@@ -86,6 +86,8 @@ import {
   NativeAuthModeManager,
   type AccountBackgroundWorkControl,
 } from "../integration/native-auth-mode.js";
+import { NativeAuthorizedCredentialCoordinator } from "../integration/native-authorized-credential-coordinator.js";
+import type { CodexDesktopRestarter } from "../integration/codex-desktop-restarter.js";
 import { RoutedQuotaObserver } from "./routed-quota-observer.js";
 
 class RequiredCredentialVaultAdapter implements OAuthCredentialVaultPort {
@@ -451,6 +453,10 @@ export async function createAccountRuntime(
   features: ProtocolFeatureFlags = DEFAULT_PROTOCOL_FEATURE_FLAGS,
   dataDirectoryOverride?: string,
   onUsageMaintenanceError?: (error: Error) => void,
+  nativeCredentialOptions?: {
+    readonly desktopRestarter: Pick<CodexDesktopRestarter, "restartWithCodexStopped">;
+    readonly onAuthorizationSessionError?: (error: unknown, code: string) => void;
+  },
 ): Promise<AccountRuntime> {
   const dataDirectory =
     dataDirectoryOverride ??
@@ -539,6 +545,13 @@ export async function createAccountRuntime(
     background,
     metadata,
   });
+  const nativeAuthorizedCredentials =
+    nativeCredentialOptions === undefined
+      ? null
+      : new NativeAuthorizedCredentialCoordinator({
+          nativeAuthMode,
+          desktopRestarter: nativeCredentialOptions.desktopRestarter,
+        });
   const actions = new DesktopAccountActions({
     repository,
     quotaSnapshots,
@@ -550,7 +563,16 @@ export async function createAccountRuntime(
       consume: (input) => consumeCodexQuotaReset(input),
     },
     copyText: (value) => clipboard.writeText(value),
-    credentialMutationAllowed: () => !nativeAuthMode.isNativeManual(),
+    activeNativeAccountId: async () => {
+      const status = await nativeAuthMode.status();
+      return status.mode === "native-manual" ? status.activeAccountId : null;
+    },
+    onCredentialAuthorized: async (id) => {
+      await nativeAuthorizedCredentials?.reconcile(id);
+    },
+    ...(nativeCredentialOptions?.onAuthorizationSessionError === undefined
+      ? {}
+      : { onAuthorizationSessionError: nativeCredentialOptions.onAuthorizationSessionError }),
     clock,
   });
   const routingActions = new DesktopRoutingActions({

@@ -87,6 +87,7 @@
     "authorizationCancelled": "Autorisation annulée.",
     "authorizationCancelFailed": "Impossible d’annuler l’autorisation. Réessayez.",
     "authorizationFailed": "L’autorisation n’a pas pu être terminée. Réessayez.",
+    "authorizationNativeSyncFailed": "L’autorisation a été mise à jour, mais Codex n’a pas pu redémarrer avec la nouvelle connexion. Sélectionnez de nouveau ce compte.",
     "added": "Compte ajouté.",
     "authorizationUpdated": "Autorisation du compte mise à jour.",
     "emptyTitle": "Aucun compte ajouté",
@@ -104,6 +105,7 @@
     "enabled": "Compte activé.",
     "removeConfirm": "Supprimer {{email}} ? Ses identifiants locaux seront effacés.",
     "removed": "Compte supprimé.",
+    "nativeActiveMutationHint": "Codex utilise actuellement ce compte. Passez à un autre compte natif avant de le tester, le désactiver ou le supprimer.",
     "status": {
       "unknown": "Non testé",
       "ready": "Prêt",

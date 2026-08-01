@@ -83,6 +83,7 @@
     "authorizationCancelled": "认证已取消。",
     "authorizationCancelFailed": "无法取消认证，请重试。",
     "authorizationFailed": "认证未完成，请重试。",
+    "authorizationNativeSyncFailed": "授权已更新，但 Codex 无法使用新的登录信息重新启动。请再次选择此账户重试。",
     "added": "账户已添加。",
     "authorizationUpdated": "账户授权已更新。",
     "emptyTitle": "尚未添加账户",
@@ -100,6 +101,7 @@
     "enabled": "账户已启用。",
     "removeConfirm": "移除 {{email}}？这会删除该账户的本地凭据。",
     "removed": "账户已移除。",
+    "nativeActiveMutationHint": "Codex 当前正在使用此账户。测试、停用或移除前，请先切换到另一个原生账户。",
     "status": {
       "unknown": "未测试",
       "ready": "就绪",

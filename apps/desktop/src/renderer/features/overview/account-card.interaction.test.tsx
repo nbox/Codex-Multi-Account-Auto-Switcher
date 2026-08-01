@@ -97,4 +97,30 @@ describe("OverviewAccountCard interactions", () => {
     expect(screen.queryByRole("button", { name: "Use and restart Codex" })).toBeNull();
     expect(screen.getByRole("button", { name: "Use only this account" })).toBeTruthy();
   });
+
+  it("keeps reauthorization available but protects the active native credential", async () => {
+    const user = userEvent.setup();
+    render(
+      <OverviewAccountCard
+        {...props({
+          integrationMode: {
+            activeAccountId: ACCOUNT.id,
+            apiVersion: 1,
+            available: true,
+            errorCode: null,
+            mode: "native-manual",
+          },
+        })}
+      />,
+    );
+
+    await user.click(screen.getByText("More"));
+    expect(screen.getByRole("button", { name: "Re-authenticate" }).hasAttribute("disabled")).toBe(
+      false,
+    );
+    expect(screen.getByRole("button", { name: "Test" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Disable" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Remove" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByText(/Codex is using this account/)).toBeTruthy();
+  });
 });

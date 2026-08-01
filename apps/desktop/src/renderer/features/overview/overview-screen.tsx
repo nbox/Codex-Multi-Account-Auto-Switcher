@@ -158,7 +158,13 @@ export function OverviewScreen({
         } else if (status.state === "cancelled") {
           setNotice({ kind: "success", text: t("renderer:accounts.authorizationCancelled") });
         } else {
-          setNotice({ kind: "error", text: t("renderer:accounts.authorizationFailed") });
+          setNotice({
+            kind: "error",
+            text:
+              status.errorCode === "AUTHORIZATION_NATIVE_SYNC_FAILED"
+                ? t("renderer:accounts.authorizationNativeSyncFailed")
+                : t("renderer:accounts.authorizationFailed"),
+          });
         }
         setAuthorization(null);
       } catch {

@@ -179,10 +179,15 @@ export function OverviewAccountCard({
         <details className="account-more-actions">
           <summary className="button">{t("renderer:accounts.moreActions")}</summary>
           <div className="account-more-actions__panel">
+            {nativeActive ? (
+              <p className="account-more-actions__note">
+                {t("renderer:accounts.nativeActiveMutationHint")}
+              </p>
+            ) : null}
             <button
               aria-busy={pending === `test:${account.id}`}
               className="button"
-              disabled={actionBusy || busy}
+              disabled={nativeActive || actionBusy || busy}
               onClick={onTest}
               type="button"
             >
@@ -202,7 +207,7 @@ export function OverviewAccountCard({
             <button
               aria-busy={pending === `toggle:${account.id}`}
               className="button"
-              disabled={actionBusy || busy}
+              disabled={nativeActive || actionBusy || busy}
               onClick={onToggle}
               type="button"
             >
@@ -212,7 +217,7 @@ export function OverviewAccountCard({
             <button
               aria-busy={pending === `remove:${account.id}`}
               className="button button--danger"
-              disabled={actionBusy || busy}
+              disabled={nativeActive || actionBusy || busy}
               onClick={() => {
                 if (
                   window.confirm(t("renderer:accounts.removeConfirm", { email: account.email }))

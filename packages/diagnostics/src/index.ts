@@ -300,7 +300,8 @@ function maskDiagnosticValue(
   if (typeof value === "string") return text(value, homeDirectory);
   if (value === null || typeof value === "boolean" || typeof value === "number") return value;
   if (Array.isArray(value)) {
-    return value
+    const entries = value as readonly RedactedValue[];
+    return entries
       .slice(0, MAX_COLLECTION_ITEMS)
       .map((entry) => maskDiagnosticValue(entry, homeDirectory, depth + 1));
   }

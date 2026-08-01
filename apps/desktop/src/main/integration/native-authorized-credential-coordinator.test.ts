@@ -27,9 +27,9 @@ describe("NativeAuthorizedCredentialCoordinator", () => {
 
   it("replaces an active native credential only while Codex is stopped", async () => {
     const order: string[] = [];
-    const replaceAuthorizedActiveCredentialWhileStopped = vi.fn(async () => {
+    const replaceAuthorizedActiveCredentialWhileStopped = vi.fn(() => {
       order.push("replace");
-      return true;
+      return Promise.resolve(true);
     });
     const restartWithCodexStopped = vi.fn(async (action?: () => Promise<void>) => {
       order.push("stop");

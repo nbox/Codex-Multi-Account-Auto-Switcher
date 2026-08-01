@@ -47,6 +47,9 @@ describe("diagnostic redaction", () => {
       error: Object.assign(new Error(`request failed: ${FIXTURE_SECRETS[2]}`), {
         code: "EAUTH",
         stack: `stack contains ${FIXTURE_SECRETS[0]}`,
+        cause: Object.assign(new Error(`refresh_token=${FIXTURE_SECRETS[1]}`), {
+          response: { status: 401, accessToken: FIXTURE_SECRETS[0] },
+        }),
       }),
     };
     value["self"] = value;
@@ -54,7 +57,10 @@ describe("diagnostic redaction", () => {
     const serialized = JSON.stringify(sanitizeLogValue(value));
     for (const secret of FIXTURE_SECRETS) expect(serialized).not.toContain(secret);
     expect(serialized).toContain('"tokenVersion":3');
-    expect(serialized).not.toContain("stack contains");
+    expect(serialized).toContain("stack contains [REDACTED]");
+    expect(serialized).toContain('"code":"EAUTH"');
+    expect(serialized).toContain('"status":401');
+    expect(serialized).toContain('"cause"');
     expect(serialized).toContain("[CIRCULAR]");
   });
 

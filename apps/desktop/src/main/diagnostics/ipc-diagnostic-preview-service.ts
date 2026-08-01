@@ -245,10 +245,11 @@ export class DesktopDiagnosticPreviewActions implements DiagnosticPreviewActions
       recentErrors: this.options.logs
         .search({ query: "", limit: 50 })
         .filter(({ level }) => level === "warn" || level === "error")
-        .map(({ timestamp, eventCode, message }) => ({
+        .map(({ timestamp, eventCode, message, details }) => ({
           occurredAt: timestamp,
           code: eventCode,
           message,
+          ...(details === undefined ? {} : { details }),
         })),
       requests: requestDiagnostics(this.options.logs),
     });

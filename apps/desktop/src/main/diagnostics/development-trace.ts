@@ -181,6 +181,7 @@ export class DevelopmentTrace implements IpcInvocationObserver {
     readonly durationMs: number;
     readonly outcome: "success" | "error";
     readonly resultCode?: string;
+    readonly error?: unknown;
   }): void {
     if (!this.enabled || input.channel === ipcChannels.recordRendererTrace) return;
     if (ACTION_CHANNELS.has(input.channel)) {
@@ -189,6 +190,7 @@ export class DevelopmentTrace implements IpcInvocationObserver {
         channel: diagnosticChannel(input.channel),
         outcome: input.outcome,
         ...(input.resultCode === undefined ? {} : { resultCode: input.resultCode }),
+        ...(input.error === undefined ? {} : { error: input.error }),
         durationMs: roundedDuration(input.durationMs),
       });
       return;

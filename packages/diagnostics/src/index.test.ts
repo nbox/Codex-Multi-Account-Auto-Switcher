@@ -35,10 +35,18 @@ describe("shared diagnostics boundary", () => {
           occurredAt: "2026-07-22T00:00:00.000Z",
           code: "TEST",
           message: `Bearer ${SECRET} at /Users/private/state.json`,
+          details: {
+            error: Object.assign(new Error(`access_token=${SECRET}`), {
+              stack: `failure at /Users/private/source.ts with Bearer ${SECRET}`,
+              cause: new Error("nested failure at /Users/private/child.ts"),
+            }),
+          },
         },
       ],
     });
     expect(preview.json).toContain("<home>/state.json");
+    expect(preview.json).toContain("<home>/source.ts");
+    expect(preview.json).toContain("nested failure at <home>/child.ts");
     expect(preview.json).not.toContain(SECRET);
     expect(preview.byteLength).toBe(new TextEncoder().encode(preview.json).byteLength);
   });

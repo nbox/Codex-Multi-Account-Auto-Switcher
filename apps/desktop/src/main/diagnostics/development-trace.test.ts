@@ -44,6 +44,10 @@ describe("DevelopmentTrace", () => {
       durationMs: 2.5,
       outcome: "error",
       resultCode: "history-processes-running",
+      error: Object.assign(new Error("mutation failed"), {
+        code: "EROUTING",
+        cause: new Error("filesystem unavailable"),
+      }),
     });
     subject.recordUserAction("tray-open-window");
     expect(
@@ -144,6 +148,9 @@ describe("DevelopmentTrace", () => {
     expect(serialized).toContain('"errorCount":1');
     expect(serialized).toContain('"durationMs":250');
     expect(serialized).toContain('"resultCode":"history-processes-running"');
+    expect(serialized).toContain('"message":"mutation failed"');
+    expect(serialized).toContain('"code":"EROUTING"');
+    expect(serialized).toContain('"message":"filesystem unavailable"');
     expect(serialized).toContain('"transport":"websocket-http"');
     expect(serialized).toContain('"requestKind":"generation"');
     expect(serialized).toContain('"attempts":2');

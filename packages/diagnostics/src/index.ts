@@ -49,11 +49,30 @@ function sanitizeError(error: Error, seen: WeakSet<object>, depth: number): Reda
     name: redactText(error.name),
     message: redactText(error.message),
   };
-  if ("code" in error && typeof error.code === "string") result["code"] = redactText(error.code);
+  if (typeof error.stack === "string") result["stack"] = redactText(error.stack);
+  if (error.cause !== undefined) result["cause"] = sanitizeValue(error.cause, seen, depth + 1);
   if (error instanceof AggregateError) {
     result["errors"] = error.errors
       .slice(0, MAX_COLLECTION_ITEMS)
       .map((entry) => sanitizeValue(entry, seen, depth + 1));
+  }
+  const reserved = new Set(["name", "message", "stack", "cause", "errors"]);
+  const properties = Object.getOwnPropertyNames(error)
+    .filter((key) => !reserved.has(key))
+    .slice(0, MAX_COLLECTION_ITEMS);
+  for (const key of properties) {
+    if (isSensitiveKey(key)) result[key] = REDACTED;
+    else {
+      try {
+        result[key] = sanitizeValue(
+          (error as unknown as Record<string, unknown>)[key],
+          seen,
+          depth + 1,
+        );
+      } catch {
+        result[key] = "[UNREADABLE]";
+      }
+    }
   }
   return result;
 }
@@ -148,6 +167,7 @@ export interface DiagnosticSnapshotInput {
     readonly occurredAt: string;
     readonly code: string;
     readonly message: string;
+    readonly details?: unknown;
   }[];
   readonly requests?: {
     readonly completedCount: number;
@@ -225,6 +245,7 @@ export interface DiagnosticBundle {
     readonly occurredAt: string;
     readonly code: string;
     readonly message: string;
+    readonly details?: RedactedValue;
   }[];
   readonly requests: {
     readonly completedCount: number;
@@ -268,6 +289,30 @@ function optionalPort(value: number | undefined): number | undefined {
   return value !== undefined && Number.isInteger(value) && value >= 1 && value <= 65_535
     ? value
     : undefined;
+}
+
+function maskDiagnosticValue(
+  value: RedactedValue,
+  homeDirectory: string | undefined,
+  depth = 0,
+): RedactedValue {
+  if (depth > MAX_DEPTH) return TRUNCATED;
+  if (typeof value === "string") return text(value, homeDirectory);
+  if (value === null || typeof value === "boolean" || typeof value === "number") return value;
+  if (Array.isArray(value)) {
+    return value
+      .slice(0, MAX_COLLECTION_ITEMS)
+      .map((entry) => maskDiagnosticValue(entry, homeDirectory, depth + 1));
+  }
+  const result: Record<string, RedactedValue> = {};
+  for (const [key, entry] of Object.entries(value).slice(0, MAX_COLLECTION_ITEMS)) {
+    result[text(key, homeDirectory)] = maskDiagnosticValue(entry, homeDirectory, depth + 1);
+  }
+  return result;
+}
+
+function diagnosticDetails(value: unknown, homeDirectory: string | undefined): RedactedValue {
+  return maskDiagnosticValue(sanitizeLogValue(value), homeDirectory);
 }
 
 export function createDiagnosticBundle(input: DiagnosticSnapshotInput): DiagnosticBundle {
@@ -353,6 +398,7 @@ export function createDiagnosticBundle(input: DiagnosticSnapshotInput): Diagnost
       occurredAt: text(error.occurredAt, home),
       code: text(error.code, home),
       message: text(error.message, home),
+      ...(error.details === undefined ? {} : { details: diagnosticDetails(error.details, home) }),
     })),
     requests: {
       completedCount: optionalInteger(input.requests?.completedCount) ?? 0,

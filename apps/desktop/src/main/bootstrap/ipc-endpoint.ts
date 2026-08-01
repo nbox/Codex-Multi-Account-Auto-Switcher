@@ -8,6 +8,7 @@ export interface IpcInvocationObserver {
     readonly durationMs: number;
     readonly outcome: "success" | "error";
     readonly resultCode?: string;
+    readonly error?: unknown;
   }): void;
 }
 
@@ -151,6 +152,7 @@ export function createElectronIpcEndpoint(
             channel,
             durationMs: Math.max(0, performance.now() - startedAt),
             outcome: "error",
+            error,
           });
           throw error;
         }

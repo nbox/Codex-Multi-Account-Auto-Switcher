@@ -157,4 +157,36 @@ describe("Electron IPC endpoint", () => {
     });
     expect(completed.mock.calls[0]?.[0].durationMs).toBeGreaterThanOrEqual(0);
   });
+
+  it("passes the original failure to diagnostics without changing the renderer rejection", async () => {
+    let invoke: ((event: IpcMainInvokeEvent, request: unknown) => unknown) | undefined;
+    const ipcMain = {
+      handle: vi.fn(
+        (_channel: string, listener: (event: IpcMainInvokeEvent, request: unknown) => unknown) => {
+          invoke = listener;
+        },
+      ),
+      removeHandler: vi.fn(),
+    } as unknown as IpcMain;
+    const trusted = webContentsIdentity();
+    const completed = vi.fn<IpcInvocationObserver["completed"]>();
+    const endpoint = createElectronIpcEndpoint(ipcMain, () => trusted, { completed });
+    const failure = Object.assign(new Error("native mutation blocked"), {
+      code: "ACCOUNT_ACTIVE_IN_NATIVE_MODE",
+    });
+    endpoint.register("test:failure", () => Promise.reject(failure));
+
+    const call = invoke;
+    if (call === undefined) throw new Error("IPC handler was not registered");
+    await expect(
+      call({ sender: trusted, senderFrame: trusted.mainFrame } as IpcMainInvokeEvent, {}),
+    ).rejects.toBe(failure);
+    expect(completed).toHaveBeenCalledWith(
+      expect.objectContaining({
+        channel: "test:failure",
+        outcome: "error",
+        error: failure,
+      }),
+    );
+  });
 });

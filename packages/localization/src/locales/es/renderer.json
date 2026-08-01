@@ -294,7 +294,15 @@
       "applyAutomatic": "Activar el cambio automático y reiniciar Codex",
       "retryHistory": "Comprobar los chats de nuevo",
       "nativeHistoryRequired": "Es necesario analizar el historial de chats antes de salir del cambio automático. Vuelve a comprobar los chats para continuar.",
-      "operationFailed": "No se pudo cambiar el modo de integración. Se conservó la configuración anterior o se marcó para recuperación."
+      "operationFailed": "No se pudo cambiar el modo de integración. Se conservó la configuración anterior o se marcó para recuperación.",
+      "unknownNativeAccount": "Cuenta actual de Codex",
+      "unmanagedAccountTitle": "Codex ha iniciado sesión como {{account}}",
+      "unmanagedAccountDescription": "Switcher aún no administra esta cuenta. Importa la sesión existente sin volver a abrir el navegador.",
+      "importUnavailable": "Esta sesión de Codex no contiene datos de cuenta suficientemente coherentes para importarla de forma segura. Inicia sesión mediante Switcher.",
+      "importAccount": "Importar desde Codex",
+      "importing": "Importando…",
+      "importSucceeded": "Se importó la cuenta actual de Codex.",
+      "importFailed": "No se pudo importar la cuenta actual de Codex. Su sesión nativa no se modificó."
     },
     "routing": {
       "kicker": "Modo automático",

@@ -599,6 +599,29 @@ export function IntegrationScreen() {
     };
   }, [t]);
 
+  useEffect(() => {
+    let active = true;
+    const refreshObservedNativeAccount = () => {
+      void Promise.all([
+        window.codexSwitcher.getIntegrationMode(),
+        window.codexSwitcher.listAccounts(),
+      ])
+        .then(([nextMode, accountResponse]) => {
+          if (!active) return;
+          setMode(nextMode);
+          setAccounts(accountResponse.accounts);
+        })
+        .catch(() => {
+          if (active) setError(t("renderer:integration.mode.loadError"));
+        });
+    };
+    window.addEventListener("focus", refreshObservedNativeAccount);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", refreshObservedNativeAccount);
+    };
+  }, [t]);
+
   const refreshHistory = async (): Promise<SessionHistoryStatusResponse | null> => {
     setHistoryLoading(true);
     setHistoryError(null);
@@ -837,6 +860,28 @@ export function IntegrationScreen() {
     }
   };
 
+  const importNativeAccount = async () => {
+    setPending("import-native-account");
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await window.codexSwitcher.importNativeAccount();
+      setMode(result.status);
+      if (result.errorCode !== null) {
+        setError(t("renderer:integration.mode.importFailed"));
+        return;
+      }
+      const accountResponse = await window.codexSwitcher.listAccounts();
+      setAccounts(accountResponse.accounts);
+      notifyAppSummaryChanged();
+      setMessage(t("renderer:integration.mode.importSucceeded"));
+    } catch {
+      setError(t("renderer:integration.mode.importFailed"));
+    } finally {
+      setPending(null);
+    }
+  };
+
   if (status === null || mode === null || routing === null) {
     return (
       <section className="integration-panel integration-panel--loading">
@@ -1017,11 +1062,49 @@ export function IntegrationScreen() {
       history !== null &&
       history.reverse.jsonlRecordsMatched + history.reverse.sqliteRowsMatched > 0 &&
       !history.repairRequired;
+    const unmanagedNativeAccount =
+      mode.mode === "native-manual" && mode.observedAccount?.state === "unmanaged"
+        ? mode.observedAccount
+        : null;
+    const unmanagedNativeLabel =
+      unmanagedNativeAccount?.displayName ??
+      unmanagedNativeAccount?.email ??
+      t("renderer:integration.mode.unknownNativeAccount");
     return (
       <section className="integration-panel">
         {modeChooser}
         {error === null ? null : <div className="notice notice--error">{error}</div>}
         {message === null ? null : <div className="notice notice--success">{message}</div>}
+        {unmanagedNativeAccount === null ? null : (
+          <div className="native-account-import notice notice--warning" role="status">
+            <div>
+              <strong>
+                {t("renderer:integration.mode.unmanagedAccountTitle", {
+                  account: unmanagedNativeLabel,
+                })}
+              </strong>
+              <span>
+                {unmanagedNativeAccount.importAvailable
+                  ? t("renderer:integration.mode.unmanagedAccountDescription")
+                  : t("renderer:integration.mode.importUnavailable")}
+              </span>
+            </div>
+            {unmanagedNativeAccount.importAvailable ? (
+              <button
+                aria-busy={pending === "import-native-account"}
+                className="button button--primary"
+                disabled={pending !== null}
+                onClick={() => void importNativeAccount()}
+                type="button"
+              >
+                {pending === "import-native-account" ? <ActivityIndicator /> : null}
+                {pending === "import-native-account"
+                  ? t("renderer:integration.mode.importing")
+                  : t("renderer:integration.mode.importAccount")}
+              </button>
+            ) : null}
+          </div>
+        )}
         {nativeTransitionHistoryFailed ? (
           <div className="integration-history integration-history--warning" role="alert">
             <strong>{t("renderer:integration.historyTitle")}</strong>

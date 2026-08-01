@@ -1,5 +1,13 @@
 import { accountId, type AccountId, type AccountRepository } from "@codex-switcher/core";
-import type { AccountIdentityCredential, AccountMetadataReconciler } from "@codex-switcher/auth";
+import {
+  AccountEnrollmentError,
+  extractOAuthIdentity,
+  type AccountEnrollmentResult,
+  type AccountEnrollmentService,
+  type AccountIdentityCredential,
+  type AccountMetadataReconciler,
+  type OAuthIdentity,
+} from "@codex-switcher/auth";
 import { atomicWriteFile } from "@codex-switcher/platform-node";
 import type { CredentialVault, OAuthCredentialSecret } from "@codex-switcher/storage";
 import { safeStorage } from "electron";
@@ -34,8 +42,22 @@ interface NativeAuthModeState {
 export interface NativeAuthModeStatus {
   readonly mode: IntegrationMode;
   readonly activeAccountId: AccountId | null;
+  readonly observedAccount: NativeAuthAccountObservation | null;
   readonly available: boolean;
   readonly errorCode: NativeAuthModeErrorCode | null;
+}
+
+export interface NativeAuthAccountObservation {
+  readonly state: "matched" | "unmanaged";
+  readonly accountId: AccountId | null;
+  readonly displayName: string | null;
+  readonly email: string | null;
+  readonly importAvailable: boolean;
+}
+
+export interface NativeAuthImportResult {
+  readonly account: AccountEnrollmentResult["account"];
+  readonly kind: AccountEnrollmentResult["kind"] | "matched";
 }
 
 export interface AccountBackgroundWorkControl {
@@ -133,6 +155,37 @@ function jwtExpiry(token: string): string | undefined {
   }
 }
 
+function nativeIdentity(credential: ReturnType<typeof parseNativeCredential>): OAuthIdentity {
+  const extracted = extractOAuthIdentity(credential.accessToken, credential.idToken);
+  if (
+    extracted.providerAccountId !== undefined &&
+    extracted.providerAccountId !== credential.providerAccountId
+  ) {
+    throw new NativeAuthModeError(
+      "native-auth-drift",
+      "Native auth account identity is inconsistent",
+    );
+  }
+  return {
+    ...extracted,
+    confidence:
+      extracted.email !== undefined &&
+      (extracted.confidence === "unknown" || extracted.confidence === "low")
+        ? "medium"
+        : extracted.confidence,
+    providerAccountId: credential.providerAccountId,
+  };
+}
+
+function identityCanBeImported(identity: OAuthIdentity): boolean {
+  return (
+    identity.email !== undefined &&
+    identity.normalizedEmail !== undefined &&
+    identity.confidence !== "unknown" &&
+    identity.confidence !== "low"
+  );
+}
+
 function nativeAuthDocument(credential: OAuthCredentialSecret): string {
   if (
     credential.refreshToken === undefined ||
@@ -180,8 +233,17 @@ function decodeState(value: unknown): NativeAuthModeState | null {
   return state as unknown as NativeAuthModeState;
 }
 
+interface ObservedNativeCredential {
+  readonly raw: string;
+  readonly digest: string;
+  readonly credential: ReturnType<typeof parseNativeCredential>;
+  readonly identity: OAuthIdentity;
+  readonly accountId: AccountId | null;
+}
+
 export class NativeAuthModeManager {
   #state: NativeAuthModeState;
+  #statusRead: Promise<NativeAuthModeStatus> | null = null;
 
   private constructor(
     private readonly options: {
@@ -190,6 +252,8 @@ export class NativeAuthModeManager {
       readonly configPath: string;
       readonly accounts: AccountRepository;
       readonly vault: CredentialVault;
+      readonly enrollment?: Pick<AccountEnrollmentService, "importCredential">;
+      readonly onImported?: (accountId: AccountId) => Promise<void>;
       readonly background: AccountBackgroundWorkControl;
       readonly metadata?: Pick<AccountMetadataReconciler, "reconcileAccount">;
       readonly secureStorage: NativeAuthSecureStorage;
@@ -208,6 +272,8 @@ export class NativeAuthModeManager {
     readonly codexHome: string;
     readonly accounts: AccountRepository;
     readonly vault: CredentialVault;
+    readonly enrollment?: Pick<AccountEnrollmentService, "importCredential">;
+    readonly onImported?: (accountId: AccountId) => Promise<void>;
     readonly background: AccountBackgroundWorkControl;
     readonly metadata?: Pick<AccountMetadataReconciler, "reconcileAccount">;
     readonly secureStorage?: NativeAuthSecureStorage;
@@ -237,6 +303,8 @@ export class NativeAuthModeManager {
         configPath: path.join(options.codexHome, "config.toml"),
         accounts: options.accounts,
         vault: options.vault,
+        ...(options.enrollment === undefined ? {} : { enrollment: options.enrollment }),
+        ...(options.onImported === undefined ? {} : { onImported: options.onImported }),
         background: options.background,
         ...(options.metadata === undefined ? {} : { metadata: options.metadata }),
         secureStorage: options.secureStorage ?? safeStorage,
@@ -253,28 +321,164 @@ export class NativeAuthModeManager {
     return this.#state.mode === "native-manual" || this.#state.operation !== null;
   }
 
-  public async status(): Promise<NativeAuthModeStatus> {
+  public status(): Promise<NativeAuthModeStatus> {
+    if (this.#statusRead !== null) return this.#statusRead;
+    const read = this.#readStatus().finally(() => {
+      if (this.#statusRead === read) this.#statusRead = null;
+    });
+    this.#statusRead = read;
+    return read;
+  }
+
+  async #readStatus(): Promise<NativeAuthModeStatus> {
     if (this.#state.operation !== null) {
       return {
         mode: this.#state.mode,
         activeAccountId:
           this.#state.activeAccountId === null ? null : accountId(this.#state.activeAccountId),
+        observedAccount: null,
         available: false,
         errorCode: "recovery-required",
       };
     }
-    const storeSupported = await this.#fileCredentialStoreSupported();
+    const secureStorageAvailable = this.options.secureStorage.isEncryptionAvailable();
+    const storeConfigured = await this.#configuredFileCredentialStoreSupported();
+    if (!storeConfigured) {
+      return {
+        mode: this.#state.mode,
+        activeAccountId:
+          this.#state.mode === "native-manual" && this.#state.activeAccountId !== null
+            ? accountId(this.#state.activeAccountId)
+            : null,
+        observedAccount: null,
+        available: false,
+        errorCode: "credential-store-unsupported",
+      };
+    }
+    if (this.#state.mode !== "native-manual") {
+      if (!secureStorageAvailable) {
+        return {
+          mode: this.#state.mode,
+          activeAccountId: null,
+          observedAccount: null,
+          available: false,
+          errorCode: "secure-storage-unavailable",
+        };
+      }
+      const storeSupported = await this.#fileCredentialStoreSupported();
+      return {
+        mode: this.#state.mode,
+        activeAccountId: null,
+        observedAccount: null,
+        available: storeSupported,
+        errorCode: storeSupported ? null : "credential-store-unsupported",
+      };
+    }
+    let observed: ObservedNativeCredential;
+    try {
+      observed = await this.#observeCurrentCredential();
+      if (observed.accountId !== null) await this.#synchronizeObservedCredential(observed);
+    } catch (error) {
+      return {
+        mode: this.#state.mode,
+        activeAccountId:
+          this.#state.activeAccountId === null ? null : accountId(this.#state.activeAccountId),
+        observedAccount: null,
+        available: false,
+        errorCode: error instanceof NativeAuthModeError ? error.code : "operation-failed",
+      };
+    }
     return {
       mode: this.#state.mode,
-      activeAccountId:
-        this.#state.activeAccountId === null ? null : accountId(this.#state.activeAccountId),
-      available: this.options.secureStorage.isEncryptionAvailable() && storeSupported,
-      errorCode: this.options.secureStorage.isEncryptionAvailable()
-        ? storeSupported
-          ? null
-          : "credential-store-unsupported"
-        : "secure-storage-unavailable",
+      activeAccountId: observed.accountId,
+      observedAccount: {
+        state: observed.accountId === null ? "unmanaged" : "matched",
+        accountId: observed.accountId,
+        displayName: observed.identity.displayName ?? null,
+        email: observed.identity.email ?? null,
+        importAvailable:
+          observed.accountId === null &&
+          secureStorageAvailable &&
+          this.options.enrollment !== undefined &&
+          identityCanBeImported(observed.identity),
+      },
+      available: secureStorageAvailable,
+      errorCode: secureStorageAvailable ? null : "secure-storage-unavailable",
     };
+  }
+
+  public async importCurrentAccount(): Promise<NativeAuthImportResult> {
+    if (this.#state.mode !== "native-manual" || this.#state.operation !== null) {
+      throw new NativeAuthModeError(
+        "operation-failed",
+        "A native Codex account can only be imported in native manual mode",
+      );
+    }
+    if (!this.options.secureStorage.isEncryptionAvailable()) {
+      throw new NativeAuthModeError(
+        "secure-storage-unavailable",
+        "OS-backed encryption is unavailable",
+      );
+    }
+    if (!(await this.#configuredFileCredentialStoreSupported())) {
+      throw new NativeAuthModeError(
+        "credential-store-unsupported",
+        "Codex is not using the file credential store",
+      );
+    }
+    const observed = await this.#observeCurrentCredential();
+    if (observed.accountId !== null) {
+      await this.#synchronizeObservedCredential(observed);
+      const existing = await this.options.accounts.findById(observed.accountId);
+      if (existing === null) {
+        throw new NativeAuthModeError("account-not-found", "Observed account was not found");
+      }
+      return { account: existing, kind: "matched" };
+    }
+    if (this.options.enrollment === undefined || !identityCanBeImported(observed.identity)) {
+      throw new NativeAuthModeError(
+        "credential-incomplete",
+        "Native auth identity is insufficient for import",
+      );
+    }
+    let result: AccountEnrollmentResult;
+    try {
+      result = await this.options.enrollment.importCredential({
+        credential: {
+          accessToken: observed.credential.accessToken,
+          refreshToken: observed.credential.refreshToken,
+          idToken: observed.credential.idToken,
+          expiresAt: jwtExpiry(observed.credential.accessToken) ?? this.options.now().toISOString(),
+          accountId: observed.credential.providerAccountId,
+          ...(observed.identity.workspace?.id === undefined
+            ? {}
+            : { workspaceId: observed.identity.workspace.id }),
+        },
+        identity: observed.identity,
+      });
+    } catch (error) {
+      if (error instanceof AccountEnrollmentError) {
+        throw new NativeAuthModeError(
+          error.code === "ROLLBACK_REQUIRED"
+            ? "recovery-required"
+            : error.code === "IDENTITY_INSUFFICIENT"
+              ? "credential-incomplete"
+              : "native-auth-drift",
+          "Native Codex account could not be imported",
+          { cause: error },
+        );
+      }
+      throw error;
+    }
+    const current = await this.#observeCurrentCredential();
+    if (
+      current.credential.providerAccountId === observed.credential.providerAccountId &&
+      current.accountId === result.account.entity.id
+    ) {
+      await this.#synchronizeObservedCredential(current);
+    }
+    await this.options.onImported?.(result.account.entity.id).catch(() => undefined);
+    return result;
   }
 
   public async activateAccountWhileStopped(rawAccountId: string): Promise<void> {
@@ -352,7 +556,7 @@ export class NativeAuthModeManager {
     rawAccountId: string,
   ): Promise<boolean> {
     const id = accountId(rawAccountId);
-    if (this.#state.mode !== "native-manual" || this.#state.activeAccountId !== id) return false;
+    if (this.#state.mode !== "native-manual") return false;
     const prepared = await this.#prepareStoredCredential(id);
     const beforeState = this.#state;
     let beforeAuth: string | null = null;
@@ -373,6 +577,7 @@ export class NativeAuthModeManager {
             "Native auth belongs to a different account",
           );
         }
+        if (current === null && this.#state.activeAccountId !== id) return false;
       }
       await this.#writeState({
         ...this.#state,
@@ -384,6 +589,7 @@ export class NativeAuthModeManager {
       });
       await this.#writeState({
         ...beforeState,
+        activeAccountId: id,
         installedAuthSha256: sha256(prepared.nextAuth),
         operation: null,
         updatedAt: this.options.now().toISOString(),
@@ -529,44 +735,85 @@ export class NativeAuthModeManager {
   }
 
   async #synchronizeCurrentCredential(): Promise<void> {
-    if (this.#state.activeAccountId === null) {
-      throw new NativeAuthModeError("recovery-required", "Active native account is missing");
+    const observed = await this.#observeCurrentCredential();
+    if (observed.accountId === null) {
+      throw new NativeAuthModeError(
+        "native-auth-drift",
+        "Native auth belongs to an account that has not been imported",
+      );
     }
-    const currentRaw = await this.#readAuth();
-    const current = parseNativeCredential(currentRaw);
-    const activeId = accountId(this.#state.activeAccountId);
-    const stored = await this.options.vault.get(activeId);
+    await this.#synchronizeObservedCredential(observed);
+  }
+
+  async #observeCurrentCredential(): Promise<ObservedNativeCredential> {
+    const raw = await this.#readAuth();
+    const credential = parseNativeCredential(raw);
+    const identity = nativeIdentity(credential);
+    const matches: AccountId[] = [];
+    for (const { entity } of await this.options.accounts.list()) {
+      const stored = await this.options.vault.get(entity.id);
+      if (stored?.accountId === credential.providerAccountId) matches.push(entity.id);
+    }
+    if (matches.length > 1) {
+      throw new NativeAuthModeError(
+        "native-auth-drift",
+        "Multiple local accounts match the native Codex identity",
+      );
+    }
+    return {
+      raw,
+      digest: sha256(raw),
+      credential,
+      identity,
+      accountId: matches[0] ?? null,
+    };
+  }
+
+  async #synchronizeObservedCredential(observed: ObservedNativeCredential): Promise<void> {
+    if (observed.accountId === null) {
+      throw new NativeAuthModeError("account-not-found", "Observed account was not found");
+    }
+    const stored = await this.options.vault.get(observed.accountId);
     if (
       stored === null ||
       stored.accountId === undefined ||
-      stored.accountId !== current.providerAccountId
+      stored.accountId !== observed.credential.providerAccountId
     ) {
-      throw new NativeAuthModeError(
-        "native-auth-drift",
-        "Native auth belongs to a different account",
-      );
+      throw new NativeAuthModeError("native-auth-drift", "Native auth identity changed");
     }
     if (
-      this.#state.installedAuthSha256 !== null &&
-      sha256(currentRaw) === this.#state.installedAuthSha256
+      this.#state.activeAccountId === observed.accountId &&
+      this.#state.installedAuthSha256 === observed.digest
     ) {
       return;
     }
-    const expiresAt = jwtExpiry(current.accessToken) ?? stored.expiresAt;
-    const identityCredential: AccountIdentityCredential = {
-      accessToken: current.accessToken,
-      idToken: current.idToken,
-      accountId: current.providerAccountId,
-    };
-    await this.options.metadata?.reconcileAccount(activeId, identityCredential);
-    await this.options.vault.put(activeId, {
-      accessToken: current.accessToken,
-      refreshToken: current.refreshToken,
-      idToken: current.idToken,
-      ...(expiresAt === undefined ? {} : { expiresAt }),
-      ...(stored.accountId === undefined ? {} : { accountId: stored.accountId }),
-      ...(stored.workspaceId === undefined ? {} : { workspaceId: stored.workspaceId }),
-      tokenVersion: stored.tokenVersion + 1,
+    const credentialChanged =
+      stored.accessToken !== observed.credential.accessToken ||
+      stored.refreshToken !== observed.credential.refreshToken ||
+      stored.idToken !== observed.credential.idToken;
+    if (credentialChanged) {
+      const expiresAt = jwtExpiry(observed.credential.accessToken) ?? stored.expiresAt;
+      const identityCredential: AccountIdentityCredential = {
+        accessToken: observed.credential.accessToken,
+        idToken: observed.credential.idToken,
+        accountId: observed.credential.providerAccountId,
+      };
+      await this.options.metadata?.reconcileAccount(observed.accountId, identityCredential);
+      await this.options.vault.put(observed.accountId, {
+        accessToken: observed.credential.accessToken,
+        refreshToken: observed.credential.refreshToken,
+        idToken: observed.credential.idToken,
+        ...(expiresAt === undefined ? {} : { expiresAt }),
+        accountId: stored.accountId,
+        ...(stored.workspaceId === undefined ? {} : { workspaceId: stored.workspaceId }),
+        tokenVersion: stored.tokenVersion + 1,
+      });
+    }
+    await this.#writeState({
+      ...this.#state,
+      activeAccountId: observed.accountId,
+      installedAuthSha256: observed.digest,
+      updatedAt: this.options.now().toISOString(),
     });
   }
 

@@ -185,6 +185,7 @@ describe("DevelopmentTrace", () => {
       ipcChannels.copyAuthorizationUrl,
       ipcChannels.consumeQuotaReset,
       ipcChannels.setAutomaticRoutingStrategy,
+      ipcChannels.importNativeAccount,
       ipcChannels.activateNativeAccount,
       ipcChannels.activateAutomaticIntegration,
     ]) {
@@ -203,12 +204,13 @@ describe("DevelopmentTrace", () => {
     subject.finish();
 
     const actions = store.search({ query: "DEV_IPC_ACTION", limit: 10 });
-    expect(actions).toHaveLength(5);
+    expect(actions).toHaveLength(6);
     expect(actions.map((entry) => (entry.details as { channel?: string }).channel)).toEqual(
       expect.arrayContaining([
         "codex-switcher:accounts:auth-flow:copy-url",
         ipcChannels.consumeQuotaReset,
         ipcChannels.setAutomaticRoutingStrategy,
+        ipcChannels.importNativeAccount,
         ipcChannels.activateNativeAccount,
         ipcChannels.activateAutomaticIntegration,
       ]),

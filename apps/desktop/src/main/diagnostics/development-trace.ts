@@ -34,6 +34,7 @@ const ACTION_CHANNELS = new Set<string>([
   ipcChannels.adoptSessionHistory,
   ipcChannels.restoreSessionHistory,
   ipcChannels.restartCodex,
+  ipcChannels.importNativeAccount,
   ipcChannels.activateNativeAccount,
   ipcChannels.activateAutomaticIntegration,
   ipcChannels.setNotificationQuietMode,

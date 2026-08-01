@@ -30,6 +30,7 @@ export const ipcChannels = {
   restoreSessionHistory: "codex-switcher:integration:session-history:restore",
   restartCodex: "codex-switcher:integration:restart-codex",
   getIntegrationMode: "codex-switcher:integration:mode:status",
+  importNativeAccount: "codex-switcher:integration:mode:import-native-account",
   activateNativeAccount: "codex-switcher:integration:mode:native-account",
   activateAutomaticIntegration: "codex-switcher:integration:mode:automatic",
   getStorageInventory: "codex-switcher:storage:inventory",
@@ -718,13 +719,29 @@ const integrationModeFailurePhaseSchema = z.enum([
   "compensation",
 ]);
 export const integrationModeStatusRequestSchema = appStatusRequestSchema;
+const observedNativeAccountSchema = z
+  .object({
+    state: z.enum(["matched", "unmanaged"]),
+    accountId: accountIdSchema.nullable(),
+    displayName: z.string().max(256).nullable(),
+    email: z.string().max(320).nullable(),
+    importAvailable: z.boolean(),
+  })
+  .strict();
 export const integrationModeStatusResponseSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
     mode: z.enum(["automatic-router", "native-manual"]),
     activeAccountId: accountIdSchema.nullable(),
+    observedAccount: observedNativeAccountSchema.nullable().optional(),
     available: z.boolean(),
     errorCode: integrationModeErrorCodeSchema,
+  })
+  .strict();
+export const importNativeAccountRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    confirmed: z.literal(true),
   })
   .strict();
 export const activateNativeAccountRequestSchema = z
@@ -1134,6 +1151,7 @@ export interface RendererApi {
   restoreSessionHistory(): Promise<RestartCodexResponse>;
   restartCodex(migrateChats: boolean): Promise<RestartCodexResponse>;
   getIntegrationMode(): Promise<IntegrationModeStatusResponse>;
+  importNativeAccount(): Promise<IntegrationModeMutationResponse>;
   activateNativeAccount(accountId: string): Promise<IntegrationModeMutationResponse>;
   activateAutomaticIntegration(): Promise<IntegrationModeMutationResponse>;
   getStorageInventory(): Promise<StorageInventoryResponse>;

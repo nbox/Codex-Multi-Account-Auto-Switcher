@@ -36,6 +36,7 @@ import {
   integrationModeMutationResponseSchema,
   integrationModeStatusRequestSchema,
   integrationModeStatusResponseSchema,
+  importNativeAccountRequestSchema,
   integrationStatusRequestSchema,
   integrationStatusResponseSchema,
   storageInventoryRequestSchema,
@@ -283,6 +284,14 @@ const rendererApi: RendererApi = Object.freeze({
     const request = integrationModeStatusRequestSchema.parse({ apiVersion: IPC_API_VERSION });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.getIntegrationMode, request);
     return integrationModeStatusResponseSchema.parse(response);
+  },
+  async importNativeAccount() {
+    const request = importNativeAccountRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      confirmed: true,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.importNativeAccount, request);
+    return integrationModeMutationResponseSchema.parse(response);
   },
   async activateNativeAccount(accountId: string) {
     const request = activateNativeAccountRequestSchema.parse({

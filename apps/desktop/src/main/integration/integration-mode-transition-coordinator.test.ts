@@ -189,6 +189,7 @@ describe("IntegrationModeTransitionCoordinator", () => {
       previousMode: {
         mode: "native-manual",
         activeAccountId: ACCOUNT as NativeAuthModeStatus["activeAccountId"],
+        observedAccount: null,
         available: true,
         errorCode: null,
       },
@@ -233,6 +234,7 @@ describe("IntegrationModeTransitionCoordinator", () => {
       previousMode: {
         mode: "native-manual",
         activeAccountId: ACCOUNT as NativeAuthModeStatus["activeAccountId"],
+        observedAccount: null,
         available: true,
         errorCode: null,
       },
@@ -267,6 +269,7 @@ describe("IntegrationModeTransitionCoordinator", () => {
       previousMode: {
         mode: "native-manual",
         activeAccountId: ACCOUNT as NativeAuthModeStatus["activeAccountId"],
+        observedAccount: null,
         available: true,
         errorCode: null,
       },

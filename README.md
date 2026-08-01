@@ -50,6 +50,10 @@ verification.
    in the tray. Click the tray icon to open its menu. In native-manual mode, the menu can switch
    accounts and restart Codex without first opening the Switcher window.
 
+If you sign in directly inside Codex while native-manual mode is active, Switcher detects the
+account from Codex's current file credential. A known account is synchronized automatically; an
+unknown account can be imported explicitly without repeating browser authorization.
+
 Connecting is reversible. The application preserves unrelated Codex TOML settings and never
 modifies the official Codex executable, system shortcuts, or launchers.
 
@@ -103,6 +107,8 @@ and recovery.
 Credentials are encrypted at rest with the operating system's secure storage and are used only in
 the desktop main process. In explicit native-manual mode, the original Codex file credential is
 also kept as an OS-encrypted rollback value while Codex owns the selected rotating credential.
+Importing a native Codex account is always explicit; the current file credential is copied into
+the same encrypted vault and is never exposed to renderer views or diagnostics.
 The router listens on loopback, renderer views never receive access or refresh tokens, prompts and
 responses are not stored in usage history, and telemetry/crash uploads are disabled. Exact numeric
 token totals are stored only for responses observed through automatic routing. Routing and token

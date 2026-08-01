@@ -31,6 +31,12 @@ diagnostic exports. A cleanup recovery snapshot necessarily contains the origina
 files, including their conversation content, and remains local in the application data directory
 or the folder explicitly selected by the user.
 
+In native-manual mode, the application reads the current local Codex file credential to identify
+the account actually used by Codex. Credentials for an already managed account may be synchronized
+into the encrypted vault. A previously unmanaged account is added only after the user explicitly
+chooses **Import from Codex**. Raw tokens never enter renderer IPC, application logs, or diagnostic
+exports.
+
 Default data locations:
 
 - macOS: `~/Library/Application Support/Codex Multi-Account Auto-Switcher`

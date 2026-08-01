@@ -26,6 +26,7 @@ const defaultApi: RendererApi = {
   getDiagnosticPreview: unavailable,
   getIntegrationMode: unavailable,
   getIntegrationStatus: unavailable,
+  importNativeAccount: unavailable,
   getManualUpgradeStatus: unavailable,
   getNotificationPreferences: unavailable,
   getRoutingStatus: unavailable,

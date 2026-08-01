@@ -83,6 +83,8 @@ export {
   type AccountEnrollmentResult,
   type AccountEnrollmentServiceOptions,
   type EnrollOAuthAccountInput,
+  type ImportOAuthAccountInput,
+  type ImportOAuthCredential,
   type OAuthCredentialVaultPort,
   type OAuthStoredCredential,
 } from "./accounts/account-enrollment.js";

@@ -203,6 +203,35 @@ describe("OAuth account enrollment and deduplication", () => {
     });
   });
 
+  it("imports an existing local OAuth credential without inventing a token-exchange expiry", async () => {
+    const repository = new MemoryAccountRepository();
+    const vault = new MemoryVault();
+    const enrollment = service(repository, vault);
+
+    const result = await enrollment.importCredential({
+      credential: {
+        accessToken: "native-access",
+        refreshToken: "native-refresh",
+        idToken: "native-id",
+        expiresAt: "2026-07-22T02:30:00.000Z",
+        accountId: "workspace-a",
+        workspaceId: "workspace-a",
+      },
+      identity: identity("User@Example.com"),
+    });
+
+    expect(result.kind).toBe("created");
+    expect(vault.records.get(ACCOUNT_A)).toMatchObject({
+      accessToken: "native-access",
+      refreshToken: "native-refresh",
+      idToken: "native-id",
+      expiresAt: "2026-07-22T02:30:00.000Z",
+      accountId: "workspace-a",
+      workspaceId: "workspace-a",
+      tokenVersion: 1,
+    });
+  });
+
   it("rejects ambiguous same-email evidence instead of merging different workspaces", async () => {
     const repository = new MemoryAccountRepository();
     const vault = new MemoryVault();

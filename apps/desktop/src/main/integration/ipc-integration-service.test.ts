@@ -58,6 +58,7 @@ describe("IpcIntegrationService", () => {
       .fn<IntegrationActions["repair"]>()
       .mockResolvedValue({ apiVersion: 1, changed: false, status, errorCode: null });
     const activateNativeAccount = vi.fn<IntegrationActions["activateNativeAccount"]>();
+    const importNativeAccount = vi.fn<IntegrationActions["importNativeAccount"]>();
     const activateAutomaticIntegration =
       vi.fn<IntegrationActions["activateAutomaticIntegration"]>();
     const actions: IntegrationActions = {
@@ -88,6 +89,18 @@ describe("IpcIntegrationService", () => {
         mode: "automatic-router",
         activeAccountId: null,
         available: true,
+        errorCode: null,
+      }),
+      importNativeAccount: importNativeAccount.mockResolvedValue({
+        apiVersion: 1,
+        status: {
+          apiVersion: 1,
+          mode: "native-manual",
+          activeAccountId: "00000000-0000-4000-8000-000000000081",
+          available: true,
+          errorCode: null,
+        },
+        outcome: null,
         errorCode: null,
       }),
       activateNativeAccount: activateNativeAccount.mockResolvedValue({
@@ -163,6 +176,13 @@ describe("IpcIntegrationService", () => {
     await expect(
       endpoint.handlers.get(ipcChannels.getIntegrationMode)?.({ apiVersion: 1 }),
     ).resolves.toMatchObject({ mode: "automatic-router" });
+    await expect(
+      endpoint.handlers.get(ipcChannels.importNativeAccount)?.({
+        apiVersion: 1,
+        confirmed: true,
+      }),
+    ).resolves.toMatchObject({ status: { mode: "native-manual" } });
+    expect(importNativeAccount).toHaveBeenCalledWith();
     await expect(
       endpoint.handlers.get(ipcChannels.activateNativeAccount)?.({
         apiVersion: 1,

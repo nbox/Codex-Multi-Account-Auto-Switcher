@@ -98,6 +98,27 @@ export function OverviewScreen({
     };
   }, [t]);
 
+  useEffect(() => {
+    let active = true;
+    const refreshObservedNativeAccount = () => {
+      void Promise.all([
+        window.codexSwitcher.getIntegrationMode(),
+        window.codexSwitcher.listAccounts(),
+      ])
+        .then(([modeResponse, accountResponse]) => {
+          if (!active) return;
+          setIntegrationMode(modeResponse);
+          setAccounts(accountResponse.accounts);
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener("focus", refreshObservedNativeAccount);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", refreshObservedNativeAccount);
+    };
+  }, []);
+
   const run = async (key: string, operation: () => Promise<ActionResult | undefined>) => {
     setPending(key);
     setNotice(null);

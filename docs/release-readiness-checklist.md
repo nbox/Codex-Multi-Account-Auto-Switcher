@@ -119,6 +119,15 @@ the test.
 7. Switch back to account A from the Integration screen.
 8. Open **Usage**. Prior automatic history may remain visible, but collection must be marked paused
    and native requests must not increase routing or token totals.
+9. While native-manual mode remains active, sign in directly inside Codex with another account that
+   is already stored in Switcher. Return focus to Switcher and verify that Dashboard, Integration,
+   sidebar, and tray identify the actual Codex account rather than the previously selected one.
+10. Verify that the previously selected account is no longer protected from removal, while the
+    account actually used by Codex remains protected.
+11. With a disposable account not yet stored in Switcher, repeat the direct Codex sign-in. Verify
+    that Integration offers **Import from Codex**, requires an explicit click, creates no duplicate,
+    does not open browser OAuth, refreshes quota when possible, and never exposes a token in logs or
+    diagnostics.
 
 ## Phase 6: enter automatic switching deliberately
 

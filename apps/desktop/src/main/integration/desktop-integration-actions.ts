@@ -24,7 +24,7 @@ import type {
   CodexDesktopRestarter,
   CodexDesktopRestartOutcome,
 } from "./codex-desktop-restarter.js";
-import type { NativeAuthModeManager } from "./native-auth-mode.js";
+import { NativeAuthModeError, type NativeAuthModeManager } from "./native-auth-mode.js";
 import { IntegrationModeTransitionCoordinator } from "./integration-mode-transition-coordinator.js";
 
 export interface DesktopIntegrationActionsOptions {
@@ -49,7 +49,11 @@ export interface DesktopIntegrationActionsOptions {
   >;
   readonly nativeAuthMode?: Pick<
     NativeAuthModeManager,
-    "status" | "preflightAccount" | "activateAccountWhileStopped" | "restoreAutomaticWhileStopped"
+    | "status"
+    | "importCurrentAccount"
+    | "preflightAccount"
+    | "activateAccountWhileStopped"
+    | "restoreAutomaticWhileStopped"
   >;
 }
 
@@ -213,6 +217,36 @@ export class DesktopIntegrationActions implements IntegrationActions {
       errorCode: result.errorCode,
       failurePhase: result.failurePhase,
     };
+  }
+
+  public async importNativeAccount(): Promise<IntegrationModeMutationResponse> {
+    if (this.options.nativeAuthMode === undefined) {
+      return {
+        apiVersion: IPC_API_VERSION,
+        status: await this.modeStatus(),
+        outcome: null,
+        errorCode: "operation-failed",
+        failurePhase: "credential",
+      };
+    }
+    try {
+      await this.options.nativeAuthMode.importCurrentAccount();
+      return {
+        apiVersion: IPC_API_VERSION,
+        status: await this.modeStatus(),
+        outcome: null,
+        errorCode: null,
+        failurePhase: null,
+      };
+    } catch (error) {
+      return {
+        apiVersion: IPC_API_VERSION,
+        status: await this.modeStatus(),
+        outcome: null,
+        errorCode: error instanceof NativeAuthModeError ? error.code : "operation-failed",
+        failurePhase: "credential",
+      };
+    }
   }
 
   public async activateAutomaticIntegration(): Promise<IntegrationModeMutationResponse> {

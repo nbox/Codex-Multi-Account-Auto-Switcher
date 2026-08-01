@@ -74,6 +74,13 @@ exact pre-mode native authorization when automatic mode resumes. Unsupported key
 fails closed. The same safe switch-and-restart operation is available from the tray account menu;
 each account entry includes its last verified remaining quota.
 
+If the user signs in directly through Codex, Switcher compares the current file credential's
+provider account identifier with its encrypted accounts. It synchronizes an exact existing match
+and displays that account as active. For an unknown account, **Integration** offers an explicit
+**Import from Codex** action so the existing sign-in can be enrolled without a second browser OAuth
+flow. If the credential is incomplete, ambiguous, or stored only in an unsupported keyring, the
+import fails closed and the normal Switcher sign-in remains available.
+
 Changing integration mode is always a two-step action. Selecting **Automatic switching** only opens
 a confirmation; it does not change Codex. Review the chat option and choose **Enable automatic
 switching and restart Codex** to apply it. Selecting **Native manual** likewise requires choosing an

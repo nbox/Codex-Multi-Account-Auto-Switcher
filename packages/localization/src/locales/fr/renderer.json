@@ -294,7 +294,15 @@
       "applyAutomatic": "Activer le basculement automatique et redémarrer Codex",
       "retryHistory": "Vérifier à nouveau les chats",
       "nativeHistoryRequired": "L’historique des chats doit être analysé avant de quitter le basculement automatique. Vérifiez à nouveau les chats pour continuer.",
-      "operationFailed": "Le mode d’intégration n’a pas pu être modifié. La configuration précédente a été conservée ou marquée pour récupération."
+      "operationFailed": "Le mode d’intégration n’a pas pu être modifié. La configuration précédente a été conservée ou marquée pour récupération.",
+      "unknownNativeAccount": "Compte Codex actuel",
+      "unmanagedAccountTitle": "Codex est connecté avec {{account}}",
+      "unmanagedAccountDescription": "Ce compte n’est pas encore géré par Switcher. Importez la connexion existante sans rouvrir le navigateur.",
+      "importUnavailable": "Cette connexion Codex ne contient pas assez de données cohérentes pour un import sûr. Connectez-vous plutôt via Switcher.",
+      "importAccount": "Importer depuis Codex",
+      "importing": "Importation…",
+      "importSucceeded": "Le compte Codex actuel a été importé.",
+      "importFailed": "Le compte Codex actuel n’a pas pu être importé. Sa connexion native n’a pas été modifiée."
     },
     "routing": {
       "kicker": "Mode automatique",

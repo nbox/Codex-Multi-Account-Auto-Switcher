@@ -294,7 +294,15 @@
       "applyAutomatic": "Ativar a alternância automática e reiniciar o Codex",
       "retryHistory": "Verificar os chats novamente",
       "nativeHistoryRequired": "É necessário analisar o histórico de chats antes de sair da alternância automática. Verifique os chats novamente para continuar.",
-      "operationFailed": "Não foi possível alterar o modo de integração. A configuração anterior foi preservada ou marcada para recuperação."
+      "operationFailed": "Não foi possível alterar o modo de integração. A configuração anterior foi preservada ou marcada para recuperação.",
+      "unknownNativeAccount": "Conta atual do Codex",
+      "unmanagedAccountTitle": "O Codex está conectado como {{account}}",
+      "unmanagedAccountDescription": "Esta conta ainda não é gerenciada pelo Switcher. Importe o login existente sem abrir o navegador novamente.",
+      "importUnavailable": "Este login do Codex não contém dados de conta consistentes o suficiente para uma importação segura. Entre pelo Switcher.",
+      "importAccount": "Importar do Codex",
+      "importing": "Importando…",
+      "importSucceeded": "A conta atual do Codex foi importada.",
+      "importFailed": "Não foi possível importar a conta atual do Codex. O login nativo não foi alterado."
     },
     "routing": {
       "kicker": "Modo automático",

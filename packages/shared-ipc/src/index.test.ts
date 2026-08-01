@@ -12,7 +12,9 @@ import {
   IPC_API_VERSION,
   integrationMutationResponseSchema,
   integrationModeMutationResponseSchema,
+  integrationModeStatusResponseSchema,
   integrationStatusResponseSchema,
+  importNativeAccountRequestSchema,
   ipcChannels,
   restartCodexResponseSchema,
   notificationPreferencesResponseSchema,
@@ -461,6 +463,49 @@ describe("shared IPC contract", () => {
         errorCode: "compensation-failed",
         failurePhase: "compensation",
         authPath: "/secret",
+      }),
+    ).toThrow();
+  });
+
+  it("exposes only bounded native account identity and requires explicit import confirmation", () => {
+    const accountId = "00000000-0000-4000-8000-000000000081";
+    expect(
+      integrationModeStatusResponseSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        mode: "native-manual",
+        activeAccountId: accountId,
+        observedAccount: {
+          state: "matched",
+          accountId,
+          displayName: "Ayla Bell",
+          email: "ayla@example.com",
+          importAvailable: false,
+        },
+        available: true,
+        errorCode: null,
+      }),
+    ).toMatchObject({ activeAccountId: accountId, observedAccount: { state: "matched" } });
+    expect(
+      importNativeAccountRequestSchema.parse({ apiVersion: IPC_API_VERSION, confirmed: true }),
+    ).toEqual({ apiVersion: IPC_API_VERSION, confirmed: true });
+    expect(() =>
+      importNativeAccountRequestSchema.parse({ apiVersion: IPC_API_VERSION, confirmed: false }),
+    ).toThrow();
+    expect(() =>
+      integrationModeStatusResponseSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        mode: "native-manual",
+        activeAccountId: null,
+        observedAccount: {
+          state: "unmanaged",
+          accountId: null,
+          displayName: "Ayla Bell",
+          email: "ayla@example.com",
+          importAvailable: true,
+          accessToken: "must-not-cross-ipc",
+        },
+        available: true,
+        errorCode: null,
       }),
     ).toThrow();
   });

@@ -53,6 +53,21 @@ export interface EnrollOAuthAccountInput {
   readonly targetAccountId?: AccountId;
 }
 
+export interface ImportOAuthCredential {
+  readonly accessToken: string;
+  readonly refreshToken: string;
+  readonly idToken?: string;
+  readonly expiresAt: string;
+  readonly accountId?: string;
+  readonly workspaceId?: string;
+}
+
+export interface ImportOAuthAccountInput {
+  readonly credential: ImportOAuthCredential;
+  readonly identity: OAuthIdentity;
+  readonly targetAccountId?: AccountId;
+}
+
 export interface AccountEnrollmentResult {
   readonly account: VersionedEntity<ManagedAccount>;
   readonly kind: "created" | "updated";
@@ -64,6 +79,15 @@ export interface AccountEnrollmentServiceOptions {
   readonly mutex?: AsyncMutex;
   readonly repository: AccountRepository;
   readonly vault: OAuthCredentialVaultPort;
+}
+
+interface PreparedEnrollmentInput {
+  readonly identity: OAuthIdentity;
+  readonly targetAccountId?: AccountId;
+  readonly storedCredential: (
+    previous: OAuthStoredCredential | null,
+    now: string,
+  ) => OAuthStoredCredential;
 }
 
 function workspaceEvidence(identity: OAuthIdentity): readonly string[] {
@@ -109,7 +133,40 @@ export class AccountEnrollmentService {
     signal?: AbortSignal,
   ): Promise<AccountEnrollmentResult> {
     if (this.#disposed) return Promise.reject(new Error("Account enrollment service is disposed"));
-    return this.#mutex.runExclusive(() => this.#enrollLocked(input), signal);
+    return this.#mutex.runExclusive(
+      () =>
+        this.#enrollLocked({
+          identity: input.identity,
+          ...(input.targetAccountId === undefined
+            ? {}
+            : { targetAccountId: input.targetAccountId }),
+          storedCredential: (previous, now) => this.#oauthStoredCredential(input, previous, now),
+        }),
+      signal,
+    );
+  }
+
+  /**
+   * Enrolls a complete credential already issued to another trusted local
+   * OpenAI client. This deliberately accepts an absolute expiry rather than
+   * pretending that a token-exchange response was received.
+   */
+  public importCredential(
+    input: ImportOAuthAccountInput,
+    signal?: AbortSignal,
+  ): Promise<AccountEnrollmentResult> {
+    if (this.#disposed) return Promise.reject(new Error("Account enrollment service is disposed"));
+    return this.#mutex.runExclusive(
+      () =>
+        this.#enrollLocked({
+          identity: input.identity,
+          ...(input.targetAccountId === undefined
+            ? {}
+            : { targetAccountId: input.targetAccountId }),
+          storedCredential: (previous) => this.#importedStoredCredential(input, previous),
+        }),
+      signal,
+    );
   }
 
   public async dispose(): Promise<void> {
@@ -119,7 +176,7 @@ export class AccountEnrollmentService {
     await this.#mutex.waitForIdle();
   }
 
-  async #enrollLocked(input: EnrollOAuthAccountInput): Promise<AccountEnrollmentResult> {
+  async #enrollLocked(input: PreparedEnrollmentInput): Promise<AccountEnrollmentResult> {
     if (!hasSufficientIdentity(input.identity)) {
       throw new AccountEnrollmentError(
         "IDENTITY_INSUFFICIENT",
@@ -164,11 +221,11 @@ export class AccountEnrollmentService {
     return this.#createNew(input);
   }
 
-  async #createNew(input: EnrollOAuthAccountInput): Promise<AccountEnrollmentResult> {
+  async #createNew(input: PreparedEnrollmentInput): Promise<AccountEnrollmentResult> {
     const now = this.#now();
     const id = accountId(this.#accountIdFactory());
     const account = this.#accountFromIdentity(id, input.identity, now);
-    const storedCredential = this.#storedCredential(input, null, now);
+    const storedCredential = input.storedCredential(null, now);
     await this.#vault.put(id, storedCredential);
     try {
       return { account: await this.#repository.create(account), kind: "created" };
@@ -187,11 +244,11 @@ export class AccountEnrollmentService {
 
   async #updateExisting(
     existing: VersionedEntity<ManagedAccount>,
-    input: EnrollOAuthAccountInput,
+    input: PreparedEnrollmentInput,
   ): Promise<AccountEnrollmentResult> {
     const now = this.#now();
     const previousCredential = await this.#vault.get(existing.entity.id);
-    const storedCredential = this.#storedCredential(input, previousCredential, now);
+    const storedCredential = input.storedCredential(previousCredential, now);
     const plan = input.identity.plan ?? input.identity.workspace?.plan;
     const account: ManagedAccount = {
       ...existing.entity,
@@ -250,7 +307,7 @@ export class AccountEnrollmentService {
     };
   }
 
-  #storedCredential(
+  #oauthStoredCredential(
     input: EnrollOAuthAccountInput,
     previous: OAuthStoredCredential | null,
     now: string,
@@ -269,6 +326,25 @@ export class AccountEnrollmentService {
       ...(input.identity.workspace?.id === undefined
         ? {}
         : { workspaceId: input.identity.workspace.id }),
+      tokenVersion: (previous?.tokenVersion ?? 0) + 1,
+    };
+  }
+
+  #importedStoredCredential(
+    input: ImportOAuthAccountInput,
+    previous: OAuthStoredCredential | null,
+  ): OAuthStoredCredential {
+    return {
+      accessToken: input.credential.accessToken,
+      refreshToken: input.credential.refreshToken,
+      ...(input.credential.idToken === undefined ? {} : { idToken: input.credential.idToken }),
+      expiresAt: input.credential.expiresAt,
+      ...(input.credential.accountId === undefined
+        ? {}
+        : { accountId: input.credential.accountId }),
+      ...(input.credential.workspaceId === undefined
+        ? {}
+        : { workspaceId: input.credential.workspaceId }),
       tokenVersion: (previous?.tokenVersion ?? 0) + 1,
     };
   }

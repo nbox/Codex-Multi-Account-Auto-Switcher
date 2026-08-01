@@ -542,6 +542,10 @@ export async function createAccountRuntime(
     }).codexHome,
     accounts: repository,
     vault: vaultResult.vault,
+    enrollment,
+    onImported: async (id) => {
+      await quotaRefresh.refresh(id);
+    },
     background,
     metadata,
   });

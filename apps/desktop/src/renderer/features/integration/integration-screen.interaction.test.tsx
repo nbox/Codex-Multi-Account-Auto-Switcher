@@ -94,6 +94,7 @@ const ROUTING_STATUS = {
 function modeStatus(
   mode: IntegrationModeStatusResponse["mode"],
   activeAccountId: string | null,
+  observedAccount?: IntegrationModeStatusResponse["observedAccount"],
 ): IntegrationModeStatusResponse {
   return {
     activeAccountId,
@@ -101,6 +102,7 @@ function modeStatus(
     available: true,
     errorCode: null,
     mode,
+    ...(observedAccount === undefined ? {} : { observedAccount }),
   };
 }
 
@@ -360,6 +362,50 @@ describe("IntegrationPanel interactions", () => {
     expect(await screen.findAllByText("first@example.com")).toHaveLength(1);
     expect(screen.getByText("Named Account")).toBeInstanceOf(HTMLElement);
     expect(screen.getAllByText("second@example.com")).toHaveLength(1);
+  });
+
+  it("imports an unmanaged account detected in native Codex without starting browser OAuth", async () => {
+    const matched = modeStatus("native-manual", SECOND_ACCOUNT_ID, {
+      state: "matched",
+      accountId: SECOND_ACCOUNT_ID,
+      displayName: "Hai Hoa",
+      email: "hai.hoa@example.com",
+      importAvailable: false,
+    });
+    const importNativeAccount = vi.fn<RendererApi["importNativeAccount"]>().mockResolvedValue({
+      apiVersion: 1,
+      errorCode: null,
+      failurePhase: null,
+      outcome: null,
+      status: matched,
+    });
+    installRendererApi({
+      importNativeAccount,
+      getIntegrationMode: vi.fn<RendererApi["getIntegrationMode"]>().mockResolvedValue(
+        modeStatus("native-manual", null, {
+          state: "unmanaged",
+          accountId: null,
+          displayName: "Hai Hoa",
+          email: "hai.hoa@example.com",
+          importAvailable: true,
+        }),
+      ),
+      getIntegrationStatus: vi.fn().mockResolvedValue(NOT_CONNECTED),
+      getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+      getSessionHistoryStatus: vi.fn().mockResolvedValue(HISTORY),
+      listAccounts: vi.fn().mockResolvedValue({ accounts: ACCOUNTS, apiVersion: 1 }),
+    });
+
+    const user = userEvent.setup();
+    render(<IntegrationScreen />);
+
+    expect(await screen.findByText("Codex is signed in as Hai Hoa")).toBeInstanceOf(HTMLElement);
+    await user.click(screen.getByRole("button", { name: "Import from Codex" }));
+
+    await waitFor(() => expect(importNativeAccount).toHaveBeenCalledOnce());
+    expect(await screen.findByText("The current Codex account was imported.")).toBeInstanceOf(
+      HTMLElement,
+    );
   });
 
   it("shows compact effective quota without adding another content row", async () => {

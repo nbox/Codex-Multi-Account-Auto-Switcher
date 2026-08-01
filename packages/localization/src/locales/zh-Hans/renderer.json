@@ -282,7 +282,15 @@
       "applyAutomatic": "启用自动切换并重启 Codex",
       "retryHistory": "重新检查聊天",
       "nativeHistoryRequired": "退出自动切换模式前必须分析聊天记录。请重新检查聊天以继续。",
-      "operationFailed": "无法更改集成模式。已保留先前配置或将其标记为需要恢复。"
+      "operationFailed": "无法更改集成模式。已保留先前配置或将其标记为需要恢复。",
+      "unknownNativeAccount": "当前 Codex 账户",
+      "unmanagedAccountTitle": "Codex 当前登录为 {{account}}",
+      "unmanagedAccountDescription": "此账户尚未由 Switcher 管理。无需再次打开浏览器，即可导入现有登录信息。",
+      "importUnavailable": "此 Codex 登录信息缺少足够且一致的账户数据，无法安全导入。请改用 Switcher 登录。",
+      "importAccount": "从 Codex 导入",
+      "importing": "正在导入…",
+      "importSucceeded": "已导入当前 Codex 账户。",
+      "importFailed": "无法导入当前 Codex 账户。其原生登录信息未被更改。"
     },
     "routing": {
       "kicker": "自动模式",

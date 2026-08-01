@@ -1322,6 +1322,27 @@ h1 {
   background: #12251e;
 }
 
+.native-account-import {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.native-account-import > div {
+  display: grid;
+  gap: 5px;
+}
+
+.native-account-import span {
+  color: #b9a77f;
+  line-height: 1.5;
+}
+
+.native-account-import .button {
+  flex: 0 0 auto;
+}
+
 .usage-collection-notice {
   display: grid;
   gap: 4px;

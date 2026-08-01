@@ -5,6 +5,7 @@ import {
   type ManagedAccount,
   type VersionedEntity,
 } from "@codex-switcher/core";
+import type { AccountEnrollmentResult, ImportOAuthAccountInput } from "@codex-switcher/auth";
 import type { CredentialVault, OAuthCredentialSecret } from "@codex-switcher/storage";
 import { atomicWriteFile } from "@codex-switcher/platform-node";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -76,6 +77,37 @@ function auth(providerAccountId: string, suffix: string): string {
   })}\n`;
 }
 
+function jwt(payload: Record<string, unknown>): string {
+  return [
+    Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url"),
+    Buffer.from(JSON.stringify(payload)).toString("base64url"),
+    "signature",
+  ].join(".");
+}
+
+function identifiedAuth(providerAccountId: string, email: string, displayName: string): string {
+  const token = jwt({
+    sub: `subject-${providerAccountId}`,
+    email,
+    name: displayName,
+    exp: 1_800_000_000,
+    "https://api.openai.com/auth": {
+      chatgpt_account_id: providerAccountId,
+    },
+  });
+  return `${JSON.stringify({
+    OPENAI_API_KEY: null,
+    auth_mode: "chatgpt",
+    last_refresh: "2026-07-26T00:00:00.000Z",
+    tokens: {
+      access_token: token,
+      refresh_token: `refresh-${providerAccountId}`,
+      id_token: token,
+      account_id: providerAccountId,
+    },
+  })}\n`;
+}
+
 const secureStorage: NativeAuthSecureStorage = {
   isEncryptionAvailable: () => true,
   encryptString: (value) => Buffer.from(value, "utf8"),
@@ -91,6 +123,133 @@ afterEach(async () => {
 });
 
 describe("NativeAuthModeManager", () => {
+  it("uses the account observed in Codex auth instead of a stale stored active account", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-observed-"));
+    tempDirectories.push(root);
+    const dataDirectory = path.join(root, "data");
+    const codexHome = path.join(root, ".codex");
+    await fs.mkdir(codexHome, { recursive: true });
+    await fs.writeFile(path.join(codexHome, "auth.json"), auth("native-original", "original"), {
+      mode: 0o600,
+    });
+    const values = new Map<AccountId, OAuthCredentialSecret>([
+      [ACCOUNT_A, credential("provider-a", "a")],
+      [ACCOUNT_B, credential("provider-b", "b")],
+    ]);
+    const vault: CredentialVault = {
+      has: (id) => values.has(id),
+      get: (id) => Promise.resolve(values.get(id) ?? null),
+      put: (id, value) => {
+        values.set(id, value);
+        return Promise.resolve();
+      },
+      remove: (id) => Promise.resolve(values.delete(id)),
+      close: () => Promise.resolve(),
+    };
+    const manager = await NativeAuthModeManager.open({
+      dataDirectory,
+      codexHome,
+      accounts: accounts(),
+      vault,
+      background: { pause: vi.fn().mockResolvedValue(undefined), resume: vi.fn() },
+      secureStorage,
+      platform: "darwin",
+      now: () => new Date("2026-07-26T00:00:00.000Z"),
+    });
+    await manager.activateAccountWhileStopped(ACCOUNT_A);
+    await fs.writeFile(path.join(codexHome, "auth.json"), auth("provider-b", "native-login"), {
+      mode: 0o600,
+    });
+
+    await expect(manager.status()).resolves.toMatchObject({
+      mode: "native-manual",
+      activeAccountId: ACCOUNT_B,
+      observedAccount: {
+        state: "matched",
+        accountId: ACCOUNT_B,
+        importAvailable: false,
+      },
+    });
+    expect((await vault.get(ACCOUNT_B))?.refreshToken).toBe("refresh-native-login");
+    expect((await vault.get(ACCOUNT_A))?.refreshToken).toBe("refresh-a");
+  });
+
+  it("offers and imports an unmanaged account observed in Codex without browser OAuth", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-import-"));
+    tempDirectories.push(root);
+    const dataDirectory = path.join(root, "data");
+    const codexHome = path.join(root, ".codex");
+    await fs.mkdir(codexHome, { recursive: true });
+    await fs.writeFile(path.join(codexHome, "auth.json"), auth("native-original", "original"), {
+      mode: 0o600,
+    });
+    const values = new Map<AccountId, OAuthCredentialSecret>([
+      [ACCOUNT_A, credential("provider-a", "a")],
+    ]);
+    const vault: CredentialVault = {
+      has: (id) => values.has(id),
+      get: (id) => Promise.resolve(values.get(id) ?? null),
+      put: (id, value) => {
+        values.set(id, value);
+        return Promise.resolve();
+      },
+      remove: (id) => Promise.resolve(values.delete(id)),
+      close: () => Promise.resolve(),
+    };
+    const importCredential = vi
+      .fn<(input: ImportOAuthAccountInput) => Promise<AccountEnrollmentResult>>()
+      .mockImplementation((input) => {
+        values.set(ACCOUNT_B, {
+          ...input.credential,
+          tokenVersion: 1,
+        });
+        return Promise.resolve({
+          account: { entity: account(ACCOUNT_B), revision: 0 },
+          kind: "created" as const,
+        });
+      });
+    const onImported = vi.fn().mockResolvedValue(undefined);
+    const manager = await NativeAuthModeManager.open({
+      dataDirectory,
+      codexHome,
+      accounts: accounts(),
+      vault,
+      enrollment: { importCredential },
+      onImported,
+      background: { pause: vi.fn().mockResolvedValue(undefined), resume: vi.fn() },
+      secureStorage,
+      platform: "darwin",
+      now: () => new Date("2026-07-26T00:00:00.000Z"),
+    });
+    await manager.activateAccountWhileStopped(ACCOUNT_A);
+    await fs.writeFile(
+      path.join(codexHome, "auth.json"),
+      identifiedAuth("provider-b", "hai.hoa@example.com", "Hai Hoa"),
+      { mode: 0o600 },
+    );
+
+    await expect(manager.status()).resolves.toMatchObject({
+      activeAccountId: null,
+      observedAccount: {
+        state: "unmanaged",
+        accountId: null,
+        displayName: "Hai Hoa",
+        email: "hai.hoa@example.com",
+        importAvailable: true,
+      },
+    });
+    await expect(manager.importCurrentAccount()).resolves.toMatchObject({
+      account: { entity: { id: ACCOUNT_B } },
+      kind: "created",
+    });
+    expect(importCredential).toHaveBeenCalledOnce();
+    expect(onImported).toHaveBeenCalledWith(ACCOUNT_B);
+    await expect(manager.status()).resolves.toMatchObject({
+      activeAccountId: ACCOUNT_B,
+      observedAccount: { state: "matched", accountId: ACCOUNT_B },
+    });
+  });
+
   it("backs up native auth, synchronizes rotation and restores exact original bytes", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-mode-"));
     tempDirectories.push(root);
@@ -268,7 +427,10 @@ describe("NativeAuthModeManager", () => {
     );
     const vault: CredentialVault = {
       has: () => true,
-      get: () => Promise.resolve(credential("provider-a", "a")),
+      get: (id) =>
+        Promise.resolve(
+          id === ACCOUNT_A ? credential("provider-a", "a") : credential("provider-b", "b"),
+        ),
       put: () => Promise.resolve(),
       remove: () => Promise.resolve(false),
       close: () => Promise.resolve(),
@@ -299,7 +461,10 @@ describe("NativeAuthModeManager", () => {
     await fs.writeFile(path.join(codexHome, "auth.json"), original, { mode: 0o600 });
     const vault: CredentialVault = {
       has: () => true,
-      get: () => Promise.resolve(credential("provider-a", "a")),
+      get: (id) =>
+        Promise.resolve(
+          id === ACCOUNT_A ? credential("provider-a", "a") : credential("provider-b", "b"),
+        ),
       put: () => Promise.resolve(),
       remove: () => Promise.resolve(false),
       close: () => Promise.resolve(),
@@ -346,7 +511,10 @@ describe("NativeAuthModeManager", () => {
       await fs.writeFile(path.join(codexHome, "auth.json"), original, { mode: 0o600 });
       const vault: CredentialVault = {
         has: () => true,
-        get: () => Promise.resolve(credential("provider-a", "a")),
+        get: (id) =>
+          Promise.resolve(
+            id === ACCOUNT_A ? credential("provider-a", "a") : credential("provider-b", "b"),
+          ),
         put: () => Promise.resolve(),
         remove: () => Promise.resolve(false),
         close: () => Promise.resolve(),
@@ -395,7 +563,10 @@ describe("NativeAuthModeManager", () => {
       });
       const vault: CredentialVault = {
         has: () => true,
-        get: () => Promise.resolve(credential("provider-a", "a")),
+        get: (id) =>
+          Promise.resolve(
+            id === ACCOUNT_A ? credential("provider-a", "a") : credential("provider-b", "b"),
+          ),
         put: () => Promise.resolve(),
         remove: () => Promise.resolve(false),
         close: () => Promise.resolve(),
@@ -445,7 +616,10 @@ describe("NativeAuthModeManager", () => {
     });
     const vault: CredentialVault = {
       has: () => true,
-      get: () => Promise.resolve(credential("provider-a", "a")),
+      get: (id) =>
+        Promise.resolve(
+          id === ACCOUNT_A ? credential("provider-a", "a") : credential("provider-b", "b"),
+        ),
       put: () => Promise.resolve(),
       remove: () => Promise.resolve(false),
       close: () => Promise.resolve(),

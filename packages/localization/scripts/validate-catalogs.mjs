@@ -73,6 +73,11 @@ const intentionalLatinWords = new Set([
   "macOS",
   "pnpm",
 ]);
+const intentionalLatinWordsByKey = new Map([
+  ["main:dialogs.keychainRecoverySteps", new Set(["Safe", "Storage"])],
+  ["main:dialogs.keychainOpenFailed", new Set(["Safe", "Storage"])],
+]);
+const noIntentionalLatinWords = new Set();
 
 const errors = [];
 
@@ -220,13 +225,13 @@ function sameItems(left, right) {
   return left.length === right.length && left.every((value, index) => value === right[index]);
 }
 
-function unexpectedLatinWords(value) {
+function unexpectedLatinWords(value, keyAllowlist = noIntentionalLatinWords) {
   const withoutInterpolation = value.replace(interpolationPattern, "");
   return [
     ...new Set(
       [...withoutInterpolation.matchAll(/[A-Za-z][A-Za-z0-9+-]{1,}/gu)]
         .map((match) => match[0])
-        .filter((word) => !intentionalLatinWords.has(word)),
+        .filter((word) => !intentionalLatinWords.has(word) && !keyAllowlist.has(word)),
     ),
   ].sort();
 }
@@ -307,7 +312,10 @@ for (const namespace of namespaces) {
     const model = locale === "en" ? englishModel : modelCatalog(flat, locale, namespace);
     if (latinWordRestrictedLocales.has(locale)) {
       for (const [key, value] of flat) {
-        const unexpectedWords = unexpectedLatinWords(value);
+        const unexpectedWords = unexpectedLatinWords(
+          value,
+          intentionalLatinWordsByKey.get(`${namespace}:${key}`),
+        );
         if (unexpectedWords.length > 0) {
           errors.push(
             `${locale}/${namespace}: unexpected Latin words at "${key}": [${unexpectedWords.join(", ")}]`,

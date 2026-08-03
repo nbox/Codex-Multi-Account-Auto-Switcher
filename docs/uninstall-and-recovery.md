@@ -158,6 +158,19 @@ If the support code ends in `backup:insufficient-storage`, free disk space and r
 `~/.codex/sessions`. Old verified Switcher snapshots are pruned automatically before the next
 confirmed history mutation; incomplete product-owned snapshots are also removed automatically.
 
+### Protected credential vault is locked on macOS
+
+Restart Switcher, enter the password used to sign in to the Mac when Keychain asks for access, and
+choose **Always Allow**. This is the macOS login password, not an OpenAI password. If the prompt does
+not appear, choose **Open Keychain Access** in the startup dialog, select the **login** keychain,
+find **Codex Switcher Safe Storage**, and review its **Access Control** settings. Restart Switcher
+after saving the change.
+
+Do not delete **Codex Switcher Safe Storage** or the application-data directory. The Keychain item
+protects the key used to decrypt the existing account vault; deleting it can make the saved
+credentials unrecoverable. Codex Switcher can open Keychain Access but macOS does not provide a
+supported link directly to that individual item.
+
 ### Router stopped
 
 Start Codex Multi-Account Auto-Switcher and check **Dashboard**. If the status remains offline,

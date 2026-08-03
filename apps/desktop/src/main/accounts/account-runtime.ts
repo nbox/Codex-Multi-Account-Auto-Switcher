@@ -89,6 +89,7 @@ import {
 import { NativeAuthorizedCredentialCoordinator } from "../integration/native-authorized-credential-coordinator.js";
 import type { CodexDesktopRestarter } from "../integration/codex-desktop-restarter.js";
 import { RoutedQuotaObserver } from "./routed-quota-observer.js";
+import { CredentialVaultStartupError } from "../security/credential-vault-startup-error.js";
 
 class RequiredCredentialVaultAdapter implements OAuthCredentialVaultPort {
   public constructor(private readonly vault: CredentialVault) {}
@@ -474,7 +475,7 @@ export async function createAccountRuntime(
   });
   if (vaultResult.state !== "ready") {
     database.close();
-    throw new Error(`Credential vault is ${vaultResult.state}`);
+    throw new CredentialVaultStartupError(vaultResult);
   }
 
   const clock: Clock = { now: () => new Date() };

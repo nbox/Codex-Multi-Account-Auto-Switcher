@@ -41,7 +41,7 @@ import {
   resolveCodexHome,
 } from "@codex-switcher/codex-integration";
 import { resolveApplicationDataDirectory } from "@codex-switcher/platform-node";
-import { createLocalizationInstance } from "@codex-switcher/localization";
+import { createLocalizationInstance, type TranslationKey } from "@codex-switcher/localization";
 import { IPC_API_VERSION, ipcChannels } from "@codex-switcher/shared-ipc";
 import { effectiveQuotaRemainingPercent } from "@codex-switcher/core";
 import { DesktopIntegrationActions } from "./integration/desktop-integration-actions.js";
@@ -71,9 +71,10 @@ import { readManualUpgradeSource } from "./updates/release-source.js";
 import { FileLocalePreferenceStore } from "./localization/locale-preference-store.js";
 import { DesktopLocalizationService } from "./localization/desktop-localization-service.js";
 import { isTrustedDeepLink } from "./deep-link.js";
-import { startupErrorMessage } from "./startup-error-message.js";
+import { startupErrorPresentation } from "./startup-error-message.js";
 import { UsageChangeRoutingEventSink } from "./usage/usage-change-routing-event-sink.js";
 import { DesktopStorageActions } from "./storage/desktop-storage-actions.js";
+import { openMacosKeychainAccess } from "./security/macos-keychain-access.js";
 
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
 const APPLICATION_DISPLAY_NAME = "Codex Switcher";
@@ -685,24 +686,58 @@ async function startDesktopApplication(): Promise<void> {
   });
 }
 
-if (hasSingleInstanceLock) {
-  void app
-    .whenReady()
-    .then(startDesktopApplication)
-    .catch((error: unknown) => {
-      const localization = activeLocalization ?? fallbackLocalization;
-      const message = startupErrorMessage(
-        error,
-        (key) => localization.t(key),
-        localization.t("main:dialogs.startupFallback"),
-      );
-      logger.error("APP_STARTUP_FAILED", "Application startup failed", { error });
-      logger.flush();
-      dialog.showErrorBox(
-        activeLocalization?.t("main:dialogs.startupTitle") ??
-          fallbackLocalization.t("main:dialogs.startupTitle"),
-        message,
-      );
-      app.exit(1);
+async function handleStartupFailure(error: unknown): Promise<void> {
+  const localization = activeLocalization ?? fallbackLocalization;
+  const translate = (key: TranslationKey) => localization.t(key);
+  const title = translate("main:dialogs.startupTitle");
+  const presentation = startupErrorPresentation(
+    error,
+    translate,
+    translate("main:dialogs.startupFallback"),
+    process.platform,
+  );
+  logger.error("APP_STARTUP_FAILED", "Application startup failed", { error });
+  logger.flush();
+
+  if (presentation.recovery === "macos-keychain") {
+    const result = await dialog.showMessageBox({
+      type: "error",
+      title,
+      message: presentation.message,
+      detail: presentation.detail ?? "",
+      buttons: [
+        translate("main:dialogs.retry"),
+        translate("main:dialogs.openKeychainAccess"),
+        translate("main:dialogs.quit"),
+      ],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
     });
+    if (result.response === 0) {
+      app.relaunch();
+      app.exit(0);
+      return;
+    }
+    if (result.response === 1) {
+      try {
+        await openMacosKeychainAccess((applicationPath) => shell.openPath(applicationPath));
+      } catch (openError) {
+        logger.error("KEYCHAIN_ACCESS_OPEN_FAILED", "Keychain Access could not be opened", {
+          error: openError,
+        });
+        logger.flush();
+        dialog.showErrorBox(title, translate("main:dialogs.keychainOpenFailed"));
+      }
+    }
+    app.exit(1);
+    return;
+  }
+
+  dialog.showErrorBox(title, presentation.message);
+  app.exit(1);
+}
+
+if (hasSingleInstanceLock) {
+  void app.whenReady().then(startDesktopApplication).catch(handleStartupFailure);
 }

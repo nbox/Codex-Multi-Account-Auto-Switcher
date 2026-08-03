@@ -73,7 +73,7 @@
     "pool": "Conjunto de contas",
     "title": "Contas autorizadas",
     "moreActions": "Mais",
-    "privacy": "As credenciais permanecem criptografadas no processo do aplicativo e nunca chegam a esta tela.",
+    "privacy": "Os dados de login são criptografados e armazenados somente neste dispositivo.",
     "startingAuthorization": "Iniciando a autorização…",
     "authorizationKicker": "Login seguro pelo navegador",
     "authorizationTitle": "Conclua o login",

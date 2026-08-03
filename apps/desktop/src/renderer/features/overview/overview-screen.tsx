@@ -9,6 +9,7 @@ import type {
 } from "@codex-switcher/shared-ipc";
 
 import { ActivityIndicator, LoadingState } from "../../components/activity-indicator.js";
+import { NativeAccountImportBanner } from "../../components/native-account-import-banner.js";
 import { notifyAppSummaryChanged } from "../../app-summary-events.js";
 import { useAppLocalization } from "../../localization.js";
 import { ROUTING_STRATEGY_TITLE_KEYS } from "../routing/automatic-routing-settings.js";
@@ -227,6 +228,28 @@ export function OverviewScreen({
     }
   };
 
+  const importNativeAccount = async () => {
+    setPending("import-native-account");
+    setNotice(null);
+    try {
+      const result = await window.codexSwitcher.importNativeAccount();
+      setIntegrationMode(result.status);
+      await loadAccounts();
+      notifyAppSummaryChanged();
+      setNotice({
+        kind: result.errorCode === null ? "success" : "error",
+        text:
+          result.errorCode === null
+            ? t("renderer:integration.mode.importSucceeded")
+            : t("renderer:integration.mode.importFailed"),
+      });
+    } catch {
+      setNotice({ kind: "error", text: t("renderer:integration.mode.importFailed") });
+    } finally {
+      setPending(null);
+    }
+  };
+
   const busy = pending !== null || authorization !== null;
   const enabledCount = accounts.filter((account) => account.enabled).length;
   const hasEnabledAccounts = enabledCount > 0;
@@ -246,6 +269,11 @@ export function OverviewScreen({
         integrationMode.errorCode === null &&
         integrationMode.activeAccountId !== null
       : integrationStatus?.code === "connected-and-healthy";
+  const unmanagedNativeAccount =
+    integrationMode?.mode === "native-manual" &&
+    integrationMode.observedAccount?.state === "unmanaged"
+      ? integrationMode.observedAccount
+      : null;
   const guideExpanded = setupGuideExpanded ?? localSetupGuideExpanded;
   const updateGuideExpanded = onSetupGuideExpandedChange ?? setLocalSetupGuideExpanded;
   const setupGuide = (
@@ -381,6 +409,15 @@ export function OverviewScreen({
                 </button>
               </div>
             </div>
+
+            {unmanagedNativeAccount === null ? null : (
+              <NativeAccountImportBanner
+                account={unmanagedNativeAccount}
+                disabled={busy}
+                importing={pending === "import-native-account"}
+                onImport={() => void importNativeAccount()}
+              />
+            )}
 
             {authorization === null ? null : (
               <section className="authorization-panel" aria-labelledby="authorization-title">

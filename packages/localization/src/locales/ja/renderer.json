@@ -69,7 +69,7 @@
     "pool": "アカウントプール",
     "title": "認証済みアカウント",
     "moreActions": "その他",
-    "privacy": "認証情報はデスクトッププロセス内で暗号化され、この画面には送られません。",
+    "privacy": "ログイン情報は暗号化され、このデバイスにのみ保存されます。",
     "startingAuthorization": "認証を開始しています…",
     "authorizationKicker": "安全なブラウザサインイン",
     "authorizationTitle": "サインインを完了してください",

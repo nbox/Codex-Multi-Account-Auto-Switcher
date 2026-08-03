@@ -5,12 +5,25 @@ import { userEvent } from "@testing-library/user-event";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { RendererApi } from "@codex-switcher/shared-ipc";
+import type { IntegrationModeStatusResponse, RendererApi } from "@codex-switcher/shared-ipc";
 
 import { installRendererApi } from "../../../../test/install-renderer-api.js";
 import { OverviewScreen } from "./overview-screen.js";
 
 const FLOW_ID = "11111111-1111-4111-8111-111111111111";
+
+function nativeMode(
+  observedAccount: IntegrationModeStatusResponse["observedAccount"],
+): IntegrationModeStatusResponse {
+  return {
+    apiVersion: 1,
+    activeAccountId: observedAccount?.accountId ?? null,
+    available: true,
+    errorCode: null,
+    mode: "native-manual",
+    observedAccount,
+  };
+}
 
 describe("OverviewScreen interactions", () => {
   afterEach(() => {
@@ -130,6 +143,75 @@ describe("OverviewScreen interactions", () => {
     expect(overview?.lastElementChild?.classList.contains("setup-guide")).toBe(true);
     expect(screen.getByRole("button", { name: /First setup/ }).getAttribute("aria-expanded")).toBe(
       "false",
+    );
+  });
+
+  it("offers to import an unmanaged native Codex account below the account actions", async () => {
+    const unmanagedMode = nativeMode({
+      state: "unmanaged",
+      accountId: null,
+      displayName: "Hai Hoa",
+      email: "hai.hoa@example.com",
+      importAvailable: true,
+    });
+    const matchedMode = nativeMode({
+      state: "matched",
+      accountId: FLOW_ID,
+      displayName: "Hai Hoa",
+      email: "hai.hoa@example.com",
+      importAvailable: false,
+    });
+    const importNativeAccount = vi.fn<RendererApi["importNativeAccount"]>().mockResolvedValue({
+      apiVersion: 1,
+      errorCode: null,
+      failurePhase: null,
+      outcome: null,
+      status: matchedMode,
+    });
+
+    installRendererApi({
+      getAppStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        appVersion: "0.1.0",
+        closeToTray: true,
+        platform: "darwin",
+        router: { errorCode: null, host: "127.0.0.1", port: 1456, state: "running" },
+      }),
+      getIntegrationMode: vi.fn().mockResolvedValue(unmanagedMode),
+      getIntegrationStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        bound: false,
+        cli: "found",
+        code: "not-connected",
+        configExists: false,
+        managed: false,
+        restartRequired: false,
+        router: "not-checked",
+      }),
+      getRoutingStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        activeAccountId: null,
+        automaticStrategy: "active-first",
+        globalPinAccountId: null,
+        mode: "automatic",
+      }),
+      importNativeAccount,
+      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: [] }),
+    });
+
+    const user = userEvent.setup();
+    const { container } = render(<OverviewScreen />);
+
+    expect(await screen.findByText("Codex is signed in as Hai Hoa")).toBeInstanceOf(HTMLElement);
+    expect(container.querySelector(".accounts-toolbar")?.nextElementSibling?.classList).toContain(
+      "native-account-import",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Import from Codex" }));
+
+    await waitFor(() => expect(importNativeAccount).toHaveBeenCalledOnce());
+    expect(await screen.findByText("The current Codex account was imported.")).toBeInstanceOf(
+      HTMLElement,
     );
   });
 });

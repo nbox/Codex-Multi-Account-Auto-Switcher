@@ -71,7 +71,7 @@
     "pool": "Kontopool",
     "title": "Autorisierte Konten",
     "moreActions": "Mehr",
-    "privacy": "Anmeldedaten bleiben im Hauptprozess verschlüsselt und gelangen nie in diese Ansicht.",
+    "privacy": "Anmeldedaten werden verschlüsselt und nur auf diesem Gerät gespeichert.",
     "startingAuthorization": "Autorisierung wird gestartet…",
     "authorizationKicker": "Sichere Anmeldung im Browser",
     "authorizationTitle": "Anmeldung abschließen",

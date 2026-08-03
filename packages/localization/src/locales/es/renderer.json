@@ -73,7 +73,7 @@
     "pool": "Conjunto de cuentas",
     "title": "Cuentas autorizadas",
     "moreActions": "Más",
-    "privacy": "Las credenciales permanecen cifradas en el proceso principal y nunca llegan a esta vista.",
+    "privacy": "Los datos de inicio de sesión están cifrados y se guardan solo en este dispositivo.",
     "startingAuthorization": "Iniciando la autorización…",
     "authorizationKicker": "Inicio de sesión seguro en el navegador",
     "authorizationTitle": "Termina de iniciar sesión",

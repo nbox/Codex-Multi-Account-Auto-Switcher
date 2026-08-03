@@ -73,7 +73,7 @@
     "pool": "Groupe de comptes",
     "title": "Comptes autorisés",
     "moreActions": "Plus",
-    "privacy": "Les identifiants restent chiffrés dans le processus de bureau et ne sont jamais transmis à cette vue.",
+    "privacy": "Les données de connexion sont chiffrées et stockées uniquement sur cet appareil.",
     "startingAuthorization": "Démarrage de l’autorisation…",
     "authorizationKicker": "Connexion sécurisée dans le navigateur",
     "authorizationTitle": "Terminez la connexion",

@@ -69,7 +69,7 @@
     "pool": "账户池",
     "title": "已授权账户",
     "moreActions": "更多",
-    "privacy": "凭据在主进程中加密，不会传入此页面。",
+    "privacy": "登录数据已加密，仅存储在此设备上。",
     "startingAuthorization": "正在启动认证…",
     "authorizationKicker": "安全的浏览器登录",
     "authorizationTitle": "完成登录",

@@ -12,6 +12,7 @@ import type {
 import type { TranslationKey } from "@codex-switcher/localization";
 import { effectiveQuotaRemainingPercent } from "@codex-switcher/core";
 import { ActivityIndicator, LoadingState } from "../../components/activity-indicator.js";
+import { NativeAccountImportBanner } from "../../components/native-account-import-banner.js";
 import { useAppLocalization } from "../../localization.js";
 import { notifyAppSummaryChanged } from "../../app-summary-events.js";
 import { AutomaticRoutingSettings } from "../routing/automatic-routing-settings.js";
@@ -1066,44 +1067,18 @@ export function IntegrationScreen() {
       mode.mode === "native-manual" && mode.observedAccount?.state === "unmanaged"
         ? mode.observedAccount
         : null;
-    const unmanagedNativeLabel =
-      unmanagedNativeAccount?.displayName ??
-      unmanagedNativeAccount?.email ??
-      t("renderer:integration.mode.unknownNativeAccount");
     return (
       <section className="integration-panel">
         {modeChooser}
         {error === null ? null : <div className="notice notice--error">{error}</div>}
         {message === null ? null : <div className="notice notice--success">{message}</div>}
         {unmanagedNativeAccount === null ? null : (
-          <div className="native-account-import notice notice--warning" role="status">
-            <div>
-              <strong>
-                {t("renderer:integration.mode.unmanagedAccountTitle", {
-                  account: unmanagedNativeLabel,
-                })}
-              </strong>
-              <span>
-                {unmanagedNativeAccount.importAvailable
-                  ? t("renderer:integration.mode.unmanagedAccountDescription")
-                  : t("renderer:integration.mode.importUnavailable")}
-              </span>
-            </div>
-            {unmanagedNativeAccount.importAvailable ? (
-              <button
-                aria-busy={pending === "import-native-account"}
-                className="button button--primary"
-                disabled={pending !== null}
-                onClick={() => void importNativeAccount()}
-                type="button"
-              >
-                {pending === "import-native-account" ? <ActivityIndicator /> : null}
-                {pending === "import-native-account"
-                  ? t("renderer:integration.mode.importing")
-                  : t("renderer:integration.mode.importAccount")}
-              </button>
-            ) : null}
-          </div>
+          <NativeAccountImportBanner
+            account={unmanagedNativeAccount}
+            disabled={pending !== null}
+            importing={pending === "import-native-account"}
+            onImport={() => void importNativeAccount()}
+          />
         )}
         {nativeTransitionHistoryFailed ? (
           <div className="integration-history integration-history--warning" role="alert">

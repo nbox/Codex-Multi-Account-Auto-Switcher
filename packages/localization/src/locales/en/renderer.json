@@ -71,7 +71,7 @@
     "pool": "Account pool",
     "title": "Authorized accounts",
     "moreActions": "More",
-    "privacy": "Credentials stay encrypted in the desktop process and never enter this view.",
+    "privacy": "Sign-in data is encrypted and stored only on this device.",
     "startingAuthorization": "Starting authorization…",
     "authorizationKicker": "Secure browser sign-in",
     "authorizationTitle": "Finish signing in",

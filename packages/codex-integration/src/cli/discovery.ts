@@ -116,13 +116,21 @@ function defaultPackagedCandidates(
     return [...systemApplications, ...userApplications];
   }
 
-  const roots = [environment["LOCALAPPDATA"], environment["ProgramFiles"]]
+  const roots = [
+    environment["LOCALAPPDATA"],
+    environment["ProgramFiles"],
+    environment["ProgramW6432"],
+    environment["ProgramFiles(x86)"],
+  ]
     .map((value) => value?.trim())
     .filter((value): value is string => value !== undefined && value.length > 0);
-  return roots.flatMap((root) => [
-    pathApi.join(root, "Programs", "ChatGPT", "resources", "codex.exe"),
-    pathApi.join(root, "ChatGPT", "resources", "codex.exe"),
-  ]);
+  const uniqueRoots = [...new Map(roots.map((root) => [identity(root, platform), root])).values()];
+  return uniqueRoots.flatMap((root) =>
+    ["ChatGPT", "Codex"].flatMap((application) => [
+      pathApi.join(root, "Programs", application, "resources", "codex.exe"),
+      pathApi.join(root, application, "resources", "codex.exe"),
+    ]),
+  );
 }
 
 function npmPrefixCandidates(
@@ -148,8 +156,14 @@ function pathCandidates(
     environment["PATH"] ?? environment["Path"],
     platform,
   ).filter((entry) => pathApi.isAbsolute(entry));
-  const names = platform === "win32" ? ["codex.exe", "codex.cmd", "codex.bat", "codex"] : ["codex"];
-  return entries.flatMap((entry) => names.map((name) => pathApi.join(entry, name)));
+  if (platform === "win32") {
+    return entries.flatMap((entry) => [
+      pathApi.join(entry, "codex.exe"),
+      pathApi.join(entry, "codex"),
+      pathApi.join(entry, "node_modules", "@openai", "codex", "bin", "codex.js"),
+    ]);
+  }
+  return entries.map((entry) => pathApi.join(entry, "codex"));
 }
 
 function resolveTier(
@@ -172,6 +186,7 @@ function resolveTier(
     context.searchedPaths.push(normalized);
     if (!context.isFile(normalized)) continue;
     const canonical = normalizeCandidate(normalized, context.platform, context.realpath);
+    if (launchMode(canonical) === "command-shell") continue;
     const canonicalIdentity = identity(canonical, context.platform);
     if (context.excludedPaths.has(canonicalIdentity)) continue;
     if (

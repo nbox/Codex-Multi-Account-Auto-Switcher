@@ -39,7 +39,7 @@ export interface CodexDesktopProcessRuntime {
   listProcessParents?(): Promise<readonly ProcessParent[]>;
   isCurrentProcessDescendantOf(processIds: readonly number[]): Promise<boolean>;
   requestGracefulQuit(processIds: readonly number[]): Promise<boolean>;
-  launch(applicationPath: string): Promise<void>;
+  launch(targetPath: string): Promise<void>;
 }
 
 export interface CodexDesktopRestarterOptions {
@@ -349,7 +349,9 @@ export class CodexDesktopRestarter {
     target: CodexDesktopTarget,
   ): Promise<"launch-failed" | "launch-timeout" | "process-check-failed" | null> {
     try {
-      await this.#options.runtime.launch(target.applicationPath);
+      await this.#options.runtime.launch(
+        this.#options.platform === "win32" ? target.executablePath : target.applicationPath,
+      );
     } catch (error) {
       this.#report(error, "launch");
       return "launch-failed";
@@ -554,14 +556,14 @@ export class NodeCodexDesktopProcessRuntime implements CodexDesktopProcessRuntim
     return false;
   }
 
-  public async launch(applicationPath: string): Promise<void> {
+  public async launch(targetPath: string): Promise<void> {
     if (this.platform === "darwin") {
-      await execute("/usr/bin/open", [applicationPath]);
+      await execute("/usr/bin/open", [targetPath]);
       return;
     }
     if (this.platform === "win32") {
       await new Promise<void>((resolve, reject) => {
-        const child = spawn(applicationPath, [], {
+        const child = spawn(targetPath, [], {
           detached: true,
           stdio: "ignore",
           windowsHide: false,

@@ -89,7 +89,25 @@ describe("discoverCodexCli", () => {
     });
   });
 
-  it("classifies npm JavaScript and Windows command launch modes", () => {
+  it("detects Codex installations across Windows program roots without duplicate probes", () => {
+    const bundled = "C:\\Program Files (x86)\\Codex\\resources\\codex.exe";
+    const result = discoverCodexCli({
+      platform: "win32",
+      environment: {
+        ProgramFiles: "C:\\Program Files",
+        ProgramW6432: "C:\\Program Files",
+        "ProgramFiles(x86)": "C:\\Program Files (x86)",
+      },
+      ...fixture([bundled]),
+    });
+
+    expect(result).toEqual({
+      status: "found",
+      candidate: { path: bundled, source: "desktop-bundle", launchMode: "direct" },
+    });
+  });
+
+  it("classifies npm JavaScript launch mode", () => {
     const npmEntry = "/opt/npm/lib/node_modules/@openai/codex/bin/codex.js";
     expect(
       discoverCodexCli({
@@ -102,18 +120,43 @@ describe("discoverCodexCli", () => {
       status: "found",
       candidate: { path: npmEntry, source: "npm-prefix", launchMode: "node" },
     });
+  });
 
+  it("fails closed for Windows command-shell shims", () => {
     const command = "C:\\Tools\\codex.cmd";
+    expect(
+      discoverCodexCli({
+        platform: "win32",
+        environment: { CODEX_SWITCHER_CODEX_BIN: command },
+        packagedCandidates: [],
+        ...fixture([command]),
+      }),
+    ).toEqual({ status: "invalid-override", path: command });
+
     expect(
       discoverCodexCli({
         platform: "win32",
         environment: { PATH: "C:\\Tools" },
         packagedCandidates: [],
         ...fixture([command]),
+      }).status,
+    ).toBe("not-found");
+  });
+
+  it("resolves the JavaScript entry behind a Windows npm command shim", () => {
+    const npmEntry =
+      "C:\\Users\\alice\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.js";
+
+    expect(
+      discoverCodexCli({
+        platform: "win32",
+        environment: { PATH: "C:\\Users\\alice\\AppData\\Roaming\\npm" },
+        packagedCandidates: [],
+        ...fixture([npmEntry]),
       }),
     ).toEqual({
       status: "found",
-      candidate: { path: command, source: "path", launchMode: "command-shell" },
+      candidate: { path: npmEntry, source: "path", launchMode: "node" },
     });
   });
 

@@ -9,6 +9,8 @@ import {
 
 const MAC_CLI = "/Applications/ChatGPT.app/Contents/Resources/codex";
 const MAC_EXECUTABLE = "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT";
+const WINDOWS_CLI = "C:\\Program Files\\Codex\\resources\\codex.exe";
+const WINDOWS_EXECUTABLE = "C:\\Program Files\\Codex\\Codex.exe";
 const DISCOVERY = {
   status: "found" as const,
   candidate: {
@@ -120,6 +122,45 @@ describe("Codex desktop restart", () => {
     await expect(restarter.restart()).resolves.toBe("started");
     expect(requestGracefulQuit).not.toHaveBeenCalled();
     expect(launch).toHaveBeenCalledOnce();
+  });
+
+  it("restarts a Windows installation by launching its executable, not its directory", async () => {
+    const listProcessIds = vi
+      .fn()
+      .mockResolvedValueOnce([41])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([72]);
+    const runtime: CodexDesktopProcessRuntime = {
+      listProcessIds,
+      isCurrentProcessDescendantOf: vi.fn().mockResolvedValue(false),
+      requestGracefulQuit: vi.fn().mockResolvedValue(true),
+      launch: vi.fn().mockResolvedValue(undefined),
+    };
+    const restarter = new CodexDesktopRestarter({
+      discover: () => ({
+        status: "found",
+        candidate: {
+          path: WINDOWS_CLI,
+          source: "desktop-bundle",
+          launchMode: "direct",
+        },
+      }),
+      platform: "win32",
+      runtime,
+      isFile: (candidate) => candidate === WINDOWS_EXECUTABLE,
+      delay: () => Promise.resolve(),
+      pollIntervalMs: 10,
+      quitTimeoutMs: 20,
+      launchTimeoutMs: 20,
+      settleDelayMs: 0,
+    });
+
+    await expect(restarter.restart()).resolves.toBe("restarted");
+    expect(runtime.requestGracefulQuit).toHaveBeenCalledWith([41]);
+    expect(runtime.launch).toHaveBeenCalledWith(WINDOWS_EXECUTABLE);
+    expect(listProcessIds).toHaveBeenNthCalledWith(1, WINDOWS_EXECUTABLE);
+    expect(listProcessIds).toHaveBeenNthCalledWith(2, WINDOWS_EXECUTABLE);
+    expect(listProcessIds).toHaveBeenNthCalledWith(3, WINDOWS_EXECUTABLE);
   });
 
   it("runs a transaction only after Codex exits and before it relaunches", async () => {

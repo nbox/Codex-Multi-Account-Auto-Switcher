@@ -14,16 +14,30 @@ describe("desktop packaging configuration", () => {
       path.join(projectRoot, "apps/desktop/electron-builder.config.mjs"),
       "utf8",
     );
-    const [macIcon, windowsIcon, recoveryBuildSource, desktopManifest, afterPackSource] =
-      await Promise.all([
-        readFile(path.join(projectRoot, "apps/desktop/build/icon.icns")),
-        readFile(path.join(projectRoot, "apps/desktop/build/icon.ico")),
-        readFile(path.join(projectRoot, "apps/desktop/scripts/build-recovery-cli.mjs"), "utf8"),
-        readFile(path.join(projectRoot, "apps/desktop/package.json"), "utf8").then(
-          (value) => JSON.parse(value) as { readonly scripts?: Record<string, string> },
-        ),
-        readFile(path.join(projectRoot, "apps/desktop/scripts/after-pack.cjs"), "utf8"),
-      ]);
+    const [
+      macIcon,
+      windowsIcon,
+      recoveryBuildSource,
+      desktopManifest,
+      afterPackSource,
+      developmentConfigSource,
+    ] = await Promise.all([
+      readFile(path.join(projectRoot, "apps/desktop/build/icon.icns")),
+      readFile(path.join(projectRoot, "apps/desktop/build/icon.ico")),
+      readFile(path.join(projectRoot, "apps/desktop/scripts/build-recovery-cli.mjs"), "utf8"),
+      readFile(path.join(projectRoot, "apps/desktop/package.json"), "utf8").then(
+        (value) =>
+          JSON.parse(value) as {
+            readonly productName?: string;
+            readonly scripts?: Record<string, string>;
+          },
+      ),
+      readFile(path.join(projectRoot, "apps/desktop/scripts/after-pack.cjs"), "utf8"),
+      readFile(
+        path.join(projectRoot, "apps/desktop/electron-builder.development.config.mjs"),
+        "utf8",
+      ),
+    ]);
 
     expect(metadata["mode"]).toBe("fixture");
     expect(metadata["distribution"]).toEqual({
@@ -47,6 +61,11 @@ describe("desktop packaging configuration", () => {
     expect(source).toContain('from: "build/codex-routerctl"');
     expect(source).toContain('to: "codex-routerctl"');
     expect(desktopManifest.scripts?.["build"]).toContain("build:recovery-cli");
+    expect(desktopManifest.productName).toBe("Codex Switcher");
+    expect(developmentConfigSource).toContain('productName: "Codex Switcher"');
+    expect(developmentConfigSource).toContain('electronDist: "node_modules/electron/dist"');
+    expect(developmentConfigSource).toContain('output: "../../temp/development-package"');
+    expect(developmentConfigSource).toContain('executableName: "Codex Switcher"');
     expect(recoveryBuildSource).toContain('format: "esm"');
     expect(recoveryBuildSource).toContain("bundle: true");
     expect(recoveryBuildSource).toContain("ELECTRON_RUN_AS_NODE=1 exec");

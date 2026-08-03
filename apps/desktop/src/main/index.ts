@@ -6,7 +6,11 @@ import { createDesktopApplication } from "./bootstrap/application.js";
 import { createAccountRuntime } from "./accounts/account-runtime.js";
 import { createElectronIpcEndpoint } from "./bootstrap/ipc-endpoint.js";
 import { ShutdownCoordinator } from "./bootstrap/shutdown-coordinator.js";
-import { loadRuntimeConfig, type RuntimeConfig } from "./config/runtime-config.js";
+import {
+  isPackagedDevelopmentRuntime,
+  loadRuntimeConfig,
+  type RuntimeConfig,
+} from "./config/runtime-config.js";
 import { JsonLineLogSink, RedactedLogger } from "./diagnostics/redacted-logger.js";
 import {
   BoundedLogStore,
@@ -72,6 +76,7 @@ import { UsageChangeRoutingEventSink } from "./usage/usage-change-routing-event-
 import { DesktopStorageActions } from "./storage/desktop-storage-actions.js";
 
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
+const APPLICATION_DISPLAY_NAME = "Codex Switcher";
 const fallbackLocalization = createLocalizationInstance("en");
 let activeLocalization: DesktopLocalizationService | undefined;
 const logStore = new BoundedLogStore();
@@ -80,6 +85,7 @@ const logSinks = new CompositeLogSink([
   logStore,
 ]);
 const logger = new RedactedLogger(logSinks);
+if (!app.isPackaged) app.setName(APPLICATION_DISPLAY_NAME);
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 let openWindowFromDeepLink: (() => void) | undefined;
 let pendingDeepLink = false;
@@ -178,13 +184,18 @@ function createWindow(
 }
 
 async function startDesktopApplication(): Promise<void> {
+  const packagedDevelopmentBundle = isPackagedDevelopmentRuntime({
+    executablePath: process.execPath,
+    isPackaged: app.isPackaged,
+    platform: process.platform,
+  });
   const runtimeConfig = loadRuntimeConfig({
     environment: process.env,
-    isPackaged: app.isPackaged,
+    isPackaged: app.isPackaged && !packagedDevelopmentBundle,
   });
   const applicationDataDirectory =
     runtimeConfig.dataDirectoryOverride ??
-    (app.isPackaged
+    (runtimeConfig.mode === "production"
       ? app.getPath("userData")
       : resolveApplicationDataDirectory({
           platform: process.platform,
@@ -202,7 +213,6 @@ async function startDesktopApplication(): Promise<void> {
     app.getSystemLocale(),
   );
   if (process.platform === "darwin" && !app.isPackaged) {
-    app.setName("Codex Switcher");
     try {
       app.dock?.setIcon(path.resolve(currentDirectory, "../../build/icon.png"));
     } catch (error) {
@@ -455,7 +465,7 @@ async function startDesktopApplication(): Promise<void> {
     notificationActions,
     systemPreferencesActions: new DesktopSystemPreferencesActions(
       {
-        isPackaged: app.isPackaged,
+        isPackaged: runtimeConfig.mode === "production" && app.isPackaged,
         platform: process.platform,
         get: () => app.getLoginItemSettings(),
         set: (settings) => app.setLoginItemSettings(settings),

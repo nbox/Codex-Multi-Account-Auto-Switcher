@@ -1,3 +1,5 @@
+import path from "node:path";
+
 export type RuntimeMode = "development" | "production";
 
 export type RendererSource =
@@ -21,7 +23,22 @@ export interface RuntimeConfigInput {
   readonly isPackaged: boolean;
 }
 
+export interface PackagedDevelopmentRuntimeInput {
+  readonly executablePath: string;
+  readonly isPackaged: boolean;
+  readonly platform: NodeJS.Platform;
+}
+
 export const DEFAULT_ROUTER_PORT = 1456;
+
+export function isPackagedDevelopmentRuntime(input: PackagedDevelopmentRuntimeInput): boolean {
+  if (!input.isPackaged || input.platform !== "darwin") return false;
+  const executablePath = path.normalize(input.executablePath);
+  return (
+    executablePath.includes(path.join("temp", "development-package")) &&
+    executablePath.endsWith(path.join("Codex Switcher.app", "Contents", "MacOS", "Codex Switcher"))
+  );
+}
 
 function parseDevelopmentRendererUrl(value: string | undefined): RendererSource {
   if (!value) return { kind: "file" };
@@ -88,4 +105,3 @@ export function loadRuntimeConfig(input: RuntimeConfigInput): RuntimeConfig {
     },
   };
 }
-import path from "node:path";

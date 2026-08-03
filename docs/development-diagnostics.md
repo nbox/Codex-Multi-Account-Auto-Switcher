@@ -1,6 +1,6 @@
 # Development diagnostics
 
-Development builds record a compact, secret-redacted trace for manual smoke testing. Packaged
+Development runs record a compact, secret-redacted trace for manual smoke testing. Packaged
 releases do not record UI actions or renderer performance. They retain only the existing local
 operational and error log needed for recovery; no diagnostic data is uploaded.
 
@@ -34,10 +34,12 @@ semantic actions, request terminal states, and errors remain distinct.
 
 ## Enable or disable
 
-Tracing is enabled by default when Electron runs unpackaged. The normal manual-testing command
-builds the workspace, launches Electron independently of the invoking terminal, waits for the
-router health check, and then returns. It also builds the profiling React renderer required for
-`DEV_RENDER_SUMMARY`:
+Tracing is enabled by default in the development runtime. The normal manual-testing command builds
+the workspace, launches the application independently of the invoking terminal, waits for the
+router health check, and then returns. On macOS it creates a local, ignored development bundle
+named **Codex Switcher.app** so Dock labels and `codex-switcher://` system prompts use a branded
+application identity instead of the dependency's **Electron.app** identity.
+It also builds the profiling React renderer required for `DEV_RENDER_SUMMARY`:
 
 ```sh
 corepack pnpm dev
@@ -67,7 +69,9 @@ Disable it for a development run when required:
 CODEX_SWITCHER_DEV_TRACE=0 corepack pnpm dev
 ```
 
-Packaged applications always disable the development trace, regardless of environment variables.
+Published packaged applications always disable the development trace. The locally generated macOS
+development bundle is explicitly recognized as a development runtime and is never a release
+artifact.
 
 The independent mode is required when testing **Restart Codex** from a task running inside Codex.
 A foreground Switcher launched by Codex would otherwise be part of the process tree being closed.
@@ -88,7 +92,7 @@ The active file rotates at 2 MiB and retains one `.previous` file.
 
 Use a clean happy-path session for the release-readiness report:
 
-1. Start the unpackaged application and confirm Dashboard, tray, and navigation load.
+1. Start the development application and confirm Dashboard, tray, and navigation load.
 2. Add the intended test accounts; test each account and refresh quota.
 3. Disable and re-enable one account.
 4. Exercise Automatic routing, a healthy manual pin, and return to Automatic.

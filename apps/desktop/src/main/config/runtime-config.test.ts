@@ -1,8 +1,40 @@
 import { describe, expect, it } from "vitest";
 
-import { loadRuntimeConfig } from "./runtime-config.js";
+import { isPackagedDevelopmentRuntime, loadRuntimeConfig } from "./runtime-config.js";
 
 describe("loadRuntimeConfig", () => {
+  it("recognizes only the generated branded macOS development bundle", () => {
+    expect(
+      isPackagedDevelopmentRuntime({
+        executablePath:
+          "/workspace/temp/development-package/mac-arm64/Codex Switcher.app/Contents/MacOS/Codex Switcher",
+        isPackaged: true,
+        platform: "darwin",
+      }),
+    ).toBe(true);
+    for (const input of [
+      {
+        executablePath: "/Applications/Codex Switcher.app/Contents/MacOS/Codex Switcher",
+        isPackaged: true,
+        platform: "darwin" as const,
+      },
+      {
+        executablePath:
+          "/workspace/temp/development-package/mac-arm64/Codex Switcher.app/Contents/MacOS/Codex Switcher",
+        isPackaged: false,
+        platform: "darwin" as const,
+      },
+      {
+        executablePath:
+          "/workspace/temp/development-package/mac-arm64/Codex Switcher.app/Contents/MacOS/Codex Switcher",
+        isPackaged: true,
+        platform: "linux" as const,
+      },
+    ]) {
+      expect(isPackagedDevelopmentRuntime(input)).toBe(false);
+    }
+  });
+
   it("uses immutable secure production defaults and ignores development environment values", () => {
     const config = loadRuntimeConfig({
       isPackaged: true,

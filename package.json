@@ -13,7 +13,7 @@
     "check:architecture": "node scripts/check-architecture.mjs",
     "check:localization": "corepack pnpm --filter @codex-switcher/localization validate && node scripts/check-localized-surfaces.mjs",
     "dev": "node scripts/build-and-start-desktop-development.mjs",
-    "dev:foreground": "corepack pnpm --dir apps/desktop start",
+    "dev:foreground": "node scripts/build-and-start-desktop-development.mjs --foreground",
     "dev:start": "node scripts/start-desktop-development.mjs",
     "dev:trace:analyze": "node scripts/analyze-development-trace.mjs",
     "format": "prettier --write .",

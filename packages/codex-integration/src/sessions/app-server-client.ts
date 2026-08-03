@@ -125,7 +125,11 @@ export class CodexAppServerClient {
         shell: false,
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,
-        env: { ...process.env, CODEX_HOME: this.#options.codexHome },
+        env: {
+          ...process.env,
+          ...plan.environment,
+          CODEX_HOME: this.#options.codexHome,
+        },
       });
     } catch (error) {
       throw new CodexAppServerError("launch-failed", "Could not launch Codex App Server", {

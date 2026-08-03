@@ -94,6 +94,7 @@ describe("createCodexLaunchPlan", () => {
         "$HOME",
         "",
       ],
+      environment: {},
       shell: false,
     });
 
@@ -106,6 +107,7 @@ describe("createCodexLaunchPlan", () => {
     ).toEqual({
       executable: "C:\\Program Files\\nodejs\\node.exe",
       arguments: ["C:\\Tools\\codex.js", "--version"],
+      environment: { ELECTRON_RUN_AS_NODE: "1" },
       shell: false,
     });
   });
@@ -169,6 +171,18 @@ describe("CodexSessionLauncher", () => {
     state.child.emit("close", 7, null);
     await expect(handle.completed).resolves.toEqual({ code: 7, signal: null });
     expect(pin.registry.resolve(RUN_TOKEN)).toBeNull();
+  });
+
+  it("forces the packaged Electron runtime into Node mode for JavaScript CLI entries", () => {
+    const state = fakeRuntime();
+    const launcher = new CodexSessionLauncher({ runtime: state.runtime });
+    launcher.launch({ candidate: candidate("/opt/codex/bin/codex.js", "node") });
+
+    expect(state.spawnCalls[0]?.options.env).toMatchObject({
+      PATH: "/usr/bin",
+      ELECTRON_RUN_AS_NODE: "1",
+    });
+    state.child.emit("close", 0, null);
   });
 
   it("terminates the owned tree on cancellation and releases the run pin", async () => {

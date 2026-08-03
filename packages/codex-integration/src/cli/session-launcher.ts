@@ -35,6 +35,7 @@ export class CodexSessionLauncherError extends Error {
 export interface CodexLaunchPlan {
   readonly executable: string;
   readonly arguments: readonly string[];
+  readonly environment: Readonly<Record<string, string>>;
   readonly shell: false;
 }
 
@@ -143,12 +144,14 @@ export function createCodexLaunchPlan(input: CreateCodexLaunchPlanInput): CodexL
     return {
       executable: nodeExecutable,
       arguments: [input.candidate.path, ...pinArguments, ...callerArguments],
+      environment: { ELECTRON_RUN_AS_NODE: "1" },
       shell: false,
     };
   }
   return {
     executable: input.candidate.path,
     arguments: [...pinArguments, ...callerArguments],
+    environment: {},
     shell: false,
   };
 }
@@ -294,6 +297,7 @@ export class CodexSessionLauncher {
         this.#runtime.baseEnvironment,
         input.temporaryEnvironment ?? {},
       );
+      Object.assign(environment, plan.environment);
     } catch (error) {
       release();
       throw error;

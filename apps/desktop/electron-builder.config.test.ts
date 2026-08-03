@@ -20,7 +20,8 @@ describe("desktop packaging configuration", () => {
       recoveryBuildSource,
       desktopManifest,
       afterPackSource,
-      developmentConfigSource,
+      developmentLauncherSource,
+      developmentStartSource,
     ] = await Promise.all([
       readFile(path.join(projectRoot, "apps/desktop/build/icon.icns")),
       readFile(path.join(projectRoot, "apps/desktop/build/icon.ico")),
@@ -33,10 +34,14 @@ describe("desktop packaging configuration", () => {
           },
       ),
       readFile(path.join(projectRoot, "apps/desktop/scripts/after-pack.cjs"), "utf8"),
-      readFile(
-        path.join(projectRoot, "apps/desktop/electron-builder.development.config.mjs"),
-        "utf8",
-      ),
+      Promise.all([
+        readFile(path.join(projectRoot, "scripts/prepare-macos-development-launcher.mjs"), "utf8"),
+        readFile(
+          path.join(projectRoot, "apps/desktop/development-launcher/electron-builder.config.mjs"),
+          "utf8",
+        ),
+      ]).then((values) => values.join("\n")),
+      readFile(path.join(projectRoot, "scripts/start-desktop-development.mjs"), "utf8"),
     ]);
 
     expect(metadata["mode"]).toBe("fixture");
@@ -62,10 +67,16 @@ describe("desktop packaging configuration", () => {
     expect(source).toContain('to: "codex-routerctl"');
     expect(desktopManifest.scripts?.["build"]).toContain("build:recovery-cli");
     expect(desktopManifest.productName).toBe("Codex Switcher");
-    expect(developmentConfigSource).toContain('productName: "Codex Switcher"');
-    expect(developmentConfigSource).toContain('electronDist: "node_modules/electron/dist"');
-    expect(developmentConfigSource).toContain('output: "../../temp/development-package"');
-    expect(developmentConfigSource).toContain('executableName: "Codex Switcher"');
+    expect(developmentLauncherSource).toContain('productName: "Codex Switcher"');
+    expect(developmentLauncherSource).toContain("com.codexswitcher.desktop.development.launcher");
+    expect(developmentLauncherSource).toContain("launcher-metadata.json");
+    expect(developmentLauncherSource).toContain("lsregister");
+    expect(developmentLauncherSource).toContain("codex-switcher");
+    expect(developmentLauncherSource).toContain("afterPack:");
+    expect(developmentLauncherSource).toContain('["--verify", "--deep", "--strict"');
+    expect(developmentStartSource).toContain('spawnSync("/usr/bin/open"');
+    expect(developmentStartSource).toContain('"/usr/bin/pkill"');
+    expect(developmentStartSource).toContain("the stalled development process was stopped");
     expect(recoveryBuildSource).toContain('format: "esm"');
     expect(recoveryBuildSource).toContain("bundle: true");
     expect(recoveryBuildSource).toContain("ELECTRON_RUN_AS_NODE=1 exec");

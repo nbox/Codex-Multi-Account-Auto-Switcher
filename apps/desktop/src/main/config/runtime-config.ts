@@ -24,19 +24,19 @@ export interface RuntimeConfigInput {
 }
 
 export interface PackagedDevelopmentRuntimeInput {
-  readonly executablePath: string;
   readonly isPackaged: boolean;
   readonly platform: NodeJS.Platform;
+  readonly resourcesPath: string;
 }
 
 export const DEFAULT_ROUTER_PORT = 1456;
 
 export function isPackagedDevelopmentRuntime(input: PackagedDevelopmentRuntimeInput): boolean {
   if (!input.isPackaged || input.platform !== "darwin") return false;
-  const executablePath = path.normalize(input.executablePath);
+  const resourcesPath = path.normalize(input.resourcesPath);
   return (
-    executablePath.includes(path.join("temp", "development-package")) &&
-    executablePath.endsWith(path.join("Codex Switcher.app", "Contents", "MacOS", "Codex Switcher"))
+    resourcesPath.includes(path.join("temp", "development-launcher")) &&
+    resourcesPath.endsWith(path.join("Codex Switcher.app", "Contents", "Resources"))
   );
 }
 

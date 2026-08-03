@@ -38,7 +38,11 @@ Tracing is enabled by default in the development runtime. The normal manual-test
 the workspace, launches the application independently of the invoking terminal, waits for the
 router health check, and then returns. On macOS it creates a local, ignored development bundle
 named **Codex Switcher.app** so Dock labels and `codex-switcher://` system prompts use a branded
-application identity instead of the dependency's **Electron.app** identity.
+application name instead of **Electron.app**. This small launcher is signed once and then reused;
+the changing application code stays outside the signed bundle. Rebuilding development code therefore
+does not repeatedly request access to **Codex Switcher Safe Storage** in macOS Keychain.
+The first launch after creating or intentionally changing the launcher may require one explicit
+**Always Allow** confirmation; ordinary source rebuilds reuse the same signed identity.
 It also builds the profiling React renderer required for `DEV_RENDER_SUMMARY`:
 
 ```sh
@@ -70,8 +74,7 @@ CODEX_SWITCHER_DEV_TRACE=0 corepack pnpm dev
 ```
 
 Published packaged applications always disable the development trace. The locally generated macOS
-development bundle is explicitly recognized as a development runtime and is never a release
-artifact.
+launcher runs the normal unpackaged development runtime and is never a release artifact.
 
 The independent mode is required when testing **Restart Codex** from a task running inside Codex.
 A foreground Switcher launched by Codex would otherwise be part of the process tree being closed.

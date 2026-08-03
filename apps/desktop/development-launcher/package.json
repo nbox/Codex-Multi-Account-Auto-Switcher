@@ -1,0 +1,9 @@
+{
+  "name": "codex-switcher-development-launcher",
+  "productName": "Codex Switcher",
+  "version": "0.1.0",
+  "description": "Stable local launcher for the Codex Switcher development runtime.",
+  "author": "Codex Switcher Contributors",
+  "private": true,
+  "main": "main.cjs"
+}

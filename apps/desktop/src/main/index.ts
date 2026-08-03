@@ -184,14 +184,14 @@ function createWindow(
 }
 
 async function startDesktopApplication(): Promise<void> {
-  const packagedDevelopmentBundle = isPackagedDevelopmentRuntime({
-    executablePath: process.execPath,
+  const packagedDevelopmentLauncher = isPackagedDevelopmentRuntime({
     isPackaged: app.isPackaged,
     platform: process.platform,
+    resourcesPath: process.resourcesPath,
   });
   const runtimeConfig = loadRuntimeConfig({
     environment: process.env,
-    isPackaged: app.isPackaged && !packagedDevelopmentBundle,
+    isPackaged: app.isPackaged && !packagedDevelopmentLauncher,
   });
   const applicationDataDirectory =
     runtimeConfig.dataDirectoryOverride ??

@@ -130,11 +130,13 @@ describe("Codex desktop restart", () => {
       .mockResolvedValueOnce([41])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([72]);
+    const requestGracefulQuit = vi.fn().mockResolvedValue(true);
+    const launch = vi.fn().mockResolvedValue(undefined);
     const runtime: CodexDesktopProcessRuntime = {
       listProcessIds,
       isCurrentProcessDescendantOf: vi.fn().mockResolvedValue(false),
-      requestGracefulQuit: vi.fn().mockResolvedValue(true),
-      launch: vi.fn().mockResolvedValue(undefined),
+      requestGracefulQuit,
+      launch,
     };
     const restarter = new CodexDesktopRestarter({
       discover: () => ({
@@ -156,8 +158,8 @@ describe("Codex desktop restart", () => {
     });
 
     await expect(restarter.restart()).resolves.toBe("restarted");
-    expect(runtime.requestGracefulQuit).toHaveBeenCalledWith([41]);
-    expect(runtime.launch).toHaveBeenCalledWith(WINDOWS_EXECUTABLE);
+    expect(requestGracefulQuit).toHaveBeenCalledWith([41]);
+    expect(launch).toHaveBeenCalledWith(WINDOWS_EXECUTABLE);
     expect(listProcessIds).toHaveBeenNthCalledWith(1, WINDOWS_EXECUTABLE);
     expect(listProcessIds).toHaveBeenNthCalledWith(2, WINDOWS_EXECUTABLE);
     expect(listProcessIds).toHaveBeenNthCalledWith(3, WINDOWS_EXECUTABLE);

@@ -110,6 +110,7 @@ function service(
     readonly randomId?: () => string;
     readonly statusCacheTtlMs?: number;
     readonly availableStorageBytes?: (target: string) => Promise<number>;
+    readonly retryFileOperation?: <T>(operation: () => Promise<T>) => Promise<T>;
   } = {},
 ): CodexSessionRetagService {
   let generatedId = 111;
@@ -128,6 +129,9 @@ function service(
     ...(identity.statusCacheTtlMs === undefined
       ? {}
       : { statusCacheTtlMs: identity.statusCacheTtlMs }),
+    ...(identity.retryFileOperation === undefined
+      ? {}
+      : { retryFileOperation: identity.retryFileOperation }),
   });
 }
 
@@ -157,6 +161,26 @@ describe("CodexSessionRetagService", () => {
     await expect(
       stat(path.join(codexHome, "backups", "codex-switcher", "provider-retag")),
     ).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("routes mutating file operations through the bounded retry boundary", async () => {
+    const codexHome = await fixtureRoot();
+    await writeSession(codexHome, [
+      { type: "session_meta", payload: { id: "thread-1", model_provider: "openai" } },
+    ]);
+    let retryCalls = 0;
+    const retryFileOperation = async <T>(operation: () => Promise<T>): Promise<T> => {
+      retryCalls += 1;
+      return operation();
+    };
+
+    await expect(
+      service(codexHome, undefined, { retryFileOperation }).apply({
+        confirmed: true,
+        codexClosed: true,
+      }),
+    ).resolves.toMatchObject({ changed: true, jsonlFilesUpdated: 1 });
+    expect(retryCalls).toBeGreaterThanOrEqual(4);
   });
 
   it("streams session files larger than the former whole-file memory bound", async () => {

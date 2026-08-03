@@ -4,7 +4,11 @@ import * as fs from "node:fs/promises";
 import path from "node:path";
 
 import { createAsyncMutex, type AsyncMutex } from "@codex-switcher/core";
-import { atomicWriteFile, ensurePrivateDirectory } from "@codex-switcher/platform-node";
+import {
+  atomicWriteFile,
+  ensurePrivateDirectory,
+  withFileOperationRetry,
+} from "@codex-switcher/platform-node";
 
 import type { ConfigurationMutationLeaseManager } from "../binding/mutation-lease.js";
 import { CODEX_SWITCHER_PROVIDER_ID } from "../config/toml-binding.js";
@@ -147,6 +151,7 @@ export interface CodexSessionRetagServiceOptions {
   readonly randomId?: () => string;
   readonly statusCacheTtlMs?: number;
   readonly availableStorageBytes?: (target: string) => Promise<number>;
+  readonly retryFileOperation?: <T>(operation: () => Promise<T>) => Promise<T>;
 }
 
 interface JsonlScan {
@@ -714,6 +719,7 @@ export class CodexSessionRetagService {
   readonly #now: () => Date;
   readonly #randomId: () => string;
   readonly #availableStorageBytes: (target: string) => Promise<number>;
+  readonly #retryFileOperation: <T>(operation: () => Promise<T>) => Promise<T>;
   readonly #backupRoot: string;
   readonly #journalPath: string;
   readonly #operationMutex: AsyncMutex;
@@ -747,6 +753,7 @@ export class CodexSessionRetagService {
         const storage = await fs.statfs(target);
         return storage.bavail * storage.bsize;
       });
+    this.#retryFileOperation = options.retryFileOperation ?? withFileOperationRetry;
     const statusCacheTtlMs = options.statusCacheTtlMs ?? DEFAULT_STATUS_CACHE_TTL_MS;
     if (
       !Number.isSafeInteger(statusCacheTtlMs) ||
@@ -922,7 +929,9 @@ export class CodexSessionRetagService {
             "The session rollback backup failed verification",
           );
         }
-        await fs.rm(latest.directory, { recursive: true, force: false });
+        await this.#retryFileOperation(() =>
+          fs.rm(latest.directory, { recursive: true, force: false }),
+        );
         await syncDirectoryBestEffort(this.#backupRoot);
         this.#statusCache = null;
         return { discarded: true, backupId: latest.manifest.backupId };
@@ -1093,7 +1102,7 @@ export class CodexSessionRetagService {
           { stage: "adopt", causeCode: "verification-failed" },
         );
       }
-      await fs.unlink(this.#journalPath);
+      await this.#retryFileOperation(() => fs.unlink(this.#journalPath));
       await syncDirectoryBestEffort(this.#backupRoot);
       return { adopted: true, backupRetained: true };
     } catch (error) {
@@ -1131,7 +1140,7 @@ export class CodexSessionRetagService {
       await this.#restoreManifest(latest.manifest, latest.directory);
       const rolledBack: BackupManifest = { ...latest.manifest, state: "rolled-back" };
       await this.#writeManifest(latest.directory, rolledBack);
-      await fs.unlink(this.#journalPath).catch((error) => {
+      await this.#retryFileOperation(() => fs.unlink(this.#journalPath)).catch((error) => {
         if (!isMissing(error)) throw error;
       });
       return { restored: true, backupId: latest.manifest.backupId };
@@ -1251,7 +1260,7 @@ export class CodexSessionRetagService {
       }
       const completeManifest: BackupManifest = { ...backup.manifest, state: "complete" };
       await this.#writeManifest(backup.directory, completeManifest);
-      await fs.unlink(this.#journalPath);
+      await this.#retryFileOperation(() => fs.unlink(this.#journalPath));
       await this.#rotateBackups();
       return {
         ...scan.preview,
@@ -1274,9 +1283,11 @@ export class CodexSessionRetagService {
             ...backup.manifest,
             state: "rolled-back",
           });
-          await fs.unlink(this.#journalPath).catch((unlinkError) => {
-            if (!isMissing(unlinkError)) throw unlinkError;
-          });
+          await this.#retryFileOperation(() => fs.unlink(this.#journalPath)).catch(
+            (unlinkError) => {
+              if (!isMissing(unlinkError)) throw unlinkError;
+            },
+          );
         } catch (rollbackError) {
           await this.#writeJournal({
             schemaVersion: 1,
@@ -1679,14 +1690,14 @@ export class CodexSessionRetagService {
           { stage: "write-jsonl", causeCode: "concurrent-change" },
         );
       }
-      await fs.rename(temporary, session.path);
+      await this.#retryFileOperation(() => fs.rename(temporary, session.path));
       temporaryCreated = false;
       if (this.#platform !== "win32") await fs.chmod(session.path, mode);
       await syncDirectoryBestEffort(this.#pathApi.dirname(session.path));
     } finally {
       await handle?.close().catch(() => undefined);
       if (temporaryCreated) {
-        await fs.unlink(temporary).catch((error) => {
+        await this.#retryFileOperation(() => fs.unlink(temporary)).catch((error) => {
           if (!isMissing(error)) throw error;
         });
       }
@@ -1704,7 +1715,7 @@ export class CodexSessionRetagService {
       const reservation = await fs.open(temporary, "wx", mode);
       temporaryCreated = true;
       await reservation.close();
-      await fs.copyFile(source, temporary);
+      await this.#retryFileOperation(() => fs.copyFile(source, temporary));
       if (this.#platform !== "win32") await fs.chmod(temporary, mode);
       const checksum = await hashFile(temporary);
       const handle = await fs.open(temporary, "r+");
@@ -1713,13 +1724,13 @@ export class CodexSessionRetagService {
       } finally {
         await handle.close();
       }
-      await fs.rename(temporary, destination);
+      await this.#retryFileOperation(() => fs.rename(temporary, destination));
       temporaryCreated = false;
       await syncDirectoryBestEffort(this.#pathApi.dirname(destination));
       return checksum;
     } finally {
       if (temporaryCreated) {
-        await fs.unlink(temporary).catch((error) => {
+        await this.#retryFileOperation(() => fs.unlink(temporary)).catch((error) => {
           if (!isMissing(error)) throw error;
         });
       }
@@ -1762,7 +1773,7 @@ export class CodexSessionRetagService {
         source = await fs.readFile(this.#pathApi.join(directory, "manifest.json"), "utf8");
       } catch (error) {
         if (isMissing(error)) {
-          await fs.rm(directory, { recursive: true, force: false });
+          await this.#retryFileOperation(() => fs.rm(directory, { recursive: true, force: false }));
           continue;
         }
         throw error;
@@ -1772,7 +1783,7 @@ export class CodexSessionRetagService {
     }
     validDirectories.sort().reverse();
     for (const expired of validDirectories.slice(MAX_BACKUPS)) {
-      await fs.rm(expired, { recursive: true, force: false });
+      await this.#retryFileOperation(() => fs.rm(expired, { recursive: true, force: false }));
     }
   }
 
@@ -1837,7 +1848,7 @@ export class CodexSessionRetagService {
       directoryMode: 0o700,
     });
     try {
-      await fs.link(session.path, destination);
+      await this.#retryFileOperation(() => fs.link(session.path, destination));
       const snapshot = await fs.lstat(destination);
       if (
         snapshot.isSymbolicLink() ||
@@ -1847,7 +1858,7 @@ export class CodexSessionRetagService {
         snapshot.size !== session.size ||
         snapshot.mtimeMs !== session.mtimeMs
       ) {
-        await fs.unlink(destination).catch(() => undefined);
+        await this.#retryFileOperation(() => fs.unlink(destination)).catch(() => undefined);
         throw new CodexSessionRetagError(
           "operation-failed",
           "Codex session changed while its backup link was being created",
@@ -1886,7 +1897,7 @@ export class CodexSessionRetagService {
     const directory = this.#pathApi.join(this.#backupRoot, backupId);
     let directoryCreated = false;
     try {
-      await fs.mkdir(directory, { mode: 0o700 });
+      await this.#retryFileOperation(() => fs.mkdir(directory, { mode: 0o700 }));
       directoryCreated = true;
       const candidateRelativePaths = new Set<string>([
         ...scan.jsonl.map(({ relativePath }) => relativePath),
@@ -1948,7 +1959,9 @@ export class CodexSessionRetagService {
       return { directory, manifest };
     } catch (error) {
       if (directoryCreated) {
-        await fs.rm(directory, { recursive: true, force: true }).catch(() => undefined);
+        await this.#retryFileOperation(() =>
+          fs.rm(directory, { recursive: true, force: true }),
+        ).catch(() => undefined);
       }
       throw error;
     }
@@ -2014,7 +2027,7 @@ export class CodexSessionRetagService {
     for (const entry of manifest.entries) {
       const destination = this.#resolveRelative(entry.relativePath);
       if (!entry.existed) {
-        await fs.unlink(destination).catch((error) => {
+        await this.#retryFileOperation(() => fs.unlink(destination)).catch((error) => {
           if (!isMissing(error)) throw error;
         });
         continue;
@@ -2187,7 +2200,7 @@ export class CodexSessionRetagService {
     }
     directories.sort().reverse();
     for (const expired of directories.slice(MAX_BACKUPS)) {
-      await fs.rm(expired, { recursive: true, force: false });
+      await this.#retryFileOperation(() => fs.rm(expired, { recursive: true, force: false }));
     }
   }
 }

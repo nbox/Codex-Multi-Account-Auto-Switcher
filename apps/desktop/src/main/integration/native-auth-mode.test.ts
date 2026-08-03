@@ -499,6 +499,87 @@ describe("NativeAuthModeManager", () => {
     await expect(fs.readFile(path.join(codexHome, "auth.json"), "utf8")).resolves.toBe(original);
   });
 
+  it.each([undefined, "auto"])(
+    "fails closed for the Windows %s credential-store setting",
+    async (store) => {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-windows-store-"));
+      tempDirectories.push(root);
+      const dataDirectory = path.join(root, "data");
+      const codexHome = path.join(root, ".codex");
+      await fs.mkdir(codexHome, { recursive: true });
+      const original = auth("native-original", "original");
+      await fs.writeFile(path.join(codexHome, "auth.json"), original, { mode: 0o600 });
+      if (store !== undefined) {
+        await fs.writeFile(
+          path.join(codexHome, "config.toml"),
+          `cli_auth_credentials_store = "${store}"\n`,
+        );
+      }
+      const vault: CredentialVault = {
+        has: () => true,
+        get: () => Promise.resolve(credential("provider-a", "a")),
+        put: () => Promise.resolve(),
+        remove: () => Promise.resolve(false),
+        close: () => Promise.resolve(),
+      };
+      const manager = await NativeAuthModeManager.open({
+        dataDirectory,
+        codexHome,
+        accounts: accounts(),
+        vault,
+        background: { pause: () => Promise.resolve(), resume: () => undefined },
+        secureStorage,
+        platform: "win32",
+      });
+
+      await expect(manager.status()).resolves.toMatchObject({
+        available: false,
+        errorCode: "credential-store-unsupported",
+      });
+      await expect(manager.activateAccountWhileStopped(ACCOUNT_A)).rejects.toMatchObject({
+        code: "credential-store-unsupported",
+      });
+      await expect(fs.readFile(path.join(codexHome, "auth.json"), "utf8")).resolves.toBe(original);
+    },
+  );
+
+  it("supports an explicit Windows file credential store", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-windows-file-store-"));
+    tempDirectories.push(root);
+    const dataDirectory = path.join(root, "data");
+    const codexHome = path.join(root, ".codex");
+    await fs.mkdir(codexHome, { recursive: true });
+    await fs.writeFile(path.join(codexHome, "auth.json"), auth("native-original", "original"), {
+      mode: 0o600,
+    });
+    await fs.writeFile(
+      path.join(codexHome, "config.toml"),
+      'cli_auth_credentials_store = "file"\n',
+    );
+    const vault: CredentialVault = {
+      has: () => true,
+      get: () => Promise.resolve(credential("provider-a", "a")),
+      put: () => Promise.resolve(),
+      remove: () => Promise.resolve(false),
+      close: () => Promise.resolve(),
+    };
+    const manager = await NativeAuthModeManager.open({
+      dataDirectory,
+      codexHome,
+      accounts: accounts(),
+      vault,
+      background: { pause: () => Promise.resolve(), resume: () => undefined },
+      secureStorage,
+      platform: "win32",
+    });
+
+    await expect(manager.status()).resolves.toMatchObject({ available: true, errorCode: null });
+    await expect(manager.activateAccountWhileStopped(ACCOUNT_A)).resolves.toBeUndefined();
+    expect(JSON.parse(await fs.readFile(path.join(codexHome, "auth.json"), "utf8"))).toMatchObject({
+      tokens: { account_id: "provider-a" },
+    });
+  });
+
   it.each([1, 2, 3])(
     "restores exact auth and mode when activation write %i fails",
     async (failedWrite) => {

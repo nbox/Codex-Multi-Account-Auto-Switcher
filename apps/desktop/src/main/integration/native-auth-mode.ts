@@ -843,6 +843,11 @@ export class NativeAuthModeManager {
     const store = match?.[1] ?? match?.[2];
     if (store === "keyring") return false;
     if (store !== undefined && store !== "file" && store !== "auto") return false;
+    // Codex `auto` prefers the OS credential store when one is available. On
+    // Windows that may be Credential Manager, which this manager cannot read or
+    // replace through auth.json. Requiring an explicit file setting prevents a
+    // successful-looking switch from leaving Codex on a different credential.
+    if (this.options.platform === "win32" && store !== "file") return false;
     return true;
   }
 

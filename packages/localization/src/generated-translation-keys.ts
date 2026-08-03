@@ -59,7 +59,6 @@ export type TranslationKey =
   | "main:dialogs.keychainRecoverySteps"
   | "main:dialogs.openKeychainAccess"
   | "main:dialogs.quit"
-  | "main:dialogs.retry"
   | "main:dialogs.shutdownFallback"
   | "main:dialogs.shutdownTitle"
   | "main:dialogs.startupFallback"

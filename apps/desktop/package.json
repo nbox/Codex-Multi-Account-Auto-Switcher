@@ -7,7 +7,7 @@
   "license": "MIT",
   "private": true,
   "type": "module",
-  "main": "dist/main/index.js",
+  "main": "main.cjs",
   "scripts": {
     "build": "corepack pnpm run build:main && corepack pnpm run build:preload && corepack pnpm run build:renderer && corepack pnpm run build:recovery-cli",
     "build:main": "tsc -p tsconfig.main.json",

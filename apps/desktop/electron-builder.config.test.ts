@@ -19,6 +19,7 @@ describe("desktop packaging configuration", () => {
       windowsIcon,
       recoveryBuildSource,
       desktopManifest,
+      desktopBootstrapSource,
       afterPackSource,
       developmentLauncherSource,
       developmentStartSource,
@@ -33,6 +34,7 @@ describe("desktop packaging configuration", () => {
             readonly scripts?: Record<string, string>;
           },
       ),
+      readFile(path.join(projectRoot, "apps/desktop/main.cjs"), "utf8"),
       readFile(path.join(projectRoot, "apps/desktop/scripts/after-pack.cjs"), "utf8"),
       Promise.all([
         readFile(path.join(projectRoot, "scripts/prepare-macos-development-launcher.mjs"), "utf8"),
@@ -40,6 +42,7 @@ describe("desktop packaging configuration", () => {
           path.join(projectRoot, "apps/desktop/development-launcher/electron-builder.config.mjs"),
           "utf8",
         ),
+        readFile(path.join(projectRoot, "apps/desktop/development-launcher/main.cjs"), "utf8"),
       ]).then((values) => values.join("\n")),
       readFile(path.join(projectRoot, "scripts/start-desktop-development.mjs"), "utf8"),
     ]);
@@ -65,9 +68,15 @@ describe("desktop packaging configuration", () => {
     expect(source).toContain("deleteAppDataOnUninstall: false");
     expect(source).toContain('from: "build/codex-routerctl"');
     expect(source).toContain('to: "codex-routerctl"');
+    expect(source).toContain('"main.cjs"');
+    expect(source).not.toContain("keychain-vault-migration");
+    expect(source).not.toContain("migrate-macos-development-keychain");
     expect(desktopManifest.scripts?.["build"]).toContain("build:recovery-cli");
     expect(desktopManifest.productName).toBe("Codex Switcher");
+    expect(desktopBootstrapSource).toContain("app.setName(SAFE_STORAGE_APPLICATION_NAME)");
+    expect(desktopBootstrapSource).toContain('"Codex Switcher"');
     expect(developmentLauncherSource).toContain('productName: "Codex Switcher"');
+    expect(developmentLauncherSource).toContain('app.setName("Codex Switcher")');
     expect(developmentLauncherSource).toContain("com.codexswitcher.desktop.development.launcher");
     expect(developmentLauncherSource).toContain("launcher-metadata.json");
     expect(developmentLauncherSource).toContain("lsregister");

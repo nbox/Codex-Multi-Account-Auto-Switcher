@@ -37,7 +37,7 @@ export default {
   directories: {
     output: "../../release",
   },
-  files: ["dist/main/**/*", "dist/preload/**/*", "dist/renderer/**/*", "package.json"],
+  files: ["dist/main/**/*", "dist/preload/**/*", "dist/renderer/**/*", "main.cjs", "package.json"],
   extraResources: [
     {
       from: "../../release-metadata.json",

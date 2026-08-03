@@ -14,6 +14,7 @@
     "check:localization": "corepack pnpm --filter @codex-switcher/localization validate && node scripts/check-localized-surfaces.mjs",
     "dev": "node scripts/build-and-start-desktop-development.mjs",
     "dev:foreground": "node scripts/build-and-start-desktop-development.mjs --foreground",
+    "dev:keychain:migrate": "node scripts/migrate-macos-development-keychain.mjs",
     "dev:start": "node scripts/start-desktop-development.mjs",
     "dev:trace:analyze": "node scripts/analyze-development-trace.mjs",
     "format": "prettier --write .",

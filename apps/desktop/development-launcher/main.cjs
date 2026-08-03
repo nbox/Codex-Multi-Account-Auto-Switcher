@@ -1,6 +1,9 @@
 const { existsSync } = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
+const electron = require("electron");
+
+electron.app.setName("Codex Switcher");
 
 const applicationDirectory = process.env.CODEX_SWITCHER_DEVELOPMENT_APP_PATH;
 if (
@@ -16,6 +19,8 @@ if (!existsSync(mainEntry)) {
 }
 
 void import(pathToFileURL(mainEntry).href).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
+  const message =
+    error instanceof Error ? (error.stack ?? error.message) : "Desktop bootstrap failed";
+  process.stderr.write(`${message}\n`);
+  electron.app.exit(1);
 });

@@ -49,6 +49,23 @@ It also builds the profiling React renderer required for `DEV_RENDER_SUMMARY`:
 corepack pnpm dev
 ```
 
+### One-time pre-release Keychain identity migration
+
+The August 2026 development branding change briefly created both
+**codex-multi-account-auto-switcher Safe Storage** and **Codex Switcher Safe Storage**. This is a
+development-only compatibility case and is not included in packaged applications. If the local
+pre-release vault still uses the former identity, quit Switcher from the tray and run:
+
+```sh
+corepack pnpm dev:keychain:migrate
+```
+
+The command verifies the vault key check under the old identity, passes the master key only through
+private child-process pipes, rewraps only that key under the permanent identity, writes the vault
+atomically, and verifies it again. It does not print credentials, modify account records, or delete
+either Keychain item. The operation is idempotent and restores the original vault if final
+verification fails. Do not use Keychain Access to copy passwords between the two entries.
+
 Quit an existing development instance from the tray before rebuilding. If the router is already
 healthy, the launcher reports that Switcher is running and does not replace that process.
 

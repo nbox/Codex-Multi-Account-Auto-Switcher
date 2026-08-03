@@ -77,7 +77,6 @@ import { DesktopStorageActions } from "./storage/desktop-storage-actions.js";
 import { openMacosKeychainAccess } from "./security/macos-keychain-access.js";
 
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
-const APPLICATION_DISPLAY_NAME = "Codex Switcher";
 const fallbackLocalization = createLocalizationInstance("en");
 let activeLocalization: DesktopLocalizationService | undefined;
 const logStore = new BoundedLogStore();
@@ -86,7 +85,6 @@ const logSinks = new CompositeLogSink([
   logStore,
 ]);
 const logger = new RedactedLogger(logSinks);
-if (!app.isPackaged) app.setName(APPLICATION_DISPLAY_NAME);
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 let openWindowFromDeepLink: (() => void) | undefined;
 let pendingDeepLink = false;
@@ -705,21 +703,12 @@ async function handleStartupFailure(error: unknown): Promise<void> {
       title,
       message: presentation.message,
       detail: presentation.detail ?? "",
-      buttons: [
-        translate("main:dialogs.retry"),
-        translate("main:dialogs.openKeychainAccess"),
-        translate("main:dialogs.quit"),
-      ],
+      buttons: [translate("main:dialogs.openKeychainAccess"), translate("main:dialogs.quit")],
       defaultId: 0,
-      cancelId: 2,
+      cancelId: 1,
       noLink: true,
     });
     if (result.response === 0) {
-      app.relaunch();
-      app.exit(0);
-      return;
-    }
-    if (result.response === 1) {
       try {
         await openMacosKeychainAccess((applicationPath) => shell.openPath(applicationPath));
       } catch (openError) {

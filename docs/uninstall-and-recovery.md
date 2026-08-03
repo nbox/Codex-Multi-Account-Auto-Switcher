@@ -160,16 +160,19 @@ confirmed history mutation; incomplete product-owned snapshots are also removed 
 
 ### Protected credential vault is locked on macOS
 
-Restart Switcher, enter the password used to sign in to the Mac when Keychain asks for access, and
-choose **Always Allow**. This is the macOS login password, not an OpenAI password. If the prompt does
-not appear, choose **Open Keychain Access** in the startup dialog, select the **login** keychain,
-find **Codex Switcher Safe Storage**, and review its **Access Control** settings. Restart Switcher
-after saving the change.
+Choose **Open Keychain Access** in the startup dialog. On newer macOS versions, the system may first
+offer **Open Passwords** or **Open Keychain Access**; choose the latter. Select the **login**
+keychain, find **Codex Switcher Safe Storage**, and open the item by double-clicking it or using the
+information button. Review **Access Control**, allow Codex Switcher, save the change, close Keychain
+Access, and start Switcher again. Right-clicking the row exposes only copy/delete actions and does
+not open Access Control.
 
-Do not delete **Codex Switcher Safe Storage** or the application-data directory. The Keychain item
-protects the key used to decrypt the existing account vault; deleting it can make the saved
-credentials unrecoverable. Codex Switcher can open Keychain Access but macOS does not provide a
-supported link directly to that individual item.
+Do not copy or delete **Codex Switcher Safe Storage**, and do not delete the application-data
+directory. The Keychain item protects the key used to decrypt the existing account vault; deleting
+it can make the saved credentials unrecoverable. Codex Switcher can open Keychain Access but macOS
+does not provide a supported link directly to that individual item. The startup dialog deliberately
+does not offer an automatic retry because macOS can cache the denied access decision; restart the
+app explicitly after saving Access Control.
 
 ### Router stopped
 

@@ -2,9 +2,14 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
+import os from "node:os";
 import path from "node:path";
 
 import { prepareMacosDevelopmentLauncher } from "./prepare-macos-development-launcher.mjs";
+import {
+  prepareMacosDevelopmentRuntime,
+  resolveMacosDevelopmentCacheDirectory,
+} from "./prepare-macos-development-runtime.mjs";
 
 const workspaceRoot = path.resolve(import.meta.dirname, "..");
 const desktopDirectory = path.join(workspaceRoot, "apps", "desktop");
@@ -43,10 +48,29 @@ if (typeof electronExecutable !== "string" || !path.isAbsolute(electronExecutabl
   throw new Error("Unable to resolve the workspace Electron executable");
 }
 
-const macosLauncher =
+const macosCacheDirectory =
   process.platform === "darwin"
-    ? prepareMacosDevelopmentLauncher({ electronExecutable, electronVersion, workspaceRoot })
+    ? resolveMacosDevelopmentCacheDirectory({
+        environment: process.env,
+        homeDirectory: os.homedir(),
+      })
     : undefined;
+const macosRuntime =
+  macosCacheDirectory === undefined
+    ? undefined
+    : prepareMacosDevelopmentRuntime({
+        cacheDirectory: macosCacheDirectory,
+        workspaceRoot,
+      });
+const macosLauncher =
+  macosCacheDirectory === undefined
+    ? undefined
+    : prepareMacosDevelopmentLauncher({
+        cacheDirectory: macosCacheDirectory,
+        electronExecutable,
+        electronVersion,
+        workspaceRoot,
+      });
 if (macosLauncher !== undefined) {
   process.stdout.write(
     macosLauncher.reused
@@ -60,7 +84,8 @@ const launchArguments = [desktopDirectory];
 const environment = { ...process.env };
 delete environment.ELECTRON_RUN_AS_NODE;
 environment.CODEX_SWITCHER_DEV_TRACE ??= "1";
-environment.CODEX_SWITCHER_DEVELOPMENT_APP_PATH = desktopDirectory;
+environment.CODEX_SWITCHER_DEVELOPMENT_APP_PATH =
+  macosRuntime?.applicationDirectory ?? desktopDirectory;
 
 let launchError = null;
 let exitCode = null;

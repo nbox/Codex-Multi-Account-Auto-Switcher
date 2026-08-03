@@ -53,7 +53,7 @@ export function prepareMacosDevelopmentLauncher(options) {
     "desktop",
     "development-launcher",
   );
-  const outputDirectory = path.join(options.workspaceRoot, "temp", "development-launcher");
+  const outputDirectory = path.join(options.cacheDirectory, "launcher");
   const appPath = path.join(outputDirectory, `${DISPLAY_NAME}.app`);
   const metadataPath = path.join(outputDirectory, "launcher-metadata.json");
   const expectedMetadata = {
@@ -61,6 +61,7 @@ export function prepareMacosDevelopmentLauncher(options) {
     electronExecutableSha256: sha256Files([options.electronExecutable]),
     launcherSourceSha256: sha256Files([
       path.join(launcherProject, "electron-builder.config.mjs"),
+      path.join(launcherProject, "development-runtime.json"),
       path.join(launcherProject, "main.cjs"),
       path.join(launcherProject, "package.json"),
       path.join(options.workspaceRoot, "apps", "desktop", "build", "icon.icns"),
@@ -78,8 +79,7 @@ export function prepareMacosDevelopmentLauncher(options) {
 
   mkdirSync(outputDirectory, { recursive: true, mode: 0o700 });
   const stagingDirectory = path.join(
-    options.workspaceRoot,
-    "temp",
+    options.cacheDirectory,
     `.development-launcher-${String(process.pid)}-${randomUUID()}`,
   );
   const corepack = process.platform === "win32" ? "corepack.cmd" : "corepack";
@@ -141,6 +141,10 @@ export function prepareMacosDevelopmentLauncher(options) {
   }
 
   registerLauncher(appPath);
+  rmSync(path.join(options.workspaceRoot, "temp", "development-launcher"), {
+    recursive: true,
+    force: true,
+  });
 
   return {
     appPath,

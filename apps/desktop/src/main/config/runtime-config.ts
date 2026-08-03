@@ -20,24 +20,28 @@ export interface RuntimeConfig {
 
 export interface RuntimeConfigInput {
   readonly environment: Readonly<Record<string, string | undefined>>;
-  readonly isPackaged: boolean;
+  readonly mode: RuntimeMode;
 }
 
-export interface PackagedDevelopmentRuntimeInput {
+export interface RuntimeModeInput {
+  readonly developmentMarkerPresent: boolean;
   readonly isPackaged: boolean;
   readonly platform: NodeJS.Platform;
-  readonly resourcesPath: string;
 }
 
 export const DEFAULT_ROUTER_PORT = 1456;
 
-export function isPackagedDevelopmentRuntime(input: PackagedDevelopmentRuntimeInput): boolean {
-  if (!input.isPackaged || input.platform !== "darwin") return false;
-  const resourcesPath = path.normalize(input.resourcesPath);
-  return (
-    resourcesPath.includes(path.join("temp", "development-launcher")) &&
-    resourcesPath.endsWith(path.join("Codex Switcher.app", "Contents", "Resources"))
-  );
+export function isDevelopmentRuntimeMarker(value: unknown): boolean {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const marker = value as Readonly<Record<string, unknown>>;
+  return marker["schemaVersion"] === 1 && marker["runtimeMode"] === "development";
+}
+
+export function resolveRuntimeMode(input: RuntimeModeInput): RuntimeMode {
+  if (!input.isPackaged) return "development";
+  return input.platform === "darwin" && input.developmentMarkerPresent
+    ? "development"
+    : "production";
 }
 
 function parseDevelopmentRendererUrl(value: string | undefined): RendererSource {
@@ -76,7 +80,7 @@ function parseDevelopmentDataDirectory(value: string | undefined): string | unde
 }
 
 export function loadRuntimeConfig(input: RuntimeConfigInput): RuntimeConfig {
-  if (input.isPackaged) {
+  if (input.mode === "production") {
     return {
       closeToTray: true,
       developmentTraceEnabled: false,

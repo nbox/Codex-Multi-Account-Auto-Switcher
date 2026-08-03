@@ -4,6 +4,7 @@ coverage/
 out/
 /release/
 /apps/desktop/build/codex-routerctl/
+/apps/desktop/build/development-runtime/
 temp/
 pnpm-lock.yaml
 *.tsbuildinfo

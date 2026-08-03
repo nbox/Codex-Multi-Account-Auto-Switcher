@@ -22,6 +22,7 @@ describe("desktop packaging configuration", () => {
       desktopBootstrapSource,
       afterPackSource,
       developmentLauncherSource,
+      developmentRuntimeSource,
       developmentStartSource,
     ] = await Promise.all([
       readFile(path.join(projectRoot, "apps/desktop/build/icon.icns")),
@@ -43,6 +44,10 @@ describe("desktop packaging configuration", () => {
           "utf8",
         ),
         readFile(path.join(projectRoot, "apps/desktop/development-launcher/main.cjs"), "utf8"),
+      ]).then((values) => values.join("\n")),
+      Promise.all([
+        readFile(path.join(projectRoot, "apps/desktop/scripts/build-development-main.mjs"), "utf8"),
+        readFile(path.join(projectRoot, "scripts/prepare-macos-development-runtime.mjs"), "utf8"),
       ]).then((values) => values.join("\n")),
       readFile(path.join(projectRoot, "scripts/start-desktop-development.mjs"), "utf8"),
     ]);
@@ -72,6 +77,7 @@ describe("desktop packaging configuration", () => {
     expect(source).not.toContain("keychain-vault-migration");
     expect(source).not.toContain("migrate-macos-development-keychain");
     expect(desktopManifest.scripts?.["build"]).toContain("build:recovery-cli");
+    expect(desktopManifest.scripts?.["build"]).toContain("build:development-main");
     expect(desktopManifest.productName).toBe("Codex Switcher");
     expect(desktopBootstrapSource).toContain("app.setName(SAFE_STORAGE_APPLICATION_NAME)");
     expect(desktopBootstrapSource).toContain('"Codex Switcher"');
@@ -82,7 +88,12 @@ describe("desktop packaging configuration", () => {
     expect(developmentLauncherSource).toContain("lsregister");
     expect(developmentLauncherSource).toContain("codex-switcher");
     expect(developmentLauncherSource).toContain("afterPack:");
+    expect(developmentLauncherSource).toContain("development-runtime.json");
     expect(developmentLauncherSource).toContain('["--verify", "--deep", "--strict"');
+    expect(developmentRuntimeSource).toContain('external: ["electron"]');
+    expect(developmentRuntimeSource).toContain('"Library", "Caches", "Codex Switcher"');
+    expect(developmentRuntimeSource).toContain('"build", "development-runtime", "main"');
+    expect(developmentStartSource).toContain("macosRuntime?.applicationDirectory");
     expect(developmentStartSource).toContain('spawnSync("/usr/bin/open"');
     expect(developmentStartSource).toContain('"/usr/bin/pkill"');
     expect(developmentStartSource).toContain("the stalled development process was stopped");

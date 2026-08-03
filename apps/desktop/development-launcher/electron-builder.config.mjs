@@ -23,6 +23,12 @@ export default {
   afterPack: path.resolve(import.meta.dirname, "../scripts/after-pack.cjs"),
   directories: { output },
   files: ["main.cjs", "package.json"],
+  extraResources: [
+    {
+      from: path.resolve(import.meta.dirname, "development-runtime.json"),
+      to: "development-runtime.json",
+    },
+  ],
   mac: {
     category: "public.app-category.developer-tools",
     executableName: "Codex Switcher",

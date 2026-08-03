@@ -9,7 +9,8 @@
   "type": "module",
   "main": "main.cjs",
   "scripts": {
-    "build": "corepack pnpm run build:main && corepack pnpm run build:preload && corepack pnpm run build:renderer && corepack pnpm run build:recovery-cli",
+    "build": "corepack pnpm run build:main && corepack pnpm run build:development-main && corepack pnpm run build:preload && corepack pnpm run build:renderer && corepack pnpm run build:recovery-cli",
+    "build:development-main": "node scripts/build-development-main.mjs",
     "build:main": "tsc -p tsconfig.main.json",
     "build:preload": "node scripts/build-preload.mjs",
     "build:renderer": "vite build",

@@ -74,7 +74,8 @@ corepack pnpm dev
 `pnpm dev` builds a profiling renderer, launches Switcher independently, waits for the router
 health check, and returns. On macOS it uses an ignored local **Codex Switcher.app** development
 bundle; the Dock tooltip and the `codex-switcher://` browser confirmation must not display
-**Electron**. Repeated development rebuilds must not request Keychain access again. Do not use
+**Electron**. The development application must not request access to Desktop or Documents, and
+repeated development rebuilds must not request Keychain access again. Do not use
 `dev:foreground` for restart testing and do not suspend it with `Ctrl+Z`.
 
 ## Phase 4: basic UI, tray, and account checks

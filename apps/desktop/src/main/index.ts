@@ -1,4 +1,5 @@
 import { app, BrowserWindow, crashReporter, dialog, ipcMain, Notification, shell } from "electron";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -7,8 +8,9 @@ import { createAccountRuntime } from "./accounts/account-runtime.js";
 import { createElectronIpcEndpoint } from "./bootstrap/ipc-endpoint.js";
 import { ShutdownCoordinator } from "./bootstrap/shutdown-coordinator.js";
 import {
-  isPackagedDevelopmentRuntime,
+  isDevelopmentRuntimeMarker,
   loadRuntimeConfig,
+  resolveRuntimeMode,
   type RuntimeConfig,
 } from "./config/runtime-config.js";
 import { JsonLineLogSink, RedactedLogger } from "./diagnostics/redacted-logger.js";
@@ -183,14 +185,25 @@ function createWindow(
 }
 
 async function startDesktopApplication(): Promise<void> {
-  const packagedDevelopmentLauncher = isPackagedDevelopmentRuntime({
+  let developmentMarkerPresent = false;
+  if (app.isPackaged && process.platform === "darwin") {
+    try {
+      const marker: unknown = JSON.parse(
+        readFileSync(path.join(process.resourcesPath, "development-runtime.json"), "utf8"),
+      );
+      developmentMarkerPresent = isDevelopmentRuntimeMarker(marker);
+    } catch {
+      developmentMarkerPresent = false;
+    }
+  }
+  const runtimeMode = resolveRuntimeMode({
+    developmentMarkerPresent,
     isPackaged: app.isPackaged,
     platform: process.platform,
-    resourcesPath: process.resourcesPath,
   });
   const runtimeConfig = loadRuntimeConfig({
     environment: process.env,
-    isPackaged: app.isPackaged && !packagedDevelopmentLauncher,
+    mode: runtimeMode,
   });
   const applicationDataDirectory =
     runtimeConfig.dataDirectoryOverride ??
@@ -319,9 +332,10 @@ async function startDesktopApplication(): Promise<void> {
     () => window?.webContents,
     developmentTrace,
   );
-  const releaseMetadataPath = app.isPackaged
-    ? path.join(process.resourcesPath, "release-metadata.json")
-    : path.resolve(currentDirectory, "../../../../release-metadata.json");
+  const releaseMetadataPath =
+    runtimeConfig.mode === "production"
+      ? path.join(process.resourcesPath, "release-metadata.json")
+      : path.resolve(currentDirectory, "../../../../release-metadata.json");
   const manualUpgradeSource = await readManualUpgradeSource(releaseMetadataPath);
   const identity = await openLocalRouterIdentity({
     filePath: path.join(accounts.dataDirectory, "router", "identity.json"),

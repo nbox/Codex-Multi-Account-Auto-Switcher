@@ -1,35 +1,55 @@
 import { describe, expect, it } from "vitest";
 
-import { isPackagedDevelopmentRuntime, loadRuntimeConfig } from "./runtime-config.js";
+import {
+  isDevelopmentRuntimeMarker,
+  loadRuntimeConfig,
+  resolveRuntimeMode,
+} from "./runtime-config.js";
 
 describe("loadRuntimeConfig", () => {
-  it("recognizes only the stable branded macOS development launcher", () => {
+  it("accepts only the versioned development runtime marker", () => {
+    expect(isDevelopmentRuntimeMarker({ schemaVersion: 1, runtimeMode: "development" })).toBe(true);
+    expect(isDevelopmentRuntimeMarker({ schemaVersion: 2, runtimeMode: "development" })).toBe(
+      false,
+    );
+    expect(isDevelopmentRuntimeMarker({ schemaVersion: 1, runtimeMode: "production" })).toBe(false);
+    expect(isDevelopmentRuntimeMarker(null)).toBe(false);
+  });
+
+  it("uses a packaged marker only for the branded macOS development launcher", () => {
     expect(
-      isPackagedDevelopmentRuntime({
+      resolveRuntimeMode({
+        developmentMarkerPresent: true,
         isPackaged: true,
         platform: "darwin",
-        resourcesPath: "/workspace/temp/development-launcher/Codex Switcher.app/Contents/Resources",
       }),
-    ).toBe(true);
+    ).toBe("development");
     expect(
-      isPackagedDevelopmentRuntime({
+      resolveRuntimeMode({
+        developmentMarkerPresent: false,
         isPackaged: true,
         platform: "darwin",
-        resourcesPath: "/Applications/Codex Switcher.app/Contents/Resources",
       }),
-    ).toBe(false);
+    ).toBe("production");
     expect(
-      isPackagedDevelopmentRuntime({
+      resolveRuntimeMode({
+        developmentMarkerPresent: true,
         isPackaged: false,
         platform: "darwin",
-        resourcesPath: "/workspace/temp/development-launcher/Codex Switcher.app/Contents/Resources",
       }),
-    ).toBe(false);
+    ).toBe("development");
+    expect(
+      resolveRuntimeMode({
+        developmentMarkerPresent: true,
+        isPackaged: true,
+        platform: "win32",
+      }),
+    ).toBe("production");
   });
 
   it("uses immutable secure production defaults and ignores development environment values", () => {
     const config = loadRuntimeConfig({
-      isPackaged: true,
+      mode: "production",
       environment: {
         CODEX_SWITCHER_DATA_DIRECTORY: "/tmp/must-be-ignored",
         CODEX_SWITCHER_DEV_TRACE: "1",
@@ -50,7 +70,7 @@ describe("loadRuntimeConfig", () => {
 
   it("accepts explicit loopback-only development settings", () => {
     const config = loadRuntimeConfig({
-      isPackaged: false,
+      mode: "development",
       environment: {
         CODEX_SWITCHER_DATA_DIRECTORY: "/tmp/codex-switcher-test",
         CODEX_SWITCHER_ROUTER_PORT: "4242",
@@ -69,7 +89,7 @@ describe("loadRuntimeConfig", () => {
     for (const value of ["0", "false"]) {
       expect(
         loadRuntimeConfig({
-          isPackaged: false,
+          mode: "development",
           environment: { CODEX_SWITCHER_DEV_TRACE: value },
         }).developmentTraceEnabled,
       ).toBe(false);
@@ -84,20 +104,20 @@ describe("loadRuntimeConfig", () => {
     ]) {
       expect(() =>
         loadRuntimeConfig({
-          isPackaged: false,
+          mode: "development",
           environment: { DESKTOP_RENDERER_URL: rendererUrl },
         }),
       ).toThrow("loopback HTTP URL");
     }
     expect(() =>
       loadRuntimeConfig({
-        isPackaged: false,
+        mode: "development",
         environment: { CODEX_SWITCHER_ROUTER_PORT: "65536" },
       }),
     ).toThrow("between 0 and 65535");
     expect(() =>
       loadRuntimeConfig({
-        isPackaged: false,
+        mode: "development",
         environment: { CODEX_SWITCHER_DATA_DIRECTORY: "relative/path" },
       }),
     ).toThrow("absolute path");

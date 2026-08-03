@@ -39,8 +39,11 @@ the workspace, launches the application independently of the invoking terminal, 
 router health check, and then returns. On macOS it creates a local, ignored development bundle
 named **Codex Switcher.app** so Dock labels and `codex-switcher://` system prompts use a branded
 application name instead of **Electron.app**. This small launcher is signed once and then reused;
-the changing application code stays outside the signed bundle. Rebuilding development code therefore
-does not repeatedly request access to **Codex Switcher Safe Storage** in macOS Keychain.
+the changing application code stays outside the signed bundle. The launcher and a self-contained
+runtime payload are staged under `~/Library/Caches/Codex Switcher/Development`, so the application
+does not read executable code from a checkout inside Desktop or Documents. Rebuilding development
+code therefore does not request protected-folder access or repeatedly request access to
+**Codex Switcher Safe Storage** in macOS Keychain.
 The first launch after creating or intentionally changing the launcher may require one explicit
 **Always Allow** confirmation; ordinary source rebuilds reuse the same signed identity.
 It also builds the profiling React renderer required for `DEV_RENDER_SUMMARY`:

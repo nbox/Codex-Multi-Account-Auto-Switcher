@@ -268,6 +268,28 @@ describe("RefreshCoordinator", () => {
     await service.dispose();
   });
 
+  it("does not rapidly replay a refresh token after an ambiguous transport outcome", async () => {
+    const repository = new FakeRepository([account(IDS[0])]);
+    const vault = new FakeVault();
+    vault.records.set(IDS[0], credential("ambiguous"));
+    const refresh = vi.fn(() =>
+      Promise.reject(new OAuthRefreshClientError("ambiguous-outcome", "response was lost")),
+    );
+    const service = coordinator(repository, vault, { refresh }, new TestClock(), {
+      maxAttempts: 3,
+    });
+
+    await expect(service.refresh(IDS[0])).resolves.toMatchObject({
+      status: "retry-scheduled",
+      attempts: 1,
+      reason: "ambiguous-refresh-outcome",
+    });
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(vault.records.get(IDS[0])?.refreshToken).toBe("ambiguous");
+    expect(repository.records.get(IDS[0])?.entity.status).toBe("cooldown");
+    await service.dispose();
+  });
+
   it("cancels queued work and never writes a credential after cancellation", async () => {
     const repository = new FakeRepository([account(IDS[0]), account(IDS[1])]);
     const vault = new FakeVault();

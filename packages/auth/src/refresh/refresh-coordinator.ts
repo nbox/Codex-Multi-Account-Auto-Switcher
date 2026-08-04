@@ -461,6 +461,18 @@ export class RefreshCoordinator {
             reason: "invalid-refresh-token",
           };
         }
+        if (error instanceof OAuthRefreshClientError && error.kind === "ambiguous-outcome") {
+          await this.#setStatus(account, "cooldown");
+          return {
+            accountId: id,
+            status: "retry-scheduled",
+            attempts,
+            reason: "ambiguous-refresh-outcome",
+            retryAt: new Date(
+              this.#clock.now().getTime() + this.#backoffDelay(attempts),
+            ).toISOString(),
+          };
+        }
         const retryable = error instanceof OAuthRefreshClientError && error.kind === "transient";
         if (!retryable || attempts >= this.#maxAttempts) {
           if (retryable) {

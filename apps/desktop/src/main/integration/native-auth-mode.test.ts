@@ -322,6 +322,46 @@ describe("NativeAuthModeManager", () => {
     expect(background.resume).toHaveBeenCalledOnce();
   });
 
+  it("requires a fresh inactive credential before installing it into native Codex", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-freshness-"));
+    tempDirectories.push(root);
+    const dataDirectory = path.join(root, "data");
+    const codexHome = path.join(root, ".codex");
+    await fs.mkdir(codexHome, { recursive: true });
+    const original = auth("native-original", "original");
+    await fs.writeFile(path.join(codexHome, "auth.json"), original, { mode: 0o600 });
+    const values = new Map<AccountId, OAuthCredentialSecret>([
+      [ACCOUNT_A, credential("provider-a", "a")],
+    ]);
+    const vault: CredentialVault = {
+      has: (id) => values.has(id),
+      get: (id) => Promise.resolve(values.get(id) ?? null),
+      put: (id, value) => {
+        values.set(id, value);
+        return Promise.resolve();
+      },
+      remove: (id) => Promise.resolve(values.delete(id)),
+      close: () => Promise.resolve(),
+    };
+    const ensureFreshCredential = vi.fn().mockResolvedValue(false);
+    const manager = await NativeAuthModeManager.open({
+      dataDirectory,
+      codexHome,
+      accounts: accounts(),
+      vault,
+      ensureFreshCredential,
+      background: { pause: vi.fn().mockResolvedValue(undefined), resume: vi.fn() },
+      secureStorage,
+      platform: "darwin",
+    });
+
+    await expect(manager.activateAccountWhileStopped(ACCOUNT_A)).rejects.toMatchObject({
+      code: "credential-incomplete",
+    });
+    expect(ensureFreshCredential).toHaveBeenCalledWith(ACCOUNT_A);
+    await expect(fs.readFile(path.join(codexHome, "auth.json"), "utf8")).resolves.toBe(original);
+  });
+
   it("installs a newly authorized active credential without restoring the stale native token", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-reauthorized-"));
     tempDirectories.push(root);

@@ -141,18 +141,22 @@ function parseNativeCredential(raw: string): {
   return { accessToken, refreshToken, idToken, providerAccountId };
 }
 
-function jwtExpiry(token: string): string | undefined {
+function jwtTimestamp(token: string, claim: "exp" | "iat"): string | undefined {
   const payload = token.split(".")[1];
   if (payload === undefined) return undefined;
   try {
     const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as unknown;
-    const exp = record(decoded)?.["exp"];
-    return typeof exp === "number" && Number.isSafeInteger(exp) && exp > 0
-      ? new Date(exp * 1_000).toISOString()
+    const timestamp = record(decoded)?.[claim];
+    return typeof timestamp === "number" && Number.isSafeInteger(timestamp) && timestamp > 0
+      ? new Date(timestamp * 1_000).toISOString()
       : undefined;
   } catch {
     return undefined;
   }
+}
+
+function jwtExpiry(token: string): string | undefined {
+  return jwtTimestamp(token, "exp");
 }
 
 function nativeIdentity(credential: ReturnType<typeof parseNativeCredential>): OAuthIdentity {
@@ -201,7 +205,10 @@ function nativeAuthDocument(credential: OAuthCredentialSecret): string {
     {
       OPENAI_API_KEY: null,
       auth_mode: "chatgpt",
-      last_refresh: new Date().toISOString(),
+      // `last_refresh` describes the token bundle, not the file installation.
+      // Falling back to an old timestamp makes Codex validate opaque bundles
+      // instead of incorrectly treating a potentially stale token as fresh.
+      last_refresh: jwtTimestamp(credential.accessToken, "iat") ?? new Date(0).toISOString(),
       tokens: {
         id_token: credential.idToken,
         access_token: credential.accessToken,
@@ -254,6 +261,7 @@ export class NativeAuthModeManager {
       readonly vault: CredentialVault;
       readonly enrollment?: Pick<AccountEnrollmentService, "importCredential">;
       readonly onImported?: (accountId: AccountId) => Promise<void>;
+      readonly ensureFreshCredential?: (accountId: AccountId) => Promise<boolean>;
       readonly background: AccountBackgroundWorkControl;
       readonly metadata?: Pick<AccountMetadataReconciler, "reconcileAccount">;
       readonly secureStorage: NativeAuthSecureStorage;
@@ -274,6 +282,7 @@ export class NativeAuthModeManager {
     readonly vault: CredentialVault;
     readonly enrollment?: Pick<AccountEnrollmentService, "importCredential">;
     readonly onImported?: (accountId: AccountId) => Promise<void>;
+    readonly ensureFreshCredential?: (accountId: AccountId) => Promise<boolean>;
     readonly background: AccountBackgroundWorkControl;
     readonly metadata?: Pick<AccountMetadataReconciler, "reconcileAccount">;
     readonly secureStorage?: NativeAuthSecureStorage;
@@ -305,6 +314,9 @@ export class NativeAuthModeManager {
         vault: options.vault,
         ...(options.enrollment === undefined ? {} : { enrollment: options.enrollment }),
         ...(options.onImported === undefined ? {} : { onImported: options.onImported }),
+        ...(options.ensureFreshCredential === undefined
+          ? {}
+          : { ensureFreshCredential: options.ensureFreshCredential }),
         background: options.background,
         ...(options.metadata === undefined ? {} : { metadata: options.metadata }),
         secureStorage: options.secureStorage ?? safeStorage,
@@ -663,6 +675,18 @@ export class NativeAuthModeManager {
     }
     if ((await this.options.accounts.findById(id)) === null) {
       throw new NativeAuthModeError("account-not-found", "Account was not found");
+    }
+    const ownedByRunningNativeCodex =
+      this.#state.mode === "native-manual" && this.#state.activeAccountId === id;
+    if (
+      !ownedByRunningNativeCodex &&
+      this.options.ensureFreshCredential !== undefined &&
+      !(await this.options.ensureFreshCredential(id))
+    ) {
+      throw new NativeAuthModeError(
+        "credential-incomplete",
+        "Account credential could not be refreshed",
+      );
     }
     const selected = await this.options.vault.get(id);
     if (selected === null || selected.accountId === undefined) {

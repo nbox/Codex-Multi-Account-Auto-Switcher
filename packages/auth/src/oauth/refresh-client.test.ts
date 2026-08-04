@@ -66,7 +66,7 @@ describe("OAuth refresh client", () => {
     await expect(client.refresh("")).rejects.toMatchObject({ kind: "protocol" });
   });
 
-  it("classifies an oversized successful response as a protocol failure", async () => {
+  it("classifies an oversized successful response as an ambiguous outcome", async () => {
     const client = createOAuthRefreshClient({
       fetch: vi.fn(() =>
         Promise.resolve(
@@ -78,10 +78,10 @@ describe("OAuth refresh client", () => {
       ),
     });
 
-    await expect(client.refresh("token")).rejects.toMatchObject({ kind: "protocol" });
+    await expect(client.refresh("token")).rejects.toMatchObject({ kind: "ambiguous-outcome" });
   });
 
-  it("classifies an internal timeout as transient without exposing provider errors", async () => {
+  it("classifies an internal timeout as ambiguous without exposing provider errors", async () => {
     vi.useFakeTimers();
     const fetch: typeof globalThis.fetch = (_input, init) =>
       new Promise((_resolve, reject) => {
@@ -100,7 +100,7 @@ describe("OAuth refresh client", () => {
     await vi.advanceTimersByTimeAsync(50);
 
     const error = await result;
-    expect(error).toMatchObject({ kind: "transient" });
+    expect(error).toMatchObject({ kind: "ambiguous-outcome" });
     expect(String(error)).not.toContain("provider-secret-timeout");
   });
 });

@@ -10,7 +10,8 @@ import {
 
 const MAX_REFRESH_TOKEN_LENGTH = 256 * 1024;
 
-export type OAuthRefreshFailureKind = "invalid-grant" | "transient" | "protocol";
+export type OAuthRefreshFailureKind =
+  "ambiguous-outcome" | "invalid-grant" | "transient" | "protocol";
 
 export class OAuthRefreshClientError extends Error {
   public constructor(
@@ -74,7 +75,7 @@ export function createOAuthRefreshClient(
         } catch (error) {
           if (signal?.aborted) throw error;
           throw new OAuthRefreshClientError(
-            "transient",
+            "ambiguous-outcome",
             "Token refresh request failed",
             undefined,
             undefined,
@@ -104,7 +105,7 @@ export function createOAuthRefreshClient(
           if (signal?.aborted) throw error;
           if (error instanceof BoundedJsonResponseError && error.failure === "aborted") {
             throw new OAuthRefreshClientError(
-              "transient",
+              "ambiguous-outcome",
               "Token refresh request failed",
               undefined,
               undefined,
@@ -112,7 +113,7 @@ export function createOAuthRefreshClient(
             );
           }
           throw new OAuthRefreshClientError(
-            "protocol",
+            "ambiguous-outcome",
             "Token refresh response is invalid",
             undefined,
             undefined,
@@ -121,7 +122,10 @@ export function createOAuthRefreshClient(
         }
         const credential = parseOAuthTokenCredential(payload);
         if (credential === null) {
-          throw new OAuthRefreshClientError("protocol", "Token refresh response is invalid");
+          throw new OAuthRefreshClientError(
+            "ambiguous-outcome",
+            "Token refresh response is invalid",
+          );
         }
         return credential;
       } finally {

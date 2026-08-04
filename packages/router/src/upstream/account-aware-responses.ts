@@ -78,7 +78,14 @@ export interface ResponseAnchorOwnershipPort {
 }
 
 export interface AccountCredentialPort {
-  get(accountId: AccountId): Promise<{
+  get(
+    accountId: AccountId,
+    options?: {
+      readonly forceRefresh?: boolean;
+      readonly signal?: AbortSignal;
+      readonly trigger?: "request" | "upstream-unauthorized" | "native-switch";
+    },
+  ): Promise<{
     readonly accessToken: string;
     readonly providerAccountId: string;
   } | null>;
@@ -1003,34 +1010,76 @@ export function createAccountAwareResponsesHandler(options: {
       let failureReasonCode: string | null = null;
       let failure: HttpFailure;
       try {
-        trace("upstream-send", {
-          attempt,
-          fallback: attempt > 1 && staleRecoveryAttempts === 0,
-          replay: attempt > 1 && staleRecoveryAttempts > 0,
-        });
-        record("upstream-started", "started", currentSelection.accountId);
-        response = await options.upstream.send({
-          requestId: request.requestId,
-          accountId: currentSelection.accountId,
-          providerAccountId: credential.providerAccountId,
-          accessToken: credential.accessToken,
-          model,
-          body: attemptBody,
-          headers: request.headers,
-          ...(request.sessionKey === undefined ? {} : { sessionKey: request.sessionKey }),
-          signal: request.signal,
-        });
-        if (response.status >= 400) {
-          const inspected = await materializeFailureResponse(response);
-          response = inspected.response;
-          failureReasonCode = inspected.failureCode;
+        const send = async (
+          selectedCredential: NonNullable<typeof credential>,
+          authRecovery: boolean,
+        ) => {
+          trace("upstream-send", {
+            attempt,
+            fallback: attempt > 1 && staleRecoveryAttempts === 0,
+            replay: authRecovery || (attempt > 1 && staleRecoveryAttempts > 0),
+            ...(authRecovery ? { eventType: "credential-refresh-retry" } : {}),
+          });
+          record(
+            "upstream-started",
+            authRecovery ? "auth-refresh-retry-started" : "started",
+            currentSelection.accountId,
+          );
+          return options.upstream.send({
+            requestId: request.requestId,
+            accountId: currentSelection.accountId,
+            providerAccountId: selectedCredential.providerAccountId,
+            accessToken: selectedCredential.accessToken,
+            model,
+            body: attemptBody,
+            headers: request.headers,
+            ...(request.sessionKey === undefined ? {} : { sessionKey: request.sessionKey }),
+            signal: request.signal,
+          });
+        };
+        const inspect = async (failedResponse: ResponsesProxyResponse) => {
+          const inspected = await materializeFailureResponse(failedResponse);
           trace("upstream-response", {
             attempt,
-            upstreamStatus: response.status,
+            upstreamStatus: inspected.response.status,
             eventType: `failure:${inspected.failureEnvelope}`,
-            ...(failureReasonCode === null ? {} : { upstreamErrorCode: failureReasonCode }),
+            ...(inspected.failureCode === null ? {} : { upstreamErrorCode: inspected.failureCode }),
           });
+          return inspected;
+        };
+
+        response = await send(credential, false);
+        if (response.status >= 400) {
+          let inspected: Awaited<ReturnType<typeof inspect>> | null = await inspect(response);
+          if (inspected.response.status === 401) {
+            const refreshedCredential = await options.credentials
+              .get(currentSelection.accountId, {
+                forceRefresh: true,
+                signal: request.signal,
+                trigger: "upstream-unauthorized",
+              })
+              .catch(() => null);
+            if (
+              refreshedCredential !== null &&
+              refreshedCredential.accessToken !== credential.accessToken
+            ) {
+              trace("replay", {
+                attempt,
+                replay: true,
+                failureCode: "upstream-401-token-refreshed",
+              });
+              await releaseFailedResponse(inspected.response);
+              credential = refreshedCredential;
+              response = await send(credential, true);
+              inspected = response.status >= 400 ? await inspect(response) : null;
+            }
+          }
+          if (inspected !== null) {
+            response = inspected.response;
+            failureReasonCode = inspected.failureCode;
+          }
           if (
+            inspected !== null &&
             inspected.staleAnchorFailure !== null &&
             anchorSource !== undefined &&
             !isReplayableJsonBody(attemptBody)

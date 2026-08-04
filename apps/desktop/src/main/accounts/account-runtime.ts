@@ -90,6 +90,7 @@ import { NativeAuthorizedCredentialCoordinator } from "../integration/native-aut
 import type { CodexDesktopRestarter } from "../integration/codex-desktop-restarter.js";
 import { RoutedQuotaObserver } from "./routed-quota-observer.js";
 import { CredentialVaultStartupError } from "../security/credential-vault-startup-error.js";
+import { FreshAccountCredentialPort } from "./fresh-account-credential-port.js";
 
 class RequiredCredentialVaultAdapter implements OAuthCredentialVaultPort {
   public constructor(private readonly vault: CredentialVault) {}
@@ -404,22 +405,6 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
   }
 }
 
-class DesktopRouterCredentialPort implements AccountCredentialPort {
-  public constructor(private readonly vault: CredentialVault) {}
-
-  public async get(accountId: AccountId): Promise<{
-    readonly accessToken: string;
-    readonly providerAccountId: string;
-  } | null> {
-    const credential = await this.vault.get(accountId);
-    if (credential === null || credential.accessToken.length === 0) return null;
-    return {
-      accessToken: credential.accessToken,
-      providerAccountId: credential.accountId ?? credential.workspaceId ?? String(accountId),
-    };
-  }
-}
-
 class DesktopResponseAnchorOwnership implements ResponseAnchorOwnershipPort {
   public constructor(
     private readonly sessions: SqliteRuntimeSessionRepository,
@@ -534,6 +519,7 @@ export async function createAccountRuntime(
     refresh,
     quotaRefresh,
   );
+  const routerCredentials = new FreshAccountCredentialPort(vaultResult.vault, refresh, clock);
   const nativeAuthMode = await NativeAuthModeManager.open({
     dataDirectory,
     codexHome: resolveCodexHome({
@@ -549,6 +535,8 @@ export async function createAccountRuntime(
     },
     background,
     metadata,
+    ensureFreshCredential: (id) =>
+      routerCredentials.get(id, { trigger: "native-switch" }).then((value) => value !== null),
   });
   const nativeAuthorizedCredentials =
     nativeCredentialOptions === undefined
@@ -611,7 +599,7 @@ export async function createAccountRuntime(
     nativeAuthMode,
     routerPorts: {
       selector: sessionSelector,
-      credentials: new DesktopRouterCredentialPort(vaultResult.vault),
+      credentials: routerCredentials,
       events: routingEvents,
       tokenUsage,
       routedQuota: new RoutedQuotaObserver(quotaSnapshots),

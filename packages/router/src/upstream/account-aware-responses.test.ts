@@ -206,6 +206,74 @@ describe("account-aware response handler", () => {
     expect(JSON.stringify(upstreamFailure)).not.toContain(ACCESS_TOKEN);
   });
 
+  it("refreshes once and retries the same account after an upstream 401", async () => {
+    const state = ports();
+    state.credentialsMock.mockImplementation((_accountId, options) =>
+      Promise.resolve({
+        accessToken: options?.forceRefresh === true ? "rotated-access" : ACCESS_TOKEN,
+        providerAccountId: PROVIDER_ACCOUNT_ID,
+      }),
+    );
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 401,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ error: { code: "invalid_token" } }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: "data: recovered\n\n",
+      });
+    const traces: RouterProtocolTraceEvent[] = [];
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      protocolTrace: (event) => traces.push(event),
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({
+      status: 200,
+      body: "data: recovered\n\n",
+    });
+    expect(state.selectorMock).toHaveBeenCalledOnce();
+    expect(state.credentialsMock.mock.calls[1]?.[0]).toBe(ACCOUNT_ID);
+    expect(state.credentialsMock.mock.calls[1]?.[1]).toMatchObject({
+      forceRefresh: true,
+      trigger: "upstream-unauthorized",
+    });
+    expect(state.credentialsMock.mock.calls[1]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    expect(state.upstreamMock.mock.calls.map(([input]) => input.accessToken)).toEqual([
+      ACCESS_TOKEN,
+      "rotated-access",
+    ]);
+    expect(traces).toContainEqual(
+      expect.objectContaining({
+        phase: "replay",
+        failureCode: "upstream-401-token-refreshed",
+      }),
+    );
+  });
+
+  it("does not loop or replay a 401 when forced refresh cannot rotate the token", async () => {
+    const state = ports();
+    state.credentialsMock
+      .mockResolvedValueOnce({
+        accessToken: ACCESS_TOKEN,
+        providerAccountId: PROVIDER_ACCOUNT_ID,
+      })
+      .mockResolvedValueOnce(null);
+    state.upstreamMock.mockResolvedValueOnce({
+      status: 401,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ error: { code: "invalid_token" } }),
+    });
+    const handler = createAccountAwareResponsesHandler(state);
+
+    await expect(handler(request())).resolves.toMatchObject({ status: 401 });
+    expect(state.upstreamMock).toHaveBeenCalledOnce();
+    expect(state.credentialsMock).toHaveBeenCalledTimes(2);
+  });
+
   it("records a bounded upstream error code without logging the response message", async () => {
     const state = ports();
     const secretMessage = "private upstream diagnostic must not enter routing events";

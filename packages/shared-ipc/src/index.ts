@@ -32,6 +32,7 @@ export const ipcChannels = {
   getIntegrationMode: "codex-switcher:integration:mode:status",
   importNativeAccount: "codex-switcher:integration:mode:import-native-account",
   activateNativeAccount: "codex-switcher:integration:mode:native-account",
+  removeActiveNativeAccount: "codex-switcher:integration:mode:remove-active-native-account",
   activateAutomaticIntegration: "codex-switcher:integration:mode:automatic",
   getStorageInventory: "codex-switcher:storage:inventory",
   previewStorageCleanup: "codex-switcher:storage:cleanup:preview",
@@ -750,6 +751,23 @@ export const activateNativeAccountRequestSchema = z
     accountId: accountIdSchema,
   })
   .strict();
+export const removeActiveNativeAccountRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    accountId: accountIdSchema,
+    replacementAccountId: accountIdSchema.nullable(),
+    confirmed: z.literal(true),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.accountId === value.replacementAccountId) {
+      context.addIssue({
+        code: "custom",
+        message: "The replacement account must be different",
+        path: ["replacementAccountId"],
+      });
+    }
+  });
 export const activateAutomaticIntegrationRequestSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
@@ -1153,6 +1171,10 @@ export interface RendererApi {
   getIntegrationMode(): Promise<IntegrationModeStatusResponse>;
   importNativeAccount(): Promise<IntegrationModeMutationResponse>;
   activateNativeAccount(accountId: string): Promise<IntegrationModeMutationResponse>;
+  removeActiveNativeAccount(
+    accountId: string,
+    replacementAccountId: string | null,
+  ): Promise<IntegrationModeMutationResponse>;
   activateAutomaticIntegration(): Promise<IntegrationModeMutationResponse>;
   getStorageInventory(): Promise<StorageInventoryResponse>;
   previewStorageCleanup(input: {

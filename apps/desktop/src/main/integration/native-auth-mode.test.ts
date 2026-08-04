@@ -322,6 +322,106 @@ describe("NativeAuthModeManager", () => {
     expect(background.resume).toHaveBeenCalledOnce();
   });
 
+  it("replaces an active account before removal and never restores the deleted credential", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-remove-replace-"));
+    tempDirectories.push(root);
+    const dataDirectory = path.join(root, "data");
+    const codexHome = path.join(root, ".codex");
+    await fs.mkdir(codexHome, { recursive: true });
+    await fs.writeFile(path.join(codexHome, "auth.json"), auth("native-original", "original"), {
+      mode: 0o600,
+    });
+    const values = new Map<AccountId, OAuthCredentialSecret>([
+      [ACCOUNT_A, credential("provider-a", "a")],
+      [ACCOUNT_B, credential("provider-b", "b")],
+    ]);
+    const vault: CredentialVault = {
+      has: (id) => values.has(id),
+      get: (id) => Promise.resolve(values.get(id) ?? null),
+      put: (id, value) => {
+        values.set(id, value);
+        return Promise.resolve();
+      },
+      remove: (id) => Promise.resolve(values.delete(id)),
+      close: () => Promise.resolve(),
+    };
+    const manager = await NativeAuthModeManager.open({
+      dataDirectory,
+      codexHome,
+      accounts: accounts(),
+      vault,
+      background: { pause: vi.fn().mockResolvedValue(undefined), resume: vi.fn() },
+      secureStorage,
+      platform: "darwin",
+    });
+    await manager.activateAccountWhileStopped(ACCOUNT_A);
+
+    await manager.preflightActiveAccountRemoval(ACCOUNT_A, ACCOUNT_B);
+    await manager.removeActiveAccountWhileStopped(ACCOUNT_A, ACCOUNT_B);
+
+    await expect(manager.status()).resolves.toMatchObject({
+      mode: "native-manual",
+      activeAccountId: ACCOUNT_B,
+      errorCode: null,
+    });
+    await manager.restoreAutomaticWhileStopped();
+    expect(JSON.parse(await fs.readFile(path.join(codexHome, "auth.json"), "utf8"))).toMatchObject({
+      tokens: { account_id: "provider-b" },
+    });
+  });
+
+  it("can sign out while removing the active account and activate another saved account later", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-remove-signout-"));
+    tempDirectories.push(root);
+    const dataDirectory = path.join(root, "data");
+    const codexHome = path.join(root, ".codex");
+    await fs.mkdir(codexHome, { recursive: true });
+    await fs.writeFile(path.join(codexHome, "auth.json"), auth("native-original", "original"), {
+      mode: 0o600,
+    });
+    const values = new Map<AccountId, OAuthCredentialSecret>([
+      [ACCOUNT_A, credential("provider-a", "a")],
+      [ACCOUNT_B, credential("provider-b", "b")],
+    ]);
+    const vault: CredentialVault = {
+      has: (id) => values.has(id),
+      get: (id) => Promise.resolve(values.get(id) ?? null),
+      put: (id, value) => {
+        values.set(id, value);
+        return Promise.resolve();
+      },
+      remove: (id) => Promise.resolve(values.delete(id)),
+      close: () => Promise.resolve(),
+    };
+    const manager = await NativeAuthModeManager.open({
+      dataDirectory,
+      codexHome,
+      accounts: accounts(),
+      vault,
+      background: { pause: vi.fn().mockResolvedValue(undefined), resume: vi.fn() },
+      secureStorage,
+      platform: "darwin",
+    });
+    await manager.activateAccountWhileStopped(ACCOUNT_A);
+
+    await manager.removeActiveAccountWhileStopped(ACCOUNT_A, null);
+
+    await expect(fs.access(path.join(codexHome, "auth.json"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(manager.status()).resolves.toMatchObject({
+      mode: "native-manual",
+      activeAccountId: null,
+      available: true,
+      errorCode: null,
+    });
+    await manager.activateAccountWhileStopped(ACCOUNT_B);
+    await expect(manager.status()).resolves.toMatchObject({
+      activeAccountId: ACCOUNT_B,
+      errorCode: null,
+    });
+  });
+
   it("requires a fresh inactive credential before installing it into native Codex", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-freshness-"));
     tempDirectories.push(root);

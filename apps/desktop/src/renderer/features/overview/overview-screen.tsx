@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { effectiveQuotaRemainingPercent } from "@codex-switcher/core";
 import type {
   AccountDto,
   AppStatusResponse,
@@ -33,6 +34,11 @@ type AuthorizationState = {
   readonly targetAccountId?: string;
 };
 
+type ActiveAccountRemovalState = {
+  readonly accountId: string;
+  readonly replacementAccountId: string | null;
+};
+
 export function OverviewScreen({
   setupGuideFirstLaunch = false,
   setupGuideExpanded,
@@ -50,6 +56,8 @@ export function OverviewScreen({
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [pending, setPending] = useState<string | null>(null);
   const [authorization, setAuthorization] = useState<AuthorizationState | null>(null);
+  const [activeAccountRemoval, setActiveAccountRemoval] =
+    useState<ActiveAccountRemovalState | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [integrationMode, setIntegrationMode] = useState<IntegrationModeStatusResponse | null>(
     null,
@@ -274,6 +282,41 @@ export function OverviewScreen({
     integrationMode.observedAccount?.state === "unmanaged"
       ? integrationMode.observedAccount
       : null;
+  const activeAccountRemovalAccount =
+    activeAccountRemoval === null
+      ? null
+      : (accounts.find((account) => account.id === activeAccountRemoval.accountId) ?? null);
+  const replacementAccounts =
+    activeAccountRemoval === null
+      ? []
+      : accounts
+          .filter(
+            (account) =>
+              account.id !== activeAccountRemoval.accountId &&
+              account.enabled &&
+              account.status !== "reauth-required",
+          )
+          .sort(
+            (left, right) =>
+              (effectiveQuotaRemainingPercent(right.quota?.windows) ?? -1) -
+              (effectiveQuotaRemainingPercent(left.quota?.windows) ?? -1),
+          );
+  const beginActiveAccountRemoval = (accountId: string) => {
+    const replacement = accounts
+      .filter(
+        (account) =>
+          account.id !== accountId && account.enabled && account.status !== "reauth-required",
+      )
+      .sort(
+        (left, right) =>
+          (effectiveQuotaRemainingPercent(right.quota?.windows) ?? -1) -
+          (effectiveQuotaRemainingPercent(left.quota?.windows) ?? -1),
+      )[0];
+    setActiveAccountRemoval({
+      accountId,
+      replacementAccountId: replacement?.id ?? null,
+    });
+  };
   const guideExpanded = setupGuideExpanded ?? localSetupGuideExpanded;
   const updateGuideExpanded = onSetupGuideExpandedChange ?? setLocalSetupGuideExpanded;
   const setupGuide = (
@@ -647,6 +690,7 @@ export function OverviewScreen({
                         return { message: t("renderer:accounts.removed"), success: true };
                       })
                     }
+                    onRemoveActive={() => beginActiveAccountRemoval(account.id)}
                   />
                 ))}
               </ul>
@@ -654,6 +698,121 @@ export function OverviewScreen({
           </>
         )}
       </section>
+      {activeAccountRemovalAccount === null || activeAccountRemoval === null ? null : (
+        <div className="modal-backdrop" role="presentation">
+          <section
+            aria-labelledby="remove-active-account-title"
+            aria-modal="true"
+            className="confirmation-dialog"
+            role="dialog"
+          >
+            <div>
+              <p className="section-kicker">{t("renderer:accounts.removeActiveKicker")}</p>
+              <h2 id="remove-active-account-title">
+                {t("renderer:accounts.removeActiveTitle", {
+                  account:
+                    activeAccountRemovalAccount.displayName ?? activeAccountRemovalAccount.email,
+                })}
+              </h2>
+              <p>{t("renderer:accounts.removeActiveDescription")}</p>
+            </div>
+            <fieldset className="confirmation-dialog__choices">
+              <legend>{t("renderer:accounts.removeActiveChoiceLegend")}</legend>
+              {replacementAccounts.map((account) => {
+                const remaining = effectiveQuotaRemainingPercent(account.quota?.windows);
+                return (
+                  <label className="confirmation-dialog__choice" key={account.id}>
+                    <input
+                      checked={activeAccountRemoval.replacementAccountId === account.id}
+                      name="active-account-removal"
+                      onChange={() =>
+                        setActiveAccountRemoval({
+                          ...activeAccountRemoval,
+                          replacementAccountId: account.id,
+                        })
+                      }
+                      type="radio"
+                    />
+                    <span>
+                      <strong>{account.displayName ?? account.email}</strong>
+                      <small>
+                        {remaining === null
+                          ? account.email
+                          : t("renderer:accounts.removeActiveReplacementDetail", {
+                              email: account.email,
+                              percent: remaining,
+                            })}
+                      </small>
+                    </span>
+                  </label>
+                );
+              })}
+              <label className="confirmation-dialog__choice confirmation-dialog__choice--warning">
+                <input
+                  checked={activeAccountRemoval.replacementAccountId === null}
+                  name="active-account-removal"
+                  onChange={() =>
+                    setActiveAccountRemoval({
+                      ...activeAccountRemoval,
+                      replacementAccountId: null,
+                    })
+                  }
+                  type="radio"
+                />
+                <span>
+                  <strong>{t("renderer:accounts.removeActiveSignOut")}</strong>
+                  <small>{t("renderer:accounts.removeActiveSignOutDescription")}</small>
+                </span>
+              </label>
+            </fieldset>
+            <div className="confirmation-dialog__actions">
+              <button
+                className="button"
+                disabled={busy}
+                onClick={() => setActiveAccountRemoval(null)}
+                type="button"
+              >
+                {t("common:actions.cancel")}
+              </button>
+              <button
+                aria-busy={pending === `remove:${activeAccountRemoval.accountId}`}
+                className="button button--danger"
+                disabled={busy}
+                onClick={() =>
+                  void run(`remove:${activeAccountRemoval.accountId}`, async () => {
+                    const result = await window.codexSwitcher.removeActiveNativeAccount(
+                      activeAccountRemoval.accountId,
+                      activeAccountRemoval.replacementAccountId,
+                    );
+                    setIntegrationMode(result.status);
+                    if (
+                      result.errorCode === null ||
+                      result.status.activeAccountId !== activeAccountRemoval.accountId
+                    ) {
+                      setActiveAccountRemoval(null);
+                    }
+                    return {
+                      message:
+                        result.errorCode === null
+                          ? t("renderer:accounts.removed")
+                          : t("renderer:accounts.removeActiveFailed"),
+                      success: result.errorCode === null,
+                    };
+                  })
+                }
+                type="button"
+              >
+                {pending === `remove:${activeAccountRemoval.accountId}` ? (
+                  <ActivityIndicator />
+                ) : null}
+                {pending === `remove:${activeAccountRemoval.accountId}`
+                  ? t("renderer:accounts.removeActiveWorking")
+                  : t("renderer:accounts.removeActiveConfirm")}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
       {setupGuideFirstLaunch ? null : setupGuide}
     </div>
   );

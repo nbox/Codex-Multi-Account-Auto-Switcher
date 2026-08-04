@@ -13,6 +13,7 @@ import {
   integrationStatusResponseSchema,
   ipcChannels,
   repairIntegrationRequestSchema,
+  removeActiveNativeAccountRequestSchema,
   restartCodexRequestSchema,
   restartCodexResponseSchema,
   restoreSessionHistoryRequestSchema,
@@ -41,6 +42,10 @@ export interface IntegrationActions {
   modeStatus(): Promise<IntegrationModeStatusResponse>;
   importNativeAccount(): Promise<IntegrationModeMutationResponse>;
   activateNativeAccount(accountId: string): Promise<IntegrationModeMutationResponse>;
+  removeActiveNativeAccount(
+    accountId: string,
+    replacementAccountId: string | null,
+  ): Promise<IntegrationModeMutationResponse>;
   activateAutomaticIntegration(): Promise<IntegrationModeMutationResponse>;
 }
 
@@ -101,6 +106,12 @@ export class IpcIntegrationService implements LifecycleService {
         await this.actions.activateNativeAccount(parsed.accountId),
       );
     });
+    this.endpoint.register(ipcChannels.removeActiveNativeAccount, async (request) => {
+      const parsed = removeActiveNativeAccountRequestSchema.parse(request);
+      return integrationModeMutationResponseSchema.parse(
+        await this.actions.removeActiveNativeAccount(parsed.accountId, parsed.replacementAccountId),
+      );
+    });
     this.endpoint.register(ipcChannels.activateAutomaticIntegration, async (request) => {
       activateAutomaticIntegrationRequestSchema.parse(request);
       return integrationModeMutationResponseSchema.parse(
@@ -111,6 +122,7 @@ export class IpcIntegrationService implements LifecycleService {
 
   public stop(): void {
     this.endpoint.unregister(ipcChannels.activateAutomaticIntegration);
+    this.endpoint.unregister(ipcChannels.removeActiveNativeAccount);
     this.endpoint.unregister(ipcChannels.activateNativeAccount);
     this.endpoint.unregister(ipcChannels.importNativeAccount);
     this.endpoint.unregister(ipcChannels.getIntegrationMode);

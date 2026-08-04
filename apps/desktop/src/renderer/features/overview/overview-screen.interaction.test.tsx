@@ -11,6 +11,7 @@ import { installRendererApi } from "../../../../test/install-renderer-api.js";
 import { OverviewScreen } from "./overview-screen.js";
 
 const FLOW_ID = "11111111-1111-4111-8111-111111111111";
+const REPLACEMENT_ID = "22222222-2222-4222-8222-222222222222";
 
 function nativeMode(
   observedAccount: IntegrationModeStatusResponse["observedAccount"],
@@ -213,5 +214,95 @@ describe("OverviewScreen interactions", () => {
     expect(await screen.findByText("The current Codex account was imported.")).toBeInstanceOf(
       HTMLElement,
     );
+  });
+
+  it("requires a safe replacement or explicit sign-out before removing the active account", async () => {
+    const activeMode = nativeMode({
+      state: "matched",
+      accountId: FLOW_ID,
+      displayName: "Expired account",
+      email: "expired@example.com",
+      importAvailable: false,
+    });
+    const replacementMode = nativeMode({
+      state: "matched",
+      accountId: REPLACEMENT_ID,
+      displayName: "Replacement account",
+      email: "replacement@example.com",
+      importAvailable: false,
+    });
+    const accounts = [
+      {
+        createdAt: "2026-08-01T00:00:00.000Z",
+        displayName: "Expired account",
+        email: "expired@example.com",
+        enabled: true,
+        id: FLOW_ID,
+        status: "reauth-required" as const,
+        updatedAt: "2026-08-01T00:00:00.000Z",
+      },
+      {
+        createdAt: "2026-08-01T00:00:00.000Z",
+        displayName: "Replacement account",
+        email: "replacement@example.com",
+        enabled: true,
+        id: REPLACEMENT_ID,
+        status: "ready" as const,
+        updatedAt: "2026-08-01T00:00:00.000Z",
+      },
+    ];
+    const removeActiveNativeAccount = vi
+      .fn<RendererApi["removeActiveNativeAccount"]>()
+      .mockResolvedValue({
+        apiVersion: 1,
+        errorCode: null,
+        failurePhase: null,
+        outcome: "restarted",
+        status: replacementMode,
+      });
+    installRendererApi({
+      getAppStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        appVersion: "0.1.0",
+        closeToTray: true,
+        platform: "darwin",
+        router: { errorCode: null, host: "127.0.0.1", port: 1456, state: "running" },
+      }),
+      getIntegrationMode: vi.fn().mockResolvedValue(activeMode),
+      getIntegrationStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        bound: false,
+        cli: "found",
+        code: "not-connected",
+        configExists: false,
+        managed: false,
+        restartRequired: false,
+        router: "not-checked",
+      }),
+      getRoutingStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        activeAccountId: null,
+        automaticStrategy: "active-first",
+        globalPinAccountId: null,
+        mode: "automatic",
+      }),
+      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts }),
+      removeActiveNativeAccount,
+    });
+    const user = userEvent.setup();
+    render(<OverviewScreen />);
+
+    await screen.findByText("Expired account");
+    await user.click(screen.getAllByText("More")[0]!);
+    await user.click(screen.getAllByRole("button", { name: "Remove" })[0]!);
+
+    expect(screen.getByRole("dialog", { name: "Remove Expired account?" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: /Replacement account/ }).checked).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Remove account" }));
+
+    await waitFor(() =>
+      expect(removeActiveNativeAccount).toHaveBeenCalledWith(FLOW_ID, REPLACEMENT_ID),
+    );
+    expect(await screen.findByText("Account removed.")).toBeTruthy();
   });
 });

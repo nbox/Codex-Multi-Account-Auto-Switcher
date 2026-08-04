@@ -15,6 +15,7 @@ import {
   type IntegrationModeMutationResponse,
   type IntegrationModeStatusResponse,
   type IntegrationStatusResponse,
+  type RemoveAccountResponse,
   type RestartCodexResponse,
   type SessionHistoryStatusResponse,
 } from "@codex-switcher/shared-ipc";
@@ -52,9 +53,12 @@ export interface DesktopIntegrationActionsOptions {
     | "status"
     | "importCurrentAccount"
     | "preflightAccount"
+    | "preflightActiveAccountRemoval"
     | "activateAccountWhileStopped"
+    | "removeActiveAccountWhileStopped"
     | "restoreAutomaticWhileStopped"
   >;
+  readonly removeAccount?: (accountId: string) => Promise<RemoveAccountResponse>;
 }
 
 function cliStatus(result: CodexCliDiscoveryResult): IntegrationStatusResponse["cli"] {
@@ -210,6 +214,45 @@ export class DesktopIntegrationActions implements IntegrationActions {
       };
     }
     const result = await this.#modeTransitions.activateNativeAccount(rawAccountId);
+    return {
+      apiVersion: IPC_API_VERSION,
+      status: await this.modeStatus(),
+      outcome: result.outcome,
+      errorCode: result.errorCode,
+      failurePhase: result.failurePhase,
+    };
+  }
+
+  public async removeActiveNativeAccount(
+    rawAccountId: string,
+    replacementAccountId: string | null,
+  ): Promise<IntegrationModeMutationResponse> {
+    if (this.#modeTransitions === null || this.options.removeAccount === undefined) {
+      return {
+        apiVersion: IPC_API_VERSION,
+        status: await this.modeStatus(),
+        outcome: null,
+        errorCode: "operation-failed",
+        failurePhase: "preflight",
+      };
+    }
+    const result = await this.#modeTransitions.removeActiveNativeAccount(
+      rawAccountId,
+      replacementAccountId,
+    );
+    if (result.errorCode === null) {
+      try {
+        await this.options.removeAccount(rawAccountId);
+      } catch {
+        return {
+          apiVersion: IPC_API_VERSION,
+          status: await this.modeStatus(),
+          outcome: result.outcome,
+          errorCode: "operation-failed",
+          failurePhase: "credential",
+        };
+      }
+    }
     return {
       apiVersion: IPC_API_VERSION,
       status: await this.modeStatus(),

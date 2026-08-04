@@ -112,11 +112,51 @@ export class IntegrationModeTransitionCoordinator {
         NativeAuthModeManager,
         | "status"
         | "preflightAccount"
+        | "preflightActiveAccountRemoval"
         | "activateAccountWhileStopped"
+        | "removeActiveAccountWhileStopped"
         | "restoreAutomaticWhileStopped"
       >;
     },
   ) {}
+
+  public async removeActiveNativeAccount(
+    accountId: string,
+    replacementAccountId: string | null,
+  ): Promise<IntegrationModeTransitionResult> {
+    try {
+      await this.options.nativeAuthMode.preflightActiveAccountRemoval(
+        accountId,
+        replacementAccountId,
+      );
+    } catch (error) {
+      const preflight = failure(error, "preflight", "operation-failed");
+      return { outcome: null, errorCode: preflight.code, failurePhase: preflight.phase };
+    }
+
+    const workflowFailure: { current: TransitionFailureError | null } = { current: null };
+    const outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
+      try {
+        await this.options.nativeAuthMode.removeActiveAccountWhileStopped(
+          accountId,
+          replacementAccountId,
+        );
+      } catch (error) {
+        const credentialFailure = failure(error, "credential", "operation-failed");
+        workflowFailure.current = credentialFailure;
+        throw credentialFailure;
+      }
+    });
+
+    return {
+      outcome,
+      errorCode:
+        workflowFailure.current === null && restartSucceeded(outcome)
+          ? null
+          : (workflowFailure.current?.code ?? "operation-failed"),
+      failurePhase: workflowFailure.current?.phase ?? null,
+    };
+  }
 
   public async activateNativeAccount(accountId: string): Promise<IntegrationModeTransitionResult> {
     let previousMode: Awaited<ReturnType<NativeAuthModeManager["status"]>>;

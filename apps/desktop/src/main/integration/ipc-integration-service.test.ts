@@ -58,6 +58,7 @@ describe("IpcIntegrationService", () => {
       .fn<IntegrationActions["repair"]>()
       .mockResolvedValue({ apiVersion: 1, changed: false, status, errorCode: null });
     const activateNativeAccount = vi.fn<IntegrationActions["activateNativeAccount"]>();
+    const removeActiveNativeAccount = vi.fn<IntegrationActions["removeActiveNativeAccount"]>();
     const importNativeAccount = vi.fn<IntegrationActions["importNativeAccount"]>();
     const activateAutomaticIntegration =
       vi.fn<IntegrationActions["activateAutomaticIntegration"]>();
@@ -109,6 +110,18 @@ describe("IpcIntegrationService", () => {
           apiVersion: 1,
           mode: "native-manual",
           activeAccountId: "00000000-0000-4000-8000-000000000081",
+          available: true,
+          errorCode: null,
+        },
+        outcome: "restarted",
+        errorCode: null,
+      }),
+      removeActiveNativeAccount: removeActiveNativeAccount.mockResolvedValue({
+        apiVersion: 1,
+        status: {
+          apiVersion: 1,
+          mode: "native-manual",
+          activeAccountId: null,
           available: true,
           errorCode: null,
         },
@@ -190,6 +203,18 @@ describe("IpcIntegrationService", () => {
       }),
     ).resolves.toMatchObject({ status: { mode: "native-manual" } });
     expect(activateNativeAccount).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000081");
+    await expect(
+      endpoint.handlers.get(ipcChannels.removeActiveNativeAccount)?.({
+        apiVersion: 1,
+        accountId: "00000000-0000-4000-8000-000000000081",
+        replacementAccountId: null,
+        confirmed: true,
+      }),
+    ).resolves.toMatchObject({ status: { mode: "native-manual", activeAccountId: null } });
+    expect(removeActiveNativeAccount).toHaveBeenCalledWith(
+      "00000000-0000-4000-8000-000000000081",
+      null,
+    );
     await expect(
       endpoint.handlers.get(ipcChannels.activateAutomaticIntegration)?.({
         apiVersion: 1,

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { CodexSessionRetagError } from "@codex-switcher/codex-integration";
+import { accountId } from "@codex-switcher/core";
 
 import { DesktopIntegrationActions } from "./desktop-integration-actions.js";
 
@@ -78,6 +79,66 @@ function restarter(restart = vi.fn().mockResolvedValue("restarted" as const)) {
 }
 
 describe("DesktopIntegrationActions", () => {
+  it("relinquishes the active native credential before deleting its stored profile", async () => {
+    const order: string[] = [];
+    let activeAccountId: ReturnType<typeof accountId> | null = accountId(
+      "00000000-0000-4000-8000-000000000081",
+    );
+    const nativeAuthMode = {
+      status: vi.fn(() =>
+        Promise.resolve({
+          mode: "native-manual" as const,
+          activeAccountId,
+          observedAccount: null,
+          available: true,
+          errorCode: null,
+        }),
+      ),
+      importCurrentAccount: vi.fn(),
+      preflightAccount: vi.fn(),
+      preflightActiveAccountRemoval: vi.fn().mockResolvedValue(undefined),
+      activateAccountWhileStopped: vi.fn(),
+      removeActiveAccountWhileStopped: vi.fn(() => {
+        order.push("credential-relinquished");
+        activeAccountId = null;
+        return Promise.resolve();
+      }),
+      restoreAutomaticWhileStopped: vi.fn(),
+    };
+    const removeAccount = vi.fn(() => {
+      order.push("profile-removed");
+      return Promise.resolve({
+        apiVersion: 1 as const,
+        accountId: "00000000-0000-4000-8000-000000000081",
+        removed: true,
+      });
+    });
+    const actions = new DesktopIntegrationActions({
+      service: {
+        inspect: vi.fn(),
+        verify: vi.fn(),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+        repair: vi.fn(),
+      },
+      discover: () => ({ status: "not-found", searchedPaths: [] }),
+      router: { connection: () => null },
+      desktopRestarter: restarter(),
+      sessionRetag: sessionRetag(),
+      nativeAuthMode,
+      removeAccount,
+    });
+
+    await expect(
+      actions.removeActiveNativeAccount("00000000-0000-4000-8000-000000000081", null),
+    ).resolves.toMatchObject({
+      errorCode: null,
+      outcome: "restarted",
+      status: { activeAccountId: null, mode: "native-manual" },
+    });
+    expect(order).toEqual(["credential-relinquished", "profile-removed"]);
+  });
+
   it("verifies against the current router and never returns paths", async () => {
     const service = {
       inspect: vi.fn().mockResolvedValue(status),

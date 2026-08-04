@@ -43,6 +43,7 @@ const defaultApi: RendererApi = {
   refreshAllQuotas: unavailable,
   refreshQuota: unavailable,
   removeAccount: unavailable,
+  removeActiveNativeAccount: unavailable,
   repairIntegration: unavailable,
   restartCodex: unavailable,
   restoreSessionHistory: unavailable,

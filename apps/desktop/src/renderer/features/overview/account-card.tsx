@@ -23,6 +23,7 @@ export interface OverviewAccountCardProps {
   readonly onReauthenticate: () => void;
   readonly onRefreshQuota: () => void;
   readonly onRemove: () => void;
+  readonly onRemoveActive: () => void;
   readonly onResetQuota: () => void;
   readonly onTest: () => void;
   readonly onToggle: () => void;
@@ -41,6 +42,7 @@ export function OverviewAccountCard({
   onReauthenticate,
   onRefreshQuota,
   onRemove,
+  onRemoveActive,
   onResetQuota,
   onTest,
   onToggle,
@@ -217,13 +219,13 @@ export function OverviewAccountCard({
             <button
               aria-busy={pending === `remove:${account.id}`}
               className="button button--danger"
-              disabled={nativeActive || actionBusy || busy}
+              disabled={actionBusy || busy}
               onClick={() => {
-                if (
+                if (nativeActive) onRemoveActive();
+                else if (
                   window.confirm(t("renderer:accounts.removeConfirm", { email: account.email }))
-                ) {
+                )
                   onRemove();
-                }
               }}
               type="button"
             >

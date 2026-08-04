@@ -25,6 +25,7 @@ import {
   refreshQuotaResponseSchema,
   recordRendererTraceRequestSchema,
   removeAccountRequestSchema,
+  removeActiveNativeAccountRequestSchema,
   routingStatusResponseSchema,
   setGlobalPinRequestSchema,
   testAccountResponseSchema,
@@ -436,6 +437,27 @@ describe("shared IPC contract", () => {
         apiVersion: IPC_API_VERSION,
       }),
     ).toEqual({ apiVersion: IPC_API_VERSION });
+    expect(
+      removeActiveNativeAccountRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        accountId,
+        replacementAccountId: null,
+        confirmed: true,
+      }),
+    ).toEqual({
+      apiVersion: IPC_API_VERSION,
+      accountId,
+      replacementAccountId: null,
+      confirmed: true,
+    });
+    expect(() =>
+      removeActiveNativeAccountRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        accountId,
+        replacementAccountId: accountId,
+        confirmed: true,
+      }),
+    ).toThrow();
     expect(() =>
       activateNativeAccountRequestSchema.parse({
         apiVersion: IPC_API_VERSION,

@@ -35,7 +35,7 @@ interface NativeAuthModeState {
   readonly activeAccountId: string | null;
   readonly originalAuthCiphertext: string | null;
   readonly installedAuthSha256: string | null;
-  readonly operation: "installing" | "restoring" | null;
+  readonly operation: "installing" | "restoring" | "removing-active" | null;
   readonly updatedAt: string;
 }
 
@@ -232,7 +232,8 @@ function decodeState(value: unknown): NativeAuthModeState | null {
     (state["installedAuthSha256"] !== null && typeof state["installedAuthSha256"] !== "string") ||
     (state["operation"] !== null &&
       state["operation"] !== "installing" &&
-      state["operation"] !== "restoring") ||
+      state["operation"] !== "restoring" &&
+      state["operation"] !== "removing-active") ||
     typeof state["updatedAt"] !== "string"
   ) {
     return null;
@@ -391,6 +392,19 @@ export class NativeAuthModeManager {
       observed = await this.#observeCurrentCredential();
       if (observed.accountId !== null) await this.#synchronizeObservedCredential(observed);
     } catch (error) {
+      if (
+        error instanceof NativeAuthModeError &&
+        error.code === "native-auth-missing" &&
+        this.#state.activeAccountId === null
+      ) {
+        return {
+          mode: "native-manual",
+          activeAccountId: null,
+          observedAccount: null,
+          available: secureStorageAvailable,
+          errorCode: secureStorageAvailable ? null : "secure-storage-unavailable",
+        };
+      }
       return {
         mode: this.#state.mode,
         activeAccountId:
@@ -499,13 +513,25 @@ export class NativeAuthModeManager {
     let beforeAuth: string | null = null;
     await this.options.background.pause();
     try {
-      beforeAuth = await this.#readAuth();
+      beforeAuth = await this.#readAuthForReplacement();
       let originalAuthCiphertext = this.#state.originalAuthCiphertext;
-      if (this.#state.mode === "native-manual") await this.#synchronizeCurrentCredential();
-      else {
+      if (this.#state.mode === "native-manual") {
+        if (beforeAuth !== null) await this.#synchronizeCurrentCredential();
+        else if (this.#state.activeAccountId !== null) {
+          throw new NativeAuthModeError("native-auth-missing", "Native auth file is missing");
+        }
+      } else {
+        if (beforeAuth === null) {
+          throw new NativeAuthModeError("native-auth-missing", "Native auth file is missing");
+        }
         parseNativeCredential(beforeAuth);
         originalAuthCiphertext = this.options.secureStorage
           .encryptString(beforeAuth)
+          .toString("base64");
+      }
+      if (originalAuthCiphertext === null) {
+        originalAuthCiphertext = this.options.secureStorage
+          .encryptString(prepared.nextAuth)
           .toString("base64");
       }
       await this.#writeState({
@@ -527,11 +553,17 @@ export class NativeAuthModeManager {
         updatedAt: this.options.now().toISOString(),
       });
     } catch (error) {
-      if (beforeAuth !== null && this.#state.operation !== null) {
+      if (this.#state.operation !== null) {
         try {
-          await this.options.writeFile(this.options.authPath, beforeAuth, {
-            platform: this.options.platform,
-          });
+          if (beforeAuth === null) {
+            await this.options.removeFile(this.options.authPath).catch((removeError: unknown) => {
+              if ((removeError as NodeJS.ErrnoException).code !== "ENOENT") throw removeError;
+            });
+          } else {
+            await this.options.writeFile(this.options.authPath, beforeAuth, {
+              platform: this.options.platform,
+            });
+          }
           await this.#writeState(beforeState);
         } catch (compensationError) {
           throw new NativeAuthModeError("recovery-required", "Native auth compensation failed", {
@@ -556,6 +588,126 @@ export class NativeAuthModeManager {
 
   public async preflightAccount(rawAccountId: string): Promise<void> {
     await this.#prepareAccount(rawAccountId);
+  }
+
+  public async preflightActiveAccountRemoval(
+    rawAccountId: string,
+    rawReplacementAccountId: string | null,
+  ): Promise<void> {
+    const id = accountId(rawAccountId);
+    const status = await this.status();
+    if (status.mode !== "native-manual" || status.activeAccountId !== id) {
+      throw new NativeAuthModeError(
+        "native-auth-drift",
+        "The account is not the active native Codex account",
+      );
+    }
+    if (rawReplacementAccountId !== null) {
+      const replacementId = accountId(rawReplacementAccountId);
+      if (replacementId === id) {
+        throw new NativeAuthModeError(
+          "operation-failed",
+          "The replacement account must be different",
+        );
+      }
+      await this.#prepareStoredCredential(replacementId);
+    }
+  }
+
+  /**
+   * Relinquishes an active native account before its Switcher profile is removed.
+   * Codex must already be stopped. A replacement becomes the new native baseline;
+   * without one Codex is deliberately signed out and native mode remains selected.
+   */
+  public async removeActiveAccountWhileStopped(
+    rawAccountId: string,
+    rawReplacementAccountId: string | null,
+  ): Promise<void> {
+    const id = accountId(rawAccountId);
+    const replacement =
+      rawReplacementAccountId === null
+        ? null
+        : await this.#prepareStoredCredential(accountId(rawReplacementAccountId));
+    if (replacement?.id === id) {
+      throw new NativeAuthModeError(
+        "operation-failed",
+        "The replacement account must be different",
+      );
+    }
+
+    const beforeState = this.#state;
+    let beforeAuth: string | null = null;
+    await this.options.background.pause();
+    try {
+      const observed = await this.#observeCurrentCredential();
+      if (observed.accountId !== id) {
+        throw new NativeAuthModeError(
+          "native-auth-drift",
+          "The active native Codex account changed",
+        );
+      }
+      beforeAuth = observed.raw;
+      await this.#synchronizeObservedCredential(observed);
+      await this.#writeState({
+        ...this.#state,
+        operation: "removing-active",
+        updatedAt: this.options.now().toISOString(),
+      });
+
+      if (replacement === null) {
+        await this.options.removeFile(this.options.authPath);
+        await this.#writeState({
+          schemaVersion: STATE_SCHEMA_VERSION,
+          mode: "native-manual",
+          activeAccountId: null,
+          originalAuthCiphertext: null,
+          installedAuthSha256: null,
+          operation: null,
+          updatedAt: this.options.now().toISOString(),
+        });
+      } else {
+        await this.options.writeFile(this.options.authPath, replacement.nextAuth, {
+          platform: this.options.platform,
+        });
+        await this.#writeState({
+          schemaVersion: STATE_SCHEMA_VERSION,
+          mode: "native-manual",
+          activeAccountId: replacement.id,
+          originalAuthCiphertext: this.options.secureStorage
+            .encryptString(replacement.nextAuth)
+            .toString("base64"),
+          installedAuthSha256: sha256(replacement.nextAuth),
+          operation: null,
+          updatedAt: this.options.now().toISOString(),
+        });
+      }
+    } catch (error) {
+      if (beforeAuth !== null && this.#state.operation !== null) {
+        try {
+          await this.options.writeFile(this.options.authPath, beforeAuth, {
+            platform: this.options.platform,
+          });
+          await this.#writeState(beforeState);
+        } catch (compensationError) {
+          throw new NativeAuthModeError(
+            "recovery-required",
+            "Active native account removal compensation failed",
+            {
+              cause: new AggregateError(
+                [
+                  error instanceof Error ? error : new Error("Active account removal failed"),
+                  compensationError instanceof Error
+                    ? compensationError
+                    : new Error("Active account removal compensation failed"),
+                ],
+                "Active account removal and compensation failed",
+              ),
+            },
+          );
+        }
+      }
+      throw error;
+    }
   }
 
   /**
@@ -649,7 +801,14 @@ export class NativeAuthModeManager {
     readonly nextAuth: string;
   }> {
     const prepared = await this.#prepareStoredCredential(accountId(rawAccountId));
-    await this.#readAuth().then(parseNativeCredential);
+    const current = await this.#readAuthForReplacement();
+    if (current === null) {
+      if (this.#state.mode !== "native-manual" || this.#state.activeAccountId !== null) {
+        throw new NativeAuthModeError("native-auth-missing", "Native auth file is missing");
+      }
+    } else {
+      parseNativeCredential(current);
+    }
     return { id: prepared.id, nextAuth: prepared.nextAuth };
   }
 

@@ -446,6 +446,7 @@ async function startDesktopApplication(): Promise<void> {
     sessionRetag,
     nativeAuthMode: accounts.nativeAuthMode,
     desktopRestarter,
+    removeAccount: (accountId) => accounts.actions.remove(accountId),
   });
   const storageCleaner = new CodexStorageCleanerService({
     codexHome: codexHome.codexHome,

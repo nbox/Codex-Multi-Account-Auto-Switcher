@@ -37,6 +37,7 @@ function props(overrides: Partial<OverviewAccountCardProps> = {}): OverviewAccou
     onReauthenticate: vi.fn(),
     onRefreshQuota: vi.fn(),
     onRemove: vi.fn(),
+    onRemoveActive: vi.fn(),
     onResetQuota: vi.fn(),
     onTest: vi.fn(),
     onToggle: vi.fn(),
@@ -100,6 +101,7 @@ describe("OverviewAccountCard interactions", () => {
 
   it("keeps reauthorization available but protects the active native credential", async () => {
     const user = userEvent.setup();
+    const onRemoveActive = vi.fn();
     render(
       <OverviewAccountCard
         {...props({
@@ -110,6 +112,7 @@ describe("OverviewAccountCard interactions", () => {
             errorCode: null,
             mode: "native-manual",
           },
+          onRemoveActive,
         })}
       />,
     );
@@ -120,7 +123,9 @@ describe("OverviewAccountCard interactions", () => {
     );
     expect(screen.getByRole("button", { name: "Test" }).hasAttribute("disabled")).toBe(true);
     expect(screen.getByRole("button", { name: "Disable" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByRole("button", { name: "Remove" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Remove" }).hasAttribute("disabled")).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    expect(onRemoveActive).toHaveBeenCalledOnce();
     expect(screen.getByText(/Codex is using this account/)).toBeTruthy();
   });
 });

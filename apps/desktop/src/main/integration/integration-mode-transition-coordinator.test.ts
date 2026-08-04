@@ -6,6 +6,7 @@ import type {
   CodexSessionRetagStatus,
 } from "@codex-switcher/codex-integration";
 import { CodexSessionRetagError } from "@codex-switcher/codex-integration";
+import { accountId } from "@codex-switcher/core";
 import { describe, expect, it, vi } from "vitest";
 
 import type { CodexDesktopRestarter } from "./codex-desktop-restarter.js";
@@ -100,8 +101,15 @@ function harness(
       },
     ),
     preflightAccount: vi.fn().mockResolvedValue(undefined),
+    preflightActiveAccountRemoval: vi.fn().mockResolvedValue(undefined),
     activateAccountWhileStopped: vi.fn(() => {
       order.push("native-activate");
+      return options.activationError === undefined
+        ? Promise.resolve()
+        : Promise.reject(options.activationError);
+    }),
+    removeActiveAccountWhileStopped: vi.fn(() => {
+      order.push("native-remove-active");
       return options.activationError === undefined
         ? Promise.resolve()
         : Promise.reject(options.activationError);
@@ -112,7 +120,12 @@ function harness(
     }),
   } as unknown as Pick<
     NativeAuthModeManager,
-    "status" | "preflightAccount" | "activateAccountWhileStopped" | "restoreAutomaticWhileStopped"
+    | "status"
+    | "preflightAccount"
+    | "preflightActiveAccountRemoval"
+    | "activateAccountWhileStopped"
+    | "removeActiveAccountWhileStopped"
+    | "restoreAutomaticWhileStopped"
   >;
   const desktopRestarter = {
     restartWithCodexStopped: vi.fn(
@@ -148,6 +161,23 @@ function expectSuccess(result: IntegrationModeTransitionResult): void {
 }
 
 describe("IntegrationModeTransitionCoordinator", () => {
+  it("relinquishes an active native account in one stopped-Codex window", async () => {
+    const state = harness({
+      previousMode: {
+        mode: "native-manual",
+        activeAccountId: accountId(ACCOUNT),
+        observedAccount: null,
+        available: true,
+        errorCode: null,
+      },
+    });
+
+    expectSuccess(await state.coordinator.removeActiveNativeAccount(ACCOUNT, null));
+
+    expect(state.nativeAuthMode.preflightActiveAccountRemoval).toHaveBeenCalledWith(ACCOUNT, null);
+    expect(state.order).toEqual(["codex-stopped", "native-remove-active", "codex-launched"]);
+  });
+
   it("moves history, binding and native auth in one stopped-Codex window", async () => {
     const state = harness();
 

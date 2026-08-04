@@ -21,6 +21,7 @@ import {
   listAccountsResponseSchema,
   removeAccountRequestSchema,
   removeAccountResponseSchema,
+  removeActiveNativeAccountRequestSchema,
   refreshQuotaRequestSchema,
   refreshQuotaResponseSchema,
   refreshAllQuotasRequestSchema,
@@ -299,6 +300,19 @@ const rendererApi: RendererApi = Object.freeze({
       accountId,
     });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.activateNativeAccount, request);
+    return integrationModeMutationResponseSchema.parse(response);
+  },
+  async removeActiveNativeAccount(accountId: string, replacementAccountId: string | null) {
+    const request = removeActiveNativeAccountRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      accountId,
+      replacementAccountId,
+      confirmed: true,
+    });
+    const response: unknown = await ipcRenderer.invoke(
+      ipcChannels.removeActiveNativeAccount,
+      request,
+    );
     return integrationModeMutationResponseSchema.parse(response);
   },
   async activateAutomaticIntegration() {

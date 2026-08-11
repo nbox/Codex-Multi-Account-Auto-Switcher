@@ -460,6 +460,13 @@ describe("DesktopAccountActions", () => {
     expect(state.copyTextMock).toHaveBeenCalledWith("https://auth.example.test/authorize");
   });
 
+  it("copies the canonical account email through the main-process clipboard", async () => {
+    const state = setup();
+
+    await expect(state.actions.copyAccountEmail(ID)).resolves.toMatchObject({ copied: true });
+    expect(state.copyTextMock).toHaveBeenCalledWith(ACCOUNT.email);
+  });
+
   it("consumes an available quota reset credit and refreshes the snapshot", async () => {
     const state = setup();
     state.vault.credential = { ...CREDENTIAL, accountId: "provider-account" };

@@ -1486,6 +1486,16 @@ h1 {
   background: linear-gradient(145deg, #151b24, #11161e);
 }
 
+.overview-account-card--problem {
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(210px, 0.8fr) minmax(280px, 1.6fr) auto;
+  align-items: center;
+  gap: 18px;
+  padding: 14px 16px;
+  border-color: rgb(104 59 66 / 78%);
+  background: linear-gradient(145deg, #1d171d, #14151c);
+}
+
 .overview-account-card__header {
   display: flex;
   align-items: flex-start;
@@ -1536,6 +1546,45 @@ h1 {
   font-size: 0.9rem;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.account-email-copy {
+  display: block;
+  max-width: 100%;
+  margin-top: 4px;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  color: #7f8b9e;
+  background: transparent;
+  cursor: copy;
+  font: inherit;
+  font-size: 0.72rem;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-email-copy--primary {
+  margin-top: 0;
+  color: #eef3fa;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.account-email-copy:hover:not(:disabled),
+.account-email-copy:focus-visible {
+  color: #75cbed;
+}
+
+.account-email-copy:focus-visible {
+  border-radius: 3px;
+  outline: 2px solid #4eb4dd;
+  outline-offset: 3px;
+}
+
+.account-email-copy:disabled {
+  cursor: default;
 }
 
 .overview-account-card p {
@@ -1625,6 +1674,70 @@ h1 {
 
 .overview-account-card__actions > .button {
   flex: 1 1 auto;
+}
+
+.overview-account-card__problem-identity {
+  align-items: center;
+}
+
+.overview-account-card__problem-detail {
+  min-width: 0;
+}
+
+.overview-account-card__problem-detail > strong {
+  color: #efb6be;
+  font-size: 0.83rem;
+}
+
+.overview-account-card__problem-detail > p {
+  margin-top: 4px;
+  overflow: visible;
+  color: #a9969e;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  white-space: normal;
+}
+
+.overview-account-card__problem-codes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  margin-top: 5px;
+}
+
+.overview-account-card__problem-codes code {
+  margin: 0;
+  color: #907e86;
+  font-size: 0.62rem;
+}
+
+.overview-account-card__problem-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 7px;
+}
+
+.overview-account-card__transient-issue {
+  padding: 9px 11px;
+  border: 1px solid rgb(103 83 46 / 68%);
+  border-radius: 9px;
+  background: rgb(39 31 19 / 72%);
+}
+
+.overview-account-card__transient-issue > p {
+  margin: 0;
+  overflow: visible;
+  color: #c5b18a;
+  font-size: 0.69rem;
+  line-height: 1.45;
+  white-space: normal;
+}
+
+.overview-account-card__transient-issue > code {
+  margin-top: 3px;
+  color: #917e5f;
+  font-size: 0.6rem;
 }
 
 .account-more-actions {
@@ -3459,6 +3572,14 @@ h1 {
 
   .overview-account-card__header {
     display: grid;
+  }
+
+  .overview-account-card--problem {
+    grid-template-columns: 1fr;
+  }
+
+  .overview-account-card__problem-actions {
+    justify-content: flex-start;
   }
 
   .overview-account-card__badges {

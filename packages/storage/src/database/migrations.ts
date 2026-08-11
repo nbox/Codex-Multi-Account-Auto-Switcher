@@ -227,4 +227,14 @@ export const metadataMigrations: readonly SchemaMigration[] = [
       `);
     },
   },
+  {
+    version: 8,
+    name: "account-issue-diagnostics",
+    up(database) {
+      database.exec("ALTER TABLE accounts ADD COLUMN issue_json TEXT");
+    },
+    down(database) {
+      database.exec("ALTER TABLE accounts DROP COLUMN issue_json");
+    },
+  },
 ];

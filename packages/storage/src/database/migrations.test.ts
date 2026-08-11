@@ -40,7 +40,7 @@ describe("metadata migrations", () => {
   it("creates the complete current secret-free schema", async () => {
     const database = await open();
 
-    expect(database.schemaVersion).toBe(7);
+    expect(database.schemaVersion).toBe(8);
     expect(tableNames(database)).toEqual([
       "accounts",
       "automatic_routing_policy",
@@ -98,6 +98,11 @@ describe("metadata migrations", () => {
       {
         version: 7,
         name: "classified-routing-operations",
+        applied_at: "2026-07-21T00:00:00.000Z",
+      },
+      {
+        version: 8,
+        name: "account-issue-diagnostics",
         applied_at: "2026-07-21T00:00:00.000Z",
       },
     ]);

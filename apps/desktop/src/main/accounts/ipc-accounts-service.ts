@@ -8,6 +8,8 @@ import {
   cancelAuthorizationResponseSchema,
   copyAuthorizationUrlRequestSchema,
   copyAuthorizationUrlResponseSchema,
+  copyAccountEmailRequestSchema,
+  copyAccountEmailResponseSchema,
   consumeQuotaResetRequestSchema,
   consumeQuotaResetResponseSchema,
   ipcChannels,
@@ -28,6 +30,7 @@ import {
   type AuthorizationStatusResponse,
   type CancelAuthorizationResponse,
   type CopyAuthorizationUrlResponse,
+  type CopyAccountEmailResponse,
   type ConsumeQuotaResetResponse,
   type ListAccountsResponse,
   type RemoveAccountResponse,
@@ -48,6 +51,7 @@ export interface AccountActions {
   authorizationStatus(flowId: string): AuthorizationStatusResponse;
   cancelAuthorization(flowId: string): CancelAuthorizationResponse;
   copyAuthorizationUrl(flowId: string): CopyAuthorizationUrlResponse;
+  copyAccountEmail(accountId: string): Promise<CopyAccountEmailResponse>;
   setEnabled(accountId: string, enabled: boolean): Promise<AccountMutationResponse>;
   test(accountId: string): Promise<TestAccountResponse>;
   refreshQuota(accountId: string, trigger?: QuotaRefreshTrigger): Promise<RefreshQuotaResponse>;
@@ -99,6 +103,12 @@ export class IpcAccountsService implements LifecycleService {
         this.actions.copyAuthorizationUrl(parsed.flowId),
       );
     });
+    this.endpoint.register(ipcChannels.copyAccountEmail, async (request) => {
+      const parsed = copyAccountEmailRequestSchema.parse(request);
+      return copyAccountEmailResponseSchema.parse(
+        await this.actions.copyAccountEmail(parsed.accountId),
+      );
+    });
     this.endpoint.register(ipcChannels.setAccountEnabled, async (request) => {
       const parsed = setAccountEnabledRequestSchema.parse(request);
       return accountMutationResponseSchema.parse(
@@ -142,6 +152,7 @@ export class IpcAccountsService implements LifecycleService {
     this.endpoint.unregister(ipcChannels.cancelAuthorization);
     this.endpoint.unregister(ipcChannels.getAuthorizationStatus);
     this.endpoint.unregister(ipcChannels.copyAuthorizationUrl);
+    this.endpoint.unregister(ipcChannels.copyAccountEmail);
     this.endpoint.unregister(ipcChannels.startAuthorization);
     this.endpoint.unregister(ipcChannels.listAccounts);
   }

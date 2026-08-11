@@ -33,6 +33,7 @@ function props(overrides: Partial<OverviewAccountCardProps> = {}): OverviewAccou
       errorCode: null,
       mode: "native-manual",
     },
+    onCopyEmail: vi.fn(),
     onPin: vi.fn(),
     onReauthenticate: vi.fn(),
     onRefreshQuota: vi.fn(),
@@ -127,5 +128,65 @@ describe("OverviewAccountCard interactions", () => {
     await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(onRemoveActive).toHaveBeenCalledOnce();
     expect(screen.getByText(/Codex is using this account/)).toBeTruthy();
+  });
+
+  it("renders a blocking account issue as a compact recovery row", async () => {
+    const user = userEvent.setup();
+    const onCopyEmail = vi.fn();
+    const onRefreshQuota = vi.fn();
+    const onReauthenticate = vi.fn();
+    render(
+      <OverviewAccountCard
+        {...props({
+          account: {
+            ...ACCOUNT,
+            issue: {
+              code: "refresh-rejected",
+              httpStatus: 400,
+              observedAt: "2026-07-27T01:00:00.000Z",
+              providerCode: "invalid_grant",
+              source: "credential-refresh",
+            },
+            status: "reauth-required",
+          },
+          onCopyEmail,
+          onReauthenticate,
+          onRefreshQuota,
+        })}
+      />,
+    );
+
+    expect(screen.queryByText("Limit periods")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Use and restart Codex" })).toBeNull();
+    expect(screen.getByText("Error code: invalid_grant")).toBeTruthy();
+    expect(screen.getByText("HTTP 400")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    await user.click(screen.getByRole("button", { name: "Re-authenticate" }));
+    await user.click(screen.getByRole("button", { name: "Copy owner@example.com" }));
+    expect(onRefreshQuota).toHaveBeenCalledOnce();
+    expect(onReauthenticate).toHaveBeenCalledOnce();
+    expect(onCopyEmail).toHaveBeenCalledOnce();
+  });
+
+  it("does not recommend reauthorization for an entitlement failure", () => {
+    render(
+      <OverviewAccountCard
+        {...props({
+          account: {
+            ...ACCOUNT,
+            issue: {
+              code: "entitlement-required",
+              observedAt: "2026-07-27T01:00:00.000Z",
+              source: "quota-refresh",
+            },
+            status: "error",
+          },
+        })}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Re-authenticate" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Check" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
   });
 });

@@ -5,12 +5,15 @@ import {
   DomainError,
   EntityNotFoundError,
   normalizeAccountEmail,
+  accountIssueCodes,
+  accountIssueSources,
   RevisionConflictError,
   type AccountRepository,
   type AccountId,
   type AsyncMutex,
   type ManualPinRepository,
   type ManagedAccount,
+  type AccountIssue,
   type VersionedEntity,
 } from "@codex-switcher/core";
 import type { DatabaseSync, StatementResultingChanges } from "node:sqlite";
@@ -40,6 +43,59 @@ function booleanInteger(row: Record<string, unknown>, key: string): boolean {
   const value = row[key];
   if (value !== 0 && value !== 1) throw new TypeError(`Account row has invalid ${key}`);
   return value === 1;
+}
+
+function decodeIssue(value: unknown): AccountIssue | undefined {
+  if (value === null) return undefined;
+  if (typeof value !== "string" || value.length === 0 || value.length > 2_048) {
+    throw new TypeError("Account row has invalid issue_json");
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value) as unknown;
+  } catch {
+    throw new TypeError("Account row has invalid issue_json");
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new TypeError("Account row has invalid issue_json");
+  }
+  const record = parsed as Record<string, unknown>;
+  const code = record["code"];
+  const source = record["source"];
+  const observedAt = record["observedAt"];
+  const httpStatus = record["httpStatus"];
+  const providerCode = record["providerCode"];
+  if (
+    typeof code !== "string" ||
+    !accountIssueCodes.includes(code as AccountIssue["code"]) ||
+    typeof source !== "string" ||
+    !accountIssueSources.includes(source as AccountIssue["source"]) ||
+    typeof observedAt !== "string" ||
+    !isCanonicalTimestamp(observedAt) ||
+    (httpStatus !== undefined &&
+      (typeof httpStatus !== "number" ||
+        !Number.isSafeInteger(httpStatus) ||
+        httpStatus < 100 ||
+        httpStatus > 599)) ||
+    (providerCode !== undefined &&
+      (typeof providerCode !== "string" ||
+        providerCode.length === 0 ||
+        providerCode.length > 128 ||
+        !/^[A-Za-z0-9_.:-]+$/u.test(providerCode)))
+  ) {
+    throw new TypeError("Account row has invalid issue_json");
+  }
+  return {
+    code: code as AccountIssue["code"],
+    source: source as AccountIssue["source"],
+    observedAt,
+    ...(httpStatus === undefined ? {} : { httpStatus }),
+    ...(providerCode === undefined ? {} : { providerCode }),
+  };
+}
+
+function encodeIssue(issue: AccountIssue | undefined): string | null {
+  return issue === undefined ? null : JSON.stringify(issue);
 }
 
 function revisionNumber(row: Record<string, unknown>): number {
@@ -73,6 +129,7 @@ function validateAccount(account: ManagedAccount): void {
     account.workspaceName,
     account.lastAuthenticatedAt,
     account.lastSuccessfulRequestAt,
+    account.issue?.providerCode,
   ]) {
     if (value !== undefined && value.trim().length === 0) {
       throw new DomainError("INVALID_DOMAIN_VALUE", "Optional account metadata must not be empty");
@@ -82,6 +139,9 @@ function validateAccount(account: ManagedAccount): void {
     if (timestamp !== undefined && !isCanonicalTimestamp(timestamp)) {
       throw new DomainError("INVALID_DOMAIN_VALUE", "Account timestamp is invalid");
     }
+  }
+  if (account.issue !== undefined) {
+    decodeIssue(encodeIssue(account.issue));
   }
 }
 
@@ -107,6 +167,7 @@ function decodeAccount(row: Record<string, unknown>): AccountRecord {
   const workspaceName = optionalString(row, "workspace_name");
   const lastAuthenticatedAt = optionalString(row, "last_authenticated_at");
   const lastSuccessfulRequestAt = optionalString(row, "last_successful_request_at");
+  const issue = decodeIssue(row["issue_json"]);
   const entity: ManagedAccount = {
     id: accountId(requiredString(row, "id")),
     email: requiredString(row, "email"),
@@ -116,6 +177,7 @@ function decodeAccount(row: Record<string, unknown>): AccountRecord {
     ...(workspaceId === undefined ? {} : { workspaceId }),
     ...(workspaceName === undefined ? {} : { workspaceName }),
     status: status as ManagedAccount["status"],
+    ...(issue === undefined ? {} : { issue }),
     enabled: booleanInteger(row, "enabled"),
     manuallyPinned: booleanInteger(row, "manually_pinned"),
     createdAt: requiredString(row, "created_at"),
@@ -130,7 +192,7 @@ function decodeAccount(row: Record<string, unknown>): AccountRecord {
 const ACCOUNT_COLUMNS = `
   id, email, normalized_email, display_name, plan, workspace_id, workspace_name,
   status, enabled, manually_pinned, created_at, updated_at,
-  last_authenticated_at, last_successful_request_at, revision
+  last_authenticated_at, last_successful_request_at, revision, issue_json
 `;
 
 function findByIdSync(connection: DatabaseSync, id: string): AccountRecord | null {
@@ -255,8 +317,8 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
             `INSERT INTO accounts (
               id, email, normalized_email, display_name, plan, workspace_id, workspace_name,
               status, enabled, manually_pinned, created_at, updated_at,
-              last_authenticated_at, last_successful_request_at, revision
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+              last_authenticated_at, last_successful_request_at, revision, issue_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
           )
           .run(
             account.id,
@@ -273,6 +335,7 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
             account.updatedAt,
             account.lastAuthenticatedAt ?? null,
             account.lastSuccessfulRequestAt ?? null,
+            encodeIssue(account.issue),
           );
       } catch (error) {
         if (
@@ -310,7 +373,7 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
             email = ?, normalized_email = ?, display_name = ?, plan = ?,
             workspace_id = ?, workspace_name = ?, status = ?, enabled = ?,
             manually_pinned = ?, updated_at = ?, last_authenticated_at = ?,
-            last_successful_request_at = ?, revision = revision + 1
+            last_successful_request_at = ?, issue_json = ?, revision = revision + 1
            WHERE id = ? AND revision = ?`,
         )
         .run(
@@ -326,6 +389,7 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
           account.updatedAt,
           account.lastAuthenticatedAt ?? null,
           account.lastSuccessfulRequestAt ?? null,
+          encodeIssue(account.issue),
           account.id,
           expectedRevision,
         );

@@ -2,7 +2,9 @@ import {
   canTransitionAccountAvailability,
   planQuotaCapacity,
   QuotaResetScheduler,
+  withAccountAvailability,
   type AccountId,
+  type AccountIssue,
   type AccountQuotaSnapshot,
   type AccountRepository,
   type Clock,
@@ -173,6 +175,22 @@ function statusAfter(
 
 function isRetryable(kind: QuotaRefreshProbeFailureKind): boolean {
   return kind === "network" || kind === "server" || kind === "timeout";
+}
+
+function issueForFailure(kind: QuotaRefreshProbeFailureKind, observedAt: string): AccountIssue {
+  const code: AccountIssue["code"] =
+    kind === "auth"
+      ? "authentication-rejected"
+      : kind === "entitlement"
+        ? "entitlement-required"
+        : kind === "network"
+          ? "network-unavailable"
+          : kind === "server"
+            ? "service-unavailable"
+            : kind === "timeout"
+              ? "request-timeout"
+              : "response-invalid";
+  return { code, source: "quota-refresh", observedAt };
 }
 
 function boundedInteger(
@@ -458,7 +476,11 @@ export class QuotaRefreshCoordinator {
       credential.accountId === undefined ||
       credential.accountId.trim().length === 0
     ) {
-      await this.#updateStatus(accountId, "reauth-required");
+      await this.#updateStatus(accountId, "reauth-required", {
+        code: "credential-missing",
+        source: "quota-refresh",
+        observedAt: this.#clock.now().toISOString(),
+      });
       return {
         accountId,
         status: "missing-credential",
@@ -512,19 +534,31 @@ export class QuotaRefreshCoordinator {
         }
         const kind = error instanceof QuotaRefreshProbeError ? error.kind : "protocol";
         if (kind === "auth") {
-          await this.#updateStatus(accountId, "reauth-required");
+          await this.#updateStatus(
+            accountId,
+            "reauth-required",
+            issueForFailure(kind, this.#clock.now().toISOString()),
+          );
           return { accountId, status: "reauth-required", attempts, reason: "probe-auth-failure" };
         }
         if (kind === "cancelled") {
           return { accountId, status: "cancelled", attempts, reason: "cancelled" };
         }
         if (!isRetryable(kind)) {
-          await this.#updateStatus(accountId, "error");
+          await this.#updateStatus(
+            accountId,
+            "error",
+            issueForFailure(kind, this.#clock.now().toISOString()),
+          );
           return { accountId, status: "failed", attempts, reason: `probe-${kind}` };
         }
         const delayMs = this.#backoff(attempts);
         if (attempts >= this.#maxAttempts) {
-          await this.#updateStatus(accountId, "cooldown");
+          await this.#updateStatus(
+            accountId,
+            "cooldown",
+            issueForFailure(kind, this.#clock.now().toISOString()),
+          );
           return {
             accountId,
             status: "retry-scheduled",
@@ -543,13 +577,25 @@ export class QuotaRefreshCoordinator {
     return { accountId, status: "failed", attempts, reason: "attempt-limit" };
   }
 
-  async #updateStatus(accountId: AccountId, target: ManagedAccount["status"]): Promise<void> {
+  async #updateStatus(
+    accountId: AccountId,
+    target: ManagedAccount["status"],
+    issue?: AccountIssue,
+  ): Promise<void> {
     const account = await this.#repository.findById(accountId);
     if (account === null) return;
     const status = statusAfter(account.entity.status, target);
-    if (status === account.entity.status) return;
+    if (
+      status === account.entity.status &&
+      issue === undefined &&
+      account.entity.issue === undefined
+    )
+      return;
     await this.#repository.update(
-      { ...account.entity, status, updatedAt: this.#clock.now().toISOString() },
+      {
+        ...withAccountAvailability(account.entity, status, issue),
+        updatedAt: this.#clock.now().toISOString(),
+      },
       account.revision,
     );
   }

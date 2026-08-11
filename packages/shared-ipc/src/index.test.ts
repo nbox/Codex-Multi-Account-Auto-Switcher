@@ -90,6 +90,7 @@ describe("shared IPC contract", () => {
     expect(ipcChannels.removeAccount).toBe("codex-switcher:accounts:remove");
     expect(ipcChannels.refreshQuota).toBe("codex-switcher:accounts:refresh-quota");
     expect(ipcChannels.refreshAllQuotas).toBe("codex-switcher:accounts:refresh-all-quotas");
+    expect(ipcChannels.copyAccountEmail).toBe("codex-switcher:accounts:copy-email");
 
     const account = accountDtoSchema.parse({
       id: "00000000-0000-4000-8000-000000000021",
@@ -103,6 +104,29 @@ describe("shared IPC contract", () => {
     expect(
       listAccountsResponseSchema.parse({ apiVersion: 1, accounts: [account] }).accounts,
     ).toHaveLength(1);
+    expect(
+      accountDtoSchema.parse({
+        ...account,
+        issue: {
+          code: "refresh-rejected",
+          httpStatus: 400,
+          observedAt: "2026-07-22T00:01:00.000Z",
+          providerCode: "invalid_grant",
+          source: "credential-refresh",
+        },
+      }).issue,
+    ).toMatchObject({ code: "refresh-rejected", providerCode: "invalid_grant" });
+    expect(() =>
+      accountDtoSchema.parse({
+        ...account,
+        issue: {
+          code: "refresh-rejected",
+          observedAt: "2026-07-22T00:01:00.000Z",
+          source: "credential-refresh",
+          upstreamMessage: "must-not-cross-ipc",
+        },
+      }),
+    ).toThrow();
     expect(
       authorizeAccountRequestSchema.parse({
         apiVersion: IPC_API_VERSION,

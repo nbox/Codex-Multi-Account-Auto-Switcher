@@ -15,6 +15,7 @@ const defaultApi: RendererApi = {
   clearGlobalPin: unavailable,
   connectIntegration: unavailable,
   consumeQuotaReset: unavailable,
+  copyAccountEmail: unavailable,
   copyAuthorizationUrl: unavailable,
   deleteStorageBackup: unavailable,
   deleteAllStorageBackups: unavailable,

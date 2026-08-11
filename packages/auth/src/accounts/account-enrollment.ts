@@ -2,6 +2,7 @@ import {
   accountId,
   createAsyncMutex,
   normalizeAccountEmail,
+  withAccountAvailability,
   type AccountId,
   type AccountRepository,
   type AsyncMutex,
@@ -251,7 +252,7 @@ export class AccountEnrollmentService {
     const storedCredential = input.storedCredential(previousCredential, now);
     const plan = input.identity.plan ?? input.identity.workspace?.plan;
     const account: ManagedAccount = {
-      ...existing.entity,
+      ...withAccountAvailability(existing.entity, existing.entity.enabled ? "unknown" : "disabled"),
       ...(input.identity.displayName === undefined
         ? {}
         : { displayName: input.identity.displayName }),
@@ -265,7 +266,6 @@ export class AccountEnrollmentService {
         ? {}
         : { workspaceId: input.identity.workspace.id }),
       lastAuthenticatedAt: now,
-      status: existing.entity.enabled ? "unknown" : "disabled",
       updatedAt: now,
     };
     await this.#vault.put(existing.entity.id, storedCredential);

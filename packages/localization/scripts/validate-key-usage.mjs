@@ -116,6 +116,20 @@ dynamic(
   ].map((status) => `renderer:accounts.status.${status}`),
 );
 dynamic(
+  "renderer:accounts.issue.${}",
+  [
+    "unknown",
+    "credential-missing",
+    "refresh-rejected",
+    "authentication-rejected",
+    "entitlement-required",
+    "network-unavailable",
+    "service-unavailable",
+    "response-invalid",
+    "request-timeout",
+  ].map((issue) => `renderer:accounts.issue.${issue}`),
+);
+dynamic(
   "renderer:routing.strategyDescription.${}",
   ["active-first", "quota-aware", "round-robin"].map(
     (strategy) => `renderer:routing.strategyDescription.${strategy}`,

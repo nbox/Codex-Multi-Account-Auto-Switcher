@@ -13,6 +13,35 @@ export const accountAvailabilityStates = [
 
 export type AccountAvailability = (typeof accountAvailabilityStates)[number];
 
+export const accountIssueCodes = [
+  "credential-missing",
+  "refresh-rejected",
+  "authentication-rejected",
+  "entitlement-required",
+  "network-unavailable",
+  "service-unavailable",
+  "response-invalid",
+  "request-timeout",
+] as const;
+
+export type AccountIssueCode = (typeof accountIssueCodes)[number];
+
+export const accountIssueSources = [
+  "credential-refresh",
+  "quota-refresh",
+  "account-check",
+] as const;
+
+export type AccountIssueSource = (typeof accountIssueSources)[number];
+
+export interface AccountIssue {
+  readonly code: AccountIssueCode;
+  readonly source: AccountIssueSource;
+  readonly observedAt: string;
+  readonly httpStatus?: number;
+  readonly providerCode?: string;
+}
+
 export interface ManagedAccount {
   readonly id: AccountId;
   readonly email: string;
@@ -22,12 +51,24 @@ export interface ManagedAccount {
   readonly workspaceId?: string;
   readonly workspaceName?: string;
   readonly status: AccountAvailability;
+  readonly issue?: AccountIssue;
   readonly enabled: boolean;
   readonly manuallyPinned: boolean;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly lastAuthenticatedAt?: string;
   readonly lastSuccessfulRequestAt?: string;
+}
+
+export function withAccountAvailability(
+  account: ManagedAccount,
+  status: AccountAvailability,
+  issue?: AccountIssue,
+): ManagedAccount {
+  const updated = { ...account, status };
+  if (issue !== undefined) return { ...updated, issue };
+  Reflect.deleteProperty(updated, "issue");
+  return updated;
 }
 
 export function normalizeAccountEmail(email: string): string {

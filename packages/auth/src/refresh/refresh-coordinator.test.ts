@@ -235,13 +235,25 @@ describe("RefreshCoordinator", () => {
     vault.records.set(IDS[0], before);
     const service = coordinator(repository, vault, {
       refresh: vi.fn(() =>
-        Promise.reject(new OAuthRefreshClientError("invalid-grant", "Refresh token was rejected")),
+        Promise.reject(
+          new OAuthRefreshClientError("invalid-grant", "Refresh token was rejected", 400, {
+            responseBody: { error: "invalid_grant" },
+          }),
+        ),
       ),
     });
     const result = await service.refresh(IDS[0]);
     expect(result).toMatchObject({ status: "reauth-required", reason: "invalid-refresh-token" });
     expect(vault.records.get(IDS[0])).toEqual(before);
-    expect(repository.records.get(IDS[0])?.entity.status).toBe("reauth-required");
+    expect(repository.records.get(IDS[0])?.entity).toMatchObject({
+      status: "reauth-required",
+      issue: {
+        code: "refresh-rejected",
+        httpStatus: 400,
+        providerCode: "invalid_grant",
+        source: "credential-refresh",
+      },
+    });
     await service.dispose();
   });
 

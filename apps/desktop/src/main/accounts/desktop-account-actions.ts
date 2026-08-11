@@ -11,6 +11,7 @@ import {
   accountId,
   assessQuotaSnapshot,
   planQuotaCapacity,
+  withAccountAvailability,
   type AccountId,
   type AccountRepository,
   type Clock,
@@ -26,6 +27,7 @@ import {
   type AuthorizationStatusResponse,
   type CancelAuthorizationResponse,
   type CopyAuthorizationUrlResponse,
+  type CopyAccountEmailResponse,
   type ConsumeQuotaResetResponse,
   type ListAccountsResponse,
   type RemoveAccountResponse,
@@ -179,6 +181,7 @@ function toDto(account: ManagedAccount, quota?: QuotaSummaryDto): AccountDto {
     ...(account.workspaceId === undefined ? {} : { workspaceId: account.workspaceId }),
     ...(account.workspaceName === undefined ? {} : { workspaceName: account.workspaceName }),
     status: account.status,
+    ...(account.issue === undefined ? {} : { issue: account.issue }),
     enabled: account.enabled,
     createdAt: account.createdAt,
     updatedAt: account.updatedAt,
@@ -337,6 +340,12 @@ export class DesktopAccountActions implements AccountActions {
     };
   }
 
+  public async copyAccountEmail(rawAccountId: string): Promise<CopyAccountEmailResponse> {
+    const current = await this.#requireAccount(accountId(rawAccountId));
+    this.#copyText(current.entity.email);
+    return { apiVersion: IPC_API_VERSION, copied: true };
+  }
+
   public async setEnabled(
     rawAccountId: string,
     enabled: boolean,
@@ -346,9 +355,8 @@ export class DesktopAccountActions implements AccountActions {
     const current = await this.#requireAccount(id);
     const now = this.#clock.now().toISOString();
     const updated: ManagedAccount = {
-      ...current.entity,
+      ...withAccountAvailability(current.entity, enabled ? "unknown" : "disabled"),
       enabled,
-      status: enabled ? "unknown" : "disabled",
       updatedAt: now,
     };
     await this.#repository.update(updated, current.revision);
@@ -553,8 +561,7 @@ export class DesktopAccountActions implements AccountActions {
       if (quotaResult?.status !== "refreshed" && current.entity.status === "reauth-required") {
         current = await this.#repository.update(
           {
-            ...current.entity,
-            status: "ready",
+            ...withAccountAvailability(current.entity, "ready"),
             updatedAt: this.#clock.now().toISOString(),
           },
           current.revision,

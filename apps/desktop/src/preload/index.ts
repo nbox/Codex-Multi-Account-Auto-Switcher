@@ -13,6 +13,8 @@ import {
   cancelAuthorizationResponseSchema,
   copyAuthorizationUrlRequestSchema,
   copyAuthorizationUrlResponseSchema,
+  copyAccountEmailRequestSchema,
+  copyAccountEmailResponseSchema,
   consumeQuotaResetRequestSchema,
   consumeQuotaResetResponseSchema,
   IPC_API_VERSION,
@@ -149,6 +151,14 @@ const rendererApi: RendererApi = Object.freeze({
     });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.copyAuthorizationUrl, request);
     return copyAuthorizationUrlResponseSchema.parse(response);
+  },
+  async copyAccountEmail(accountId: string) {
+    const request = copyAccountEmailRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      accountId,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.copyAccountEmail, request);
+    return copyAccountEmailResponseSchema.parse(response);
   },
   async setAccountEnabled(accountId: string, enabled: boolean) {
     const request = setAccountEnabledRequestSchema.parse({

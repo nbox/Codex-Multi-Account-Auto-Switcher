@@ -14,7 +14,7 @@ import { NativeAccountImportBanner } from "../../components/native-account-impor
 import { notifyAppSummaryChanged } from "../../app-summary-events.js";
 import { useAppLocalization } from "../../localization.js";
 import { ROUTING_STRATEGY_TITLE_KEYS } from "../routing/automatic-routing-settings.js";
-import { OverviewAccountCard } from "./account-card.js";
+import { hasBlockingAccountIssue, OverviewAccountCard } from "./account-card.js";
 import { SetupGuide } from "./setup-guide.js";
 
 type Notice = {
@@ -128,6 +128,7 @@ export function OverviewScreen({
           const previousAttempt = attemptedAt.get(account.id) ?? Number.NEGATIVE_INFINITY;
           return (
             account.enabled &&
+            !hasBlockingAccountIssue(account) &&
             account.quota?.assessment !== "fresh" &&
             now - previousAttempt >= 60_000
           );
@@ -159,13 +160,19 @@ export function OverviewScreen({
     };
   }, []);
 
-  const run = async (key: string, operation: () => Promise<ActionResult | undefined>) => {
+  const run = async (
+    key: string,
+    operation: () => Promise<ActionResult | undefined>,
+    reloadAccounts = true,
+  ) => {
     setPending(key);
     setNotice(null);
     try {
       const result = await operation();
-      await loadAccounts();
-      notifyAppSummaryChanged();
+      if (reloadAccounts) {
+        await loadAccounts();
+        notifyAppSummaryChanged();
+      }
       if (result !== undefined) {
         setNotice({
           kind: result.success ? "success" : "error",
@@ -291,6 +298,9 @@ export function OverviewScreen({
 
   const busy = pending !== null || authorization !== null;
   const enabledCount = accounts.filter((account) => account.enabled).length;
+  const displayedAccounts = [...accounts].sort(
+    (left, right) => Number(hasBlockingAccountIssue(right)) - Number(hasBlockingAccountIssue(left)),
+  );
   const hasEnabledAccounts = enabledCount > 0;
   const automaticMode = integrationMode?.mode === "automatic-router";
   const automaticConnected =
@@ -325,7 +335,7 @@ export function OverviewScreen({
             (account) =>
               account.id !== activeAccountRemoval.accountId &&
               account.enabled &&
-              account.status !== "reauth-required",
+              !hasBlockingAccountIssue(account),
           )
           .sort(
             (left, right) =>
@@ -336,7 +346,7 @@ export function OverviewScreen({
     const replacement = accounts
       .filter(
         (account) =>
-          account.id !== accountId && account.enabled && account.status !== "reauth-required",
+          account.id !== accountId && account.enabled && !hasBlockingAccountIssue(account),
       )
       .sort(
         (left, right) =>
@@ -638,7 +648,7 @@ export function OverviewScreen({
               </div>
             ) : (
               <ul className="account-list">
-                {accounts.map((account) => (
+                {displayedAccounts.map((account) => (
                   <OverviewAccountCard
                     account={account}
                     automaticConnected={automaticConnected}
@@ -648,6 +658,19 @@ export function OverviewScreen({
                     key={account.id}
                     pending={pending}
                     routing={routing}
+                    onCopyEmail={() =>
+                      void run(
+                        `copy-email:${account.id}`,
+                        async () => {
+                          await window.codexSwitcher.copyAccountEmail(account.id);
+                          return {
+                            message: t("renderer:accounts.emailCopied"),
+                            success: true,
+                          };
+                        },
+                        false,
+                      )
+                    }
                     onPin={() =>
                       void run(`routing:${account.id}`, async () => {
                         setRouting(await window.codexSwitcher.setGlobalPin(account.id));

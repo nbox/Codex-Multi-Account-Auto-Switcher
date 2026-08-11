@@ -210,7 +210,20 @@ describe("QuotaRefreshCoordinator", () => {
       Promise.resolve({ snapshot: snapshot(id), httpStatus: 200 }),
     );
     const probe: QuotaRefreshProbe = { probe: probeMock };
-    const state = service([account(IDS[0])], probe);
+    const state = service(
+      [
+        {
+          ...account(IDS[0]),
+          issue: {
+            code: "network-unavailable",
+            observedAt: NOW,
+            source: "quota-refresh",
+          },
+          status: "cooldown",
+        },
+      ],
+      probe,
+    );
 
     await expect(state.coordinator.refresh(IDS[0])).resolves.toMatchObject({
       status: "refreshed",
@@ -218,7 +231,8 @@ describe("QuotaRefreshCoordinator", () => {
       rateLimited: false,
     });
     expect(state.quotaSnapshots.saved).toEqual([snapshot(IDS[0])]);
-    expect(state.repository.records.get(IDS[0])?.entity.status).toBe("ready");
+    expect(state.repository.records.get(IDS[0])?.entity).toMatchObject({ status: "ready" });
+    expect(state.repository.records.get(IDS[0])?.entity.issue).toBeUndefined();
     expect(state.resetScheduler.scheduled).toHaveLength(1);
 
     state.resetScheduler.scheduled[0]?.onReset({
@@ -375,7 +389,13 @@ describe("QuotaRefreshCoordinator", () => {
       reason: "probe-auth-failure",
     });
     expect(JSON.stringify(result)).not.toContain("access-");
-    expect(state.repository.records.get(IDS[0])?.entity.status).toBe("reauth-required");
+    expect(state.repository.records.get(IDS[0])?.entity).toMatchObject({
+      status: "reauth-required",
+      issue: {
+        code: "authentication-rejected",
+        source: "quota-refresh",
+      },
+    });
     await state.coordinator.dispose();
   });
 

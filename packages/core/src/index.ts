@@ -6,8 +6,14 @@ export {
 } from "./concurrency/async-mutex.js";
 export {
   accountAvailabilityStates,
+  accountIssueCodes,
+  accountIssueSources,
   normalizeAccountEmail,
+  withAccountAvailability,
   type AccountAvailability,
+  type AccountIssue,
+  type AccountIssueCode,
+  type AccountIssueSource,
   type ManagedAccount,
 } from "./domain/account.js";
 export {

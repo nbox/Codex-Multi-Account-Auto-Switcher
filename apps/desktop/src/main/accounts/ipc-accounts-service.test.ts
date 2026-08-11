@@ -51,6 +51,7 @@ function actions(): {
   authorizationStatus: ReturnType<typeof vi.fn>;
   cancelAuthorization: ReturnType<typeof vi.fn>;
   copyAuthorizationUrl: ReturnType<typeof vi.fn>;
+  copyAccountEmail: ReturnType<typeof vi.fn>;
   consumeQuotaReset: ReturnType<typeof vi.fn>;
 } {
   const list: ListAccountsResponse = { apiVersion: IPC_API_VERSION, accounts: [account] };
@@ -111,6 +112,10 @@ function actions(): {
     flowId: startAuthorization.flowId,
     copied: true,
   });
+  const copyAccountEmailMock = vi.fn().mockResolvedValue({
+    apiVersion: IPC_API_VERSION,
+    copied: true,
+  });
   const consumeQuotaResetMock = vi.fn().mockResolvedValue({
     apiVersion: IPC_API_VERSION,
     account,
@@ -124,6 +129,7 @@ function actions(): {
       authorizationStatus: authorizationStatusMock,
       cancelAuthorization: cancelAuthorizationMock,
       copyAuthorizationUrl: copyAuthorizationUrlMock,
+      copyAccountEmail: copyAccountEmailMock,
       setEnabled: setEnabledMock,
       test: testMock,
       refreshQuota: quotaMock,
@@ -141,6 +147,7 @@ function actions(): {
     authorizationStatus: authorizationStatusMock,
     cancelAuthorization: cancelAuthorizationMock,
     copyAuthorizationUrl: copyAuthorizationUrlMock,
+    copyAccountEmail: copyAccountEmailMock,
     consumeQuotaReset: consumeQuotaResetMock,
   };
 }
@@ -159,6 +166,7 @@ describe("IpcAccountsService", () => {
       ipcChannels.getAuthorizationStatus,
       ipcChannels.cancelAuthorization,
       ipcChannels.copyAuthorizationUrl,
+      ipcChannels.copyAccountEmail,
       ipcChannels.setAccountEnabled,
       ipcChannels.testAccount,
       ipcChannels.refreshQuota,
@@ -193,6 +201,12 @@ describe("IpcAccountsService", () => {
         flowId: "00000000-0000-4000-8000-000000000031",
       }),
     ).toMatchObject({ copied: true });
+    await expect(
+      endpoint.handlers.get(ipcChannels.copyAccountEmail)?.({
+        apiVersion: 1,
+        accountId: ACCOUNT_ID,
+      }),
+    ).resolves.toMatchObject({ copied: true });
     await expect(
       endpoint.handlers.get(ipcChannels.setAccountEnabled)?.({
         apiVersion: 1,
@@ -240,6 +254,7 @@ describe("IpcAccountsService", () => {
     expect(mocks.authorizationStatus).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000031");
     expect(mocks.cancelAuthorization).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000031");
     expect(mocks.copyAuthorizationUrl).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000031");
+    expect(mocks.copyAccountEmail).toHaveBeenCalledWith(ACCOUNT_ID);
     expect(mocks.setEnabled).toHaveBeenCalledWith(ACCOUNT_ID, false);
     expect(mocks.test).toHaveBeenCalledWith(ACCOUNT_ID);
     expect(mocks.refreshQuota).toHaveBeenCalledWith(ACCOUNT_ID, "window-focus");

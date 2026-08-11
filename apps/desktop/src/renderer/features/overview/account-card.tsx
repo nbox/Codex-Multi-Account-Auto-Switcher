@@ -13,12 +13,26 @@ function isRoutingEligible(account: AccountDto): boolean {
   return account.enabled && (account.status === "ready" || account.status === "refreshing");
 }
 
+export function hasBlockingAccountIssue(account: AccountDto): boolean {
+  return account.status === "reauth-required" || account.status === "error";
+}
+
+function canReauthenticate(account: AccountDto): boolean {
+  return (
+    account.issue === undefined ||
+    account.issue.code === "credential-missing" ||
+    account.issue.code === "refresh-rejected" ||
+    account.issue.code === "authentication-rejected"
+  );
+}
+
 export interface OverviewAccountCardProps {
   readonly account: AccountDto;
   readonly automaticConnected: boolean;
   readonly automaticMode: boolean;
   readonly busy: boolean;
   readonly integrationMode: IntegrationModeStatusResponse | null;
+  readonly onCopyEmail: () => void;
   readonly onPin: () => void;
   readonly onReauthenticate: () => void;
   readonly onRefreshQuota: () => void;
@@ -38,6 +52,7 @@ export function OverviewAccountCard({
   automaticMode,
   busy,
   integrationMode,
+  onCopyEmail,
   onPin,
   onReauthenticate,
   onRefreshQuota,
@@ -60,6 +75,97 @@ export function OverviewAccountCard({
   const resetAvailable =
     account.quota?.resetCredits?.availableCount !== undefined &&
     account.quota.resetCredits.availableCount > 0;
+  const blockingIssue = hasBlockingAccountIssue(account);
+  const technicalCode =
+    account.issue?.providerCode ??
+    account.issue?.code.toLocaleUpperCase("en-US").replaceAll("-", "_") ??
+    (account.status === "reauth-required" ? "REAUTHENTICATION_REQUIRED" : "ACCOUNT_ERROR");
+
+  const email = (primary = false) => (
+    <button
+      aria-busy={pending === `copy-email:${account.id}`}
+      aria-label={t("renderer:accounts.copyEmail", { email: account.email })}
+      className={`account-email-copy${primary ? " account-email-copy--primary" : ""}`}
+      disabled={actionBusy || busy}
+      onClick={onCopyEmail}
+      title={t("renderer:accounts.copyEmail", { email: account.email })}
+      type="button"
+    >
+      {account.email}
+    </button>
+  );
+
+  if (blockingIssue) {
+    return (
+      <li className="overview-account-card overview-account-card--problem">
+        <div className="overview-account-card__identity overview-account-card__problem-identity">
+          <span className="account-avatar" aria-hidden="true">
+            {account.email.slice(0, 1).toUpperCase()}
+          </span>
+          <div>
+            {account.displayName === undefined ? email(true) : <h3>{account.displayName}</h3>}
+            {account.displayName === undefined ? null : email()}
+          </div>
+        </div>
+        <div className="overview-account-card__problem-detail">
+          <strong>{t(`renderer:accounts.status.${account.status}`)}</strong>
+          <p>{t(`renderer:accounts.issue.${account.issue?.code ?? "unknown"}`)}</p>
+          <div className="overview-account-card__problem-codes">
+            <code>{t("renderer:accounts.issueCode", { code: technicalCode })}</code>
+            {account.issue?.httpStatus === undefined ? null : (
+              <code>
+                {t("renderer:accounts.issueHttpStatus", {
+                  status: account.issue.httpStatus,
+                })}
+              </code>
+            )}
+          </div>
+        </div>
+        <div className="overview-account-card__problem-actions">
+          <button
+            aria-busy={pending === `quota:${account.id}`}
+            className="button"
+            disabled={actionBusy || busy || !account.enabled}
+            onClick={onRefreshQuota}
+            type="button"
+          >
+            {pending === `quota:${account.id}` ? <ActivityIndicator /> : null}
+            {pending === `quota:${account.id}`
+              ? t("renderer:accounts.checkingAccount")
+              : t("renderer:accounts.checkAccount")}
+          </button>
+          {canReauthenticate(account) ? (
+            <button
+              aria-busy={pending === `authorization:${account.id}`}
+              className="button"
+              disabled={actionBusy || busy}
+              onClick={onReauthenticate}
+              type="button"
+            >
+              {pending === `authorization:${account.id}` ? <ActivityIndicator /> : null}
+              {t("common:actions.reauthenticate")}
+            </button>
+          ) : null}
+          <button
+            aria-busy={pending === `remove:${account.id}`}
+            className="button button--danger"
+            disabled={actionBusy || busy}
+            onClick={() => {
+              if (nativeActive) onRemoveActive();
+              else if (
+                window.confirm(t("renderer:accounts.removeConfirm", { email: account.email }))
+              )
+                onRemove();
+            }}
+            type="button"
+          >
+            {pending === `remove:${account.id}` ? <ActivityIndicator /> : null}
+            {t("common:actions.remove")}
+          </button>
+        </div>
+      </li>
+    );
+  }
 
   return (
     <li className="overview-account-card">
@@ -69,12 +175,12 @@ export function OverviewAccountCard({
             {account.email.slice(0, 1).toUpperCase()}
           </span>
           <div>
-            <h3 title={account.displayName ?? account.email}>
-              {account.displayName ?? account.email}
-            </h3>
-            {account.displayName === undefined ? null : (
-              <p title={account.email}>{account.email}</p>
+            {account.displayName === undefined ? (
+              email(true)
+            ) : (
+              <h3 title={account.displayName}>{account.displayName}</h3>
             )}
+            {account.displayName === undefined ? null : email()}
             <code title={account.id}>{formatCompactAccountId(account.id)}</code>
           </div>
         </div>
@@ -102,6 +208,19 @@ export function OverviewAccountCard({
           </span>
         </div>
       </header>
+
+      {account.issue === undefined ? null : (
+        <div className="overview-account-card__transient-issue">
+          <p>{t(`renderer:accounts.issue.${account.issue.code}`)}</p>
+          <code>
+            {t("renderer:accounts.issueCode", {
+              code:
+                account.issue.providerCode ??
+                account.issue.code.toLocaleUpperCase("en-US").replaceAll("-", "_"),
+            })}
+          </code>
+        </div>
+      )}
 
       <QuotaCard compact embedded quota={account.quota} />
 

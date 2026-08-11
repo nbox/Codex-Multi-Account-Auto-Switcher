@@ -1,6 +1,8 @@
 import {
   canTransitionAccountAvailability,
+  withAccountAvailability,
   type AccountId,
+  type AccountIssue,
   type AccountRepository,
   type Clock,
   type ManagedAccount,
@@ -270,7 +272,14 @@ export class AccountHealthService {
       void execution.catch(() => undefined);
       if (result.status === "degraded" && result.reason === "timeout") {
         const account = await this.#repository.findById(task.accountId);
-        if (account !== null && !(await this.#setStatus(account, "error"))) {
+        if (
+          account !== null &&
+          !(await this.#setStatus(account, "error", {
+            code: "request-timeout",
+            source: "account-check",
+            observedAt: this.#clock.now().toISOString(),
+          }))
+        ) {
           result = {
             accountId: task.accountId,
             status: "failed",
@@ -318,7 +327,13 @@ export class AccountHealthService {
     }
     const credential = await this.#vault.get(id);
     if (credential === null || credential.accessToken.length === 0) {
-      if (!(await this.#setStatus(account, "reauth-required"))) {
+      if (
+        !(await this.#setStatus(account, "reauth-required", {
+          code: "credential-missing",
+          source: "account-check",
+          observedAt: checkedAt(this.#clock),
+        }))
+      ) {
         return {
           accountId: id,
           status: "failed",
@@ -346,11 +361,17 @@ export class AccountHealthService {
       }
       const now = checkedAt(this.#clock);
       try {
-        await this.#updateAccount(account, {
-          status: statusAfter(account.entity.status, "ready"),
-          lastSuccessfulRequestAt: now,
-          updatedAt: now,
-        });
+        await this.#updateAccount(
+          account,
+          withAccountAvailability(
+            {
+              ...account.entity,
+              lastSuccessfulRequestAt: now,
+              updatedAt: now,
+            },
+            statusAfter(account.entity.status, "ready"),
+          ),
+        );
       } catch {
         return {
           accountId: id,
@@ -376,7 +397,13 @@ export class AccountHealthService {
       }
       const kind = error instanceof AccountHealthProbeError ? error.kind : "protocol";
       if (kind === "auth") {
-        if (!(await this.#setStatus(account, "reauth-required"))) {
+        if (
+          !(await this.#setStatus(account, "reauth-required", {
+            code: "authentication-rejected",
+            source: "account-check",
+            observedAt: checkedAt(this.#clock),
+          }))
+        ) {
           return {
             accountId: id,
             status: "failed",
@@ -395,6 +422,16 @@ export class AccountHealthService {
         !(await this.#setStatus(
           account,
           kind === "rate-limited" || kind === "network" ? "cooldown" : "error",
+          {
+            code:
+              kind === "network"
+                ? "network-unavailable"
+                : kind === "rate-limited"
+                  ? "service-unavailable"
+                  : "response-invalid",
+            source: "account-check",
+            observedAt: checkedAt(this.#clock),
+          },
         ))
       ) {
         return {
@@ -421,15 +458,19 @@ export class AccountHealthService {
   async #setStatus(
     versioned: { readonly entity: ManagedAccount; readonly revision: number },
     status: ManagedAccount["status"],
+    issue: AccountIssue,
   ): Promise<boolean> {
-    if (versioned.entity.status === status || versioned.entity.status === "disabled") return true;
+    if (versioned.entity.status === "disabled") return true;
     const nextStatus = statusAfter(versioned.entity.status, status);
-    if (nextStatus === versioned.entity.status) return true;
     try {
-      await this.#updateAccount(versioned, {
-        status: nextStatus,
-        updatedAt: checkedAt(this.#clock),
-      });
+      await this.#updateAccount(
+        versioned,
+        withAccountAvailability(
+          { ...versioned.entity, updatedAt: checkedAt(this.#clock) },
+          nextStatus,
+          issue,
+        ),
+      );
       return true;
     } catch {
       return false;

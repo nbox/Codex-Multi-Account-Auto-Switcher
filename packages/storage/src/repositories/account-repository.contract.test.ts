@@ -103,6 +103,31 @@ describe("SqliteAccountRepository contract", () => {
     await expect(repository.list()).resolves.toEqual([{ entity: alice, revision: 0 }]);
   });
 
+  it("round-trips bounded account issue diagnostics without storing credentials", async () => {
+    const affected = account(ACCOUNT_A, "alice@example.com", {
+      issue: {
+        code: "refresh-rejected",
+        httpStatus: 400,
+        observedAt: "2026-07-21T00:02:00.000Z",
+        providerCode: "invalid_grant",
+        source: "credential-refresh",
+      },
+      status: "reauth-required",
+    });
+
+    await repository.create(affected);
+
+    await expect(repository.findById(ACCOUNT_A)).resolves.toEqual({
+      entity: affected,
+      revision: 0,
+    });
+    const stored = getConnection(database)
+      .prepare("SELECT issue_json FROM accounts WHERE id = ?")
+      .get(ACCOUNT_A) as { issue_json: string };
+    expect(stored.issue_json).toContain("invalid_grant");
+    expect(stored.issue_json).not.toMatch(/access_token|refresh_token|password/iu);
+  });
+
   it("allows exactly one concurrent update for a shared expected revision", async () => {
     const original = account(ACCOUNT_A, "alice@example.com");
     await repository.create(original);

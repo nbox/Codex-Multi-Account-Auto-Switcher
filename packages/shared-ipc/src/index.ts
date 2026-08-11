@@ -11,6 +11,7 @@ export const ipcChannels = {
   getAuthorizationStatus: "codex-switcher:accounts:authorization:status",
   cancelAuthorization: "codex-switcher:accounts:authorization:cancel",
   copyAuthorizationUrl: "codex-switcher:accounts:authorization:copy-url",
+  copyAccountEmail: "codex-switcher:accounts:copy-email",
   setAccountEnabled: "codex-switcher:accounts:set-enabled",
   testAccount: "codex-switcher:accounts:test",
   refreshQuota: "codex-switcher:accounts:refresh-quota",
@@ -148,6 +149,30 @@ export const accountDtoSchema = z
       "disabled",
       "error",
     ]),
+    issue: z
+      .object({
+        code: z.enum([
+          "credential-missing",
+          "refresh-rejected",
+          "authentication-rejected",
+          "entitlement-required",
+          "network-unavailable",
+          "service-unavailable",
+          "response-invalid",
+          "request-timeout",
+        ]),
+        source: z.enum(["credential-refresh", "quota-refresh", "account-check"]),
+        observedAt: timestampSchema,
+        httpStatus: z.number().int().min(100).max(599).optional(),
+        providerCode: z
+          .string()
+          .min(1)
+          .max(128)
+          .regex(/^[A-Za-z0-9_.:-]+$/u)
+          .optional(),
+      })
+      .strict()
+      .optional(),
     enabled: z.boolean(),
     createdAt: timestampSchema,
     updatedAt: timestampSchema,
@@ -222,6 +247,12 @@ export const copyAuthorizationUrlResponseSchema = z
     flowId: authorizationFlowIdSchema,
     copied: z.literal(true),
   })
+  .strict();
+export const copyAccountEmailRequestSchema = z
+  .object({ apiVersion: z.literal(IPC_API_VERSION), accountId: accountIdSchema })
+  .strict();
+export const copyAccountEmailResponseSchema = z
+  .object({ apiVersion: z.literal(IPC_API_VERSION), copied: z.literal(true) })
   .strict();
 
 export const setAccountEnabledRequestSchema = z
@@ -561,6 +592,7 @@ export type StartAuthorizationResponse = z.infer<typeof startAuthorizationRespon
 export type AuthorizationStatusResponse = z.infer<typeof authorizationStatusResponseSchema>;
 export type CancelAuthorizationResponse = z.infer<typeof cancelAuthorizationResponseSchema>;
 export type CopyAuthorizationUrlResponse = z.infer<typeof copyAuthorizationUrlResponseSchema>;
+export type CopyAccountEmailResponse = z.infer<typeof copyAccountEmailResponseSchema>;
 export type AccountMutationResponse = z.infer<typeof accountMutationResponseSchema>;
 export type TestAccountResponse = z.infer<typeof testAccountResponseSchema>;
 export type RefreshQuotaResponse = z.infer<typeof refreshQuotaResponseSchema>;
@@ -1152,6 +1184,7 @@ export interface RendererApi {
   getAuthorizationStatus(flowId: string): Promise<AuthorizationStatusResponse>;
   cancelAuthorization(flowId: string): Promise<CancelAuthorizationResponse>;
   copyAuthorizationUrl(flowId: string): Promise<CopyAuthorizationUrlResponse>;
+  copyAccountEmail(accountId: string): Promise<CopyAccountEmailResponse>;
   setAccountEnabled(accountId: string, enabled: boolean): Promise<AccountMutationResponse>;
   testAccount(accountId: string): Promise<TestAccountResponse>;
   refreshQuota(

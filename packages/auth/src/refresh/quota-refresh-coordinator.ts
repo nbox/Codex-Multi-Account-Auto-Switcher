@@ -25,6 +25,16 @@ const DEFAULT_SHUTDOWN_GRACE_MS = 10_000;
 export type QuotaRefreshProbeFailureKind =
   "auth" | "cancelled" | "entitlement" | "network" | "no-data" | "protocol" | "server" | "timeout";
 
+export type QuotaRefreshTrigger =
+  | "account-change"
+  | "background"
+  | "manual"
+  | "manual-all"
+  | "native-import"
+  | "quota-reset"
+  | "tray-open"
+  | "window-focus";
+
 export class QuotaRefreshProbeError extends Error {
   public constructor(
     public readonly kind: QuotaRefreshProbeFailureKind,
@@ -91,12 +101,22 @@ export interface QuotaRefreshCoordinatorOptions {
   readonly shutdownGraceMs?: number;
   readonly sleep?: (delayMs: number, signal: AbortSignal) => Promise<void>;
   readonly jitter?: (maxExclusiveMs: number) => number;
+  readonly beforeAutomaticCycle?: () => Promise<void>;
+  readonly onOutcome?: (observation: QuotaRefreshObservation) => void;
+}
+
+export interface QuotaRefreshObservation {
+  readonly accountId: AccountId;
+  readonly durationMs: number;
+  readonly outcome: QuotaRefreshOutcome;
+  readonly trigger: QuotaRefreshTrigger;
 }
 
 interface QuotaRefreshTask {
   readonly accountId: AccountId;
   readonly controller: AbortController;
   readonly promise: Promise<QuotaRefreshOutcome>;
+  readonly trigger: QuotaRefreshTrigger;
   resolve: (outcome: QuotaRefreshOutcome) => void;
   reject: (error: unknown) => void;
   state: "done" | "queued" | "running";
@@ -185,6 +205,8 @@ export class QuotaRefreshCoordinator {
   readonly #shutdownGraceMs: number;
   readonly #sleep: (delayMs: number, signal: AbortSignal) => Promise<void>;
   readonly #jitter: (maxExclusiveMs: number) => number;
+  readonly #beforeAutomaticCycle: () => Promise<void>;
+  readonly #onOutcome: (observation: QuotaRefreshObservation) => void;
   readonly #tasks = new Map<AccountId, QuotaRefreshTask>();
   readonly #queue: QuotaRefreshTask[] = [];
   readonly #active = new Set<AccountId>();
@@ -228,9 +250,15 @@ export class QuotaRefreshCoordinator {
     );
     this.#sleep = options.sleep ?? defaultSleep;
     this.#jitter = options.jitter ?? ((maximum) => Math.floor(Math.random() * maximum));
+    this.#beforeAutomaticCycle = options.beforeAutomaticCycle ?? (() => Promise.resolve());
+    this.#onOutcome = options.onOutcome ?? (() => undefined);
   }
 
-  public refresh(accountId: AccountId, signal?: AbortSignal): Promise<QuotaRefreshOutcome> {
+  public refresh(
+    accountId: AccountId,
+    signal?: AbortSignal,
+    trigger: QuotaRefreshTrigger = "manual",
+  ): Promise<QuotaRefreshOutcome> {
     if (this.#disposed) return Promise.reject(new Error("Quota refresh coordinator is disposed"));
     const existing = this.#tasks.get(accountId);
     if (existing !== undefined) return withAbort(existing.promise, signal);
@@ -252,6 +280,7 @@ export class QuotaRefreshCoordinator {
       accountId,
       controller: new AbortController(),
       promise,
+      trigger,
       resolve: resolveTask,
       reject: rejectTask,
       state: "queued",
@@ -262,11 +291,14 @@ export class QuotaRefreshCoordinator {
     return withAbort(promise, signal);
   }
 
-  public async refreshAll(signal?: AbortSignal): Promise<readonly Promise<QuotaRefreshOutcome>[]> {
+  public async refreshAll(
+    signal?: AbortSignal,
+    trigger: QuotaRefreshTrigger = "manual-all",
+  ): Promise<readonly Promise<QuotaRefreshOutcome>[]> {
     const accounts = await this.#repository.list();
     return accounts
       .filter((account) => account.entity.enabled)
-      .map((account) => this.refresh(account.entity.id, signal));
+      .map((account) => this.refresh(account.entity.id, signal, trigger));
   }
 
   public start(intervalMs = DEFAULT_INTERVAL_MS): void {
@@ -341,8 +373,11 @@ export class QuotaRefreshCoordinator {
     if (this.#cycleRunning || this.#disposed) return;
     this.#cycleRunning = true;
     try {
-      const jobs = await this.refreshAll();
+      await this.#beforeAutomaticCycle();
+      const jobs = await this.refreshAll(undefined, "background");
       await Promise.allSettled(jobs);
+    } catch {
+      // A failed preparation step skips this cycle without stopping later cycles.
     } finally {
       this.#cycleRunning = false;
     }
@@ -360,6 +395,7 @@ export class QuotaRefreshCoordinator {
 
   async #run(task: QuotaRefreshTask): Promise<void> {
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    const startedAt = Date.now();
     try {
       const execution = this.#refreshAccount(task.accountId, task.controller.signal);
       const timedOut = new Promise<QuotaRefreshOutcome>((resolve) => {
@@ -376,6 +412,7 @@ export class QuotaRefreshCoordinator {
       const outcome = await Promise.race([execution, timedOut]);
       void execution.catch(() => undefined);
       task.resolve(outcome);
+      this.#observe(task, outcome, startedAt);
     } catch (error) {
       task.reject(error);
     } finally {
@@ -384,6 +421,19 @@ export class QuotaRefreshCoordinator {
       this.#active.delete(task.accountId);
       this.#tasks.delete(task.accountId);
       this.#pump();
+    }
+  }
+
+  #observe(task: QuotaRefreshTask, outcome: QuotaRefreshOutcome, startedAt: number): void {
+    try {
+      this.#onOutcome({
+        accountId: task.accountId,
+        durationMs: Math.max(0, Date.now() - startedAt),
+        outcome,
+        trigger: task.trigger,
+      });
+    } catch {
+      // Diagnostics must never affect quota refresh completion.
     }
   }
 

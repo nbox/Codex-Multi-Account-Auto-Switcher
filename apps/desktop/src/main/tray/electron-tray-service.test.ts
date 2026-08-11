@@ -58,6 +58,7 @@ describe("ElectronTrayService", () => {
   it("opens the menu on either click and switches native accounts through the provided workflow", async () => {
     const localization = createLocalizationInstance("en");
     const selectAccount = vi.fn().mockResolvedValue(undefined);
+    const revalidateMenuData = vi.fn().mockResolvedValue(undefined);
     const openWindow = vi.fn();
     const recordMenuOpened = vi.fn();
     const service = new ElectronTrayService({
@@ -83,6 +84,7 @@ describe("ElectronTrayService", () => {
           },
         ],
       }),
+      revalidateMenuData,
       selectAccount,
       selectAutomatic: vi.fn().mockResolvedValue(undefined),
       reportActionError: vi.fn(),
@@ -100,10 +102,12 @@ describe("ElectronTrayService", () => {
 
     tray.handlers.get("click")?.();
     await vi.waitFor(() => expect(tray.popUpContextMenu).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(revalidateMenuData).toHaveBeenCalledTimes(1));
     expect(openWindow).not.toHaveBeenCalled();
 
     tray.handlers.get("right-click")?.();
     await vi.waitFor(() => expect(tray.popUpContextMenu).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(revalidateMenuData).toHaveBeenCalledTimes(2));
     expect(recordMenuOpened).toHaveBeenCalledTimes(2);
 
     const menu = tray.popUpContextMenu.mock.calls.at(-1)?.[0] as

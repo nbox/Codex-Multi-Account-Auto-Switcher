@@ -207,6 +207,7 @@ describe("IpcAccountsService", () => {
       endpoint.handlers.get(ipcChannels.refreshQuota)?.({
         apiVersion: 1,
         accountId: ACCOUNT_ID,
+        trigger: "window-focus",
       }),
     ).resolves.toMatchObject({ result: "refreshed" });
     await expect(
@@ -241,7 +242,7 @@ describe("IpcAccountsService", () => {
     expect(mocks.copyAuthorizationUrl).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000031");
     expect(mocks.setEnabled).toHaveBeenCalledWith(ACCOUNT_ID, false);
     expect(mocks.test).toHaveBeenCalledWith(ACCOUNT_ID);
-    expect(mocks.refreshQuota).toHaveBeenCalledWith(ACCOUNT_ID);
+    expect(mocks.refreshQuota).toHaveBeenCalledWith(ACCOUNT_ID, "window-focus");
     expect(mocks.refreshAllQuotas).toHaveBeenCalledWith();
     expect(mocks.consumeQuotaReset).toHaveBeenCalledWith(ACCOUNT_ID);
     expect(mocks.remove).toHaveBeenCalledWith(ACCOUNT_ID);

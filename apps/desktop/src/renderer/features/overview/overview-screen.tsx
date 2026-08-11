@@ -109,22 +109,53 @@ export function OverviewScreen({
 
   useEffect(() => {
     let active = true;
-    const refreshObservedNativeAccount = () => {
-      void Promise.all([
-        window.codexSwitcher.getIntegrationMode(),
-        window.codexSwitcher.listAccounts(),
-      ])
-        .then(([modeResponse, accountResponse]) => {
-          if (!active) return;
-          setIntegrationMode(modeResponse);
-          setAccounts(accountResponse.accounts);
-        })
-        .catch(() => undefined);
+    let refreshInFlight = false;
+    const attemptedAt = new Map<string, number>();
+    const refreshObservedNativeAccount = async () => {
+      if (refreshInFlight) return;
+      refreshInFlight = true;
+      try {
+        // Reading native mode first synchronizes a token rotated by Codex back
+        // into the encrypted vault before a quota probe uses it.
+        const modeResponse = await window.codexSwitcher.getIntegrationMode();
+        const accountResponse = await window.codexSwitcher.listAccounts();
+        if (!active) return;
+        setIntegrationMode(modeResponse);
+        setAccounts(accountResponse.accounts);
+
+        const now = Date.now();
+        const staleAccounts = accountResponse.accounts.filter((account) => {
+          const previousAttempt = attemptedAt.get(account.id) ?? Number.NEGATIVE_INFINITY;
+          return (
+            account.enabled &&
+            account.quota?.assessment !== "fresh" &&
+            now - previousAttempt >= 60_000
+          );
+        });
+        if (staleAccounts.length === 0) return;
+        for (const account of staleAccounts) attemptedAt.set(account.id, now);
+        await Promise.allSettled(
+          staleAccounts.map((account) =>
+            window.codexSwitcher.refreshQuota(account.id, "window-focus"),
+          ),
+        );
+        if (!active) return;
+        const refreshed = await window.codexSwitcher.listAccounts();
+        if (!active) return;
+        setAccounts(refreshed.accounts);
+        notifyAppSummaryChanged();
+      } catch {
+        // Cached account data remains visible when background revalidation fails.
+      } finally {
+        refreshInFlight = false;
+      }
     };
-    window.addEventListener("focus", refreshObservedNativeAccount);
+    const onFocus = () => void refreshObservedNativeAccount();
+    void refreshObservedNativeAccount();
+    window.addEventListener("focus", onFocus);
     return () => {
       active = false;
-      window.removeEventListener("focus", refreshObservedNativeAccount);
+      window.removeEventListener("focus", onFocus);
     };
   }, []);
 

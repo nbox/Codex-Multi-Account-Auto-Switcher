@@ -151,7 +151,11 @@ describe("NativeAuthModeManager", () => {
       codexHome,
       accounts: accounts(),
       vault,
-      background: { pause: vi.fn().mockResolvedValue(undefined), resume: vi.fn() },
+      background: {
+        pause: vi.fn().mockResolvedValue(undefined),
+        resume: vi.fn(),
+        resumeQuota: vi.fn(),
+      },
       secureStorage,
       platform: "darwin",
       now: () => new Date("2026-07-26T00:00:00.000Z"),
@@ -216,7 +220,11 @@ describe("NativeAuthModeManager", () => {
       vault,
       enrollment: { importCredential },
       onImported,
-      background: { pause: vi.fn().mockResolvedValue(undefined), resume: vi.fn() },
+      background: {
+        pause: vi.fn().mockResolvedValue(undefined),
+        resume: vi.fn(),
+        resumeQuota: vi.fn(),
+      },
       secureStorage,
       platform: "darwin",
       now: () => new Date("2026-07-26T00:00:00.000Z"),
@@ -272,7 +280,11 @@ describe("NativeAuthModeManager", () => {
       remove: (id) => Promise.resolve(values.delete(id)),
       close: () => Promise.resolve(),
     };
-    const background = { pause: vi.fn().mockResolvedValue(undefined), resume: vi.fn() };
+    const background = {
+      pause: vi.fn().mockResolvedValue(undefined),
+      resume: vi.fn(),
+      resumeQuota: vi.fn(),
+    };
     const reconcileAccount = vi.fn().mockResolvedValue("updated" as const);
     const manager = await NativeAuthModeManager.open({
       dataDirectory,
@@ -318,8 +330,9 @@ describe("NativeAuthModeManager", () => {
       mode: "automatic-router",
       activeAccountId: null,
     });
-    expect(background.pause).toHaveBeenCalledTimes(2);
+    expect(background.pause).toHaveBeenCalledTimes(3);
     expect(background.resume).toHaveBeenCalledOnce();
+    expect(background.resumeQuota).toHaveBeenCalledTimes(2);
   });
 
   it("replaces an active account before removal and never restores the deleted credential", async () => {
@@ -350,7 +363,11 @@ describe("NativeAuthModeManager", () => {
       codexHome,
       accounts: accounts(),
       vault,
-      background: { pause: vi.fn().mockResolvedValue(undefined), resume: vi.fn() },
+      background: {
+        pause: vi.fn().mockResolvedValue(undefined),
+        resume: vi.fn(),
+        resumeQuota: vi.fn(),
+      },
       secureStorage,
       platform: "darwin",
     });
@@ -398,7 +415,11 @@ describe("NativeAuthModeManager", () => {
       codexHome,
       accounts: accounts(),
       vault,
-      background: { pause: vi.fn().mockResolvedValue(undefined), resume: vi.fn() },
+      background: {
+        pause: vi.fn().mockResolvedValue(undefined),
+        resume: vi.fn(),
+        resumeQuota: vi.fn(),
+      },
       secureStorage,
       platform: "darwin",
     });
@@ -450,7 +471,11 @@ describe("NativeAuthModeManager", () => {
       accounts: accounts(),
       vault,
       ensureFreshCredential,
-      background: { pause: vi.fn().mockResolvedValue(undefined), resume: vi.fn() },
+      background: {
+        pause: vi.fn().mockResolvedValue(undefined),
+        resume: vi.fn(),
+        resumeQuota: vi.fn(),
+      },
       secureStorage,
       platform: "darwin",
     });
@@ -488,7 +513,11 @@ describe("NativeAuthModeManager", () => {
       codexHome,
       accounts: accounts(),
       vault,
-      background: { pause: vi.fn().mockResolvedValue(undefined), resume: vi.fn() },
+      background: {
+        pause: vi.fn().mockResolvedValue(undefined),
+        resume: vi.fn(),
+        resumeQuota: vi.fn(),
+      },
       secureStorage,
       platform: "darwin",
       now: () => new Date("2026-07-26T00:00:00.000Z"),
@@ -537,7 +566,11 @@ describe("NativeAuthModeManager", () => {
       codexHome,
       accounts: accounts(),
       vault,
-      background: { pause: vi.fn().mockResolvedValue(undefined), resume: vi.fn() },
+      background: {
+        pause: vi.fn().mockResolvedValue(undefined),
+        resume: vi.fn(),
+        resumeQuota: vi.fn(),
+      },
       secureStorage,
       platform: "darwin",
     });
@@ -580,7 +613,11 @@ describe("NativeAuthModeManager", () => {
       codexHome,
       accounts: accounts(),
       vault,
-      background: { pause: () => Promise.resolve(), resume: () => undefined },
+      background: {
+        pause: () => Promise.resolve(),
+        resume: () => undefined,
+        resumeQuota: () => undefined,
+      },
       secureStorage,
       platform: "darwin",
     });
@@ -615,7 +652,11 @@ describe("NativeAuthModeManager", () => {
         codexHome,
         accounts: accounts(),
         vault,
-        background: { pause: () => Promise.resolve(), resume: () => undefined },
+        background: {
+          pause: () => Promise.resolve(),
+          resume: () => undefined,
+          resumeQuota: () => undefined,
+        },
         secureStorage,
         platform: "darwin",
       });
@@ -667,7 +708,11 @@ describe("NativeAuthModeManager", () => {
         codexHome,
         accounts: accounts(),
         vault,
-        background: { pause: () => Promise.resolve(), resume: () => undefined },
+        background: {
+          pause: () => Promise.resolve(),
+          resume: () => undefined,
+          resumeQuota: () => undefined,
+        },
         secureStorage,
         platform: "win32",
       });
@@ -708,7 +753,11 @@ describe("NativeAuthModeManager", () => {
       codexHome,
       accounts: accounts(),
       vault,
-      background: { pause: () => Promise.resolve(), resume: () => undefined },
+      background: {
+        pause: () => Promise.resolve(),
+        resume: () => undefined,
+        resumeQuota: () => undefined,
+      },
       secureStorage,
       platform: "win32",
     });
@@ -746,7 +795,11 @@ describe("NativeAuthModeManager", () => {
         if (writes === failedWrite) throw new Error("injected activation write failure");
         await atomicWriteFile(...arguments_);
       };
-      const background = { pause: vi.fn().mockResolvedValue(undefined), resume: vi.fn() };
+      const background = {
+        pause: vi.fn().mockResolvedValue(undefined),
+        resume: vi.fn(),
+        resumeQuota: vi.fn(),
+      };
       const manager = await NativeAuthModeManager.open({
         dataDirectory,
         codexHome,
@@ -798,7 +851,11 @@ describe("NativeAuthModeManager", () => {
         if (writes === failedWrite) throw new Error("injected restore write failure");
         await atomicWriteFile(...arguments_);
       };
-      const background = { pause: vi.fn().mockResolvedValue(undefined), resume: vi.fn() };
+      const background = {
+        pause: vi.fn().mockResolvedValue(undefined),
+        resume: vi.fn(),
+        resumeQuota: vi.fn(),
+      };
       const manager = await NativeAuthModeManager.open({
         dataDirectory,
         codexHome,
@@ -823,6 +880,7 @@ describe("NativeAuthModeManager", () => {
         errorCode: null,
       });
       expect(background.resume).not.toHaveBeenCalled();
+      expect(background.resumeQuota).toHaveBeenCalledTimes(2);
     },
   );
 
@@ -851,7 +909,11 @@ describe("NativeAuthModeManager", () => {
       if (writes === 3 || writes === 4) throw new Error("injected write failure");
       await atomicWriteFile(...arguments_);
     };
-    const background = { pause: vi.fn().mockResolvedValue(undefined), resume: vi.fn() };
+    const background = {
+      pause: vi.fn().mockResolvedValue(undefined),
+      resume: vi.fn(),
+      resumeQuota: vi.fn(),
+    };
     const manager = await NativeAuthModeManager.open({
       dataDirectory,
       codexHome,
@@ -871,5 +933,6 @@ describe("NativeAuthModeManager", () => {
       errorCode: "recovery-required",
     });
     expect(background.resume).not.toHaveBeenCalled();
+    expect(background.resumeQuota).not.toHaveBeenCalled();
   });
 });

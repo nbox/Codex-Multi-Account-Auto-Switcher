@@ -164,8 +164,12 @@ const rendererApi: RendererApi = Object.freeze({
     const response: unknown = await ipcRenderer.invoke(ipcChannels.testAccount, request);
     return testAccountResponseSchema.parse(response);
   },
-  async refreshQuota(accountId: string) {
-    const request = refreshQuotaRequestSchema.parse({ apiVersion: IPC_API_VERSION, accountId });
+  async refreshQuota(accountId: string, trigger?: "manual" | "tray-open" | "window-focus") {
+    const request = refreshQuotaRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      accountId,
+      ...(trigger === undefined ? {} : { trigger }),
+    });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.refreshQuota, request);
     return refreshQuotaResponseSchema.parse(response);
   },

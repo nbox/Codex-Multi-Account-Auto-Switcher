@@ -36,6 +36,7 @@ import {
   type StartAuthorizationResponse,
   type TestAccountResponse,
 } from "@codex-switcher/shared-ipc";
+import type { QuotaRefreshTrigger } from "@codex-switcher/auth";
 
 import type { IpcEndpoint } from "../bootstrap/ipc-endpoint.js";
 import type { LifecycleService } from "../bootstrap/service-lifecycle.js";
@@ -49,7 +50,7 @@ export interface AccountActions {
   copyAuthorizationUrl(flowId: string): CopyAuthorizationUrlResponse;
   setEnabled(accountId: string, enabled: boolean): Promise<AccountMutationResponse>;
   test(accountId: string): Promise<TestAccountResponse>;
-  refreshQuota(accountId: string): Promise<RefreshQuotaResponse>;
+  refreshQuota(accountId: string, trigger?: QuotaRefreshTrigger): Promise<RefreshQuotaResponse>;
   refreshAllQuotas(): Promise<RefreshAllQuotasResponse>;
   consumeQuotaReset(accountId: string): Promise<ConsumeQuotaResetResponse>;
   remove(accountId: string): Promise<RemoveAccountResponse>;
@@ -110,7 +111,9 @@ export class IpcAccountsService implements LifecycleService {
     });
     this.endpoint.register(ipcChannels.refreshQuota, async (request) => {
       const parsed = refreshQuotaRequestSchema.parse(request);
-      return refreshQuotaResponseSchema.parse(await this.actions.refreshQuota(parsed.accountId));
+      return refreshQuotaResponseSchema.parse(
+        await this.actions.refreshQuota(parsed.accountId, parsed.trigger),
+      );
     });
     this.endpoint.register(ipcChannels.refreshAllQuotas, async (request) => {
       refreshAllQuotasRequestSchema.parse(request);

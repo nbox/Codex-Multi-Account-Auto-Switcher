@@ -140,7 +140,10 @@ export function SidebarRouterStatus() {
               ? null
               : {
                   label: selected.displayName ?? selected.email,
-                  remainingPercent: effectiveQuotaRemainingPercent(selected.quota?.windows),
+                  remainingPercent:
+                    selected.quota?.assessment === "fresh"
+                      ? effectiveQuotaRemainingPercent(selected.quota.windows)
+                      : null,
                 },
           );
         })

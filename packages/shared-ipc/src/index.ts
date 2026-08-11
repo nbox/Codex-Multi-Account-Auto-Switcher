@@ -255,7 +255,11 @@ export const testAccountResponseSchema = z
   .strict();
 
 export const refreshQuotaRequestSchema = z
-  .object({ apiVersion: z.literal(IPC_API_VERSION), accountId: accountIdSchema })
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    accountId: accountIdSchema,
+    trigger: z.enum(["manual", "tray-open", "window-focus"]).optional(),
+  })
   .strict();
 export const refreshQuotaResponseSchema = z
   .object({
@@ -1150,7 +1154,10 @@ export interface RendererApi {
   copyAuthorizationUrl(flowId: string): Promise<CopyAuthorizationUrlResponse>;
   setAccountEnabled(accountId: string, enabled: boolean): Promise<AccountMutationResponse>;
   testAccount(accountId: string): Promise<TestAccountResponse>;
-  refreshQuota(accountId: string): Promise<RefreshQuotaResponse>;
+  refreshQuota(
+    accountId: string,
+    trigger?: "manual" | "tray-open" | "window-focus",
+  ): Promise<RefreshQuotaResponse>;
   refreshAllQuotas(): Promise<RefreshAllQuotasResponse>;
   consumeQuotaReset(accountId: string): Promise<ConsumeQuotaResetResponse>;
   removeAccount(accountId: string): Promise<RemoveAccountResponse>;

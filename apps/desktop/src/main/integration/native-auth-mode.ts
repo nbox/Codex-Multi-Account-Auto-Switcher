@@ -63,6 +63,7 @@ export interface NativeAuthImportResult {
 export interface AccountBackgroundWorkControl {
   pause(): Promise<void>;
   resume(): void;
+  resumeQuota(): void;
 }
 
 export interface NativeAuthSecureStorage {
@@ -579,10 +580,9 @@ export class NativeAuthModeManager {
           });
         }
       }
-      if (beforeState.mode === "automatic-router" && this.#state.operation === null) {
-        this.options.background.resume();
-      }
       throw error;
+    } finally {
+      this.#resumeBackgroundAfterMutation();
     }
   }
 
@@ -707,6 +707,8 @@ export class NativeAuthModeManager {
         }
       }
       throw error;
+    } finally {
+      this.#resumeBackgroundAfterMutation();
     }
   }
 
@@ -793,6 +795,8 @@ export class NativeAuthModeManager {
         }
       }
       throw error;
+    } finally {
+      this.#resumeBackgroundAfterMutation();
     }
   }
 
@@ -871,6 +875,7 @@ export class NativeAuthModeManager {
       );
     }
     const beforeState = this.#state;
+    await this.options.background.pause();
     const beforeAuth = await this.#readAuth();
     try {
       if (this.#state.mode === "native-manual" && this.#state.operation === null) {
@@ -887,7 +892,6 @@ export class NativeAuthModeManager {
         platform: this.options.platform,
       });
       await this.#writeState(initialState(this.options.now));
-      this.options.background.resume();
     } catch (error) {
       if (this.#state.operation !== null) {
         try {
@@ -914,7 +918,15 @@ export class NativeAuthModeManager {
         }
       }
       throw error;
+    } finally {
+      this.#resumeBackgroundAfterMutation();
     }
+  }
+
+  #resumeBackgroundAfterMutation(): void {
+    if (this.#state.operation !== null) return;
+    if (this.#state.mode === "automatic-router") this.options.background.resume();
+    else this.options.background.resumeQuota();
   }
 
   async #synchronizeCurrentCredential(): Promise<void> {

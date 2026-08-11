@@ -4,6 +4,7 @@ import type {
   OAuthCredentialVaultPort,
   OAuthFlowId,
   QuotaRefreshOutcome,
+  QuotaRefreshTrigger,
   RefreshCoordinator,
 } from "@codex-switcher/auth";
 import {
@@ -59,7 +60,11 @@ export interface DesktopAccountActionsOptions {
 }
 
 export interface QuotaRefreshPort {
-  refresh(accountId: AccountId): Promise<QuotaRefreshOutcome>;
+  refresh(
+    accountId: AccountId,
+    signal?: AbortSignal,
+    trigger?: QuotaRefreshTrigger,
+  ): Promise<QuotaRefreshOutcome>;
   cancel(accountId: AccountId): boolean;
 }
 
@@ -254,7 +259,9 @@ export class DesktopAccountActions implements AccountActions {
       ...(targetAccountId === undefined ? {} : { targetAccountId: accountId(targetAccountId) }),
     });
     await this.#onCredentialAuthorized(result.account.entity.id);
-    await this.#quotaRefresh.refresh(result.account.entity.id).catch(() => undefined);
+    await this.#quotaRefresh
+      .refresh(result.account.entity.id, undefined, "account-change")
+      .catch(() => undefined);
     const current = await this.#requireAccount(result.account.entity.id);
     return {
       apiVersion: IPC_API_VERSION,
@@ -348,7 +355,7 @@ export class DesktopAccountActions implements AccountActions {
     if (!enabled) this.#quotaRefresh.cancel(id);
     if (enabled) {
       await this.#refresh.refresh(id).catch(() => undefined);
-      await this.#quotaRefresh.refresh(id).catch(() => undefined);
+      await this.#quotaRefresh.refresh(id, undefined, "account-change").catch(() => undefined);
     }
     const latest = await this.#requireAccount(id);
     return {
@@ -390,9 +397,12 @@ export class DesktopAccountActions implements AccountActions {
     };
   }
 
-  public async refreshQuota(rawAccountId: string): Promise<RefreshQuotaResponse> {
+  public async refreshQuota(
+    rawAccountId: string,
+    trigger: QuotaRefreshTrigger = "manual",
+  ): Promise<RefreshQuotaResponse> {
     const id = accountId(rawAccountId);
-    const result = await this.#quotaRefresh.refresh(id);
+    const result = await this.#quotaRefresh.refresh(id, undefined, trigger);
     const current = await this.#requireAccount(id);
     const mapped =
       result.status === "refreshed" ||
@@ -452,7 +462,7 @@ export class DesktopAccountActions implements AccountActions {
       idempotencyKey: randomUUID(),
       ...(creditId === undefined ? {} : { creditId }),
     });
-    await this.#quotaRefresh.refresh(id).catch(() => undefined);
+    await this.#quotaRefresh.refresh(id, undefined, "quota-reset").catch(() => undefined);
     const latest = await this.#requireAccount(id);
     return {
       apiVersion: IPC_API_VERSION,
@@ -509,7 +519,7 @@ export class DesktopAccountActions implements AccountActions {
     let failed = 0;
     for (const [index, account] of eligible.entries()) {
       try {
-        const result = await this.#quotaRefresh.refresh(account.entity.id);
+        const result = await this.#quotaRefresh.refresh(account.entity.id, undefined, "manual-all");
         if (result.status === "refreshed") refreshed += 1;
         else failed += 1;
       } catch {
@@ -537,7 +547,7 @@ export class DesktopAccountActions implements AccountActions {
     try {
       const result = await resultPromise;
       const quotaResult = await this.#quotaRefresh
-        .refresh(result.account.entity.id)
+        .refresh(result.account.entity.id, undefined, "account-change")
         .catch(() => null);
       let current = await this.#requireAccount(result.account.entity.id);
       if (quotaResult?.status !== "refreshed" && current.entity.status === "reauth-required") {

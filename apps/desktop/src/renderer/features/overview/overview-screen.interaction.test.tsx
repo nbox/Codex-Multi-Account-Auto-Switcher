@@ -5,7 +5,11 @@ import { userEvent } from "@testing-library/user-event";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { IntegrationModeStatusResponse, RendererApi } from "@codex-switcher/shared-ipc";
+import type {
+  AccountDto,
+  IntegrationModeStatusResponse,
+  RendererApi,
+} from "@codex-switcher/shared-ipc";
 
 import { installRendererApi } from "../../../../test/install-renderer-api.js";
 import { OverviewScreen } from "./overview-screen.js";
@@ -30,6 +34,85 @@ describe("OverviewScreen interactions", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+  });
+
+  it("revalidates stale quota after native credential reconciliation", async () => {
+    const quota = (assessment: "fresh" | "stale", remainingPercent: number) => ({
+      assessment,
+      availability: "available" as const,
+      capturedAt: "2026-08-11T12:00:00.000Z",
+      resetCredits: null,
+      staleAfter: assessment === "fresh" ? "2026-08-11T13:05:00.000Z" : "2026-08-11T12:05:00.000Z",
+      windows: [
+        {
+          absolute: null,
+          confidence: "exact" as const,
+          durationSeconds: 604_800,
+          kind: "weekly" as const,
+          limitId: "codex",
+          observedAt: "2026-08-11T12:00:00.000Z",
+          remainingPercent,
+          resetsAt: "2026-08-18T12:00:00.000Z",
+          source: "upstream" as const,
+          state: "available" as const,
+          usedPercent: 100 - remainingPercent,
+        },
+      ],
+    });
+    const staleAccount: AccountDto = {
+      createdAt: "2026-08-01T00:00:00.000Z",
+      displayName: "Ayla Bell",
+      email: "ayla@example.com",
+      enabled: true,
+      id: FLOW_ID,
+      quota: quota("stale", 100),
+      status: "ready",
+      updatedAt: "2026-08-01T00:00:00.000Z",
+    };
+    const freshAccount: AccountDto = { ...staleAccount, quota: quota("fresh", 32) };
+    let refreshed = false;
+    const listAccounts = vi.fn<RendererApi["listAccounts"]>(() =>
+      Promise.resolve({ apiVersion: 1, accounts: [refreshed ? freshAccount : staleAccount] }),
+    );
+    const refreshQuota = vi.fn<RendererApi["refreshQuota"]>(() => {
+      refreshed = true;
+      return Promise.resolve({ apiVersion: 1, account: freshAccount, result: "refreshed" });
+    });
+    installRendererApi({
+      getIntegrationMode: vi.fn().mockResolvedValue(
+        nativeMode({
+          state: "matched",
+          accountId: FLOW_ID,
+          displayName: "Ayla Bell",
+          email: "ayla@example.com",
+          importAvailable: false,
+        }),
+      ),
+      getIntegrationStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        bound: false,
+        cli: "found",
+        code: "not-connected",
+        configExists: false,
+        managed: false,
+        restartRequired: false,
+        router: "not-checked",
+      }),
+      getRoutingStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        activeAccountId: null,
+        automaticStrategy: "active-first",
+        globalPinAccountId: null,
+        mode: "automatic",
+      }),
+      listAccounts,
+      refreshQuota,
+    });
+
+    render(<OverviewScreen />);
+
+    await waitFor(() => expect(refreshQuota).toHaveBeenCalledWith(FLOW_ID, "window-focus"));
+    await waitFor(() => expect(screen.getByText("32% remaining")).toBeTruthy());
   });
 
   it("starts, copies, and cancels a browser authorization without trapping the UI", async () => {
@@ -297,7 +380,10 @@ describe("OverviewScreen interactions", () => {
     await user.click(screen.getAllByRole("button", { name: "Remove" })[0]!);
 
     expect(screen.getByRole("dialog", { name: "Remove Expired account?" })).toBeTruthy();
-    expect(screen.getByRole("radio", { name: /Replacement account/ }).checked).toBe(true);
+    const replacementRadio = screen.getByRole<HTMLInputElement>("radio", {
+      name: /Replacement account/,
+    });
+    expect(replacementRadio.checked).toBe(true);
     await user.click(screen.getByRole("button", { name: "Remove account" }));
 
     await waitFor(() =>

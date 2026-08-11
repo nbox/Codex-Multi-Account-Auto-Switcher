@@ -18,6 +18,7 @@ import {
   type OAuthCredentialVaultPort,
   type OAuthStoredCredential,
   type QuotaRefreshProbe,
+  type QuotaRefreshObservation,
   type QuotaResetSchedulePort,
 } from "../index.js";
 
@@ -227,6 +228,43 @@ describe("QuotaRefreshCoordinator", () => {
       firedAt: "2026-07-22T05:00:00.000Z",
     });
     await vi.waitFor(() => expect(probeMock).toHaveBeenCalledTimes(2));
+    await state.coordinator.dispose();
+  });
+
+  it("prepares automatic cycles and reports their safe trigger and outcome", async () => {
+    const beforeAutomaticCycle = vi.fn().mockResolvedValue(undefined);
+    const onOutcome = vi.fn<(observation: QuotaRefreshObservation) => void>();
+    const probe: QuotaRefreshProbe = {
+      probe: vi.fn<QuotaRefreshProbe["probe"]>(({ accountId: id }) =>
+        Promise.resolve({ snapshot: snapshot(id), httpStatus: 200 }),
+      ),
+    };
+    const state = service([account(IDS[0])], probe, { beforeAutomaticCycle, onOutcome });
+
+    state.coordinator.start(30_000);
+    await vi.waitFor(() => expect(onOutcome).toHaveBeenCalledOnce());
+
+    expect(beforeAutomaticCycle).toHaveBeenCalledOnce();
+    const observation = onOutcome.mock.calls[0]?.[0];
+    expect(observation?.accountId).toBe(IDS[0]);
+    expect(observation?.durationMs).toBeGreaterThanOrEqual(0);
+    expect(observation?.trigger).toBe("background");
+    expect(observation?.outcome.status).toBe("refreshed");
+    await state.coordinator.dispose();
+  });
+
+  it("preserves an explicit visibility trigger in diagnostics", async () => {
+    const onOutcome = vi.fn<(observation: QuotaRefreshObservation) => void>();
+    const probe: QuotaRefreshProbe = {
+      probe: vi.fn<QuotaRefreshProbe["probe"]>(({ accountId: id }) =>
+        Promise.resolve({ snapshot: snapshot(id), httpStatus: 200 }),
+      ),
+    };
+    const state = service([account(IDS[0])], probe, { onOutcome });
+
+    await state.coordinator.refresh(IDS[0], undefined, "window-focus");
+
+    expect(onOutcome).toHaveBeenCalledWith(expect.objectContaining({ trigger: "window-focus" }));
     await state.coordinator.dispose();
   });
 

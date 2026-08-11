@@ -8,6 +8,7 @@ import {
   RefreshCoordinator,
   type OAuthCredentialVaultPort,
   type OAuthStoredCredential,
+  type QuotaRefreshObservation,
   type QuotaRefreshProbe,
 } from "@codex-switcher/auth";
 import {
@@ -140,7 +141,8 @@ class AccountRuntimeLifecycle implements LifecycleService {
   public async start(): Promise<void> {
     this.usageHistory.startAutomaticMaintenance();
     await this.metadata.reconcileAll();
-    if (!this.nativeAuthMode.isNativeManual()) this.background.resume();
+    if (this.nativeAuthMode.isNativeManual()) this.background.resumeQuota();
+    else this.background.resume();
   }
 
   public async stop(): Promise<void> {
@@ -164,6 +166,11 @@ class AccountBackgroundWorkController implements AccountBackgroundWorkControl {
   public resume(): void {
     if (this.#disposed) return;
     this.refresh.start();
+    this.quotaRefresh.start();
+  }
+
+  public resumeQuota(): void {
+    if (this.#disposed) return;
     this.quotaRefresh.start();
   }
 
@@ -442,6 +449,7 @@ export async function createAccountRuntime(
   nativeCredentialOptions?: {
     readonly desktopRestarter: Pick<CodexDesktopRestarter, "restartWithCodexStopped">;
     readonly onAuthorizationSessionError?: (error: unknown, code: string) => void;
+    readonly onQuotaRefresh?: (observation: QuotaRefreshObservation) => void;
   },
 ): Promise<AccountRuntime> {
   const dataDirectory =
@@ -506,12 +514,19 @@ export async function createAccountRuntime(
     client: createOAuthRefreshClient(),
     clock,
   });
+  const nativeAuthModeRef: { current?: NativeAuthModeManager } = {};
   const quotaRefresh = new QuotaRefreshCoordinator({
     repository,
     quotaSnapshots,
     vault,
     probe: createQuotaRefreshProbe(clock, features.quotaProbes),
     clock,
+    beforeAutomaticCycle: async () => {
+      if (nativeAuthModeRef.current?.isNativeManual()) await nativeAuthModeRef.current.status();
+    },
+    ...(nativeCredentialOptions?.onQuotaRefresh === undefined
+      ? {}
+      : { onOutcome: nativeCredentialOptions.onQuotaRefresh }),
   });
   const background = new AccountBackgroundWorkController(
     repository,
@@ -531,13 +546,14 @@ export async function createAccountRuntime(
     vault: vaultResult.vault,
     enrollment,
     onImported: async (id) => {
-      await quotaRefresh.refresh(id);
+      await quotaRefresh.refresh(id, undefined, "native-import");
     },
     background,
     metadata,
     ensureFreshCredential: (id) =>
       routerCredentials.get(id, { trigger: "native-switch" }).then((value) => value !== null),
   });
+  nativeAuthModeRef.current = nativeAuthMode;
   const nativeAuthorizedCredentials =
     nativeCredentialOptions === undefined
       ? null

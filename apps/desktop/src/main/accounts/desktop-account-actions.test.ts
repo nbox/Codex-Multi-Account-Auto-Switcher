@@ -223,7 +223,7 @@ describe("DesktopAccountActions", () => {
     expect(authorized.account.id).toBe(ID);
     expect(JSON.stringify(authorized)).not.toMatch(/access-secret|refresh-secret|token/i);
     expect(authorizeMock).toHaveBeenCalledWith({});
-    expect(quotaRefreshMock).toHaveBeenCalledWith(ID);
+    expect(quotaRefreshMock).toHaveBeenCalledWith(ID, undefined, "account-change");
   });
 
   it("projects independent normalized quota windows without raw protocol data", async () => {
@@ -291,7 +291,7 @@ describe("DesktopAccountActions", () => {
     const enabled = await state.actions.setEnabled(ID, true);
 
     expect(state.refreshMock).toHaveBeenLastCalledWith(ID);
-    expect(state.quotaRefreshMock).toHaveBeenLastCalledWith(ID);
+    expect(state.quotaRefreshMock).toHaveBeenLastCalledWith(ID, undefined, "account-change");
     expect(enabled.account).toMatchObject({ enabled: true, status: "ready" });
   });
 
@@ -365,8 +365,8 @@ describe("DesktopAccountActions", () => {
       failed: 1,
       skipped: 1,
     });
-    expect(state.quotaRefreshMock).toHaveBeenNthCalledWith(1, ID);
-    expect(state.quotaRefreshMock).toHaveBeenNthCalledWith(2, ID_B);
+    expect(state.quotaRefreshMock).toHaveBeenNthCalledWith(1, ID, undefined, "manual-all");
+    expect(state.quotaRefreshMock).toHaveBeenNthCalledWith(2, ID_B, undefined, "manual-all");
     expect(sleepMock).toHaveBeenCalledTimes(1);
     expect(sleepMock).toHaveBeenCalledWith(300);
   });
@@ -503,7 +503,7 @@ describe("DesktopAccountActions", () => {
     expect(typeof (resetInput as { idempotencyKey?: unknown } | undefined)?.idempotencyKey).toBe(
       "string",
     );
-    expect(state.quotaRefreshMock).toHaveBeenLastCalledWith(ID);
+    expect(state.quotaRefreshMock).toHaveBeenLastCalledWith(ID, undefined, "quota-reset");
   });
 
   it("removes vault secret before metadata and restores it on metadata failure", async () => {

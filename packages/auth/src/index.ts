@@ -115,9 +115,11 @@ export {
   QuotaRefreshCoordinator,
   QuotaRefreshProbeError,
   type QuotaRefreshCoordinatorOptions,
+  type QuotaRefreshObservation,
   type QuotaRefreshOutcome,
   type QuotaRefreshProbe,
   type QuotaRefreshProbeFailureKind,
+  type QuotaRefreshTrigger,
   type QuotaResetSchedulePort,
 } from "./refresh/quota-refresh-coordinator.js";
 export {

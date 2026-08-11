@@ -23,6 +23,7 @@ export interface TrayMenuData {
 export interface ElectronTrayServiceOptions {
   readonly getRouterState: () => TrayRouterState;
   readonly getMenuData: () => Promise<TrayMenuData>;
+  readonly revalidateMenuData: () => Promise<void>;
   readonly selectAccount: (accountId: string, expectedMode: TrayIntegrationMode) => Promise<void>;
   readonly selectAutomatic: (expectedMode: "automatic-router") => Promise<void>;
   readonly reportActionError: () => void;
@@ -72,6 +73,7 @@ export class ElectronTrayService implements LifecycleService {
   #menu: Menu | undefined;
   #unsubscribeLanguageChange: (() => void) | undefined;
   #refreshTimer: ReturnType<typeof setInterval> | undefined;
+  #revalidationInFlight: Promise<void> | undefined;
   #actionInFlight = false;
 
   #setMenu(model: ReturnType<typeof createTrayMenuModel>): void {
@@ -158,6 +160,18 @@ export class ElectronTrayService implements LifecycleService {
     if (!this.#tray || !this.#menu) return;
     this.#options.recordMenuOpened();
     this.#tray.popUpContextMenu(this.#menu);
+    if (this.#revalidationInFlight === undefined) {
+      const revalidation = this.#options
+        .revalidateMenuData()
+        .catch(() => undefined)
+        .then(() => this.#refresh())
+        .finally(() => {
+          if (this.#revalidationInFlight === revalidation) {
+            this.#revalidationInFlight = undefined;
+          }
+        });
+      this.#revalidationInFlight = revalidation;
+    }
   }
 
   constructor(options: ElectronTrayServiceOptions) {
@@ -196,6 +210,7 @@ export class ElectronTrayService implements LifecycleService {
     this.#tray?.destroy();
     this.#tray = undefined;
     this.#menu = undefined;
+    this.#revalidationInFlight = undefined;
     this.#unsubscribeLanguageChange?.();
     this.#unsubscribeLanguageChange = undefined;
   }

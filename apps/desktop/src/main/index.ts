@@ -1,4 +1,5 @@
 import { app, BrowserWindow, crashReporter, dialog, ipcMain, Notification, shell } from "electron";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -307,8 +308,33 @@ async function startDesktopApplication(): Promise<void> {
           { code, error },
         );
       },
+      onQuotaRefresh: ({ accountId, durationMs, outcome, trigger }) => {
+        const details = {
+          accountRef: createHash("sha256").update(String(accountId)).digest("hex").slice(0, 12),
+          attempts: outcome.attempts,
+          durationMs,
+          status: outcome.status,
+          trigger,
+          ...(outcome.status === "refreshed" ? {} : { reason: outcome.reason }),
+        };
+        if (
+          outcome.status === "failed" ||
+          outcome.status === "reauth-required" ||
+          outcome.status === "retry-scheduled" ||
+          outcome.status === "timed-out"
+        ) {
+          logger.warn(
+            "QUOTA_REFRESH_COMPLETED",
+            "Quota refresh did not produce a fresh snapshot",
+            details,
+          );
+        } else {
+          logger.info("QUOTA_REFRESH_COMPLETED", "Quota refresh completed", details);
+        }
+      },
     },
   );
+  const trayQuotaAttemptAt = new Map<string, number>();
   logSinks.add(
     new ConsecutiveCoalescingLogSink(
       new RotatingJsonFileLogSink(path.join(accounts.dataDirectory, "logs", "application.jsonl")),
@@ -547,9 +573,42 @@ async function startDesktopApplication(): Promise<void> {
                   ? modeResponse.activeAccountId === account.id
                   : routingResponse.globalPinAccountId === account.id,
               active: activeAccountId === account.id,
-              remainingPercent: effectiveQuotaRemainingPercent(account.quota?.windows),
+              remainingPercent:
+                account.quota?.assessment === "fresh"
+                  ? effectiveQuotaRemainingPercent(account.quota.windows)
+                  : null,
             })),
           };
+        },
+        revalidateMenuData: async () => {
+          // Status reconciliation must finish before probing the account that
+          // native Codex may have refreshed while Switcher was in the tray.
+          const modeResponse = await integrationActions.modeStatus();
+          const [accountResponse, routingResponse] = await Promise.all([
+            accounts.actions.list(),
+            accounts.routingActions.status(),
+          ]);
+          const activeAccountId =
+            modeResponse.mode === "native-manual"
+              ? modeResponse.activeAccountId
+              : (routingResponse.globalPinAccountId ?? routingResponse.activeAccountId);
+          if (activeAccountId === null) return;
+          const activeAccount = accountResponse.accounts.find(
+            (account) => account.id === activeAccountId,
+          );
+          if (
+            activeAccount === undefined ||
+            !activeAccount.enabled ||
+            activeAccount.quota?.assessment === "fresh"
+          ) {
+            return;
+          }
+          const now = Date.now();
+          const previousAttempt =
+            trayQuotaAttemptAt.get(activeAccount.id) ?? Number.NEGATIVE_INFINITY;
+          if (now - previousAttempt < 60_000) return;
+          trayQuotaAttemptAt.set(activeAccount.id, now);
+          await accounts.actions.refreshQuota(activeAccount.id, "tray-open");
         },
         selectAccount: async (accountId, expectedMode) => {
           const startedAt = performance.now();

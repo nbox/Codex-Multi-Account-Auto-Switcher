@@ -5,8 +5,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 const workspaceRoot = path.resolve(import.meta.dirname, "..");
-const corepack = process.platform === "win32" ? "corepack.cmd" : "corepack";
-const build = spawnSync(corepack, ["pnpm", "build"], {
+const build = spawnSync(process.execPath, [path.join(import.meta.dirname, "build-workspace.mjs")], {
   cwd: workspaceRoot,
   env: {
     ...process.env,

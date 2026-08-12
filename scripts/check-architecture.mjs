@@ -272,7 +272,7 @@ async function checkDependencyPolicy() {
         ?.split(/\r?\n/u)
         .map((line) => /^\s+-\s+(.+)\s*$/u.exec(line)?.[1])
         .filter((name) => name !== undefined) ?? [];
-    const expected = ["electron", "esbuild"];
+    const expected = ["electron", "electron-winstaller", "esbuild", "unrs-resolver"];
     if (JSON.stringify([...builtDependencies].sort()) !== JSON.stringify(expected)) {
       failures.push(
         `pnpm-workspace.yaml: onlyBuiltDependencies must contain exactly ${expected.join(", ")}`,

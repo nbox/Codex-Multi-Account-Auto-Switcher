@@ -29,16 +29,16 @@ Do these before spending time on the final manual test.
 3. Run the complete local verification suite:
 
 ```sh
-cd '/Users/user/Documents/Main/Projects/Codex Multi-Account Auto-Switcher'
+cd '/path/to/codex-multi-account-auto-switcher'
 nvm use
-corepack pnpm install --frozen-lockfile
-corepack pnpm format:check
-corepack pnpm lint
-corepack pnpm typecheck
-corepack pnpm test
-corepack pnpm test:coverage
-corepack pnpm test:chaos
-corepack pnpm build
+npm run bootstrap
+npm run format:check
+npm run lint
+npm run typecheck
+npm test
+npm run test:coverage
+npm run test:chaos
+npm run build
 corepack pnpm audit --prod --audit-level low
 ```
 
@@ -66,12 +66,13 @@ existing recovery snapshot to make the test appear clean.
 Use a normal Terminal window, not a terminal owned by the Codex task being tested:
 
 ```sh
-cd '/Users/user/Documents/Main/Projects/Codex Multi-Account Auto-Switcher'
+cd '/path/to/codex-multi-account-auto-switcher'
 nvm use
-corepack pnpm dev
+npm run dev
 ```
 
-`pnpm dev` builds a profiling renderer, launches Switcher independently, waits for the router
+`npm run dev` installs the frozen dependency graph, builds a profiling renderer, launches
+Switcher independently, waits for the router
 health check, and returns. On macOS it uses an ignored local **Codex Switcher.app** development
 bundle; the Dock tooltip and the `codex-switcher://` browser confirmation must not display
 **Electron**. The development application must not request access to Desktop or Documents, and
@@ -318,15 +319,15 @@ Deliberate compatibility/failure tests should not be mixed into the clean happy-
 Analyze it:
 
 ```sh
-corepack pnpm dev:trace:analyze
+npm run dev:trace:analyze
 ```
 
 If log rotation occurred:
 
 ```sh
-corepack pnpm dev:trace:analyze -- \
-  '/Users/user/Library/Application Support/Codex Multi-Account Auto-Switcher/logs/application.jsonl.previous' \
-  '/Users/user/Library/Application Support/Codex Multi-Account Auto-Switcher/logs/application.jsonl'
+npm run dev:trace:analyze -- \
+  "$HOME/Library/Application Support/Codex Multi-Account Auto-Switcher/logs/application.jsonl.previous" \
+  "$HOME/Library/Application Support/Codex Multi-Account Auto-Switcher/logs/application.jsonl"
 ```
 
 The release happy path requires `PASS`. For `REVIEW` or `FAIL`, retain:
@@ -348,20 +349,20 @@ Completely quit Codex Desktop and standalone Codex CLI processes before mutation
 Read-only assessment:
 
 ```sh
-cd '/Users/user/Documents/Main/Projects/Codex Multi-Account Auto-Switcher'
+cd '/path/to/codex-multi-account-auto-switcher'
 nvm use
-corepack pnpm recovery:status
-corepack pnpm recovery:doctor
-corepack pnpm recovery:history:status
-corepack pnpm recovery:history:assess
-corepack pnpm recovery:history:preview
+npm run recovery:status
+npm run recovery:doctor
+npm run recovery:history:status
+npm run recovery:history:assess
+npm run recovery:history:preview
 ```
 
 If automatic integration cannot be removed:
 
 ```sh
-corepack pnpm recovery:history:reverse
-corepack pnpm recovery:disconnect
+npm run recovery:history:reverse
+npm run recovery:disconnect
 corepack pnpm recovery:doctor
 corepack pnpm recovery:status
 corepack pnpm recovery:history:status

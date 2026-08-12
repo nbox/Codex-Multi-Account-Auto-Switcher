@@ -49,8 +49,12 @@ The first launch after creating or intentionally changing the launcher may requi
 It also builds the profiling React renderer required for `DEV_RENDER_SUMMARY`:
 
 ```sh
-corepack pnpm dev
+npm run dev
 ```
+
+This is also the clean-clone bootstrap command: it validates Node.js, uses Corepack from that same
+Node.js installation, installs the frozen dependency graph, and then builds and starts Switcher.
+It does not require a global pnpm executable or `corepack enable`.
 
 ### One-time pre-release Keychain identity migration
 
@@ -60,7 +64,7 @@ development-only compatibility case and is not included in packaged applications
 pre-release vault still uses the former identity, quit Switcher from the tray and run:
 
 ```sh
-corepack pnpm dev:keychain:migrate
+npm run dev:keychain:migrate
 ```
 
 The command verifies the vault key check under the old identity, passes the master key only through
@@ -77,20 +81,20 @@ renderer was already produced by `pnpm dev`; a preceding production build intent
 React profiler:
 
 ```sh
-corepack pnpm dev:start
+npm run dev:start
 ```
 
 Use foreground mode only when live terminal output is required:
 
 ```sh
-corepack pnpm build
-corepack pnpm dev:foreground
+npm run build
+npm run dev:foreground
 ```
 
 Disable it for a development run when required:
 
 ```sh
-CODEX_SWITCHER_DEV_TRACE=0 corepack pnpm dev
+CODEX_SWITCHER_DEV_TRACE=0 npm run dev
 ```
 
 Published packaged applications always disable the development trace. The locally generated macOS
@@ -100,7 +104,7 @@ The independent mode is required when testing **Restart Codex** from a task runn
 A foreground Switcher launched by Codex would otherwise be part of the process tree being closed.
 Switcher detects this condition and refuses the restart before changing any process state.
 
-If the refusal is shown, quit the foreground Switcher, run `corepack pnpm dev` from a normal
+If the refusal is shown, quit the foreground Switcher, run `npm run dev` from a normal
 Terminal window, and retry. Do not suspend the foreground command with `Ctrl+Z`: that also suspends
 the router and leaves a connected Codex client without its local endpoint.
 
@@ -135,13 +139,13 @@ for review even when they were intentional.
 On the same machine, the default log path is detected automatically:
 
 ```sh
-corepack pnpm dev:trace:analyze
+npm run dev:trace:analyze
 ```
 
 Pass one or both rotated files explicitly when the session crosses a rotation:
 
 ```sh
-corepack pnpm dev:trace:analyze -- \
+npm run dev:trace:analyze -- \
   "/path/to/application.jsonl.previous" \
   "/path/to/application.jsonl"
 ```

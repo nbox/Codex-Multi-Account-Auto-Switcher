@@ -28,11 +28,8 @@ jobs:
           node-version: 22.20.0
           package-manager-cache: false
 
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Install from frozen lockfile
-        run: corepack pnpm install --frozen-lockfile
+      - name: Bootstrap pinned workspace
+        run: npm run bootstrap
 
       - name: Check formatting
         run: corepack pnpm format:check
@@ -74,14 +71,15 @@ jobs:
           node-version: 22.20.0
           package-manager-cache: false
 
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Install from frozen lockfile
-        run: corepack pnpm install --frozen-lockfile
+      - name: Bootstrap pinned workspace
+        run: npm run bootstrap
 
       - name: Build workspace
         run: corepack pnpm build
+
+      - name: Package the macOS development launcher without a global pnpm shim
+        if: runner.os == 'macOS'
+        run: npm run test:development-launcher
 
       - name: Launch and exercise Electron
         run: corepack pnpm test:desktop:smoke

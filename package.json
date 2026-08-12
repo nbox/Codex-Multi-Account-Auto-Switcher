@@ -8,7 +8,8 @@
     "node": ">=22.20.0 <23"
   },
   "scripts": {
-    "build": "corepack pnpm -r --if-present build",
+    "bootstrap": "node scripts/bootstrap-workspace.mjs",
+    "build": "node scripts/build-workspace.mjs",
     "build:contracts": "corepack pnpm --filter @codex-switcher/core --filter @codex-switcher/platform-node --filter @codex-switcher/localization --filter @codex-switcher/shared-ipc --filter @codex-switcher/router --filter @codex-switcher/storage --filter @codex-switcher/auth --filter @codex-switcher/codex-integration --filter @codex-switcher/diagnostics build",
     "check:architecture": "node scripts/check-architecture.mjs",
     "check:localization": "corepack pnpm --filter @codex-switcher/localization validate && node scripts/check-localized-surfaces.mjs",
@@ -38,6 +39,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:chaos": "corepack pnpm build:contracts && vitest run --config tests/chaos/vitest.config.ts",
+    "test:development-launcher": "node scripts/check-macos-development-launcher.mjs",
     "test:desktop:smoke": "playwright test --config=playwright.config.ts",
     "test:loopback": "vitest run packages/router/src/server/loopback-health-server.test.ts",
     "typecheck": "corepack pnpm build:contracts && tsc -p tsconfig.test.json && corepack pnpm -r --if-present typecheck"

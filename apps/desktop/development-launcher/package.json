@@ -5,5 +5,6 @@
   "description": "Stable local launcher for the Codex Switcher development runtime.",
   "author": "Codex Switcher Contributors",
   "private": true,
+  "packageManager": "pnpm@10.34.5",
   "main": "main.cjs"
 }

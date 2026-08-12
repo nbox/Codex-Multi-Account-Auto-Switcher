@@ -1,11 +1,7 @@
 import path from "node:path";
 
-const electronDist = process.env.CODEX_SWITCHER_DEVELOPMENT_ELECTRON_DIST;
 const electronVersion = process.env.CODEX_SWITCHER_DEVELOPMENT_ELECTRON_VERSION;
 const output = process.env.CODEX_SWITCHER_DEVELOPMENT_LAUNCHER_OUTPUT;
-if (!electronDist || !path.isAbsolute(electronDist)) {
-  throw new Error("CODEX_SWITCHER_DEVELOPMENT_ELECTRON_DIST must be an absolute path");
-}
 if (!electronVersion) {
   throw new Error("CODEX_SWITCHER_DEVELOPMENT_ELECTRON_VERSION is required");
 }
@@ -16,9 +12,9 @@ if (!output || !path.isAbsolute(output)) {
 export default {
   appId: "com.codexswitcher.desktop.development.launcher",
   productName: "Codex Switcher",
-  electronDist,
   electronVersion,
   asar: true,
+  npmRebuild: false,
   protocols: [{ name: "Codex Switcher", schemes: ["codex-switcher"] }],
   afterPack: path.resolve(import.meta.dirname, "../scripts/after-pack.cjs"),
   directories: { output },

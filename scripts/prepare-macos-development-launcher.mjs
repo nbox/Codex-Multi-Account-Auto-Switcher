@@ -3,6 +3,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import {
+  createPnpmShim,
+  createToolchainEnvironment,
+  inspectWorkspaceToolchain,
+} from "./workspace-toolchain.mjs";
+
 const DISPLAY_NAME = "Codex Switcher";
 const LAUNCHER_SCHEMA_VERSION = 1;
 const LAUNCH_SERVICES_REGISTER =
@@ -65,11 +71,12 @@ export function prepareMacosDevelopmentLauncher(options) {
       path.join(launcherProject, "main.cjs"),
       path.join(launcherProject, "package.json"),
       path.join(options.workspaceRoot, "apps", "desktop", "build", "icon.icns"),
+      path.join(options.workspaceRoot, "apps", "desktop", "scripts", "after-pack.cjs"),
     ]),
   };
 
   if (launcherIsValid(appPath, metadataPath, expectedMetadata)) {
-    registerLauncher(appPath);
+    if (options.registerWithLaunchServices !== false) registerLauncher(appPath);
     return {
       appPath,
       executablePath: path.join(appPath, "Contents", "MacOS", DISPLAY_NAME),
@@ -82,10 +89,25 @@ export function prepareMacosDevelopmentLauncher(options) {
     options.cacheDirectory,
     `.development-launcher-${String(process.pid)}-${randomUUID()}`,
   );
-  const corepack = process.platform === "win32" ? "corepack.cmd" : "corepack";
+  const toolchainDirectory = path.join(
+    options.cacheDirectory,
+    `.development-toolchain-${String(process.pid)}-${randomUUID()}`,
+  );
+  const toolchain = inspectWorkspaceToolchain({ workspaceRoot: options.workspaceRoot });
+  createPnpmShim({
+    corepackExecutable: toolchain.corepackExecutable,
+    directory: toolchainDirectory,
+    platform: process.platform,
+  });
+  const toolchainEnvironment = createToolchainEnvironment({
+    environment: process.env,
+    nodeExecutable: process.execPath,
+    platform: process.platform,
+  });
+  toolchainEnvironment.PATH = `${toolchainDirectory}${path.delimiter}${toolchainEnvironment.PATH ?? ""}`;
   try {
     const packaged = spawnSync(
-      corepack,
+      toolchain.corepackExecutable,
       [
         "pnpm",
         "--dir",
@@ -105,11 +127,7 @@ export function prepareMacosDevelopmentLauncher(options) {
       {
         cwd: options.workspaceRoot,
         env: {
-          ...process.env,
-          CODEX_SWITCHER_DEVELOPMENT_ELECTRON_DIST: path.resolve(
-            path.dirname(options.electronExecutable),
-            "../../..",
-          ),
+          ...toolchainEnvironment,
           CODEX_SWITCHER_DEVELOPMENT_ELECTRON_VERSION: options.electronVersion,
           CODEX_SWITCHER_DEVELOPMENT_LAUNCHER_OUTPUT: stagingDirectory,
         },
@@ -138,9 +156,10 @@ export function prepareMacosDevelopmentLauncher(options) {
     });
   } finally {
     rmSync(stagingDirectory, { recursive: true, force: true });
+    rmSync(toolchainDirectory, { recursive: true, force: true });
   }
 
-  registerLauncher(appPath);
+  if (options.registerWithLaunchServices !== false) registerLauncher(appPath);
   rmSync(path.join(options.workspaceRoot, "temp", "development-launcher"), {
     recursive: true,
     force: true,

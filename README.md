@@ -169,16 +169,36 @@ and platform-specific paths.
 
 ## Development
 
-After installing the pinned dependencies, build and start an independent development instance:
+Requirements: Git and Node.js `22.20.0` (including its bundled Corepack). On macOS or Linux with
+`nvm`, install and activate the pinned version once:
 
 ```sh
+nvm install
 nvm use
-corepack pnpm install --frozen-lockfile
-corepack pnpm dev
 ```
 
-Before rebuilding, quit any running development instance from the tray. `corepack pnpm dev` does
-not replace a healthy process that is already using the local router port.
+On Windows, install Node.js `22.20.0` directly and verify `node --version` before continuing. From
+the repository root, a fresh clone and every later development rebuild use the same command on
+both platforms:
+
+```sh
+npm run dev
+```
+
+The command verifies the active Node.js installation, invokes its bundled Corepack, installs the
+exact pnpm dependencies from the frozen lockfile, builds the workspace, starts an independent
+development instance, and waits for the local router health check. A global pnpm installation and
+`corepack enable` are not required.
+
+For setup or build without launching the application:
+
+```sh
+npm run bootstrap
+npm run build
+```
+
+Before rebuilding, quit any running development instance from the tray. `npm run dev` does not
+replace a healthy process that is already using the local router port.
 
 The command returns after the local router is healthy. The detached development process remains
 running if Codex is closed or restarted; quit it from the tray. See

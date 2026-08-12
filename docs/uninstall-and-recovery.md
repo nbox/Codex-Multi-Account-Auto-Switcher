@@ -112,7 +112,7 @@ use.
 Do not delete `~/.codex`, Codex databases, or session files.
 
 1. Start Switcher and verify that its router is running. From a source checkout, use
-   `corepack pnpm dev`; this starts an independent development process that survives a Codex
+   `npm run dev`; this starts an independent development process that survives a Codex
    restart.
 2. If Switcher cannot start or the router remains unavailable, restore the native configuration
    with `codex-routerctl disconnect` or `corepack pnpm recovery:disconnect`.

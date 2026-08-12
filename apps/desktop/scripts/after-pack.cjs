@@ -1,4 +1,3 @@
-const { execFileSync } = require("node:child_process");
 const { readdirSync } = require("node:fs");
 const path = require("node:path");
 
@@ -11,12 +10,18 @@ module.exports = async function afterPack(context) {
   }
 
   const appPath = path.join(context.appOutDir, appName);
-  execFileSync(
-    "/usr/bin/codesign",
-    ["--force", "--deep", "--sign", "-", "--timestamp=none", appPath],
-    { stdio: "inherit" },
-  );
-  execFileSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", "--verbose=4", appPath], {
-    stdio: "inherit",
+  const { signAsync } = await import("@electron/osx-sign");
+  await signAsync({
+    app: appPath,
+    identity: "-",
+    identityValidation: false,
+    optionsForFile: () => ({
+      hardenedRuntime: false,
+      timestamp: "none",
+    }),
+    platform: "darwin",
+    preAutoEntitlements: false,
+    preEmbedProvisioningProfile: false,
+    strictVerify: true,
   });
 };

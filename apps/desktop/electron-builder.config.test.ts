@@ -44,6 +44,7 @@ describe("desktop packaging configuration", () => {
           "utf8",
         ),
         readFile(path.join(projectRoot, "apps/desktop/development-launcher/main.cjs"), "utf8"),
+        readFile(path.join(projectRoot, "apps/desktop/development-launcher/package.json"), "utf8"),
       ]).then((values) => values.join("\n")),
       Promise.all([
         readFile(path.join(projectRoot, "apps/desktop/scripts/build-development-main.mjs"), "utf8"),
@@ -84,6 +85,10 @@ describe("desktop packaging configuration", () => {
     expect(developmentLauncherSource).toContain('productName: "Codex Switcher"');
     expect(developmentLauncherSource).toContain('app.setName("Codex Switcher")');
     expect(developmentLauncherSource).toContain("com.codexswitcher.desktop.development.launcher");
+    expect(developmentLauncherSource).toContain("npmRebuild: false");
+    expect(developmentLauncherSource).not.toContain("electronDist");
+    expect(developmentLauncherSource).toContain('"packageManager": "pnpm@10.34.5"');
+    expect(developmentLauncherSource).toContain("registerWithLaunchServices !== false");
     expect(developmentLauncherSource).toContain("launcher-metadata.json");
     expect(developmentLauncherSource).toContain("lsregister");
     expect(developmentLauncherSource).toContain("codex-switcher");
@@ -104,8 +109,12 @@ describe("desktop packaging configuration", () => {
     expect(recoveryBuildSource).toContain("codex-routerctl.mjs");
     expect(source).not.toContain("codesign");
     expect(source).not.toContain("notarize");
-    expect(afterPackSource).toContain('["--force", "--deep", "--sign", "-", "--timestamp=none"');
-    expect(afterPackSource).toContain('["--verify", "--deep", "--strict", "--verbose=4"');
+    expect(afterPackSource).toContain('import("@electron/osx-sign")');
+    expect(afterPackSource).toContain('identity: "-"');
+    expect(afterPackSource).toContain("identityValidation: false");
+    expect(afterPackSource).toContain('timestamp: "none"');
+    expect(afterPackSource).toContain("strictVerify: true");
+    expect(afterPackSource).not.toContain('"--deep"');
     expect(afterPackSource).not.toContain("security find-identity");
     expect(afterPackSource).not.toContain("notarytool");
     expect(macIcon.subarray(0, 4).toString("ascii")).toBe("icns");

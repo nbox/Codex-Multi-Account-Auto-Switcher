@@ -7,27 +7,43 @@ maintainability are welcome.
 
 Requirements:
 
+- Git;
 - Node.js `22.20.0`;
-- Corepack;
-- the pnpm version pinned in `package.json`;
+- Corepack bundled with that Node.js release;
 - macOS or Windows for desktop runtime and packaging checks.
 
-From the repository root:
+On macOS or Linux with `nvm`, install and activate the pinned Node.js version:
 
 ```sh
+nvm install
 nvm use
-corepack enable
-corepack pnpm install --frozen-lockfile
-corepack pnpm lint
-corepack pnpm typecheck
-corepack pnpm test
-corepack pnpm build
 ```
 
-Start the built application as an independent background development process:
+On Windows, install Node.js `22.20.0` directly. Verify `node --version`, then bootstrap from the
+repository root on either platform:
 
 ```sh
-corepack pnpm dev
+npm run bootstrap
+```
+
+`npm run bootstrap` invokes Corepack from the active Node.js installation and installs the exact
+pnpm version and frozen dependency graph. It does not depend on a global pnpm executable.
+
+Run the required checks:
+
+```sh
+npm run format:check
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+From a fresh clone, build and start the application as an independent background process with one
+command; it includes the bootstrap step:
+
+```sh
+npm run dev
 ```
 
 Quit an existing development instance from the tray before rebuilding. The command deliberately
@@ -40,8 +56,8 @@ Switcher from its tray menu.
 Use foreground mode only when terminal output is specifically required:
 
 ```sh
-corepack pnpm build
-corepack pnpm dev:foreground
+npm run build
+npm run dev:foreground
 ```
 
 Do not use foreground mode from a terminal owned by Codex when testing **Restart Codex**. The
@@ -50,7 +66,7 @@ application detects that dependency and refuses the restart before terminating a
 Run the Electron smoke test on a desktop session:
 
 ```sh
-corepack pnpm test:desktop:smoke
+npm run test:desktop:smoke
 ```
 
 For a real manual session, use the compact local trace and analyzer described in

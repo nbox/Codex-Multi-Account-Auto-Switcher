@@ -70,6 +70,33 @@
     "title": "인증된 계정",
     "moreActions": "더 보기",
     "copyEmail": "{{email}} 복사",
+    "table": {
+      "sortLabel": "계정 정렬",
+      "sort": {
+        "addedNewest": "최근 추가 순",
+        "addedOldest": "오래된 추가 순",
+        "quotaHighest": "남은 한도 높은 순",
+        "name": "이름 A–Z"
+      },
+      "attentionTitle": "확인 필요",
+      "column": {
+        "account": "계정",
+        "status": "상태",
+        "quota": "남은 한도",
+        "added": "추가일",
+        "actions": "작업"
+      },
+      "addedOn": "{{date}}에 추가",
+      "additionalPeriods": "+{{additional}}개 더",
+      "showDetails": "세부 정보 표시",
+      "hideDetails": "세부 정보 숨기기",
+      "accountId": "계정 ID",
+      "added": "추가일",
+      "updated": "마지막 업데이트",
+      "lastAuthenticated": "마지막 인증",
+      "lastSuccessfulRequest": "마지막 성공 요청",
+      "workspaceId": "워크스페이스 ID"
+    },
     "emailCopied": "이메일 주소를 복사했습니다.",
     "checkAccount": "확인",
     "checkingAccount": "확인 중…",

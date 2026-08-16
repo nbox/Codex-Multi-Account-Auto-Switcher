@@ -14,8 +14,25 @@ import { NativeAccountImportBanner } from "../../components/native-account-impor
 import { notifyAppSummaryChanged } from "../../app-summary-events.js";
 import { useAppLocalization } from "../../localization.js";
 import { ROUTING_STRATEGY_TITLE_KEYS } from "../routing/automatic-routing-settings.js";
-import { hasBlockingAccountIssue, OverviewAccountCard } from "./account-card.js";
+import { hasBlockingAccountIssue, OverviewAccountRow } from "./account-row.js";
+import {
+  DEFAULT_OVERVIEW_ACCOUNT_SORT,
+  isOverviewAccountSort,
+  sortOverviewAccounts,
+  type OverviewAccountSort,
+} from "./account-sort.js";
 import { SetupGuide } from "./setup-guide.js";
+
+const OVERVIEW_ACCOUNT_SORT_STORAGE_KEY = "codex-switcher.overview-account-sort";
+
+function storedAccountSort(): OverviewAccountSort {
+  try {
+    const stored = window.localStorage.getItem(OVERVIEW_ACCOUNT_SORT_STORAGE_KEY);
+    return isOverviewAccountSort(stored) ? stored : DEFAULT_OVERVIEW_ACCOUNT_SORT;
+  } catch {
+    return DEFAULT_OVERVIEW_ACCOUNT_SORT;
+  }
+}
 
 type Notice = {
   readonly kind: "success" | "error";
@@ -48,7 +65,7 @@ export function OverviewScreen({
   readonly setupGuideExpanded?: boolean;
   readonly onSetupGuideExpandedChange?: (expanded: boolean) => void;
 } = {}) {
-  const { t } = useAppLocalization();
+  const { locale, t } = useAppLocalization();
   const [localSetupGuideExpanded, setLocalSetupGuideExpanded] = useState(setupGuideFirstLaunch);
   const [accounts, setAccounts] = useState<readonly AccountDto[]>([]);
   const [appStatus, setAppStatus] = useState<AppStatusResponse | null>(null);
@@ -66,6 +83,7 @@ export function OverviewScreen({
     null,
   );
   const [routing, setRouting] = useState<RoutingStatusResponse | null>(null);
+  const [accountSort, setAccountSort] = useState<OverviewAccountSort>(storedAccountSort);
 
   const loadAccounts = useCallback(async () => {
     const response = await window.codexSwitcher.listAccounts();
@@ -298,8 +316,15 @@ export function OverviewScreen({
 
   const busy = pending !== null || authorization !== null;
   const enabledCount = accounts.filter((account) => account.enabled).length;
-  const displayedAccounts = [...accounts].sort(
-    (left, right) => Number(hasBlockingAccountIssue(right)) - Number(hasBlockingAccountIssue(left)),
+  const attentionAccounts = sortOverviewAccounts(
+    accounts.filter(hasBlockingAccountIssue),
+    accountSort,
+    locale.formatLocale,
+  );
+  const availableAccounts = sortOverviewAccounts(
+    accounts.filter((account) => !hasBlockingAccountIssue(account)),
+    accountSort,
+    locale.formatLocale,
   );
   const hasEnabledAccounts = enabledCount > 0;
   const automaticMode = integrationMode?.mode === "automatic-router";
@@ -369,6 +394,114 @@ export function OverviewScreen({
           .getElementById("overview-accounts")
           ?.scrollIntoView({ behavior: "smooth", block: "start" })
       }
+    />
+  );
+  const updateAccountSort = (value: string) => {
+    if (!isOverviewAccountSort(value)) return;
+    setAccountSort(value);
+    try {
+      window.localStorage.setItem(OVERVIEW_ACCOUNT_SORT_STORAGE_KEY, value);
+    } catch {
+      // Sorting remains available for this session when renderer storage is unavailable.
+    }
+  };
+  const renderAccountRow = (account: AccountDto) => (
+    <OverviewAccountRow
+      account={account}
+      automaticConnected={automaticConnected}
+      automaticMode={automaticMode}
+      busy={busy}
+      integrationMode={integrationMode}
+      key={account.id}
+      pending={pending}
+      routing={routing}
+      onCopyEmail={() =>
+        void run(
+          `copy-email:${account.id}`,
+          async () => {
+            await window.codexSwitcher.copyAccountEmail(account.id);
+            return {
+              message: t("renderer:accounts.emailCopied"),
+              success: true,
+            };
+          },
+          false,
+        )
+      }
+      onPin={() =>
+        void run(`routing:${account.id}`, async () => {
+          setRouting(await window.codexSwitcher.setGlobalPin(account.id));
+          return {
+            message: t("renderer:accounts.routing.accountPinned"),
+            success: true,
+          };
+        })
+      }
+      onUseNative={() =>
+        void run(`native:${account.id}`, async () => {
+          const result = await window.codexSwitcher.activateNativeAccount(account.id);
+          setIntegrationMode(result.status);
+          return {
+            message:
+              result.errorCode === null
+                ? t("renderer:integration.mode.changed")
+                : t("renderer:integration.mode.operationFailed"),
+            success: result.errorCode === null,
+          };
+        })
+      }
+      onResetQuota={() =>
+        void run(`reset:${account.id}`, async () => {
+          const result = await window.codexSwitcher.consumeQuotaReset(account.id);
+          return result.outcome === "reset" || result.outcome === "already-redeemed"
+            ? {
+                message: t("renderer:accounts.quotaResetApplied"),
+                success: true,
+              }
+            : {
+                message: t("renderer:accounts.quotaResetUnavailable"),
+                success: false,
+              };
+        })
+      }
+      onRefreshQuota={() =>
+        void run(`quota:${account.id}`, async () => {
+          const result = await window.codexSwitcher.refreshQuota(account.id);
+          return result.result === "refreshed"
+            ? { message: t("renderer:accounts.quotaRefreshed"), success: true }
+            : {
+                message: t("renderer:accounts.quotaRefreshFailed"),
+                success: false,
+              };
+        })
+      }
+      onTest={() =>
+        void run(`test:${account.id}`, async () => {
+          const result = await window.codexSwitcher.testAccount(account.id);
+          return result.result === "refreshed"
+            ? { message: t("renderer:accounts.testPassed"), success: true }
+            : { message: t("renderer:accounts.testFailed"), success: false };
+        })
+      }
+      onReauthenticate={() => void beginAuthorization(account.id)}
+      onToggle={() =>
+        void run(`toggle:${account.id}`, async () => {
+          await window.codexSwitcher.setAccountEnabled(account.id, !account.enabled);
+          return {
+            message: account.enabled
+              ? t("renderer:accounts.disabled")
+              : t("renderer:accounts.enabled"),
+            success: true,
+          };
+        })
+      }
+      onRemove={() =>
+        void run(`remove:${account.id}`, async () => {
+          await window.codexSwitcher.removeAccount(account.id);
+          return { message: t("renderer:accounts.removed"), success: true };
+        })
+      }
+      onRemoveActive={() => beginActiveAccountRemoval(account.id)}
     />
   );
 
@@ -447,6 +580,27 @@ export function OverviewScreen({
                 <p>{t("renderer:accounts.privacy")}</p>
               </div>
               <div className="accounts-toolbar__actions">
+                {accounts.length < 2 ? null : (
+                  <label className="account-sort-control">
+                    <span>{t("renderer:accounts.table.sortLabel")}</span>
+                    <select
+                      aria-label={t("renderer:accounts.table.sortLabel")}
+                      onChange={(event) => updateAccountSort(event.currentTarget.value)}
+                      value={accountSort}
+                    >
+                      <option value="added-desc">
+                        {t("renderer:accounts.table.sort.addedNewest")}
+                      </option>
+                      <option value="added-asc">
+                        {t("renderer:accounts.table.sort.addedOldest")}
+                      </option>
+                      <option value="quota-desc">
+                        {t("renderer:accounts.table.sort.quotaHighest")}
+                      </option>
+                      <option value="name-asc">{t("renderer:accounts.table.sort.name")}</option>
+                    </select>
+                  </label>
+                )}
                 <button
                   aria-busy={pending === "quota:all"}
                   className="button"
@@ -647,107 +801,36 @@ export function OverviewScreen({
                 </button>
               </div>
             ) : (
-              <ul className="account-list">
-                {displayedAccounts.map((account) => (
-                  <OverviewAccountCard
-                    account={account}
-                    automaticConnected={automaticConnected}
-                    automaticMode={automaticMode}
-                    busy={busy}
-                    integrationMode={integrationMode}
-                    key={account.id}
-                    pending={pending}
-                    routing={routing}
-                    onCopyEmail={() =>
-                      void run(
-                        `copy-email:${account.id}`,
-                        async () => {
-                          await window.codexSwitcher.copyAccountEmail(account.id);
-                          return {
-                            message: t("renderer:accounts.emailCopied"),
-                            success: true,
-                          };
-                        },
-                        false,
-                      )
-                    }
-                    onPin={() =>
-                      void run(`routing:${account.id}`, async () => {
-                        setRouting(await window.codexSwitcher.setGlobalPin(account.id));
-                        return {
-                          message: t("renderer:accounts.routing.accountPinned"),
-                          success: true,
-                        };
-                      })
-                    }
-                    onUseNative={() =>
-                      void run(`native:${account.id}`, async () => {
-                        const result = await window.codexSwitcher.activateNativeAccount(account.id);
-                        setIntegrationMode(result.status);
-                        return {
-                          message:
-                            result.errorCode === null
-                              ? t("renderer:integration.mode.changed")
-                              : t("renderer:integration.mode.operationFailed"),
-                          success: result.errorCode === null,
-                        };
-                      })
-                    }
-                    onResetQuota={() =>
-                      void run(`reset:${account.id}`, async () => {
-                        const result = await window.codexSwitcher.consumeQuotaReset(account.id);
-                        return result.outcome === "reset" || result.outcome === "already-redeemed"
-                          ? {
-                              message: t("renderer:accounts.quotaResetApplied"),
-                              success: true,
-                            }
-                          : {
-                              message: t("renderer:accounts.quotaResetUnavailable"),
-                              success: false,
-                            };
-                      })
-                    }
-                    onRefreshQuota={() =>
-                      void run(`quota:${account.id}`, async () => {
-                        const result = await window.codexSwitcher.refreshQuota(account.id);
-                        return result.result === "refreshed"
-                          ? { message: t("renderer:accounts.quotaRefreshed"), success: true }
-                          : {
-                              message: t("renderer:accounts.quotaRefreshFailed"),
-                              success: false,
-                            };
-                      })
-                    }
-                    onTest={() =>
-                      void run(`test:${account.id}`, async () => {
-                        const result = await window.codexSwitcher.testAccount(account.id);
-                        return result.result === "refreshed"
-                          ? { message: t("renderer:accounts.testPassed"), success: true }
-                          : { message: t("renderer:accounts.testFailed"), success: false };
-                      })
-                    }
-                    onReauthenticate={() => void beginAuthorization(account.id)}
-                    onToggle={() =>
-                      void run(`toggle:${account.id}`, async () => {
-                        await window.codexSwitcher.setAccountEnabled(account.id, !account.enabled);
-                        return {
-                          message: account.enabled
-                            ? t("renderer:accounts.disabled")
-                            : t("renderer:accounts.enabled"),
-                          success: true,
-                        };
-                      })
-                    }
-                    onRemove={() =>
-                      void run(`remove:${account.id}`, async () => {
-                        await window.codexSwitcher.removeAccount(account.id);
-                        return { message: t("renderer:accounts.removed"), success: true };
-                      })
-                    }
-                    onRemoveActive={() => beginActiveAccountRemoval(account.id)}
-                  />
-                ))}
-              </ul>
+              <div className="overview-account-groups">
+                {attentionAccounts.length === 0 ? null : (
+                  <section
+                    aria-labelledby="accounts-attention-title"
+                    className="overview-account-attention"
+                  >
+                    <div className="overview-account-attention__heading">
+                      <h3 id="accounts-attention-title">
+                        {t("renderer:accounts.table.attentionTitle")}
+                      </h3>
+                      <span>{attentionAccounts.length}</span>
+                    </div>
+                    <ul className="account-list account-list--attention">
+                      {attentionAccounts.map(renderAccountRow)}
+                    </ul>
+                  </section>
+                )}
+                {availableAccounts.length === 0 ? null : (
+                  <div aria-label={t("renderer:accounts.title")} className="overview-account-table">
+                    <div aria-hidden="true" className="overview-account-table__head">
+                      <span>{t("renderer:accounts.table.column.account")}</span>
+                      <span>{t("renderer:accounts.table.column.status")}</span>
+                      <span>{t("renderer:accounts.table.column.quota")}</span>
+                      <span>{t("renderer:accounts.table.column.added")}</span>
+                      <span>{t("renderer:accounts.table.column.actions")}</span>
+                    </div>
+                    <ul className="account-list">{availableAccounts.map(renderAccountRow)}</ul>
+                  </div>
+                )}
+              </div>
             )}
           </>
         )}

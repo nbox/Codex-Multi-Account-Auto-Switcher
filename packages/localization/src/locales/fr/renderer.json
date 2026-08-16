@@ -74,6 +74,33 @@
     "title": "Comptes autorisés",
     "moreActions": "Plus",
     "copyEmail": "Copier {{email}}",
+    "table": {
+      "sortLabel": "Trier les comptes",
+      "sort": {
+        "addedNewest": "Ajoutés récemment en premier",
+        "addedOldest": "Plus anciens en premier",
+        "quotaHighest": "Limite restante la plus élevée",
+        "name": "Nom A–Z"
+      },
+      "attentionTitle": "Attention requise",
+      "column": {
+        "account": "Compte",
+        "status": "État",
+        "quota": "Limite restante",
+        "added": "Ajouté",
+        "actions": "Commandes"
+      },
+      "addedOn": "Ajouté le {{date}}",
+      "additionalPeriods": "+{{additional}} de plus",
+      "showDetails": "Afficher les détails",
+      "hideDetails": "Masquer les détails",
+      "accountId": "ID du compte",
+      "added": "Ajouté",
+      "updated": "Dernière mise à jour",
+      "lastAuthenticated": "Dernière authentification",
+      "lastSuccessfulRequest": "Dernière requête réussie",
+      "workspaceId": "ID de l’espace de travail"
+    },
     "emailCopied": "Adresse e-mail copiée.",
     "checkAccount": "Vérifier",
     "checkingAccount": "Vérification…",

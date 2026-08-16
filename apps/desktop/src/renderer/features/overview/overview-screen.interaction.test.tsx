@@ -33,7 +33,63 @@ function nativeMode(
 describe("OverviewScreen interactions", () => {
   afterEach(() => {
     cleanup();
+    window.localStorage.clear();
     vi.restoreAllMocks();
+  });
+
+  it("sorts compact account rows by the persisted creation-date preference", async () => {
+    const older: AccountDto = {
+      createdAt: "2026-08-01T00:00:00.000Z",
+      displayName: "Older account",
+      email: "older@example.com",
+      enabled: true,
+      id: FLOW_ID,
+      status: "ready",
+      updatedAt: "2026-08-01T00:00:00.000Z",
+    };
+    const newer: AccountDto = {
+      ...older,
+      createdAt: "2026-08-10T00:00:00.000Z",
+      displayName: "Newer account",
+      email: "newer@example.com",
+      id: REPLACEMENT_ID,
+      updatedAt: "2026-08-10T00:00:00.000Z",
+    };
+    installRendererApi({
+      getIntegrationMode: vi.fn().mockResolvedValue(nativeMode(null)),
+      getIntegrationStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        bound: false,
+        cli: "found",
+        code: "not-connected",
+        configExists: false,
+        managed: false,
+        restartRequired: false,
+        router: "not-checked",
+      }),
+      getRoutingStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        activeAccountId: null,
+        automaticStrategy: "active-first",
+        globalPinAccountId: null,
+        mode: "automatic",
+      }),
+      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: [older, newer] }),
+    });
+
+    const user = userEvent.setup();
+    const { container } = render(<OverviewScreen />);
+    await screen.findByText("Newer account");
+
+    const rowIds = () =>
+      Array.from(
+        container.querySelectorAll<HTMLElement>(".overview-account-table [data-account-id]"),
+      ).map((row) => row.dataset["accountId"]);
+    expect(rowIds()).toEqual([REPLACEMENT_ID, FLOW_ID]);
+
+    await user.selectOptions(screen.getByRole("combobox", { name: "Sort accounts" }), "added-asc");
+    expect(rowIds()).toEqual([FLOW_ID, REPLACEMENT_ID]);
+    expect(window.localStorage.getItem("codex-switcher.overview-account-sort")).toBe("added-asc");
   });
 
   it("revalidates stale quota after native credential reconciliation", async () => {
@@ -112,7 +168,7 @@ describe("OverviewScreen interactions", () => {
     render(<OverviewScreen />);
 
     await waitFor(() => expect(refreshQuota).toHaveBeenCalledWith(FLOW_ID, "window-focus"));
-    await waitFor(() => expect(screen.getByText("32% remaining")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("32%")).toBeTruthy());
   });
 
   it("starts, copies, and cancels a browser authorization without trapping the UI", async () => {
@@ -376,7 +432,7 @@ describe("OverviewScreen interactions", () => {
     render(<OverviewScreen />);
 
     await screen.findByText("Expired account");
-    await user.click(screen.getAllByText("More")[0]!);
+    await user.click(screen.getAllByRole("button", { name: "More" })[0]!);
     await user.click(screen.getAllByRole("button", { name: "Remove" })[0]!);
 
     expect(screen.getByRole("dialog", { name: "Remove Expired account?" })).toBeTruthy();

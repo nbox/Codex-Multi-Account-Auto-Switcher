@@ -28,6 +28,17 @@ export function formatQuotaValue(
   return translate("renderer:quota.capacityUnknown");
 }
 
+export function formatQuotaWindowName(window: QuotaWindowDto, translate: Translate): string {
+  return (
+    window.limitName ??
+    (window.durationSeconds === 18_000
+      ? translate("renderer:quota.window.fiveHour")
+      : window.kind === "other" && window.durationSeconds === null
+        ? translate("renderer:quota.window.unidentified")
+        : translate(`renderer:quota.window.${window.kind}`))
+  );
+}
+
 export function formatResetTime(
   resetAt: string | null,
   now: Date,

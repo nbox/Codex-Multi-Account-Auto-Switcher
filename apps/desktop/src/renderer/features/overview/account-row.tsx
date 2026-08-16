@@ -1,0 +1,565 @@
+import { useRef, useState } from "react";
+
+import { formatDateTime, formatNumber } from "@codex-switcher/localization";
+import type {
+  AccountDto,
+  IntegrationModeStatusResponse,
+  QuotaWindowDto,
+  RoutingStatusResponse,
+} from "@codex-switcher/shared-ipc";
+
+import { ActivityIndicator } from "../../components/activity-indicator.js";
+import { useAppLocalization } from "../../localization.js";
+import { QuotaCard } from "../quota/quota-card.js";
+import { formatQuotaValue, formatQuotaWindowName, formatResetTime } from "../quota/quota-format.js";
+
+function isRoutingEligible(account: AccountDto): boolean {
+  return account.enabled && (account.status === "ready" || account.status === "refreshing");
+}
+
+export function hasBlockingAccountIssue(account: AccountDto): boolean {
+  return account.status === "reauth-required" || account.status === "error";
+}
+
+function canReauthenticate(account: AccountDto): boolean {
+  return (
+    account.issue === undefined ||
+    account.issue.code === "credential-missing" ||
+    account.issue.code === "refresh-rejected" ||
+    account.issue.code === "authentication-rejected"
+  );
+}
+
+function primaryQuotaWindow(windows: readonly QuotaWindowDto[]): QuotaWindowDto | undefined {
+  let primary: QuotaWindowDto | undefined;
+  for (const window of windows) {
+    if (window.remainingPercent === null) continue;
+    if (
+      primary === undefined ||
+      primary.remainingPercent === null ||
+      window.remainingPercent < primary.remainingPercent
+    ) {
+      primary = window;
+    }
+  }
+  return primary ?? windows[0];
+}
+
+type AccountActionIconName =
+  | "check"
+  | "details"
+  | "more"
+  | "pin"
+  | "reauthenticate"
+  | "refresh"
+  | "remove"
+  | "reset"
+  | "switch";
+
+function AccountActionIcon({ name }: { readonly name: AccountActionIconName }) {
+  const paths: Record<AccountActionIconName, string> = {
+    check: "M4 12.5 9 17l11-11",
+    details: "M12 11v6m0-10h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
+    more: "M5 12h.01M12 12h.01M19 12h.01",
+    pin: "m9 4 6 6m-8.5.5 7 7M14 3l7 7-4 1-5 5-1 4-7-7 4-1 5-5 1-4Z",
+    reauthenticate: "M20 11a8 8 0 1 0-2.34 5.66M20 4v7h-7",
+    refresh: "M20 11a8 8 0 1 0-2.34 5.66M20 4v7h-7",
+    remove: "M4 7h16m-10 4v6m4-6v6M9 7l1-3h4l1 3m-9 0 1 14h10l1-14",
+    reset:
+      "M12 3v4m0 10v4m9-9h-4M7 12H3m15.36-6.36-2.83 2.83M8.47 15.53l-2.83 2.83m12.72 0-2.83-2.83M8.47 8.47 5.64 5.64",
+    switch: "M7 7h12l-3-3m1 13H5l3 3",
+  };
+  return (
+    <svg aria-hidden="true" className="account-action-icon" viewBox="0 0 24 24">
+      <path d={paths[name]} />
+    </svg>
+  );
+}
+
+function AccountIconButton({
+  active = false,
+  danger = false,
+  disabled,
+  icon,
+  label,
+  onClick,
+  pending = false,
+  reset = false,
+}: {
+  readonly active?: boolean;
+  readonly danger?: boolean;
+  readonly disabled?: boolean;
+  readonly icon: AccountActionIconName;
+  readonly label: string;
+  readonly onClick: () => void;
+  readonly pending?: boolean;
+  readonly reset?: boolean;
+}) {
+  const className = `account-action-button${active ? " account-action-button--active" : ""}${
+    danger ? " account-action-button--danger" : ""
+  }${reset ? " account-action-button--reset" : ""}`;
+  return (
+    <button
+      aria-busy={pending}
+      aria-label={label}
+      className={className}
+      disabled={disabled}
+      onClick={onClick}
+      title={label}
+      type="button"
+    >
+      {pending ? <ActivityIndicator /> : <AccountActionIcon name={icon} />}
+    </button>
+  );
+}
+
+export interface OverviewAccountRowProps {
+  readonly account: AccountDto;
+  readonly automaticConnected: boolean;
+  readonly automaticMode: boolean;
+  readonly busy: boolean;
+  readonly integrationMode: IntegrationModeStatusResponse | null;
+  readonly onCopyEmail: () => void;
+  readonly onPin: () => void;
+  readonly onReauthenticate: () => void;
+  readonly onRefreshQuota: () => void;
+  readonly onRemove: () => void;
+  readonly onRemoveActive: () => void;
+  readonly onResetQuota: () => void;
+  readonly onTest: () => void;
+  readonly onToggle: () => void;
+  readonly onUseNative: () => void;
+  readonly pending: string | null;
+  readonly routing: RoutingStatusResponse | null;
+}
+
+export function OverviewAccountRow({
+  account,
+  automaticConnected,
+  automaticMode,
+  busy,
+  integrationMode,
+  onCopyEmail,
+  onPin,
+  onReauthenticate,
+  onRefreshQuota,
+  onRemove,
+  onRemoveActive,
+  onResetQuota,
+  onTest,
+  onToggle,
+  onUseNative,
+  pending,
+  routing,
+}: OverviewAccountRowProps) {
+  const { locale, t } = useAppLocalization();
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const moreActionsRef = useRef<HTMLDetailsElement>(null);
+  const actionBusy = pending?.endsWith(account.id) ?? false;
+  const nativeActive =
+    integrationMode?.mode === "native-manual" && integrationMode.activeAccountId === account.id;
+  const globallyPinned = automaticMode && routing?.globalPinAccountId === account.id;
+  const automaticallyActive =
+    automaticMode && routing?.globalPinAccountId === null && routing.activeAccountId === account.id;
+  const resetAvailable =
+    account.quota?.resetCredits?.availableCount !== undefined &&
+    account.quota.resetCredits.availableCount > 0;
+  const blockingIssue = hasBlockingAccountIssue(account);
+  const technicalCode =
+    account.issue?.providerCode ??
+    account.issue?.code.toLocaleUpperCase("en-US").replaceAll("-", "_") ??
+    (account.status === "reauth-required" ? "REAUTHENTICATION_REQUIRED" : "ACCOUNT_ERROR");
+  const quotaWindow = primaryQuotaWindow(account.quota?.windows ?? []);
+  const createdAt = new Date(account.createdAt);
+  const createdAtShort = formatDateTime(locale.formatLocale, createdAt, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  const createdAtFull = formatDateTime(locale.formatLocale, createdAt, {
+    dateStyle: "long",
+    timeStyle: "short",
+  });
+  const formatTimestamp = (value: string) =>
+    formatDateTime(locale.formatLocale, new Date(value), {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+  const closeActions = () => moreActionsRef.current?.removeAttribute("open");
+
+  const email = (primary = false) => (
+    <button
+      aria-busy={pending === `copy-email:${account.id}`}
+      aria-label={t("renderer:accounts.copyEmail", { email: account.email })}
+      className={`account-email-copy${primary ? " account-email-copy--primary" : ""}`}
+      disabled={actionBusy || busy}
+      onClick={onCopyEmail}
+      title={t("renderer:accounts.copyEmail", { email: account.email })}
+      type="button"
+    >
+      {account.email}
+    </button>
+  );
+
+  const identity = (
+    <div className="overview-account-row__identity">
+      <span className="account-avatar" aria-hidden="true">
+        {account.email.slice(0, 1).toUpperCase()}
+      </span>
+      <div>
+        {account.displayName === undefined ? (
+          email(true)
+        ) : (
+          <h3 title={account.displayName}>{account.displayName}</h3>
+        )}
+        {account.displayName === undefined ? null : email()}
+        <span className="overview-account-row__added-inline" title={createdAtFull}>
+          {t("renderer:accounts.table.addedOn", { date: createdAtShort })}
+        </span>
+      </div>
+    </div>
+  );
+
+  const removeAccount = () => {
+    if (nativeActive) onRemoveActive();
+    else if (window.confirm(t("renderer:accounts.removeConfirm", { email: account.email }))) {
+      onRemove();
+    }
+  };
+
+  if (blockingIssue) {
+    return (
+      <li
+        className="overview-account-row overview-account-row--problem"
+        data-account-id={account.id}
+      >
+        {identity}
+        <div className="overview-account-row__problem-detail">
+          <strong>{t(`renderer:accounts.status.${account.status}`)}</strong>
+          <p>{t(`renderer:accounts.issue.${account.issue?.code ?? "unknown"}`)}</p>
+          <div className="overview-account-row__problem-codes">
+            <code>{t("renderer:accounts.issueCode", { code: technicalCode })}</code>
+            {account.issue?.httpStatus === undefined ? null : (
+              <code>
+                {t("renderer:accounts.issueHttpStatus", { status: account.issue.httpStatus })}
+              </code>
+            )}
+          </div>
+        </div>
+        <div className="overview-account-row__actions">
+          <AccountIconButton
+            disabled={actionBusy || busy || !account.enabled}
+            icon="check"
+            label={
+              pending === `quota:${account.id}`
+                ? t("renderer:accounts.checkingAccount")
+                : t("renderer:accounts.checkAccount")
+            }
+            onClick={onRefreshQuota}
+            pending={pending === `quota:${account.id}`}
+          />
+          {canReauthenticate(account) ? (
+            <AccountIconButton
+              disabled={actionBusy || busy}
+              icon="reauthenticate"
+              label={t("common:actions.reauthenticate")}
+              onClick={onReauthenticate}
+              pending={pending === `authorization:${account.id}`}
+            />
+          ) : null}
+          <AccountIconButton
+            danger
+            disabled={actionBusy || busy}
+            icon="remove"
+            label={t("common:actions.remove")}
+            onClick={removeAccount}
+            pending={pending === `remove:${account.id}`}
+          />
+        </div>
+      </li>
+    );
+  }
+
+  const quotaPercent = quotaWindow?.remainingPercent ?? null;
+  const quotaValue =
+    quotaWindow === undefined
+      ? t("renderer:quota.noData")
+      : quotaPercent === null
+        ? formatQuotaValue(quotaWindow, t, locale.formatLocale)
+        : formatNumber(locale.formatLocale, quotaPercent / 100, {
+            maximumFractionDigits: 0,
+            style: "percent",
+          });
+  const additionalWindowCount = Math.max(0, (account.quota?.windows.length ?? 0) - 1);
+  const detailsId = `account-details-${account.id}`;
+
+  return (
+    <li className="overview-account-row" data-account-id={account.id}>
+      <div className="overview-account-row__main">
+        {identity}
+        <div className="overview-account-row__state">
+          <div>
+            <span className={`account-status account-status--${account.status}`}>
+              {t(`renderer:accounts.status.${account.status}`)}
+            </span>
+            {globallyPinned || automaticallyActive || nativeActive ? (
+              <span
+                className={`account-routing-role${
+                  globallyPinned ? " account-routing-role--pinned" : ""
+                }`}
+              >
+                {t(
+                  nativeActive
+                    ? "renderer:integration.mode.inUse"
+                    : globallyPinned
+                      ? "renderer:accounts.routing.onlyAccount"
+                      : "renderer:accounts.routing.activeAccount",
+                )}
+              </span>
+            ) : null}
+          </div>
+          <small title={account.workspaceName ?? account.plan}>
+            {account.workspaceName ?? account.plan ?? t("renderer:accounts.workspaceUnknown")}
+          </small>
+        </div>
+        <div className="overview-account-row__quota">
+          <div className="overview-account-row__quota-value">
+            <strong>{quotaValue}</strong>
+            {account.quota === undefined || account.quota.assessment === "fresh" ? null : (
+              <span className={`quota-state quota-state--${account.quota.assessment}`}>
+                {t(`renderer:quota.assessment.${account.quota.assessment}`)}
+              </span>
+            )}
+          </div>
+          {quotaWindow === undefined ? null : (
+            <>
+              <span className="overview-account-row__quota-detail">
+                {formatQuotaWindowName(quotaWindow, t)} ·{" "}
+                {formatResetTime(quotaWindow.resetsAt, new Date(), t, locale.formatLocale)}
+                {additionalWindowCount === 0
+                  ? ""
+                  : ` · ${t("renderer:accounts.table.additionalPeriods", {
+                      additional: additionalWindowCount,
+                    })}`}
+              </span>
+              {quotaPercent === null ? null : (
+                <div
+                  aria-label={t("renderer:quota.percentRemainingLabel", {
+                    value: formatNumber(locale.formatLocale, quotaPercent, {
+                      maximumFractionDigits: 0,
+                    }),
+                  })}
+                  className="overview-account-row__quota-meter"
+                >
+                  <span style={{ width: `${Math.min(100, Math.max(0, quotaPercent))}%` }} />
+                </div>
+              )}
+            </>
+          )}
+        </div>
+        <time
+          className="overview-account-row__added"
+          dateTime={account.createdAt}
+          title={createdAtFull}
+        >
+          {createdAtShort}
+        </time>
+        <div className="overview-account-row__actions">
+          {automaticConnected && routing !== null ? (
+            <AccountIconButton
+              active={globallyPinned}
+              disabled={globallyPinned || actionBusy || busy || !isRoutingEligible(account)}
+              icon="pin"
+              label={
+                pending === `routing:${account.id}`
+                  ? t("renderer:accounts.routing.pinning")
+                  : t(
+                      globallyPinned
+                        ? "renderer:accounts.routing.onlyAccount"
+                        : "renderer:accounts.routing.useOnlyAccount",
+                    )
+              }
+              onClick={onPin}
+              pending={pending === `routing:${account.id}`}
+            />
+          ) : null}
+          {integrationMode?.mode === "native-manual" ? (
+            <AccountIconButton
+              active={nativeActive}
+              disabled={
+                nativeActive || actionBusy || busy || !account.enabled || !integrationMode.available
+              }
+              icon="switch"
+              label={
+                pending === `native:${account.id}`
+                  ? t("renderer:integration.mode.switching")
+                  : t(
+                      nativeActive
+                        ? "renderer:integration.mode.inUse"
+                        : "renderer:integration.mode.useAndRestart",
+                    )
+              }
+              onClick={onUseNative}
+              pending={pending === `native:${account.id}`}
+            />
+          ) : null}
+          {resetAvailable ? (
+            <AccountIconButton
+              disabled={actionBusy || busy}
+              icon="reset"
+              label={t("common:actions.useQuotaReset")}
+              onClick={() => {
+                if (
+                  window.confirm(t("renderer:accounts.resetQuotaConfirm", { email: account.email }))
+                ) {
+                  onResetQuota();
+                }
+              }}
+              pending={pending === `reset:${account.id}`}
+              reset
+            />
+          ) : null}
+          <AccountIconButton
+            disabled={actionBusy || busy || !account.enabled}
+            icon="refresh"
+            label={
+              pending === `quota:${account.id}`
+                ? t("common:actions.refreshingQuota")
+                : t("common:actions.refreshQuota")
+            }
+            onClick={onRefreshQuota}
+            pending={pending === `quota:${account.id}`}
+          />
+          <details className="account-more-actions" ref={moreActionsRef}>
+            <summary
+              aria-label={t("renderer:accounts.moreActions")}
+              className="account-action-button"
+              role="button"
+              title={t("renderer:accounts.moreActions")}
+            >
+              <AccountActionIcon name="more" />
+            </summary>
+            <div className="account-more-actions__panel">
+              {nativeActive ? (
+                <p className="account-more-actions__note">
+                  {t("renderer:accounts.nativeActiveMutationHint")}
+                </p>
+              ) : null}
+              <button
+                aria-controls={detailsId}
+                aria-expanded={detailsOpen}
+                className="button"
+                onClick={() => {
+                  setDetailsOpen((open) => !open);
+                  closeActions();
+                }}
+                type="button"
+              >
+                {t(
+                  detailsOpen
+                    ? "renderer:accounts.table.hideDetails"
+                    : "renderer:accounts.table.showDetails",
+                )}
+              </button>
+              <button
+                aria-busy={pending === `test:${account.id}`}
+                className="button"
+                disabled={nativeActive || actionBusy || busy}
+                onClick={onTest}
+                type="button"
+              >
+                {pending === `test:${account.id}` ? <ActivityIndicator /> : null}
+                {t("common:actions.test")}
+              </button>
+              <button
+                aria-busy={pending === `authorization:${account.id}`}
+                className="button"
+                disabled={actionBusy || busy}
+                onClick={onReauthenticate}
+                type="button"
+              >
+                {pending === `authorization:${account.id}` ? <ActivityIndicator /> : null}
+                {t("common:actions.reauthenticate")}
+              </button>
+              <button
+                aria-busy={pending === `toggle:${account.id}`}
+                className="button"
+                disabled={nativeActive || actionBusy || busy}
+                onClick={onToggle}
+                type="button"
+              >
+                {pending === `toggle:${account.id}` ? <ActivityIndicator /> : null}
+                {account.enabled ? t("common:actions.disable") : t("common:actions.enable")}
+              </button>
+              <button
+                aria-busy={pending === `remove:${account.id}`}
+                className="button button--danger"
+                disabled={actionBusy || busy}
+                onClick={removeAccount}
+                type="button"
+              >
+                {pending === `remove:${account.id}` ? <ActivityIndicator /> : null}
+                {t("common:actions.remove")}
+              </button>
+            </div>
+          </details>
+        </div>
+      </div>
+
+      {account.issue === undefined ? null : (
+        <div className="overview-account-row__notice">
+          <p>{t(`renderer:accounts.issue.${account.issue.code}`)}</p>
+          <code>
+            {t("renderer:accounts.issueCode", {
+              code:
+                account.issue.providerCode ??
+                account.issue.code.toLocaleUpperCase("en-US").replaceAll("-", "_"),
+            })}
+          </code>
+        </div>
+      )}
+
+      {detailsOpen ? (
+        <div className="overview-account-row__details" id={detailsId}>
+          <QuotaCard compact embedded quota={account.quota} />
+          <dl className="overview-account-row__metadata">
+            <div>
+              <dt>{t("renderer:accounts.table.accountId")}</dt>
+              <dd>
+                <code title={account.id}>{account.id}</code>
+              </dd>
+            </div>
+            <div>
+              <dt>{t("renderer:accounts.table.added")}</dt>
+              <dd>{createdAtFull}</dd>
+            </div>
+            <div>
+              <dt>{t("renderer:accounts.table.updated")}</dt>
+              <dd>{formatTimestamp(account.updatedAt)}</dd>
+            </div>
+            {account.lastAuthenticatedAt === undefined ? null : (
+              <div>
+                <dt>{t("renderer:accounts.table.lastAuthenticated")}</dt>
+                <dd>{formatTimestamp(account.lastAuthenticatedAt)}</dd>
+              </div>
+            )}
+            {account.lastSuccessfulRequestAt === undefined ? null : (
+              <div>
+                <dt>{t("renderer:accounts.table.lastSuccessfulRequest")}</dt>
+                <dd>{formatTimestamp(account.lastSuccessfulRequestAt)}</dd>
+              </div>
+            )}
+            {account.workspaceId === undefined ? null : (
+              <div>
+                <dt>{t("renderer:accounts.table.workspaceId")}</dt>
+                <dd>
+                  <code title={account.workspaceId}>{account.workspaceId}</code>
+                </dd>
+              </div>
+            )}
+          </dl>
+        </div>
+      ) : null}
+    </li>
+  );
+}

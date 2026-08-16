@@ -72,6 +72,33 @@
     "title": "अधिकृत खाते",
     "moreActions": "और",
     "copyEmail": "{{email}} कॉपी करें",
+    "table": {
+      "sortLabel": "खाते क्रमबद्ध करें",
+      "sort": {
+        "addedNewest": "हाल में जोड़े गए पहले",
+        "addedOldest": "सबसे पुराने पहले",
+        "quotaHighest": "सबसे अधिक शेष सीमा",
+        "name": "नाम A–Z"
+      },
+      "attentionTitle": "ध्यान देने की आवश्यकता",
+      "column": {
+        "account": "खाता",
+        "status": "स्थिति",
+        "quota": "शेष सीमा",
+        "added": "जोड़ा गया",
+        "actions": "कार्रवाइयाँ"
+      },
+      "addedOn": "{{date}} को जोड़ा गया",
+      "additionalPeriods": "+{{additional}} और",
+      "showDetails": "विवरण दिखाएँ",
+      "hideDetails": "विवरण छिपाएँ",
+      "accountId": "खाता ID",
+      "added": "जोड़ा गया",
+      "updated": "अंतिम अपडेट",
+      "lastAuthenticated": "अंतिम प्रमाणीकरण",
+      "lastSuccessfulRequest": "अंतिम सफल अनुरोध",
+      "workspaceId": "वर्कस्पेस ID"
+    },
     "emailCopied": "ईमेल पता कॉपी हो गया।",
     "checkAccount": "जाँचें",
     "checkingAccount": "जाँच हो रही है…",

@@ -70,6 +70,33 @@
     "title": "已授权账户",
     "moreActions": "更多",
     "copyEmail": "复制 {{email}}",
+    "table": {
+      "sortLabel": "账户排序",
+      "sort": {
+        "addedNewest": "最近添加优先",
+        "addedOldest": "最早添加优先",
+        "quotaHighest": "剩余额度最高优先",
+        "name": "按名称 A–Z"
+      },
+      "attentionTitle": "需要处理",
+      "column": {
+        "account": "账户",
+        "status": "状态",
+        "quota": "剩余额度",
+        "added": "添加日期",
+        "actions": "操作"
+      },
+      "addedOn": "添加于 {{date}}",
+      "additionalPeriods": "另有 {{additional}} 个",
+      "showDetails": "显示详情",
+      "hideDetails": "隐藏详情",
+      "accountId": "账户 ID",
+      "added": "添加日期",
+      "updated": "最近更新",
+      "lastAuthenticated": "最近认证",
+      "lastSuccessfulRequest": "最近成功请求",
+      "workspaceId": "工作区 ID"
+    },
     "emailCopied": "电子邮件地址已复制。",
     "checkAccount": "检查",
     "checkingAccount": "正在检查…",

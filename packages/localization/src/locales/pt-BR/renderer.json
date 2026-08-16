@@ -74,6 +74,33 @@
     "title": "Contas autorizadas",
     "moreActions": "Mais",
     "copyEmail": "Copiar {{email}}",
+    "table": {
+      "sortLabel": "Ordenar contas",
+      "sort": {
+        "addedNewest": "Adicionadas recentemente primeiro",
+        "addedOldest": "Mais antigas primeiro",
+        "quotaHighest": "Maior limite restante",
+        "name": "Nome A–Z"
+      },
+      "attentionTitle": "Precisam de atenção",
+      "column": {
+        "account": "Conta",
+        "status": "Situação",
+        "quota": "Limite restante",
+        "added": "Adicionada",
+        "actions": "Ações"
+      },
+      "addedOn": "Adicionada em {{date}}",
+      "additionalPeriods": "+{{additional}} mais",
+      "showDetails": "Mostrar detalhes",
+      "hideDetails": "Ocultar detalhes",
+      "accountId": "ID da conta",
+      "added": "Adicionada",
+      "updated": "Última atualização",
+      "lastAuthenticated": "Última autenticação",
+      "lastSuccessfulRequest": "Última solicitação bem-sucedida",
+      "workspaceId": "ID do espaço de trabalho"
+    },
     "emailCopied": "Endereço de e-mail copiado.",
     "checkAccount": "Verificar",
     "checkingAccount": "Verificando…",

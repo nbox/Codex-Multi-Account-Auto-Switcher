@@ -1,7 +1,7 @@
 import type { QuotaSummaryDto } from "@codex-switcher/shared-ipc";
 import { formatNumber } from "@codex-switcher/localization";
 
-import { formatQuotaValue, formatResetTime } from "./quota-format.js";
+import { formatQuotaValue, formatQuotaWindowName, formatResetTime } from "./quota-format.js";
 import { useAppLocalization } from "../../localization.js";
 
 export function QuotaCard({
@@ -55,14 +55,7 @@ export function QuotaCard({
             return (
               <li className="quota-window" key={`${window.kind}-${window.observedAt}-${index}`}>
                 <div className="quota-window__topline">
-                  <span>
-                    {window.limitName ??
-                      (window.durationSeconds === 18_000
-                        ? t("renderer:quota.window.fiveHour")
-                        : window.kind === "other" && window.durationSeconds === null
-                          ? t("renderer:quota.window.unidentified")
-                          : t(`renderer:quota.window.${window.kind}`))}
-                  </span>
+                  <span>{formatQuotaWindowName(window, t)}</span>
                   <span className={`quota-state quota-state--${window.state}`}>
                     {t(`renderer:quota.state.${window.state}`)}
                   </span>

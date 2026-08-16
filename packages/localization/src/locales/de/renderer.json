@@ -72,6 +72,33 @@
     "title": "Autorisierte Konten",
     "moreActions": "Mehr",
     "copyEmail": "{{email}} kopieren",
+    "table": {
+      "sortLabel": "Konten sortieren",
+      "sort": {
+        "addedNewest": "Zuletzt hinzugefügt zuerst",
+        "addedOldest": "Älteste zuerst",
+        "quotaHighest": "Höchstes verbleibendes Limit",
+        "name": "Name A bis Z"
+      },
+      "attentionTitle": "Aktion erforderlich",
+      "column": {
+        "account": "Konto",
+        "status": "Zustand",
+        "quota": "Verbleibendes Limit",
+        "added": "Hinzugefügt",
+        "actions": "Aktionen"
+      },
+      "addedOn": "Hinzugefügt am {{date}}",
+      "additionalPeriods": "+{{additional}} weitere",
+      "showDetails": "Details anzeigen",
+      "hideDetails": "Details ausblenden",
+      "accountId": "Konto-ID",
+      "added": "Hinzugefügt",
+      "updated": "Zuletzt aktualisiert",
+      "lastAuthenticated": "Letzte Anmeldung",
+      "lastSuccessfulRequest": "Letzte erfolgreiche Anfrage",
+      "workspaceId": "Arbeitsbereichs-ID"
+    },
     "emailCopied": "E-Mail-Adresse kopiert.",
     "checkAccount": "Prüfen",
     "checkingAccount": "Wird geprüft…",

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AccountDto } from "@codex-switcher/shared-ipc";
 
-import { OverviewAccountCard, type OverviewAccountCardProps } from "./account-card.js";
+import { OverviewAccountRow, type OverviewAccountRowProps } from "./account-row.js";
 
 const ACCOUNT: AccountDto = {
   createdAt: "2026-07-27T00:00:00.000Z",
@@ -20,7 +20,7 @@ const ACCOUNT: AccountDto = {
   updatedAt: "2026-07-27T00:00:00.000Z",
 };
 
-function props(overrides: Partial<OverviewAccountCardProps> = {}): OverviewAccountCardProps {
+function props(overrides: Partial<OverviewAccountRowProps> = {}): OverviewAccountRowProps {
   return {
     account: ACCOUNT,
     automaticConnected: false,
@@ -49,7 +49,7 @@ function props(overrides: Partial<OverviewAccountCardProps> = {}): OverviewAccou
   };
 }
 
-describe("OverviewAccountCard interactions", () => {
+describe("OverviewAccountRow interactions", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
@@ -59,22 +59,63 @@ describe("OverviewAccountCard interactions", () => {
     const onUseNative = vi.fn();
     const onTest = vi.fn();
     const user = userEvent.setup();
-    render(<OverviewAccountCard {...props({ onTest, onUseNative })} />);
+    render(<OverviewAccountRow {...props({ onTest, onUseNative })} />);
 
     await user.click(screen.getByRole("button", { name: "Use and restart Codex" }));
     expect(onUseNative).toHaveBeenCalledOnce();
-    const details = screen.getByText("More").closest("details");
+    const details = screen.getByRole("button", { name: "More" }).closest("details");
     expect(details?.hasAttribute("open")).toBe(false);
 
-    await user.click(screen.getByText("More"));
+    await user.click(screen.getByRole("button", { name: "More" }));
     expect(details?.hasAttribute("open")).toBe(true);
     await user.click(screen.getByRole("button", { name: "Test" }));
     expect(onTest).toHaveBeenCalledOnce();
   });
 
+  it("keeps technical metadata and complete quota information behind details", async () => {
+    const user = userEvent.setup();
+    render(
+      <OverviewAccountRow
+        {...props({
+          account: {
+            ...ACCOUNT,
+            quota: {
+              assessment: "fresh",
+              availability: "available",
+              capturedAt: "2026-07-27T01:00:00.000Z",
+              resetCredits: null,
+              staleAfter: "2026-07-27T02:00:00.000Z",
+              windows: [
+                {
+                  absolute: null,
+                  confidence: "exact",
+                  durationSeconds: 604_800,
+                  kind: "weekly",
+                  observedAt: "2026-07-27T01:00:00.000Z",
+                  remainingPercent: 74,
+                  resetsAt: "2026-08-03T01:00:00.000Z",
+                  source: "upstream",
+                  state: "available",
+                  usedPercent: 26,
+                },
+              ],
+            },
+          },
+        })}
+      />,
+    );
+
+    expect(screen.getByText("74%")).toBeTruthy();
+    expect(screen.queryByText(ACCOUNT.id)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "More" }));
+    await user.click(screen.getByRole("button", { name: "Show details" }));
+    expect(screen.getByText(ACCOUNT.id)).toBeTruthy();
+    expect(screen.getByText("Quota windows")).toBeTruthy();
+  });
+
   it("never exposes native activation while automatic routing is active", () => {
     render(
-      <OverviewAccountCard
+      <OverviewAccountRow
         {...props({
           automaticConnected: true,
           automaticMode: true,
@@ -104,7 +145,7 @@ describe("OverviewAccountCard interactions", () => {
     const user = userEvent.setup();
     const onRemoveActive = vi.fn();
     render(
-      <OverviewAccountCard
+      <OverviewAccountRow
         {...props({
           integrationMode: {
             activeAccountId: ACCOUNT.id,
@@ -118,7 +159,7 @@ describe("OverviewAccountCard interactions", () => {
       />,
     );
 
-    await user.click(screen.getByText("More"));
+    await user.click(screen.getByRole("button", { name: "More" }));
     expect(screen.getByRole("button", { name: "Re-authenticate" }).hasAttribute("disabled")).toBe(
       false,
     );
@@ -136,7 +177,7 @@ describe("OverviewAccountCard interactions", () => {
     const onRefreshQuota = vi.fn();
     const onReauthenticate = vi.fn();
     render(
-      <OverviewAccountCard
+      <OverviewAccountRow
         {...props({
           account: {
             ...ACCOUNT,
@@ -170,7 +211,7 @@ describe("OverviewAccountCard interactions", () => {
 
   it("does not recommend reauthorization for an entitlement failure", () => {
     render(
-      <OverviewAccountCard
+      <OverviewAccountRow
         {...props({
           account: {
             ...ACCOUNT,

@@ -72,6 +72,33 @@
     "title": "Authorized accounts",
     "moreActions": "More",
     "copyEmail": "Copy {{email}}",
+    "table": {
+      "sortLabel": "Sort accounts",
+      "sort": {
+        "addedNewest": "Recently added first",
+        "addedOldest": "Oldest added first",
+        "quotaHighest": "Highest limit remaining",
+        "name": "Name A–Z"
+      },
+      "attentionTitle": "Needs attention",
+      "column": {
+        "account": "Account",
+        "status": "Status",
+        "quota": "Limit remaining",
+        "added": "Added",
+        "actions": "Actions"
+      },
+      "addedOn": "Added {{date}}",
+      "additionalPeriods": "+{{additional}} more",
+      "showDetails": "Show details",
+      "hideDetails": "Hide details",
+      "accountId": "Account ID",
+      "added": "Added",
+      "updated": "Last updated",
+      "lastAuthenticated": "Last authenticated",
+      "lastSuccessfulRequest": "Last successful request",
+      "workspaceId": "Workspace ID"
+    },
     "emailCopied": "Email address copied.",
     "checkAccount": "Check",
     "checkingAccount": "Checking…",

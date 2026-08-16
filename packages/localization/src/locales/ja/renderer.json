@@ -70,6 +70,33 @@
     "title": "認証済みアカウント",
     "moreActions": "その他",
     "copyEmail": "{{email}} をコピー",
+    "table": {
+      "sortLabel": "アカウントを並べ替え",
+      "sort": {
+        "addedNewest": "追加日が新しい順",
+        "addedOldest": "追加日が古い順",
+        "quotaHighest": "残り上限が多い順",
+        "name": "名前 A–Z"
+      },
+      "attentionTitle": "対応が必要",
+      "column": {
+        "account": "アカウント",
+        "status": "状態",
+        "quota": "残り上限",
+        "added": "追加日",
+        "actions": "操作"
+      },
+      "addedOn": "{{date}} に追加",
+      "additionalPeriods": "他 {{additional}} 件",
+      "showDetails": "詳細を表示",
+      "hideDetails": "詳細を非表示",
+      "accountId": "アカウント ID",
+      "added": "追加日",
+      "updated": "最終更新",
+      "lastAuthenticated": "最終認証",
+      "lastSuccessfulRequest": "最終成功リクエスト",
+      "workspaceId": "ワークスペース ID"
+    },
     "emailCopied": "メールアドレスをコピーしました。",
     "checkAccount": "確認",
     "checkingAccount": "確認中…",

@@ -76,6 +76,33 @@
     "title": "Авторизованные аккаунты",
     "moreActions": "Ещё",
     "copyEmail": "Скопировать {{email}}",
+    "table": {
+      "sortLabel": "Сортировка аккаунтов",
+      "sort": {
+        "addedNewest": "Сначала недавно добавленные",
+        "addedOldest": "Сначала давно добавленные",
+        "quotaHighest": "Сначала с большим остатком",
+        "name": "По имени А–Я"
+      },
+      "attentionTitle": "Требуют внимания",
+      "column": {
+        "account": "Аккаунт",
+        "status": "Состояние",
+        "quota": "Остаток лимита",
+        "added": "Добавлен",
+        "actions": "Действия"
+      },
+      "addedOn": "Добавлен {{date}}",
+      "additionalPeriods": "доп. периодов: {{additional}}",
+      "showDetails": "Показать подробности",
+      "hideDetails": "Скрыть подробности",
+      "accountId": "ID аккаунта",
+      "added": "Добавлен",
+      "updated": "Последнее обновление",
+      "lastAuthenticated": "Последняя авторизация",
+      "lastSuccessfulRequest": "Последний успешный запрос",
+      "workspaceId": "ID рабочего пространства"
+    },
     "emailCopied": "Адрес электронной почты скопирован.",
     "checkAccount": "Проверить",
     "checkingAccount": "Проверка…",

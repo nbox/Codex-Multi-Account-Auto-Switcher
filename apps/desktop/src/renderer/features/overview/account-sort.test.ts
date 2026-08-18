@@ -2,13 +2,19 @@ import { describe, expect, it } from "vitest";
 
 import type { AccountDto } from "@codex-switcher/shared-ipc";
 
-import { sortOverviewAccounts } from "./account-sort.js";
+import {
+  nextOverviewAccountSort,
+  overviewAccountSortColumn,
+  overviewAccountSortDirection,
+  sortOverviewAccounts,
+} from "./account-sort.js";
 
 function account(
   id: string,
   displayName: string,
   createdAt: string,
   remainingPercent?: number,
+  resetsAt = "2026-09-01T00:00:00.000Z",
 ): AccountDto {
   return {
     createdAt,
@@ -33,7 +39,7 @@ function account(
                 kind: "weekly" as const,
                 observedAt: createdAt,
                 remainingPercent,
-                resetsAt: "2026-09-01T00:00:00.000Z",
+                resetsAt,
                 source: "upstream" as const,
                 state: "available" as const,
                 usedPercent: 100 - remainingPercent,
@@ -61,6 +67,14 @@ const NEWER = account(
 const UNKNOWN = account("33333333-3333-4333-8333-333333333333", "Beta", "2026-08-03T00:00:00.000Z");
 
 describe("sortOverviewAccounts", () => {
+  it("selects a column default direction and toggles it on repeated clicks", () => {
+    expect(nextOverviewAccountSort("added-desc", "name")).toBe("name-asc");
+    expect(nextOverviewAccountSort("name-asc", "name")).toBe("name-desc");
+    expect(nextOverviewAccountSort("name-desc", "quota")).toBe("quota-desc");
+    expect(overviewAccountSortColumn("reset-asc")).toBe("reset");
+    expect(overviewAccountSortDirection("reset-asc")).toBe("asc");
+  });
+
   it("sorts by creation time in both directions", () => {
     expect(
       sortOverviewAccounts([OLDER, NEWER, UNKNOWN], "added-desc", "en").map(({ id }) => id),
@@ -70,12 +84,51 @@ describe("sortOverviewAccounts", () => {
     ).toEqual([OLDER.id, NEWER.id, UNKNOWN.id]);
   });
 
-  it("keeps unknown quota after known capacity and supports localized names", () => {
+  it("keeps unknown quota after known capacity and sorts names in both directions", () => {
     expect(
       sortOverviewAccounts([NEWER, UNKNOWN, OLDER], "quota-desc", "en").map(({ id }) => id),
     ).toEqual([OLDER.id, NEWER.id, UNKNOWN.id]);
     expect(
       sortOverviewAccounts([OLDER, UNKNOWN, NEWER], "name-asc", "en").map(({ id }) => id),
     ).toEqual([NEWER.id, UNKNOWN.id, OLDER.id]);
+    expect(
+      sortOverviewAccounts([OLDER, UNKNOWN, NEWER], "name-desc", "en").map(({ id }) => id),
+    ).toEqual([OLDER.id, UNKNOWN.id, NEWER.id]);
+  });
+
+  it("sorts account state and the primary quota reset in both directions", () => {
+    const readyLater = account(
+      "44444444-4444-4444-8444-444444444444",
+      "Later",
+      "2026-08-04T00:00:00.000Z",
+      50,
+      "2026-09-03T00:00:00.000Z",
+    );
+    const coolingSooner: AccountDto = {
+      ...account(
+        "55555555-5555-4555-8555-555555555555",
+        "Sooner",
+        "2026-08-05T00:00:00.000Z",
+        40,
+        "2026-09-02T00:00:00.000Z",
+      ),
+      status: "cooldown",
+    };
+    expect(
+      sortOverviewAccounts([coolingSooner, readyLater], "status-asc", "en").map(({ id }) => id),
+    ).toEqual([readyLater.id, coolingSooner.id]);
+    expect(
+      sortOverviewAccounts([readyLater, coolingSooner], "status-desc", "en").map(({ id }) => id),
+    ).toEqual([coolingSooner.id, readyLater.id]);
+    expect(
+      sortOverviewAccounts([readyLater, coolingSooner, UNKNOWN], "reset-asc", "en").map(
+        ({ id }) => id,
+      ),
+    ).toEqual([coolingSooner.id, readyLater.id, UNKNOWN.id]);
+    expect(
+      sortOverviewAccounts([readyLater, coolingSooner, UNKNOWN], "reset-desc", "en").map(
+        ({ id }) => id,
+      ),
+    ).toEqual([readyLater.id, coolingSooner.id, UNKNOWN.id]);
   });
 });

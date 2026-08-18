@@ -87,9 +87,17 @@ describe("OverviewScreen interactions", () => {
       ).map((row) => row.dataset["accountId"]);
     expect(rowIds()).toEqual([REPLACEMENT_ID, FLOW_ID]);
 
-    await user.selectOptions(screen.getByRole("combobox", { name: "Sort accounts" }), "added-asc");
+    const addedHeader = screen.getByRole("button", { name: "Sort by Added" });
+    expect(addedHeader.closest('[role="columnheader"]')?.getAttribute("aria-sort")).toBe(
+      "descending",
+    );
+    await user.click(addedHeader);
     expect(rowIds()).toEqual([FLOW_ID, REPLACEMENT_ID]);
     expect(window.localStorage.getItem("codex-switcher.overview-account-sort")).toBe("added-asc");
+    expect(addedHeader.closest('[role="columnheader"]')?.getAttribute("aria-sort")).toBe(
+      "ascending",
+    );
+    expect(screen.queryByRole("combobox", { name: "Sort accounts" })).toBeNull();
   });
 
   it("revalidates stale quota after native credential reconciliation", async () => {

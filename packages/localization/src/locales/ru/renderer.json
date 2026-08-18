@@ -77,18 +77,13 @@
     "moreActions": "Ещё",
     "copyEmail": "Скопировать {{email}}",
     "table": {
-      "sortLabel": "Сортировка аккаунтов",
-      "sort": {
-        "addedNewest": "Сначала недавно добавленные",
-        "addedOldest": "Сначала давно добавленные",
-        "quotaHighest": "Сначала с большим остатком",
-        "name": "По имени А–Я"
-      },
+      "sortBy": "Сортировать по столбцу «{{column}}»",
       "attentionTitle": "Требуют внимания",
       "column": {
         "account": "Аккаунт",
         "status": "Состояние",
         "quota": "Остаток лимита",
+        "reset": "Сброс",
         "added": "Добавлен",
         "actions": "Действия"
       },

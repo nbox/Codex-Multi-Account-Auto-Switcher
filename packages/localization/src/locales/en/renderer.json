@@ -73,18 +73,13 @@
     "moreActions": "More",
     "copyEmail": "Copy {{email}}",
     "table": {
-      "sortLabel": "Sort accounts",
-      "sort": {
-        "addedNewest": "Recently added first",
-        "addedOldest": "Oldest added first",
-        "quotaHighest": "Highest limit remaining",
-        "name": "Name A–Z"
-      },
+      "sortBy": "Sort by {{column}}",
       "attentionTitle": "Needs attention",
       "column": {
         "account": "Account",
         "status": "Status",
         "quota": "Limit remaining",
+        "reset": "Resets",
         "added": "Added",
         "actions": "Actions"
       },

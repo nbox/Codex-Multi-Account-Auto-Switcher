@@ -71,18 +71,13 @@
     "moreActions": "更多",
     "copyEmail": "复制 {{email}}",
     "table": {
-      "sortLabel": "账户排序",
-      "sort": {
-        "addedNewest": "最近添加优先",
-        "addedOldest": "最早添加优先",
-        "quotaHighest": "剩余额度最高优先",
-        "name": "按名称 A–Z"
-      },
+      "sortBy": "按{{column}}排序",
       "attentionTitle": "需要处理",
       "column": {
         "account": "账户",
         "status": "状态",
         "quota": "剩余额度",
+        "reset": "重置时间",
         "added": "添加日期",
         "actions": "操作"
       },

@@ -1201,32 +1201,6 @@ h1 {
   gap: 10px;
 }
 
-.account-sort-control {
-  display: grid;
-  min-width: 190px;
-  gap: 4px;
-}
-
-.account-sort-control > span {
-  color: #7f8b9e;
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.account-sort-control select {
-  min-height: 36px;
-  padding: 0 34px 0 11px;
-  border: 1px solid #303a49;
-  border-radius: 9px;
-  color: #cbd5e2;
-  background: #171e28;
-  cursor: pointer;
-  font: inherit;
-  font-size: 0.72rem;
-}
-
 .button {
   display: inline-flex;
   align-items: center;
@@ -1517,10 +1491,11 @@ h1 {
 .overview-account-row__main {
   display: grid;
   grid-template-columns:
-    minmax(220px, 1.45fr)
-    minmax(145px, 0.8fr)
-    minmax(190px, 1fr)
-    minmax(105px, 0.55fr)
+    minmax(180px, 1.25fr)
+    minmax(115px, 0.75fr)
+    minmax(120px, 0.75fr)
+    minmax(130px, 0.8fr)
+    minmax(95px, 0.6fr)
     auto;
   align-items: center;
   gap: 12px;
@@ -1531,14 +1506,61 @@ h1 {
   padding: 0 13px;
   border-bottom: 1px solid #283240;
   color: #69778a;
+}
+
+.overview-account-table__actions-heading {
+  font-size: 0.6rem;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-align: end;
+  text-transform: uppercase;
+}
+
+.account-table-sort {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  padding: 5px 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
   font-size: 0.6rem;
   font-weight: 750;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
-.overview-account-table__head span:last-child {
-  text-align: end;
+.account-table-sort > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-table-sort:hover,
+.account-table-sort:focus-visible,
+.account-table-sort--active {
+  color: #83d4f2;
+}
+
+.account-table-sort:focus-visible {
+  border-radius: 3px;
+  outline: 2px solid #4eb4dd;
+  outline-offset: 2px;
+}
+
+.account-table-sort__indicator {
+  flex: 0 0 auto;
+  color: #536276;
+  font-size: 0.7rem;
+  line-height: 1;
+}
+
+.account-table-sort--active .account-table-sort__indicator {
+  color: #83d4f2;
 }
 
 .overview-account-table .overview-account-row + .overview-account-row,
@@ -1784,6 +1806,14 @@ h1 {
   white-space: nowrap;
 }
 
+.overview-account-row__reset {
+  overflow: hidden;
+  color: #8b98aa;
+  font-size: 0.64rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .overview-account-row__quota-meter {
   height: 3px;
   overflow: hidden;
@@ -1823,6 +1853,45 @@ h1 {
   color: #aeb9c8;
   background: #171e28;
   cursor: pointer;
+}
+
+.account-action-tooltip {
+  position: relative;
+  display: inline-grid;
+}
+
+.account-action-tooltip__content {
+  position: absolute;
+  z-index: 20;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  width: max-content;
+  max-width: 240px;
+  padding: 6px 8px;
+  border: 1px solid #3a4656;
+  border-radius: 6px;
+  color: #e7edf5;
+  background: #202936;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 32%);
+  font-size: 0.62rem;
+  font-weight: 600;
+  line-height: 1.35;
+  opacity: 0;
+  pointer-events: none;
+  text-align: center;
+  transform: translate(-50%, 3px);
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease;
+  visibility: hidden;
+  white-space: normal;
+}
+
+.account-action-tooltip:hover .account-action-tooltip__content,
+.account-action-tooltip:focus-within .account-action-tooltip__content {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  visibility: visible;
 }
 
 .account-action-button:hover:not(:disabled),
@@ -3658,19 +3727,12 @@ h1 {
   .overview-account-table__head,
   .overview-account-row__main {
     grid-template-columns:
-      minmax(200px, 1.3fr)
-      minmax(140px, 0.8fr)
-      minmax(175px, 1fr)
+      minmax(160px, 1.15fr)
+      minmax(100px, 0.7fr)
+      minmax(105px, 0.7fr)
+      minmax(115px, 0.8fr)
+      minmax(80px, 0.55fr)
       auto;
-  }
-
-  .overview-account-table__head > :nth-child(4),
-  .overview-account-row__added {
-    display: none;
-  }
-
-  .overview-account-row__added-inline {
-    display: block;
   }
 
   .overview-account-row__details {
@@ -3706,6 +3768,19 @@ h1 {
   .overview-account-row__quota {
     grid-column: 1 / -1;
     grid-row: 3;
+  }
+
+  .overview-account-row__reset {
+    grid-column: 1 / -1;
+    grid-row: 4;
+  }
+
+  .overview-account-row__added {
+    display: none;
+  }
+
+  .overview-account-row__added-inline {
+    display: block;
   }
 
   .overview-account-row__actions {
@@ -3876,14 +3951,6 @@ h1 {
   .accounts-toolbar__actions {
     align-items: stretch;
     flex-direction: column;
-  }
-
-  .account-sort-control {
-    width: 100%;
-  }
-
-  .account-sort-control select {
-    width: 100%;
   }
 
   .setup-guide__steps {

@@ -73,18 +73,13 @@
     "moreActions": "और",
     "copyEmail": "{{email}} कॉपी करें",
     "table": {
-      "sortLabel": "खाते क्रमबद्ध करें",
-      "sort": {
-        "addedNewest": "हाल में जोड़े गए पहले",
-        "addedOldest": "सबसे पुराने पहले",
-        "quotaHighest": "सबसे अधिक शेष सीमा",
-        "name": "नाम A–Z"
-      },
+      "sortBy": "{{column}} के अनुसार क्रमित करें",
       "attentionTitle": "ध्यान देने की आवश्यकता",
       "column": {
         "account": "खाता",
         "status": "स्थिति",
         "quota": "शेष सीमा",
+        "reset": "रीसेट",
         "added": "जोड़ा गया",
         "actions": "कार्रवाइयाँ"
       },

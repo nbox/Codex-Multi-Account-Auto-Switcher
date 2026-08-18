@@ -73,18 +73,13 @@
     "moreActions": "Mehr",
     "copyEmail": "{{email}} kopieren",
     "table": {
-      "sortLabel": "Konten sortieren",
-      "sort": {
-        "addedNewest": "Zuletzt hinzugefügt zuerst",
-        "addedOldest": "Älteste zuerst",
-        "quotaHighest": "Höchstes verbleibendes Limit",
-        "name": "Name A bis Z"
-      },
+      "sortBy": "Nach {{column}} sortieren",
       "attentionTitle": "Aktion erforderlich",
       "column": {
         "account": "Konto",
         "status": "Zustand",
         "quota": "Verbleibendes Limit",
+        "reset": "Zurücksetzung",
         "added": "Hinzugefügt",
         "actions": "Aktionen"
       },

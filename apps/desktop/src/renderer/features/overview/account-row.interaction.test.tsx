@@ -63,6 +63,14 @@ describe("OverviewAccountRow interactions", () => {
 
     await user.click(screen.getByRole("button", { name: "Use and restart Codex" }));
     expect(onUseNative).toHaveBeenCalledOnce();
+    const switchButton = screen.getByRole("button", { name: "Use and restart Codex" });
+    expect(
+      switchButton.parentElement?.querySelector(".account-action-tooltip__content")?.textContent,
+    ).toBe("Use and restart Codex");
+    const refreshButton = screen.getByRole("button", { name: "Refresh quota" });
+    expect(
+      refreshButton.parentElement?.querySelector(".account-action-tooltip__content")?.textContent,
+    ).toBe("Refresh quota");
     const details = screen.getByRole("button", { name: "More" }).closest("details");
     expect(details?.hasAttribute("open")).toBe(false);
 
@@ -106,6 +114,9 @@ describe("OverviewAccountRow interactions", () => {
     );
 
     expect(screen.getByText("74%")).toBeTruthy();
+    const quotaPeriod = screen.getByText("Weekly window");
+    expect(quotaPeriod.getAttribute("title")).toContain("August 3, 2026");
+    expect(screen.getByText("Reset due").getAttribute("title")).toContain("August 3, 2026");
     expect(screen.queryByText(ACCOUNT.id)).toBeNull();
     await user.click(screen.getByRole("button", { name: "More" }));
     await user.click(screen.getByRole("button", { name: "Show details" }));

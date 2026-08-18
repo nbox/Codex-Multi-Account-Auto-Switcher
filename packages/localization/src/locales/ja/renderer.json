@@ -71,18 +71,13 @@
     "moreActions": "その他",
     "copyEmail": "{{email}} をコピー",
     "table": {
-      "sortLabel": "アカウントを並べ替え",
-      "sort": {
-        "addedNewest": "追加日が新しい順",
-        "addedOldest": "追加日が古い順",
-        "quotaHighest": "残り上限が多い順",
-        "name": "名前 A–Z"
-      },
+      "sortBy": "{{column}}で並べ替え",
       "attentionTitle": "対応が必要",
       "column": {
         "account": "アカウント",
         "status": "状態",
         "quota": "残り上限",
+        "reset": "リセット",
         "added": "追加日",
         "actions": "操作"
       },

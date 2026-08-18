@@ -1,28 +1,108 @@
 import { effectiveQuotaRemainingPercent } from "@codex-switcher/core";
-import type { AccountDto } from "@codex-switcher/shared-ipc";
+import type { AccountDto, QuotaWindowDto } from "@codex-switcher/shared-ipc";
 
-export const OVERVIEW_ACCOUNT_SORT_VALUES = [
-  "added-desc",
-  "added-asc",
-  "quota-desc",
-  "name-asc",
-] as const;
+export const OVERVIEW_ACCOUNT_SORT_COLUMNS = ["name", "status", "quota", "reset", "added"] as const;
 
-export type OverviewAccountSort = (typeof OVERVIEW_ACCOUNT_SORT_VALUES)[number];
+export type OverviewAccountSortColumn = (typeof OVERVIEW_ACCOUNT_SORT_COLUMNS)[number];
+export type OverviewAccountSortDirection = "asc" | "desc";
+export type OverviewAccountSort = `${OverviewAccountSortColumn}-${OverviewAccountSortDirection}`;
 
 export const DEFAULT_OVERVIEW_ACCOUNT_SORT: OverviewAccountSort = "added-desc";
 
+const DEFAULT_DIRECTIONS: Record<OverviewAccountSortColumn, OverviewAccountSortDirection> = {
+  added: "desc",
+  name: "asc",
+  quota: "desc",
+  reset: "asc",
+  status: "asc",
+};
+
+const STATUS_ORDER: Record<AccountDto["status"], number> = {
+  ready: 0,
+  refreshing: 1,
+  unknown: 2,
+  cooldown: 3,
+  "quota-exhausted": 4,
+  "reauth-required": 5,
+  disabled: 6,
+  error: 7,
+};
+
 export function isOverviewAccountSort(value: string | null): value is OverviewAccountSort {
-  return OVERVIEW_ACCOUNT_SORT_VALUES.some((candidate) => candidate === value);
+  if (value === null) return false;
+  const separator = value.lastIndexOf("-");
+  const column = value.slice(0, separator);
+  const direction = value.slice(separator + 1);
+  return (
+    OVERVIEW_ACCOUNT_SORT_COLUMNS.some((candidate) => candidate === column) &&
+    (direction === "asc" || direction === "desc")
+  );
 }
 
-function timestamp(value: string): number {
+export function overviewAccountSortColumn(sort: OverviewAccountSort): OverviewAccountSortColumn {
+  return sort.slice(0, sort.lastIndexOf("-")) as OverviewAccountSortColumn;
+}
+
+export function overviewAccountSortDirection(
+  sort: OverviewAccountSort,
+): OverviewAccountSortDirection {
+  return sort.endsWith("-asc") ? "asc" : "desc";
+}
+
+export function nextOverviewAccountSort(
+  current: OverviewAccountSort,
+  column: OverviewAccountSortColumn,
+): OverviewAccountSort {
+  const direction =
+    overviewAccountSortColumn(current) === column
+      ? overviewAccountSortDirection(current) === "asc"
+        ? "desc"
+        : "asc"
+      : DEFAULT_DIRECTIONS[column];
+  return `${column}-${direction}`;
+}
+
+function timestamp(value: string | null): number | null {
+  if (value === null) return null;
   const parsed = Date.parse(value);
-  return Number.isFinite(parsed) ? parsed : 0;
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function primaryQuotaWindow(windows: readonly QuotaWindowDto[]): QuotaWindowDto | undefined {
+  let primary: QuotaWindowDto | undefined;
+  for (const window of windows) {
+    if (window.remainingPercent === null) continue;
+    if (
+      primary === undefined ||
+      primary.remainingPercent === null ||
+      window.remainingPercent < primary.remainingPercent
+    ) {
+      primary = window;
+    }
+  }
+  return primary ?? windows[0];
+}
+
+function resetTimestamp(account: AccountDto): number | null {
+  const window = primaryQuotaWindow(account.quota?.windows ?? []);
+  return timestamp(window?.resetsAt ?? null);
+}
+
+function compareKnownNumbers(
+  left: number | null,
+  right: number | null,
+  direction: OverviewAccountSortDirection,
+): number {
+  if (left === null) return right === null ? 0 : 1;
+  if (right === null) return -1;
+  return direction === "asc" ? left - right : right - left;
 }
 
 function compareByNewest(left: AccountDto, right: AccountDto): number {
-  return timestamp(right.createdAt) - timestamp(left.createdAt) || left.id.localeCompare(right.id);
+  return (
+    compareKnownNumbers(timestamp(left.createdAt), timestamp(right.createdAt), "desc") ||
+    left.id.localeCompare(right.id)
+  );
 }
 
 export function sortOverviewAccounts(
@@ -30,25 +110,35 @@ export function sortOverviewAccounts(
   sort: OverviewAccountSort,
   locale: string,
 ): readonly AccountDto[] {
+  const column = overviewAccountSortColumn(sort);
+  const direction = overviewAccountSortDirection(sort);
   return [...accounts].sort((left, right) => {
-    if (sort === "added-asc") {
-      return (
-        timestamp(left.createdAt) - timestamp(right.createdAt) || left.id.localeCompare(right.id)
+    let comparison = 0;
+    if (column === "added") {
+      comparison = compareKnownNumbers(
+        timestamp(left.createdAt),
+        timestamp(right.createdAt),
+        direction,
       );
-    }
-    if (sort === "quota-desc") {
-      const leftRemaining = effectiveQuotaRemainingPercent(left.quota?.windows) ?? -1;
-      const rightRemaining = effectiveQuotaRemainingPercent(right.quota?.windows) ?? -1;
-      return rightRemaining - leftRemaining || compareByNewest(left, right);
-    }
-    if (sort === "name-asc") {
+    } else if (column === "quota") {
+      comparison = compareKnownNumbers(
+        effectiveQuotaRemainingPercent(left.quota?.windows),
+        effectiveQuotaRemainingPercent(right.quota?.windows),
+        direction,
+      );
+    } else if (column === "reset") {
+      comparison = compareKnownNumbers(resetTimestamp(left), resetTimestamp(right), direction);
+    } else if (column === "status") {
+      comparison =
+        direction === "asc"
+          ? STATUS_ORDER[left.status] - STATUS_ORDER[right.status]
+          : STATUS_ORDER[right.status] - STATUS_ORDER[left.status];
+    } else {
       const leftName = left.displayName ?? left.email;
       const rightName = right.displayName ?? right.email;
-      return (
-        leftName.localeCompare(rightName, locale, { sensitivity: "base" }) ||
-        compareByNewest(left, right)
-      );
+      comparison = leftName.localeCompare(rightName, locale, { sensitivity: "base" });
+      if (direction === "desc") comparison *= -1;
     }
-    return compareByNewest(left, right);
+    return comparison || compareByNewest(left, right);
   });
 }

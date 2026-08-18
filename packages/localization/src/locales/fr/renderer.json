@@ -75,18 +75,13 @@
     "moreActions": "Plus",
     "copyEmail": "Copier {{email}}",
     "table": {
-      "sortLabel": "Trier les comptes",
-      "sort": {
-        "addedNewest": "Ajoutés récemment en premier",
-        "addedOldest": "Plus anciens en premier",
-        "quotaHighest": "Limite restante la plus élevée",
-        "name": "Nom A–Z"
-      },
+      "sortBy": "Trier par {{column}}",
       "attentionTitle": "Attention requise",
       "column": {
         "account": "Compte",
         "status": "État",
         "quota": "Limite restante",
+        "reset": "Réinitialisation",
         "added": "Ajouté",
         "actions": "Commandes"
       },

@@ -99,17 +99,21 @@ function AccountIconButton({
     danger ? " account-action-button--danger" : ""
   }${reset ? " account-action-button--reset" : ""}`;
   return (
-    <button
-      aria-busy={pending}
-      aria-label={label}
-      className={className}
-      disabled={disabled}
-      onClick={onClick}
-      title={label}
-      type="button"
-    >
-      {pending ? <ActivityIndicator /> : <AccountActionIcon name={icon} />}
-    </button>
+    <span className="account-action-tooltip">
+      <button
+        aria-busy={pending}
+        aria-label={label}
+        className={className}
+        disabled={disabled}
+        onClick={onClick}
+        type="button"
+      >
+        {pending ? <ActivityIndicator /> : <AccountActionIcon name={icon} />}
+      </button>
+      <span aria-hidden="true" className="account-action-tooltip__content">
+        {label}
+      </span>
+    </span>
   );
 }
 
@@ -291,6 +295,28 @@ export function OverviewAccountRow({
             style: "percent",
           });
   const additionalWindowCount = Math.max(0, (account.quota?.windows.length ?? 0) - 1);
+  const quotaWindowName = quotaWindow === undefined ? null : formatQuotaWindowName(quotaWindow, t);
+  const quotaReset =
+    quotaWindow === undefined
+      ? t("renderer:quota.resetUnknown")
+      : formatResetTime(quotaWindow.resetsAt, new Date(), t, locale.formatLocale);
+  const quotaDetail =
+    quotaWindowName === null
+      ? null
+      : `${quotaWindowName}${
+          additionalWindowCount === 0
+            ? ""
+            : ` · ${t("renderer:accounts.table.additionalPeriods", {
+                additional: additionalWindowCount,
+              })}`
+        }`;
+  const quotaResetFull =
+    quotaWindow?.resetsAt === null || quotaWindow?.resetsAt === undefined
+      ? quotaReset
+      : formatDateTime(locale.formatLocale, new Date(quotaWindow.resetsAt), {
+          dateStyle: "long",
+          timeStyle: "short",
+        });
   const detailsId = `account-details-${account.id}`;
 
   return (
@@ -333,14 +359,11 @@ export function OverviewAccountRow({
           </div>
           {quotaWindow === undefined ? null : (
             <>
-              <span className="overview-account-row__quota-detail">
-                {formatQuotaWindowName(quotaWindow, t)} ·{" "}
-                {formatResetTime(quotaWindow.resetsAt, new Date(), t, locale.formatLocale)}
-                {additionalWindowCount === 0
-                  ? ""
-                  : ` · ${t("renderer:accounts.table.additionalPeriods", {
-                      additional: additionalWindowCount,
-                    })}`}
+              <span
+                className="overview-account-row__quota-detail"
+                title={quotaDetail === null ? undefined : `${quotaDetail} · ${quotaResetFull}`}
+              >
+                {quotaDetail}
               </span>
               {quotaPercent === null ? null : (
                 <div
@@ -357,6 +380,9 @@ export function OverviewAccountRow({
             </>
           )}
         </div>
+        <span className="overview-account-row__reset" title={quotaResetFull}>
+          {quotaReset}
+        </span>
         <time
           className="overview-account-row__added"
           dateTime={account.createdAt}

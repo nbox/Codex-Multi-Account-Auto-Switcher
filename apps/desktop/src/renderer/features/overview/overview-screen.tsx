@@ -18,8 +18,12 @@ import { hasBlockingAccountIssue, OverviewAccountRow } from "./account-row.js";
 import {
   DEFAULT_OVERVIEW_ACCOUNT_SORT,
   isOverviewAccountSort,
+  nextOverviewAccountSort,
+  overviewAccountSortColumn,
+  overviewAccountSortDirection,
   sortOverviewAccounts,
   type OverviewAccountSort,
+  type OverviewAccountSortColumn,
 } from "./account-sort.js";
 import { SetupGuide } from "./setup-guide.js";
 
@@ -396,8 +400,8 @@ export function OverviewScreen({
       }
     />
   );
-  const updateAccountSort = (value: string) => {
-    if (!isOverviewAccountSort(value)) return;
+  const updateAccountSort = (column: OverviewAccountSortColumn) => {
+    const value = nextOverviewAccountSort(accountSort, column);
     setAccountSort(value);
     try {
       window.localStorage.setItem(OVERVIEW_ACCOUNT_SORT_STORAGE_KEY, value);
@@ -405,6 +409,15 @@ export function OverviewScreen({
       // Sorting remains available for this session when renderer storage is unavailable.
     }
   };
+  const activeSortColumn = overviewAccountSortColumn(accountSort);
+  const activeSortDirection = overviewAccountSortDirection(accountSort);
+  const sortableColumns = [
+    ["name", t("renderer:accounts.table.column.account")],
+    ["status", t("renderer:accounts.table.column.status")],
+    ["quota", t("renderer:accounts.table.column.quota")],
+    ["reset", t("renderer:accounts.table.column.reset")],
+    ["added", t("renderer:accounts.table.column.added")],
+  ] as const;
   const renderAccountRow = (account: AccountDto) => (
     <OverviewAccountRow
       account={account}
@@ -580,27 +593,6 @@ export function OverviewScreen({
                 <p>{t("renderer:accounts.privacy")}</p>
               </div>
               <div className="accounts-toolbar__actions">
-                {accounts.length < 2 ? null : (
-                  <label className="account-sort-control">
-                    <span>{t("renderer:accounts.table.sortLabel")}</span>
-                    <select
-                      aria-label={t("renderer:accounts.table.sortLabel")}
-                      onChange={(event) => updateAccountSort(event.currentTarget.value)}
-                      value={accountSort}
-                    >
-                      <option value="added-desc">
-                        {t("renderer:accounts.table.sort.addedNewest")}
-                      </option>
-                      <option value="added-asc">
-                        {t("renderer:accounts.table.sort.addedOldest")}
-                      </option>
-                      <option value="quota-desc">
-                        {t("renderer:accounts.table.sort.quotaHighest")}
-                      </option>
-                      <option value="name-asc">{t("renderer:accounts.table.sort.name")}</option>
-                    </select>
-                  </label>
-                )}
                 <button
                   aria-busy={pending === "quota:all"}
                   className="button"
@@ -820,12 +812,38 @@ export function OverviewScreen({
                 )}
                 {availableAccounts.length === 0 ? null : (
                   <div aria-label={t("renderer:accounts.title")} className="overview-account-table">
-                    <div aria-hidden="true" className="overview-account-table__head">
-                      <span>{t("renderer:accounts.table.column.account")}</span>
-                      <span>{t("renderer:accounts.table.column.status")}</span>
-                      <span>{t("renderer:accounts.table.column.quota")}</span>
-                      <span>{t("renderer:accounts.table.column.added")}</span>
-                      <span>{t("renderer:accounts.table.column.actions")}</span>
+                    <div className="overview-account-table__head">
+                      {sortableColumns.map(([column, label]) => {
+                        const active = activeSortColumn === column;
+                        return (
+                          <div
+                            aria-sort={
+                              active
+                                ? activeSortDirection === "asc"
+                                  ? "ascending"
+                                  : "descending"
+                                : "none"
+                            }
+                            key={column}
+                            role="columnheader"
+                          >
+                            <button
+                              aria-label={t("renderer:accounts.table.sortBy", { column: label })}
+                              className={`account-table-sort${active ? " account-table-sort--active" : ""}`}
+                              onClick={() => updateAccountSort(column)}
+                              type="button"
+                            >
+                              <span>{label}</span>
+                              <span aria-hidden="true" className="account-table-sort__indicator">
+                                {active ? (activeSortDirection === "asc" ? "↑" : "↓") : "↕"}
+                              </span>
+                            </button>
+                          </div>
+                        );
+                      })}
+                      <span className="overview-account-table__actions-heading">
+                        {t("renderer:accounts.table.column.actions")}
+                      </span>
                     </div>
                     <ul className="account-list">{availableAccounts.map(renderAccountRow)}</ul>
                   </div>

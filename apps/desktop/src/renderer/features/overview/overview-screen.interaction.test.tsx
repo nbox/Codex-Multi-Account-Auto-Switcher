@@ -179,6 +179,90 @@ describe("OverviewScreen interactions", () => {
     await waitFor(() => expect(screen.getByText("32%")).toBeTruthy());
   });
 
+  it("refreshes the account quota after a confirmed reset completes", async () => {
+    const quota = (remainingPercent: number, availableCount: number) => ({
+      assessment: "fresh" as const,
+      availability: "available" as const,
+      capturedAt: "2026-08-23T00:00:00.000Z",
+      resetCredits: { availableCount, nextExpiresAt: null },
+      staleAfter: "2026-08-23T01:00:00.000Z",
+      windows: [
+        {
+          absolute: null,
+          confidence: "exact" as const,
+          durationSeconds: 604_800,
+          kind: "weekly" as const,
+          observedAt: "2026-08-23T00:00:00.000Z",
+          remainingPercent,
+          resetsAt: "2026-08-30T00:00:00.000Z",
+          source: "upstream" as const,
+          state: "available" as const,
+          usedPercent: 100 - remainingPercent,
+        },
+      ],
+    });
+    const beforeReset: AccountDto = {
+      createdAt: "2026-08-01T00:00:00.000Z",
+      displayName: "Reset account",
+      email: "reset@example.com",
+      enabled: true,
+      id: FLOW_ID,
+      quota: quota(20, 1),
+      status: "ready",
+      updatedAt: "2026-08-01T00:00:00.000Z",
+    };
+    const afterReset: AccountDto = { ...beforeReset, quota: quota(100, 0) };
+    let refreshed = false;
+    const listAccounts = vi.fn<RendererApi["listAccounts"]>(() =>
+      Promise.resolve({ apiVersion: 1, accounts: [refreshed ? afterReset : beforeReset] }),
+    );
+    const consumeQuotaReset = vi.fn<RendererApi["consumeQuotaReset"]>().mockResolvedValue({
+      account: beforeReset,
+      apiVersion: 1,
+      outcome: "reset",
+    });
+    const refreshQuota = vi.fn<RendererApi["refreshQuota"]>(() => {
+      refreshed = true;
+      return Promise.resolve({ account: afterReset, apiVersion: 1, result: "refreshed" });
+    });
+    installRendererApi({
+      consumeQuotaReset,
+      getIntegrationMode: vi.fn().mockResolvedValue(nativeMode(null)),
+      getIntegrationStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        bound: false,
+        cli: "found",
+        code: "not-connected",
+        configExists: false,
+        managed: false,
+        restartRequired: false,
+        router: "not-checked",
+      }),
+      getRoutingStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        activeAccountId: null,
+        automaticStrategy: "active-first",
+        globalPinAccountId: null,
+        mode: "automatic",
+      }),
+      listAccounts,
+      refreshQuota,
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    const user = userEvent.setup();
+    render(<OverviewScreen />);
+    await screen.findByText("20%");
+    await user.click(screen.getByRole("button", { name: "Use reset credit" }));
+
+    await waitFor(() => expect(consumeQuotaReset).toHaveBeenCalledWith(FLOW_ID));
+    await waitFor(() => expect(refreshQuota).toHaveBeenCalledWith(FLOW_ID));
+    expect(consumeQuotaReset.mock.invocationCallOrder[0]).toBeLessThan(
+      refreshQuota.mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(await screen.findByText("100%")).toBeTruthy();
+  });
+
   it("starts, copies, and cancels a browser authorization without trapping the UI", async () => {
     const listAccounts = vi
       .fn<RendererApi["listAccounts"]>()

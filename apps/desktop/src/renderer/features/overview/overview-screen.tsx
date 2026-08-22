@@ -466,15 +466,20 @@ export function OverviewScreen({
       onResetQuota={() =>
         void run(`reset:${account.id}`, async () => {
           const result = await window.codexSwitcher.consumeQuotaReset(account.id);
-          return result.outcome === "reset" || result.outcome === "already-redeemed"
-            ? {
-                message: t("renderer:accounts.quotaResetApplied"),
-                success: true,
-              }
-            : {
-                message: t("renderer:accounts.quotaResetUnavailable"),
-                success: false,
-              };
+          if (result.outcome === "reset" || result.outcome === "already-redeemed") {
+            // The reset endpoint and the quota read model can settle independently.
+            // Keep the reset action pending until a follow-up read has completed so
+            // the next account-list render does not reuse the pre-reset snapshot.
+            await window.codexSwitcher.refreshQuota(account.id);
+            return {
+              message: t("renderer:accounts.quotaResetApplied"),
+              success: true,
+            };
+          }
+          return {
+            message: t("renderer:accounts.quotaResetUnavailable"),
+            success: false,
+          };
         })
       }
       onRefreshQuota={() =>

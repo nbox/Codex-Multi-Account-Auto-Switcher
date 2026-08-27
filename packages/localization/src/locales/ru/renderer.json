@@ -186,7 +186,6 @@
       "restoreAutomatic": "Вернуться к автоматическому выбору",
       "configureStrategy": "Настроить выбор",
       "onlyAccount": "Единственный аккаунт",
-      "activeAccount": "Активен для новых чатов",
       "useOnlyAccount": "Использовать только этот аккаунт",
       "accountPinned": "Аккаунт закреплён для новых чатов.",
       "pinning": "Закрепление аккаунта…"
@@ -205,6 +204,7 @@
     "resetDue": "Ожидается сброс",
     "resetsMinutes": "Сброс через {{count}} мин",
     "resetsHours": "Сброс через {{count}} ч",
+    "resetsHoursMinutes": "Сброс через {{hours}} ч {{minutes}} мин",
     "resetsDate": "Сброс {{value}}",
     "window": {
       "short": "Короткий период",

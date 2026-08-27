@@ -182,7 +182,6 @@
       "restoreAutomatic": "Automatische Auswahl wiederherstellen",
       "configureStrategy": "Auswahl konfigurieren",
       "onlyAccount": "Einziges Konto",
-      "activeAccount": "Aktuelles Konto",
       "useOnlyAccount": "Nur dieses Konto verwenden",
       "accountPinned": "Konto wurde festgelegt.",
       "pinning": "Wird festgelegt…"
@@ -201,6 +200,7 @@
     "resetDue": "Rücksetzung fällig",
     "resetsMinutes": "Rücksetzung in {{count}} Min.",
     "resetsHours": "Rücksetzung in {{count}} Std.",
+    "resetsHoursMinutes": "Rücksetzung in {{hours}} Std. {{minutes}} Min.",
     "resetsDate": "Rücksetzung: {{value}}",
     "window": {
       "short": "Kurzzeitfenster",

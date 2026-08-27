@@ -184,7 +184,6 @@
       "restoreAutomatic": "Rétablir la sélection automatique",
       "configureStrategy": "Configurer la sélection",
       "onlyAccount": "Compte unique",
-      "activeAccount": "Compte actuel",
       "useOnlyAccount": "Utiliser uniquement ce compte",
       "accountPinned": "Le compte a été fixé.",
       "pinning": "Fixation…"
@@ -203,6 +202,7 @@
     "resetDue": "Réinitialisation attendue",
     "resetsMinutes": "Réinitialisation dans {{count}} min",
     "resetsHours": "Réinitialisation dans {{count}} h",
+    "resetsHoursMinutes": "Réinitialisation dans {{hours}} h {{minutes}} min",
     "resetsDate": "Réinitialisation {{value}}",
     "window": {
       "short": "Fenêtre courte",

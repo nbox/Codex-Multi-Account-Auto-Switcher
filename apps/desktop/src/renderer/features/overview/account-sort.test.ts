@@ -131,4 +131,53 @@ describe("sortOverviewAccounts", () => {
       ),
     ).toEqual([readyLater.id, coolingSooner.id, UNKNOWN.id]);
   });
+
+  it("sorts reset dates by the visible five-hour reset when that window exists", () => {
+    const firstShortReset = account(
+      "66666666-6666-4666-8666-666666666666",
+      "First short reset",
+      "2026-08-06T00:00:00.000Z",
+      20,
+      "2026-09-03T00:00:00.000Z",
+    );
+    const secondShortReset = account(
+      "77777777-7777-4777-8777-777777777777",
+      "Second short reset",
+      "2026-08-07T00:00:00.000Z",
+      20,
+      "2026-09-02T00:00:00.000Z",
+    );
+    const withWindows = (source: AccountDto, shortReset: string): AccountDto => ({
+      ...source,
+      quota: {
+        ...source.quota!,
+        windows: [
+          {
+            ...source.quota!.windows[0],
+            durationSeconds: 604_800,
+            kind: "weekly",
+            resetsAt: source.quota!.windows[0].resetsAt,
+          },
+          {
+            ...source.quota!.windows[0],
+            durationSeconds: 18_000,
+            kind: "short",
+            remainingPercent: 80,
+            resetsAt: shortReset,
+          },
+        ],
+      },
+    });
+
+    expect(
+      sortOverviewAccounts(
+        [
+          withWindows(firstShortReset, "2026-08-30T00:00:00.000Z"),
+          withWindows(secondShortReset, "2026-09-01T00:00:00.000Z"),
+        ],
+        "reset-asc",
+        "en",
+      ).map(({ id }) => id),
+    ).toEqual([firstShortReset.id, secondShortReset.id]);
+  });
 });

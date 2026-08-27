@@ -1608,6 +1608,11 @@ h1 {
   padding: 9px 13px;
 }
 
+.overview-account-row--active .overview-account-row__main {
+  background: linear-gradient(90deg, rgb(32 104 100 / 25%), rgb(17 23 32 / 0%) 48%);
+  box-shadow: inset 3px 0 #4bbf9c;
+}
+
 .overview-account-row--problem {
   display: grid;
   grid-template-columns: minmax(210px, 0.85fr) minmax(280px, 1.7fr) auto;
@@ -1707,23 +1712,23 @@ h1 {
 
 .account-status {
   display: inline-flex;
-  padding: 5px 8px;
+  padding: 3px 7px;
   border: 1px solid #354252;
   border-radius: 999px;
   color: #aeb9c8;
   background: #19212c;
-  font-size: 0.61rem;
+  font-size: 0.58rem;
   font-weight: 650;
 }
 
 .account-routing-role {
   display: inline-flex;
-  padding: 5px 8px;
+  padding: 3px 7px;
   border: 1px solid #315d73;
   border-radius: 999px;
   color: #9ed8ee;
   background: #142b39;
-  font-size: 0.6rem;
+  font-size: 0.57rem;
   font-weight: 700;
 }
 
@@ -1777,7 +1782,7 @@ h1 {
 .overview-account-row__quota {
   display: grid;
   min-width: 0;
-  gap: 4px;
+  gap: 5px;
 }
 
 .overview-account-row__quota-value {
@@ -1798,10 +1803,45 @@ h1 {
   font-size: 0.54rem;
 }
 
-.overview-account-row__quota-detail {
-  overflow: hidden;
+.overview-account-row__quota-windows {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+
+.overview-account-row__quota-window {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.overview-account-row__quota-window-topline {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   color: #79879a;
-  font-size: 0.61rem;
+  font-size: 0.57rem;
+}
+
+.overview-account-row__quota-window-topline > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overview-account-row__quota-window-topline > strong {
+  flex: 0 0 auto;
+  color: #dce6f2;
+  font-size: 0.62rem;
+}
+
+.overview-account-row__quota-window-reset,
+.overview-account-row__quota-more {
+  overflow: hidden;
+  color: #718095;
+  font-size: 0.55rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1810,8 +1850,9 @@ h1 {
   overflow: hidden;
   color: #8b98aa;
   font-size: 0.64rem;
+  line-height: 1.35;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .overview-account-row__quota-meter {

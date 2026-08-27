@@ -184,7 +184,6 @@
       "restoreAutomatic": "Restaurar seleção automática",
       "configureStrategy": "Configurar seleção",
       "onlyAccount": "Única conta",
-      "activeAccount": "Conta atual",
       "useOnlyAccount": "Usar somente esta conta",
       "accountPinned": "A conta foi fixada.",
       "pinning": "Fixando…"
@@ -203,6 +202,7 @@
     "resetDue": "Redefinição pendente",
     "resetsMinutes": "Redefine em {{count}} min",
     "resetsHours": "Redefine em {{count}} h",
+    "resetsHoursMinutes": "Redefine em {{hours}} h e {{minutes}} min",
     "resetsDate": "Redefine em {{value}}",
     "window": {
       "short": "Janela curta",

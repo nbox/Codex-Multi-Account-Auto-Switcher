@@ -182,7 +182,6 @@
       "restoreAutomatic": "Resume automatic selection",
       "configureStrategy": "Configure selection",
       "onlyAccount": "Only account",
-      "activeAccount": "Active for new chats",
       "useOnlyAccount": "Use only this account",
       "accountPinned": "Account locked for new chats.",
       "pinning": "Locking account…"
@@ -201,6 +200,7 @@
     "resetDue": "Reset due",
     "resetsMinutes": "Resets in {{count}} min",
     "resetsHours": "Resets in {{count}} hr",
+    "resetsHoursMinutes": "Resets in {{hours}} hr {{minutes}} min",
     "resetsDate": "Resets {{value}}",
     "window": {
       "short": "Short window",

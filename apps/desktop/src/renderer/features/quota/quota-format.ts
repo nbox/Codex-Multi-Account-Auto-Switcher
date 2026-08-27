@@ -4,6 +4,21 @@ import type { TOptions } from "i18next";
 
 type Translate = (key: TranslationKey, options?: TOptions) => string;
 
+const FIVE_HOUR_SECONDS = 5 * 60 * 60;
+const WEEK_SECONDS = 7 * 24 * 60 * 60;
+
+export function isFiveHourQuotaWindow(
+  window: Pick<QuotaWindowDto, "kind" | "durationSeconds">,
+): boolean {
+  return window.durationSeconds === FIVE_HOUR_SECONDS;
+}
+
+export function isWeeklyQuotaWindow(
+  window: Pick<QuotaWindowDto, "kind" | "durationSeconds">,
+): boolean {
+  return window.kind === "weekly" || window.durationSeconds === WEEK_SECONDS;
+}
+
 export function formatQuotaValue(
   window: QuotaWindowDto,
   translate: Translate,
@@ -58,6 +73,46 @@ export function formatResetTime(
     return translate("renderer:quota.resetsMinutes", { count: Math.max(1, minutes) });
   }
   const hours = Math.floor(minutes / 60);
+  if (hours < 48) return translate("renderer:quota.resetsHours", { count: hours });
+  return translate("renderer:quota.resetsDate", {
+    value: formatDateTime(formatLocale, resetMs, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }),
+  });
+}
+
+/**
+ * Formats a reset countdown with both hours and minutes when the reset is near.
+ * This is used for the short (five-hour) window so that a value such as
+ * "4 hr 35 min" does not lose meaningful precision.
+ */
+export function formatResetCountdown(
+  resetAt: string | null,
+  now: Date,
+  translate: Translate,
+  formatLocale: string,
+): string {
+  if (resetAt === null) return translate("renderer:quota.resetUnknown");
+  const resetMs = Date.parse(resetAt);
+  const nowMs = now.getTime();
+  if (!Number.isFinite(resetMs) || !Number.isFinite(nowMs)) {
+    return translate("renderer:quota.resetUnknown");
+  }
+  const deltaMs = resetMs - nowMs;
+  if (deltaMs <= 0) return translate("renderer:quota.resetDue");
+  const minutes = Math.floor(deltaMs / 60_000);
+  if (minutes < 60) {
+    return translate("renderer:quota.resetsMinutes", { count: Math.max(1, minutes) });
+  }
+  const hours = Math.floor(minutes / 60);
+  const remainderMinutes = minutes % 60;
+  if (hours < 48 && remainderMinutes > 0) {
+    return translate("renderer:quota.resetsHoursMinutes", {
+      hours,
+      minutes: remainderMinutes,
+    });
+  }
   if (hours < 48) return translate("renderer:quota.resetsHours", { count: hours });
   return translate("renderer:quota.resetsDate", {
     value: formatDateTime(formatLocale, resetMs, {

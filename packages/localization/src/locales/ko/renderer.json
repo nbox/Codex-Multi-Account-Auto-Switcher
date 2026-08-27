@@ -180,7 +180,6 @@
       "restoreAutomatic": "자동 선택 복원",
       "configureStrategy": "선택 방식 설정",
       "onlyAccount": "단일 계정",
-      "activeAccount": "현재 계정",
       "useOnlyAccount": "이 계정만 사용",
       "accountPinned": "계정을 고정했습니다.",
       "pinning": "고정 중…"
@@ -199,6 +198,7 @@
     "resetDue": "초기화 예정 시간 지남",
     "resetsMinutes": "{{count}}분 후 초기화",
     "resetsHours": "{{count}}시간 후 초기화",
+    "resetsHoursMinutes": "{{hours}}시간 {{minutes}}분 후 초기화",
     "resetsDate": "{{value}}에 초기화",
     "window": {
       "short": "단기 한도",

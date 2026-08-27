@@ -180,7 +180,6 @@
       "restoreAutomatic": "自動選択に戻す",
       "configureStrategy": "選択方法を設定",
       "onlyAccount": "固定中",
-      "activeAccount": "現在のアカウント",
       "useOnlyAccount": "このアカウントだけを使用",
       "accountPinned": "アカウントを固定しました。",
       "pinning": "固定中…"
@@ -199,6 +198,7 @@
     "resetDue": "リセット時刻を過ぎています",
     "resetsMinutes": "{{count}} 分後にリセット",
     "resetsHours": "{{count}} 時間後にリセット",
+    "resetsHoursMinutes": "{{hours}} 時間 {{minutes}} 分後にリセット",
     "resetsDate": "{{value}}にリセット",
     "window": {
       "short": "短期枠",

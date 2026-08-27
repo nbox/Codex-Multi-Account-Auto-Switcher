@@ -115,13 +115,86 @@ describe("OverviewAccountRow interactions", () => {
 
     expect(screen.getByText("74%")).toBeTruthy();
     const quotaPeriod = screen.getByText("Weekly window");
-    expect(quotaPeriod.getAttribute("title")).toContain("August 3, 2026");
+    expect(
+      quotaPeriod.closest(".overview-account-row__quota-window")?.getAttribute("title"),
+    ).toContain("August 3, 2026");
     expect(screen.getByText("Reset due").getAttribute("title")).toContain("August 3, 2026");
     expect(screen.queryByText(ACCOUNT.id)).toBeNull();
     await user.click(screen.getByRole("button", { name: "More" }));
     await user.click(screen.getByRole("button", { name: "Show details" }));
     expect(screen.getByText(ACCOUNT.id)).toBeTruthy();
     expect(screen.getByText("Quota windows")).toBeTruthy();
+  });
+
+  it("renders five-hour and weekly windows as separate compact meters", () => {
+    render(
+      <OverviewAccountRow
+        {...props({
+          account: {
+            ...ACCOUNT,
+            quota: {
+              assessment: "fresh",
+              availability: "available",
+              capturedAt: "2026-07-27T01:00:00.000Z",
+              resetCredits: null,
+              staleAfter: "2026-07-27T02:00:00.000Z",
+              windows: [
+                {
+                  absolute: null,
+                  confidence: "exact",
+                  durationSeconds: 18_000,
+                  kind: "short",
+                  observedAt: "2026-07-27T01:00:00.000Z",
+                  remainingPercent: 32,
+                  resetsAt: "2026-07-27T05:35:00.000Z",
+                  source: "upstream",
+                  state: "available",
+                  usedPercent: 68,
+                },
+                {
+                  absolute: null,
+                  confidence: "exact",
+                  durationSeconds: 604_800,
+                  kind: "weekly",
+                  observedAt: "2026-07-27T01:00:00.000Z",
+                  remainingPercent: 81,
+                  resetsAt: "2026-08-03T01:00:00.000Z",
+                  source: "upstream",
+                  state: "available",
+                  usedPercent: 19,
+                },
+              ],
+            },
+          },
+        })}
+      />,
+    );
+
+    expect(screen.getByText("5-hour window")).toBeTruthy();
+    expect(screen.getByText("Weekly window")).toBeTruthy();
+    expect(screen.getByText("32%")).toBeTruthy();
+    expect(screen.getByText("81%")).toBeTruthy();
+    expect(screen.getAllByLabelText(/percent remaining/)).toHaveLength(2);
+  });
+
+  it("uses a subtle active-row state instead of an in-use badge", () => {
+    render(
+      <OverviewAccountRow
+        {...props({
+          integrationMode: {
+            activeAccountId: ACCOUNT.id,
+            apiVersion: 1,
+            available: true,
+            errorCode: null,
+            mode: "native-manual",
+          },
+        })}
+      />,
+    );
+
+    const row = screen.getByRole("listitem");
+    expect(row.className).toContain("overview-account-row--active");
+    expect(row.querySelector(".account-routing-role")).toBeNull();
   });
 
   it("never exposes native activation while automatic routing is active", () => {

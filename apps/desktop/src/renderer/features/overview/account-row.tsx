@@ -11,7 +11,14 @@ import type {
 import { ActivityIndicator } from "../../components/activity-indicator.js";
 import { useAppLocalization } from "../../localization.js";
 import { QuotaCard } from "../quota/quota-card.js";
-import { formatQuotaValue, formatQuotaWindowName, formatResetTime } from "../quota/quota-format.js";
+import {
+  formatQuotaValue,
+  formatQuotaWindowName,
+  formatResetCountdown,
+  formatResetTime,
+  isFiveHourQuotaWindow,
+  isWeeklyQuotaWindow,
+} from "../quota/quota-format.js";
 
 function isRoutingEligible(account: AccountDto): boolean {
   return account.enabled && (account.status === "ready" || account.status === "refreshing");
@@ -165,6 +172,7 @@ export function OverviewAccountRow({
   const globallyPinned = automaticMode && routing?.globalPinAccountId === account.id;
   const automaticallyActive =
     automaticMode && routing?.globalPinAccountId === null && routing.activeAccountId === account.id;
+  const rowActive = nativeActive || globallyPinned || automaticallyActive;
   const resetAvailable =
     account.quota?.resetCredits?.availableCount !== undefined &&
     account.quota.resetCredits.availableCount > 0;
@@ -173,7 +181,21 @@ export function OverviewAccountRow({
     account.issue?.providerCode ??
     account.issue?.code.toLocaleUpperCase("en-US").replaceAll("-", "_") ??
     (account.status === "reauth-required" ? "REAUTHENTICATION_REQUIRED" : "ACCOUNT_ERROR");
-  const quotaWindow = primaryQuotaWindow(account.quota?.windows ?? []);
+  const quotaWindows = account.quota?.windows ?? [];
+  const quotaWindow = primaryQuotaWindow(quotaWindows);
+  const fiveHourQuotaWindow = quotaWindows.find(isFiveHourQuotaWindow);
+  const weeklyQuotaWindow = quotaWindows.find(isWeeklyQuotaWindow);
+  const compactQuotaWindows = [fiveHourQuotaWindow, weeklyQuotaWindow].filter(
+    (window, index, windows): window is QuotaWindowDto => {
+      return window !== undefined && windows.indexOf(window) === index;
+    },
+  );
+  if (compactQuotaWindows.length === 0 && quotaWindow !== undefined) {
+    compactQuotaWindows.push(quotaWindow);
+  }
+  const additionalWindowCount = Math.max(0, quotaWindows.length - compactQuotaWindows.length);
+  const resetWindow = fiveHourQuotaWindow ?? quotaWindow;
+  const now = new Date();
   const createdAt = new Date(account.createdAt);
   const createdAtShort = formatDateTime(locale.formatLocale, createdAt, {
     day: "numeric",
@@ -284,43 +306,36 @@ export function OverviewAccountRow({
     );
   }
 
-  const quotaPercent = quotaWindow?.remainingPercent ?? null;
   const quotaValue =
     quotaWindow === undefined
       ? t("renderer:quota.noData")
-      : quotaPercent === null
+      : quotaWindow.remainingPercent === null
         ? formatQuotaValue(quotaWindow, t, locale.formatLocale)
-        : formatNumber(locale.formatLocale, quotaPercent / 100, {
+        : formatNumber(locale.formatLocale, quotaWindow.remainingPercent / 100, {
             maximumFractionDigits: 0,
             style: "percent",
           });
-  const additionalWindowCount = Math.max(0, (account.quota?.windows.length ?? 0) - 1);
-  const quotaWindowName = quotaWindow === undefined ? null : formatQuotaWindowName(quotaWindow, t);
   const quotaReset =
-    quotaWindow === undefined
+    resetWindow === undefined
       ? t("renderer:quota.resetUnknown")
-      : formatResetTime(quotaWindow.resetsAt, new Date(), t, locale.formatLocale);
-  const quotaDetail =
-    quotaWindowName === null
-      ? null
-      : `${quotaWindowName}${
-          additionalWindowCount === 0
-            ? ""
-            : ` · ${t("renderer:accounts.table.additionalPeriods", {
-                additional: additionalWindowCount,
-              })}`
-        }`;
+      : isFiveHourQuotaWindow(resetWindow)
+        ? formatResetCountdown(resetWindow.resetsAt, now, t, locale.formatLocale)
+        : formatResetTime(resetWindow.resetsAt, now, t, locale.formatLocale);
   const quotaResetFull =
-    quotaWindow?.resetsAt === null || quotaWindow?.resetsAt === undefined
+    resetWindow?.resetsAt === null || resetWindow?.resetsAt === undefined
       ? quotaReset
-      : formatDateTime(locale.formatLocale, new Date(quotaWindow.resetsAt), {
+      : formatDateTime(locale.formatLocale, new Date(resetWindow.resetsAt), {
           dateStyle: "long",
           timeStyle: "short",
         });
   const detailsId = `account-details-${account.id}`;
 
   return (
-    <li className="overview-account-row" data-account-id={account.id}>
+    <li
+      className={`overview-account-row${rowActive ? " overview-account-row--active" : ""}`}
+      data-account-id={account.id}
+      title={rowActive ? t("renderer:integration.mode.inUse") : undefined}
+    >
       <div className="overview-account-row__main">
         {identity}
         <div className="overview-account-row__state">
@@ -328,19 +343,9 @@ export function OverviewAccountRow({
             <span className={`account-status account-status--${account.status}`}>
               {t(`renderer:accounts.status.${account.status}`)}
             </span>
-            {globallyPinned || automaticallyActive || nativeActive ? (
-              <span
-                className={`account-routing-role${
-                  globallyPinned ? " account-routing-role--pinned" : ""
-                }`}
-              >
-                {t(
-                  nativeActive
-                    ? "renderer:integration.mode.inUse"
-                    : globallyPinned
-                      ? "renderer:accounts.routing.onlyAccount"
-                      : "renderer:accounts.routing.activeAccount",
-                )}
+            {globallyPinned ? (
+              <span className="account-routing-role account-routing-role--pinned">
+                {t("renderer:accounts.routing.onlyAccount")}
               </span>
             ) : null}
           </div>
@@ -349,35 +354,75 @@ export function OverviewAccountRow({
           </small>
         </div>
         <div className="overview-account-row__quota">
-          <div className="overview-account-row__quota-value">
-            <strong>{quotaValue}</strong>
-            {account.quota === undefined || account.quota.assessment === "fresh" ? null : (
-              <span className={`quota-state quota-state--${account.quota.assessment}`}>
-                {t(`renderer:quota.assessment.${account.quota.assessment}`)}
-              </span>
-            )}
-          </div>
-          {quotaWindow === undefined ? null : (
-            <>
-              <span
-                className="overview-account-row__quota-detail"
-                title={quotaDetail === null ? undefined : `${quotaDetail} · ${quotaResetFull}`}
-              >
-                {quotaDetail}
-              </span>
-              {quotaPercent === null ? null : (
-                <div
-                  aria-label={t("renderer:quota.percentRemainingLabel", {
-                    value: formatNumber(locale.formatLocale, quotaPercent, {
-                      maximumFractionDigits: 0,
-                    }),
-                  })}
-                  className="overview-account-row__quota-meter"
-                >
-                  <span style={{ width: `${Math.min(100, Math.max(0, quotaPercent))}%` }} />
-                </div>
+          {quotaWindow === undefined || account.quota?.assessment !== "fresh" ? (
+            <div className="overview-account-row__quota-value">
+              {quotaWindow === undefined ? <strong>{quotaValue}</strong> : null}
+              {account.quota === undefined || account.quota.assessment === "fresh" ? null : (
+                <span className={`quota-state quota-state--${account.quota.assessment}`}>
+                  {t(`renderer:quota.assessment.${account.quota.assessment}`)}
+                </span>
               )}
-            </>
+            </div>
+          ) : null}
+          {compactQuotaWindows.length === 0 ? null : (
+            <div className="overview-account-row__quota-windows">
+              {compactQuotaWindows.map((window, index) => {
+                const percent = window.remainingPercent;
+                const windowName = formatQuotaWindowName(window, t);
+                const reset = isFiveHourQuotaWindow(window)
+                  ? formatResetCountdown(window.resetsAt, now, t, locale.formatLocale)
+                  : formatResetTime(window.resetsAt, now, t, locale.formatLocale);
+                const resetFull =
+                  window.resetsAt === null
+                    ? reset
+                    : formatDateTime(locale.formatLocale, new Date(window.resetsAt), {
+                        dateStyle: "long",
+                        timeStyle: "short",
+                      });
+                return (
+                  <div
+                    className="overview-account-row__quota-window"
+                    key={`${window.kind}-${window.observedAt}-${index}`}
+                    title={`${windowName} · ${resetFull}`}
+                  >
+                    <div className="overview-account-row__quota-window-topline">
+                      <span>{windowName}</span>
+                      <strong title={formatQuotaValue(window, t, locale.formatLocale)}>
+                        {percent === null
+                          ? formatQuotaValue(window, t, locale.formatLocale)
+                          : formatNumber(locale.formatLocale, percent / 100, {
+                              maximumFractionDigits: 0,
+                              style: "percent",
+                            })}
+                      </strong>
+                    </div>
+                    {percent === null ? (
+                      <span className="overview-account-row__quota-window-reset" title={resetFull}>
+                        {reset}
+                      </span>
+                    ) : (
+                      <div
+                        aria-label={t("renderer:quota.percentRemainingLabel", {
+                          value: formatNumber(locale.formatLocale, percent, {
+                            maximumFractionDigits: 0,
+                          }),
+                        })}
+                        className="overview-account-row__quota-meter"
+                      >
+                        <span style={{ width: `${Math.min(100, Math.max(0, percent))}%` }} />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              {additionalWindowCount === 0 ? null : (
+                <span className="overview-account-row__quota-more">
+                  {t("renderer:accounts.table.additionalPeriods", {
+                    additional: additionalWindowCount,
+                  })}
+                </span>
+              )}
+            </div>
           )}
         </div>
         <span className="overview-account-row__reset" title={quotaResetFull}>

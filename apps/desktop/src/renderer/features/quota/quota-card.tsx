@@ -1,7 +1,13 @@
 import type { QuotaSummaryDto } from "@codex-switcher/shared-ipc";
 import { formatNumber } from "@codex-switcher/localization";
 
-import { formatQuotaValue, formatQuotaWindowName, formatResetTime } from "./quota-format.js";
+import {
+  formatQuotaValue,
+  formatQuotaWindowName,
+  formatResetCountdown,
+  formatResetTime,
+  isFiveHourQuotaWindow,
+} from "./quota-format.js";
 import { useAppLocalization } from "../../localization.js";
 
 export function QuotaCard({
@@ -63,7 +69,9 @@ export function QuotaCard({
                 <div className="quota-window__value">
                   <strong>{formatQuotaValue(window, t, locale.formatLocale)}</strong>
                   <span>
-                    {formatResetTime(window.resetsAt, new Date(), t, locale.formatLocale)}
+                    {isFiveHourQuotaWindow(window)
+                      ? formatResetCountdown(window.resetsAt, new Date(), t, locale.formatLocale)
+                      : formatResetTime(window.resetsAt, new Date(), t, locale.formatLocale)}
                   </span>
                 </div>
                 {percent === null ? null : (

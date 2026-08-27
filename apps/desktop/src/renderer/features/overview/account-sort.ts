@@ -1,6 +1,8 @@
 import { effectiveQuotaRemainingPercent } from "@codex-switcher/core";
 import type { AccountDto, QuotaWindowDto } from "@codex-switcher/shared-ipc";
 
+import { isFiveHourQuotaWindow } from "../quota/quota-format.js";
+
 export const OVERVIEW_ACCOUNT_SORT_COLUMNS = ["name", "status", "quota", "reset", "added"] as const;
 
 export type OverviewAccountSortColumn = (typeof OVERVIEW_ACCOUNT_SORT_COLUMNS)[number];
@@ -84,7 +86,8 @@ function primaryQuotaWindow(windows: readonly QuotaWindowDto[]): QuotaWindowDto 
 }
 
 function resetTimestamp(account: AccountDto): number | null {
-  const window = primaryQuotaWindow(account.quota?.windows ?? []);
+  const windows = account.quota?.windows ?? [];
+  const window = windows.find(isFiveHourQuotaWindow) ?? primaryQuotaWindow(windows);
   return timestamp(window?.resetsAt ?? null);
 }
 

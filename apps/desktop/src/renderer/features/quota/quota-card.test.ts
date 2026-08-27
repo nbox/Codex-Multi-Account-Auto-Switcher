@@ -9,7 +9,13 @@ import {
 } from "@codex-switcher/localization";
 
 import { QuotaCard } from "./quota-card.js";
-import { formatQuotaValue, formatResetTime } from "./quota-format.js";
+import {
+  formatQuotaValue,
+  formatResetTime,
+  isFiveHourQuotaWindow,
+  isWeeklyQuotaWindow,
+  formatResetCountdown,
+} from "./quota-format.js";
 
 const NOW = new Date("2026-07-22T00:00:00.000Z");
 const english = createLocalizationInstance("en");
@@ -66,6 +72,36 @@ describe("quota card formatting", () => {
     expect(formatResetTime("2026-07-22T00:00:00.000Z", NOW, translate, "en")).toBe("Reset due");
     expect(formatResetTime(null, NOW, translate, "en")).toBe("Reset time unknown");
     expect(formatResetTime("invalid", NOW, translate, "en")).toBe("Reset time unknown");
+  });
+
+  it("identifies five-hour and weekly windows without treating other windows as five-hour", () => {
+    const fiveHour = {
+      kind: "short" as const,
+      durationSeconds: 18_000,
+    };
+    const weekly = {
+      kind: "weekly" as const,
+      durationSeconds: 604_800,
+    };
+    const unknown = {
+      kind: "short" as const,
+      durationSeconds: null,
+    };
+
+    expect(isFiveHourQuotaWindow(fiveHour)).toBe(true);
+    expect(isFiveHourQuotaWindow(weekly)).toBe(false);
+    expect(isFiveHourQuotaWindow(unknown)).toBe(false);
+    expect(isWeeklyQuotaWindow(weekly)).toBe(true);
+    expect(isWeeklyQuotaWindow(fiveHour)).toBe(false);
+  });
+
+  it("keeps minute precision for a five-hour reset countdown", () => {
+    expect(formatResetCountdown("2026-07-22T04:35:00.000Z", NOW, translate, "en")).toBe(
+      "Resets in 4 hr 35 min",
+    );
+    expect(formatResetCountdown("2026-07-22T00:00:00.000Z", NOW, translate, "en")).toBe(
+      "Reset due",
+    );
   });
 
   it("renders missing and stale snapshots explicitly without crashing", () => {

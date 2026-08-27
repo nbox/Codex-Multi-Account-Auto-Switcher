@@ -182,7 +182,6 @@
       "restoreAutomatic": "स्वचालित चयन बहाल करें",
       "configureStrategy": "चयन कॉन्फ़िगर करें",
       "onlyAccount": "एकमात्र खाता",
-      "activeAccount": "वर्तमान खाता",
       "useOnlyAccount": "केवल यह खाता उपयोग करें",
       "accountPinned": "खाता तय कर दिया गया।",
       "pinning": "तय किया जा रहा है…"
@@ -201,6 +200,7 @@
     "resetDue": "रीसेट का समय हो गया",
     "resetsMinutes": "{{count}} मिनट में रीसेट",
     "resetsHours": "{{count}} घंटे में रीसेट",
+    "resetsHoursMinutes": "{{hours}} घंटे {{minutes}} मिनट में रीसेट",
     "resetsDate": "{{value}} को रीसेट",
     "window": {
       "short": "छोटी अवधि",

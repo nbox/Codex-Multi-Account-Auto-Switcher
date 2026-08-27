@@ -180,7 +180,6 @@
       "restoreAutomatic": "恢复自动选择",
       "configureStrategy": "配置选择方式",
       "onlyAccount": "唯一账户",
-      "activeAccount": "当前账户",
       "useOnlyAccount": "仅使用此账户",
       "accountPinned": "已固定该账户。",
       "pinning": "正在固定…"
@@ -199,6 +198,7 @@
     "resetDue": "即将重置",
     "resetsMinutes": "{{count}} 分钟后重置",
     "resetsHours": "{{count}} 小时后重置",
+    "resetsHoursMinutes": "{{hours}} 小时 {{minutes}} 分钟后重置",
     "resetsDate": "{{value}} 重置",
     "window": {
       "short": "短周期",

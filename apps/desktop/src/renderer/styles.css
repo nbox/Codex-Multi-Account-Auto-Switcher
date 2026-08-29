@@ -1496,7 +1496,7 @@ h1 {
     minmax(120px, 0.75fr)
     minmax(130px, 0.8fr)
     minmax(95px, 0.6fr)
-    auto;
+    143px;
   align-items: center;
   gap: 12px;
 }
@@ -3918,7 +3918,7 @@ h1 {
       minmax(105px, 0.7fr)
       minmax(115px, 0.8fr)
       minmax(80px, 0.55fr)
-      auto;
+      143px;
   }
 
   .overview-account-row__details {

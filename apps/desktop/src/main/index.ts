@@ -78,6 +78,11 @@ import { startupErrorPresentation } from "./startup-error-message.js";
 import { UsageChangeRoutingEventSink } from "./usage/usage-change-routing-event-sink.js";
 import { DesktopStorageActions } from "./storage/desktop-storage-actions.js";
 import { openMacosKeychainAccess } from "./security/macos-keychain-access.js";
+import {
+  CodexVersionActions,
+  createInstalledCodexVersionReader,
+  OpenAiCodexVersionSource,
+} from "./updates/codex-version-actions.js";
 
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
 const fallbackLocalization = createLocalizationInstance("en");
@@ -520,6 +525,16 @@ async function startDesktopApplication(): Promise<void> {
       currentVersion: app.getVersion(),
       source: manualUpgradeSource,
       latestReleaseClient: new GitHubLatestReleaseClient(),
+      openExternal: (url) => shell.openExternal(url),
+    }),
+    codexVersionActions: new CodexVersionActions({
+      platform: process.platform,
+      architecture: process.arch,
+      source: new OpenAiCodexVersionSource(),
+      readInstalledVersion: createInstalledCodexVersionReader({
+        platform: process.platform,
+        discover: discoverInstalledCodex,
+      }),
       openExternal: (url) => shell.openExternal(url),
     }),
     storageActions,

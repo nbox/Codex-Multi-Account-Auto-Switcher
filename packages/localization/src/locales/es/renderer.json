@@ -25,6 +25,10 @@
         "title": "Almacenamiento",
         "description": "Analiza el historial de Codex, elimina datos prescindibles con seguridad y administra instantáneas de recuperación."
       },
+      "versions": {
+        "title": "Versiones de Codex",
+        "description": "Consulta las versiones oficiales actuales y anteriores de Codex."
+      },
       "integration": {
         "title": "Integración con Codex",
         "description": "Conecta Codex mediante una configuración local reversible y comprueba su estado."
@@ -38,6 +42,32 @@
         "description": "Configura inicio, bandeja, notificaciones, compatibilidad, idioma y actualizaciones."
       }
     }
+  },
+  "codexVersions": {
+    "kicker": "Versiones oficiales",
+    "title": "Versiones de Codex",
+    "description": "Abre la versión actual o una anterior de Codex desde el canal oficial.",
+    "refresh": "Buscar versiones",
+    "loading": "Consultando versiones oficiales de Codex…",
+    "loadError": "No se pudieron cargar las versiones oficiales de Codex.",
+    "retry": "Reintentar",
+    "installed": "Versión instalada",
+    "latest": "Última versión",
+    "notDetected": "No detectada",
+    "checkedAt": "Última consulta",
+    "cachedNotice": "El canal oficial no está disponible temporalmente. Se muestra el último resultado correcto.",
+    "releasesTitle": "Versiones disponibles",
+    "historyDescription": "El canal oficial de macOS ofrece compilaciones completas recientes para esta arquitectura.",
+    "currentOnlyDescription": "El canal oficial de Microsoft Store solo ofrece actualmente la última versión.",
+    "unsupportedDescription": "No hay compilaciones oficiales para esta plataforma.",
+    "latestBadge": "Última",
+    "publishedAt": "Publicada el {{date}}",
+    "unknownDate": "Fecha de publicación no disponible",
+    "size": "Tamaño: {{size}}",
+    "unknownSize": "desconocido",
+    "download": "Abrir descarga",
+    "opening": "Abriendo…",
+    "downloadError": "No se pudo abrir la descarga oficial seleccionada."
   },
   "dashboard": {
     "currentStatus": "Estado actual",

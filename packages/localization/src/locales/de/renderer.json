@@ -24,6 +24,10 @@
         "title": "Speicher",
         "description": "Codex-Chatdaten prüfen, entbehrliche Verläufe sicher entfernen und Wiederherstellungssnapshots verwalten."
       },
+      "versions": {
+        "title": "Codex-Versionen",
+        "description": "Aktuelle und frühere offizielle Codex-Versionen anzeigen."
+      },
       "integration": {
         "title": "Codex-Integration",
         "description": "Codex über eine umkehrbare lokale Konfiguration verbinden und prüfen."
@@ -37,6 +41,32 @@
         "description": "Start, Taskleiste, Meldungen, Kompatibilität, Sprache und Updates festlegen."
       }
     }
+  },
+  "codexVersions": {
+    "kicker": "Offizielle Releases",
+    "title": "Codex-Versionen",
+    "description": "Öffnen Sie die aktuelle oder eine frühere Codex-Version aus dem offiziellen Release-Kanal.",
+    "refresh": "Versionen prüfen",
+    "loading": "Offizielle Codex-Versionen werden geprüft…",
+    "loadError": "Offizielle Codex-Versionen konnten nicht geladen werden.",
+    "retry": "Erneut versuchen",
+    "installed": "Installierte Version",
+    "latest": "Neueste Version",
+    "notDetected": "Nicht erkannt",
+    "checkedAt": "Zuletzt geprüft",
+    "cachedNotice": "Der offizielle Kanal ist vorübergehend nicht verfügbar. Das letzte erfolgreiche Ergebnis wird angezeigt.",
+    "releasesTitle": "Verfügbare Versionen",
+    "historyDescription": "Der offizielle macOS-Update-Kanal stellt aktuelle vollständige Builds für diese Architektur bereit.",
+    "currentOnlyDescription": "Der offizielle Windows-Store-Kanal stellt derzeit nur die neueste Version bereit.",
+    "unsupportedDescription": "Für diese Plattform sind keine offiziellen Builds verfügbar.",
+    "latestBadge": "Neueste",
+    "publishedAt": "Veröffentlicht: {{date}}",
+    "unknownDate": "Veröffentlichungsdatum nicht verfügbar",
+    "size": "Größe: {{size}}",
+    "unknownSize": "unbekannt",
+    "download": "Download öffnen",
+    "opening": "Wird geöffnet…",
+    "downloadError": "Der ausgewählte offizielle Download konnte nicht geöffnet werden."
   },
   "dashboard": {
     "currentStatus": "Aktueller Zustand",

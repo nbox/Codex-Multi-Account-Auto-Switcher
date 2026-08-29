@@ -56,6 +56,8 @@ export const ipcChannels = {
   getManualUpgradeStatus: "codex-switcher:manual-upgrade:status:get",
   checkManualUpgrade: "codex-switcher:manual-upgrade:check",
   openManualUpgradePage: "codex-switcher:manual-upgrade:open",
+  listCodexVersions: "codex-switcher:codex-versions:list",
+  openCodexVersionDownload: "codex-switcher:codex-versions:download",
   searchLogs: "codex-switcher:diagnostics:logs:search",
   getDiagnosticPreview: "codex-switcher:diagnostics:preview:get",
   exportDiagnosticBundle: "codex-switcher:diagnostics:bundle:export",
@@ -1099,6 +1101,45 @@ export const openManualUpgradePageResponseSchema = z
   .strict();
 export type ManualUpgradeStatusResponse = z.infer<typeof manualUpgradeStatusResponseSchema>;
 export type OpenManualUpgradePageResponse = z.infer<typeof openManualUpgradePageResponseSchema>;
+export const listCodexVersionsRequestSchema = z
+  .object({ apiVersion: z.literal(IPC_API_VERSION), forceRefresh: z.boolean() })
+  .strict();
+export const codexVersionReleaseSchema = z
+  .object({
+    version: z.string().min(1).max(64),
+    publishedAt: timestampSchema.nullable(),
+    sizeBytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(),
+    latest: z.boolean(),
+    downloadAvailable: z.boolean(),
+  })
+  .strict();
+export const codexVersionsResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    platform: z.enum(["darwin", "win32", "unsupported"]),
+    architecture: z.enum(["arm64", "x64", "unsupported"]),
+    installedVersion: z.string().min(1).max(64).nullable(),
+    latestVersion: z.string().min(1).max(64).nullable(),
+    checkedAt: timestampSchema,
+    fromCache: z.boolean(),
+    historyAvailable: z.boolean(),
+    releases: z.array(codexVersionReleaseSchema).max(32),
+  })
+  .strict();
+export const openCodexVersionDownloadRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    version: z.string().min(1).max(64),
+  })
+  .strict();
+export const openCodexVersionDownloadResponseSchema = z
+  .object({ apiVersion: z.literal(IPC_API_VERSION), opened: z.literal(true) })
+  .strict();
+export type CodexVersionRelease = z.infer<typeof codexVersionReleaseSchema>;
+export type CodexVersionsResponse = z.infer<typeof codexVersionsResponseSchema>;
+export type OpenCodexVersionDownloadResponse = z.infer<
+  typeof openCodexVersionDownloadResponseSchema
+>;
 const logLevelSchema = z.enum(["debug", "info", "warn", "error"]);
 export const searchLogsRequestSchema = z
   .object({
@@ -1254,6 +1295,8 @@ export interface RendererApi {
   getManualUpgradeStatus(): Promise<ManualUpgradeStatusResponse>;
   checkManualUpgrade(): Promise<ManualUpgradeStatusResponse>;
   openManualUpgradePage(): Promise<OpenManualUpgradePageResponse>;
+  listCodexVersions(forceRefresh?: boolean): Promise<CodexVersionsResponse>;
+  openCodexVersionDownload(version: string): Promise<OpenCodexVersionDownloadResponse>;
   searchLogs(query: string): Promise<SearchLogsResponse>;
   recordRendererTrace(
     samples: readonly RendererTraceSample[],

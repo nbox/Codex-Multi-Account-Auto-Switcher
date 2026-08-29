@@ -23,6 +23,10 @@
         "title": "ストレージ",
         "description": "Codex のチャット保存領域を確認し、不要な履歴を安全に削除して復元スナップショットを管理します。"
       },
+      "versions": {
+        "title": "Codex のバージョン",
+        "description": "現在および過去の公式 Codex リリースを確認します。"
+      },
       "integration": {
         "title": "Codex 連携",
         "description": "元に戻せるローカル設定で Codex を接続し、状態を確認します。"
@@ -36,6 +40,32 @@
         "description": "起動、トレイ、通知、互換性、言語、更新の設定を管理します。"
       }
     }
+  },
+  "codexVersions": {
+    "kicker": "公式リリース",
+    "title": "Codex のバージョン",
+    "description": "公式リリースチャンネルから現在または過去の Codex ビルドを開きます。",
+    "refresh": "バージョンを確認",
+    "loading": "Codex の公式リリースを確認しています…",
+    "loadError": "Codex の公式リリースを読み込めませんでした。",
+    "retry": "再試行",
+    "installed": "インストール済みバージョン",
+    "latest": "最新バージョン",
+    "notDetected": "検出されませんでした",
+    "checkedAt": "最終確認",
+    "cachedNotice": "公式チャンネルは一時的に利用できません。前回成功した結果を表示しています。",
+    "releasesTitle": "利用可能なバージョン",
+    "historyDescription": "公式 macOS 更新チャンネルでは、このアーキテクチャ向けの最近の完全版ビルドが提供されます。",
+    "currentOnlyDescription": "公式アプリストアでは、現在は最新バージョンのみ提供されます。",
+    "unsupportedDescription": "このプラットフォーム向けの公式ビルドはありません。",
+    "latestBadge": "最新",
+    "publishedAt": "公開日: {{date}}",
+    "unknownDate": "公開日は利用できません",
+    "size": "サイズ: {{size}}",
+    "unknownSize": "不明",
+    "download": "ダウンロードを開く",
+    "opening": "開いています…",
+    "downloadError": "選択した公式ダウンロードを開けませんでした。"
   },
   "dashboard": {
     "currentStatus": "現在の状態",

@@ -25,6 +25,10 @@
         "title": "Stockage",
         "description": "Analysez l’historique Codex, supprimez les données inutiles en sécurité et gérez les instantanés de récupération."
       },
+      "versions": {
+        "title": "Versions de Codex",
+        "description": "Consultez les versions officielles actuelles et précédentes de Codex."
+      },
       "integration": {
         "title": "Intégration Codex",
         "description": "Connectez Codex au moyen d’une configuration locale réversible et vérifiez son état."
@@ -38,6 +42,32 @@
         "description": "Gérez le démarrage, la barre des menus, les notifications, la compatibilité, la langue et les mises à jour."
       }
     }
+  },
+  "codexVersions": {
+    "kicker": "Versions officielles",
+    "title": "Versions de Codex",
+    "description": "Ouvrez la version actuelle ou une version précédente de Codex depuis le canal officiel.",
+    "refresh": "Vérifier les versions",
+    "loading": "Vérification des versions officielles de Codex…",
+    "loadError": "Impossible de charger les versions officielles de Codex.",
+    "retry": "Réessayer",
+    "installed": "Version installée",
+    "latest": "Dernière version",
+    "notDetected": "Non détectée",
+    "checkedAt": "Dernière vérification",
+    "cachedNotice": "Le canal officiel est temporairement indisponible. Le dernier résultat valide est affiché.",
+    "releasesTitle": "Versions disponibles",
+    "historyDescription": "Le canal officiel macOS fournit des versions complètes récentes pour cette architecture.",
+    "currentOnlyDescription": "Le canal officiel du Microsoft Store ne fournit actuellement que la dernière version.",
+    "unsupportedDescription": "Aucune version officielle n’est disponible pour cette plateforme.",
+    "latestBadge": "Dernière",
+    "publishedAt": "Publiée le {{date}}",
+    "unknownDate": "Date de publication indisponible",
+    "size": "Taille : {{size}}",
+    "unknownSize": "inconnue",
+    "download": "Ouvrir le téléchargement",
+    "opening": "Ouverture…",
+    "downloadError": "Impossible d’ouvrir le téléchargement officiel sélectionné."
   },
   "dashboard": {
     "currentStatus": "État actuel",

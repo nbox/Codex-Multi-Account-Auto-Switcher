@@ -59,6 +59,10 @@ import {
   manualUpgradeRequestSchema,
   manualUpgradeStatusResponseSchema,
   openManualUpgradePageResponseSchema,
+  listCodexVersionsRequestSchema,
+  codexVersionsResponseSchema,
+  openCodexVersionDownloadRequestSchema,
+  openCodexVersionDownloadResponseSchema,
   repairIntegrationRequestSchema,
   restartCodexRequestSchema,
   restartCodexResponseSchema,
@@ -518,6 +522,25 @@ const rendererApi: RendererApi = Object.freeze({
     const request = manualUpgradeRequestSchema.parse({ apiVersion: IPC_API_VERSION });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.openManualUpgradePage, request);
     return openManualUpgradePageResponseSchema.parse(response);
+  },
+  async listCodexVersions(forceRefresh = false) {
+    const request = listCodexVersionsRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      forceRefresh,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.listCodexVersions, request);
+    return codexVersionsResponseSchema.parse(response);
+  },
+  async openCodexVersionDownload(version: string) {
+    const request = openCodexVersionDownloadRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      version,
+    });
+    const response: unknown = await ipcRenderer.invoke(
+      ipcChannels.openCodexVersionDownload,
+      request,
+    );
+    return openCodexVersionDownloadResponseSchema.parse(response);
   },
   async searchLogs(query: string) {
     const request = searchLogsRequestSchema.parse({

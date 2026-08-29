@@ -23,6 +23,10 @@
         "title": "저장 공간",
         "description": "Codex 채팅 저장 공간을 분석하고 불필요한 기록을 안전하게 삭제하며 복구 스냅샷을 관리합니다."
       },
+      "versions": {
+        "title": "Codex 버전",
+        "description": "현재 및 이전 공식 Codex 릴리스를 확인합니다."
+      },
       "integration": {
         "title": "Codex 연동",
         "description": "되돌릴 수 있는 로컬 설정으로 Codex를 연결하고 상태를 확인합니다."
@@ -36,6 +40,32 @@
         "description": "시작, 트레이, 알림, 호환성, 언어 및 업데이트 환경설정을 관리합니다."
       }
     }
+  },
+  "codexVersions": {
+    "kicker": "공식 릴리스",
+    "title": "Codex 버전",
+    "description": "공식 릴리스 채널에서 현재 또는 이전 Codex 빌드를 엽니다.",
+    "refresh": "버전 확인",
+    "loading": "공식 Codex 릴리스를 확인하는 중…",
+    "loadError": "공식 Codex 릴리스를 불러올 수 없습니다.",
+    "retry": "다시 시도",
+    "installed": "설치된 버전",
+    "latest": "최신 버전",
+    "notDetected": "감지되지 않음",
+    "checkedAt": "마지막 확인",
+    "cachedNotice": "공식 채널을 일시적으로 사용할 수 없습니다. 마지막으로 성공한 결과를 표시합니다.",
+    "releasesTitle": "사용 가능한 버전",
+    "historyDescription": "공식 macOS 업데이트 채널은 이 아키텍처의 최근 전체 빌드를 제공합니다.",
+    "currentOnlyDescription": "공식 앱 스토어 채널은 현재 최신 버전만 제공합니다.",
+    "unsupportedDescription": "이 플랫폼에 사용할 수 있는 공식 빌드가 없습니다.",
+    "latestBadge": "최신",
+    "publishedAt": "게시: {{date}}",
+    "unknownDate": "게시 날짜를 알 수 없음",
+    "size": "크기: {{size}}",
+    "unknownSize": "알 수 없음",
+    "download": "다운로드 열기",
+    "opening": "여는 중…",
+    "downloadError": "선택한 공식 다운로드를 열 수 없습니다."
   },
   "dashboard": {
     "currentStatus": "현재 상태",

@@ -57,7 +57,15 @@ function appScreenKeys(routes) {
   return keys;
 }
 
-const routes = ["dashboard", "integration", "usage", "storage", "diagnostics", "settings"];
+const routes = [
+  "dashboard",
+  "integration",
+  "usage",
+  "storage",
+  "versions",
+  "diagnostics",
+  "settings",
+];
 const appScreens = appScreenKeys(routes);
 
 const dynamicKeyGroups = new Map();

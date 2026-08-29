@@ -25,6 +25,10 @@
         "title": "Armazenamento",
         "description": "Analise o armazenamento de chats do Codex, remova históricos dispensáveis com segurança e gerencie snapshots de recuperação."
       },
+      "versions": {
+        "title": "Versões do Codex",
+        "description": "Consulte as versões oficiais atuais e anteriores do Codex."
+      },
       "integration": {
         "title": "Integração com o Codex",
         "description": "Conecte o Codex por meio de uma configuração local reversível e verifique sua integridade."
@@ -38,6 +42,32 @@
         "description": "Controle a inicialização, a bandeja, as notificações, a compatibilidade, o idioma e as atualizações."
       }
     }
+  },
+  "codexVersions": {
+    "kicker": "Versões oficiais",
+    "title": "Versões do Codex",
+    "description": "Abra a versão atual ou uma versão anterior do Codex pelo canal oficial.",
+    "refresh": "Verificar versões",
+    "loading": "Verificando versões oficiais do Codex…",
+    "loadError": "Não foi possível carregar as versões oficiais do Codex.",
+    "retry": "Tentar novamente",
+    "installed": "Versão instalada",
+    "latest": "Versão mais recente",
+    "notDetected": "Não detectada",
+    "checkedAt": "Última verificação",
+    "cachedNotice": "O canal oficial está temporariamente indisponível. Exibindo o último resultado válido.",
+    "releasesTitle": "Versões disponíveis",
+    "historyDescription": "O canal oficial do macOS fornece builds completos recentes para esta arquitetura.",
+    "currentOnlyDescription": "O canal oficial da Microsoft Store atualmente fornece apenas a versão mais recente.",
+    "unsupportedDescription": "Não há builds oficiais disponíveis para esta plataforma.",
+    "latestBadge": "Mais recente",
+    "publishedAt": "Publicada em {{date}}",
+    "unknownDate": "Data de publicação indisponível",
+    "size": "Tamanho: {{size}}",
+    "unknownSize": "desconhecido",
+    "download": "Abrir download",
+    "opening": "Abrindo…",
+    "downloadError": "Não foi possível abrir o download oficial selecionado."
   },
   "dashboard": {
     "currentStatus": "Status atual",

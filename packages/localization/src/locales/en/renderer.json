@@ -24,6 +24,10 @@
         "title": "Storage",
         "description": "Inspect Codex chat storage, remove disposable history safely, and manage recovery snapshots."
       },
+      "versions": {
+        "title": "Codex versions",
+        "description": "Review current and previous official Codex releases."
+      },
       "integration": {
         "title": "Codex integration",
         "description": "Connect Codex through a reversible local configuration and verify its health."
@@ -37,6 +41,32 @@
         "description": "Control startup, tray, notification, compatibility, language, and update preferences."
       }
     }
+  },
+  "codexVersions": {
+    "kicker": "Official releases",
+    "title": "Codex versions",
+    "description": "Open the current or a previous Codex build from the official release channel.",
+    "refresh": "Check for versions",
+    "loading": "Checking official Codex releases…",
+    "loadError": "Official Codex releases could not be loaded.",
+    "retry": "Try again",
+    "installed": "Installed version",
+    "latest": "Latest version",
+    "notDetected": "Not detected",
+    "checkedAt": "Last checked",
+    "cachedNotice": "The official channel is temporarily unavailable. Showing the last successful result.",
+    "releasesTitle": "Available versions",
+    "historyDescription": "The official macOS update channel provides recent full builds for this architecture.",
+    "currentOnlyDescription": "The official Windows Store channel currently provides only the latest version.",
+    "unsupportedDescription": "Official builds are not available for this platform.",
+    "latestBadge": "Latest",
+    "publishedAt": "Published {{date}}",
+    "unknownDate": "Publication date unavailable",
+    "size": "Size: {{size}}",
+    "unknownSize": "unknown",
+    "download": "Open download",
+    "opening": "Opening…",
+    "downloadError": "The selected official download could not be opened."
   },
   "dashboard": {
     "currentStatus": "Current status",

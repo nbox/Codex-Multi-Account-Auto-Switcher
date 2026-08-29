@@ -26,6 +26,10 @@ import {
   IpcManualUpgradeService,
   type ManualUpgradeActionPort,
 } from "../updates/ipc-manual-upgrade-service.js";
+import {
+  IpcCodexVersionService,
+  type CodexVersionActionPort,
+} from "../updates/ipc-codex-version-service.js";
 import { IpcStorageService, type StorageActions } from "../storage/ipc-storage-service.js";
 import type { IpcEndpoint } from "./ipc-endpoint.js";
 import { ServiceLifecycle, type LifecycleService } from "./service-lifecycle.js";
@@ -48,6 +52,7 @@ export interface DesktopApplicationDependencies {
   readonly notificationActions: NotificationPreferencesActions;
   readonly systemPreferencesActions: SystemPreferencesActions;
   readonly manualUpgradeActions: ManualUpgradeActionPort;
+  readonly codexVersionActions: CodexVersionActionPort;
   readonly storageActions: StorageActions;
   readonly logActions: LogActions;
   readonly diagnosticPreviewActions: DiagnosticPreviewActions;
@@ -87,6 +92,10 @@ export function createDesktopApplication(
     dependencies.ipcEndpoint,
     dependencies.manualUpgradeActions,
   );
+  const codexVersionService = new IpcCodexVersionService(
+    dependencies.ipcEndpoint,
+    dependencies.codexVersionActions,
+  );
   const storageService = new IpcStorageService(
     dependencies.ipcEndpoint,
     dependencies.storageActions,
@@ -106,6 +115,7 @@ export function createDesktopApplication(
     notificationService,
     systemPreferencesService,
     manualUpgradeService,
+    codexVersionService,
     storageService,
     logService,
     diagnosticPreviewService,

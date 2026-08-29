@@ -11,6 +11,7 @@ import { UsageScreen } from "./features/usage/usage-screen.js";
 import { DiagnosticsScreen } from "./features/diagnostics/diagnostics-screen.js";
 import { SettingsScreen } from "./features/settings/settings-screen.js";
 import { StorageScreen } from "./features/storage/storage-screen.js";
+import { CodexVersionsScreen } from "./features/versions/codex-versions-screen.js";
 import { APP_SUMMARY_CHANGED_EVENT } from "./app-summary-events.js";
 import { useAppLocalization } from "./localization.js";
 import {
@@ -34,6 +35,12 @@ function NavigationIcon({ route }: { route: AppRoute }): ReactNode {
       </>
     ),
     integration: <path d="M8 12h8m-6-4 4 4-4 4M5 5v14m14-14v14" />,
+    versions: (
+      <>
+        <path d="M12 3v12m-4-4 4 4 4-4" />
+        <path d="M5 19h14" />
+      </>
+    ),
     diagnostics: (
       <>
         <path d="M4 18V6m16 12V6M8 8h8M8 12h8M8 16h5" />
@@ -310,6 +317,8 @@ export function App() {
           <UsageScreen />
         ) : activeRoute === "storage" ? (
           <StorageScreen />
+        ) : activeRoute === "versions" ? (
+          <CodexVersionsScreen />
         ) : activeRoute === "diagnostics" ? (
           <DiagnosticsScreen />
         ) : activeRoute === "settings" ? (

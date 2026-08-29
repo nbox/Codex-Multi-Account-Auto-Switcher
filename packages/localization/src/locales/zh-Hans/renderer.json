@@ -23,6 +23,10 @@
         "title": "存储",
         "description": "分析 Codex 聊天存储，安全清理不再需要的历史，并管理恢复快照。"
       },
+      "versions": {
+        "title": "Codex 版本",
+        "description": "查看当前和以前的 Codex 官方版本。"
+      },
       "integration": {
         "title": "Codex 集成",
         "description": "通过可还原的本地配置连接 Codex 并检查其状态。"
@@ -36,6 +40,32 @@
         "description": "管理开机启动、托盘、通知、兼容性、语言和更新。"
       }
     }
+  },
+  "codexVersions": {
+    "kicker": "官方版本",
+    "title": "Codex 版本",
+    "description": "从官方发布渠道打开当前或以前的 Codex 构建版本。",
+    "refresh": "检查版本",
+    "loading": "正在检查 Codex 官方版本…",
+    "loadError": "无法加载 Codex 官方版本。",
+    "retry": "重试",
+    "installed": "已安装版本",
+    "latest": "最新版本",
+    "notDetected": "未检测到",
+    "checkedAt": "上次检查",
+    "cachedNotice": "官方渠道暂时不可用。正在显示上次成功的结果。",
+    "releasesTitle": "可用版本",
+    "historyDescription": "官方 macOS 更新渠道为此架构提供近期的完整构建版本。",
+    "currentOnlyDescription": "官方应用商店渠道目前仅提供最新版本。",
+    "unsupportedDescription": "此平台没有可用的官方构建版本。",
+    "latestBadge": "最新",
+    "publishedAt": "发布于 {{date}}",
+    "unknownDate": "发布日期不可用",
+    "size": "大小：{{size}}",
+    "unknownSize": "未知",
+    "download": "打开下载",
+    "opening": "正在打开…",
+    "downloadError": "无法打开所选的官方下载。"
   },
   "dashboard": {
     "currentStatus": "当前状态",

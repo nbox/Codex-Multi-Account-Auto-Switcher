@@ -180,9 +180,8 @@ export function OverviewAccountRow({
   const automaticallyActive =
     automaticMode && routing?.globalPinAccountId === null && routing.activeAccountId === account.id;
   const rowActive = nativeActive || globallyPinned || automaticallyActive;
-  const resetAvailable =
-    account.quota?.resetCredits?.availableCount !== undefined &&
-    account.quota.resetCredits.availableCount > 0;
+  const resetCreditCount = account.quota?.resetCredits?.availableCount ?? 0;
+  const resetAvailable = resetCreditCount > 0;
   const blockingIssue = hasBlockingAccountIssue(account);
   const technicalCode =
     account.issue?.providerCode ??
@@ -483,7 +482,7 @@ export function OverviewAccountRow({
           ) : null}
           {resetAvailable ? (
             <AccountIconButton
-              badgeCount={account.quota?.resetCredits?.availableCount}
+              {...(resetCreditCount > 1 ? { badgeCount: resetCreditCount } : {})}
               disabled={actionBusy || busy}
               icon="reset"
               label={t("common:actions.useQuotaReset")}

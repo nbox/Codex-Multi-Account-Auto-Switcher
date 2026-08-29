@@ -26,6 +26,7 @@ export {
 } from "./domain/ids.js";
 export {
   areAbsoluteQuotasComparable,
+  selectNextQuotaResetCredit,
   validateQuotaResetCredits,
   validateQuotaWindow,
   type AbsoluteQuota,

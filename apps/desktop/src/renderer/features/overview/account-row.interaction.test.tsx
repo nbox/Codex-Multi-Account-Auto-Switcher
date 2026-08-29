@@ -177,6 +177,28 @@ describe("OverviewAccountRow interactions", () => {
     expect(screen.getAllByLabelText(/percent remaining/)).toHaveLength(2);
   });
 
+  it("shows a reset badge only when multiple credits are available", () => {
+    const accountWithCredits = (availableCount: number): AccountDto => ({
+      ...ACCOUNT,
+      quota: {
+        assessment: "fresh",
+        availability: "available",
+        capturedAt: "2026-07-27T01:00:00.000Z",
+        resetCredits: { availableCount, nextExpiresAt: "2026-08-01T00:00:00.000Z" },
+        staleAfter: "2026-07-27T02:00:00.000Z",
+        windows: [],
+      },
+    });
+
+    const { rerender } = render(
+      <OverviewAccountRow {...props({ account: accountWithCredits(1) })} />,
+    );
+    expect(document.querySelector(".account-action-button__badge")).toBeNull();
+
+    rerender(<OverviewAccountRow {...props({ account: accountWithCredits(3) })} />);
+    expect(document.querySelector(".account-action-button__badge")?.textContent).toBe("3");
+  });
+
   it("uses a subtle active-row state instead of an in-use badge", () => {
     render(
       <OverviewAccountRow

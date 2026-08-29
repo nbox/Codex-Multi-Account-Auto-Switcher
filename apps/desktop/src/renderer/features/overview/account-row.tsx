@@ -85,6 +85,7 @@ function AccountActionIcon({ name }: { readonly name: AccountActionIconName }) {
 
 function AccountIconButton({
   active = false,
+  badgeCount,
   danger = false,
   disabled,
   icon,
@@ -94,6 +95,7 @@ function AccountIconButton({
   reset = false,
 }: {
   readonly active?: boolean;
+  readonly badgeCount?: number;
   readonly danger?: boolean;
   readonly disabled?: boolean;
   readonly icon: AccountActionIconName;
@@ -117,6 +119,11 @@ function AccountIconButton({
       >
         {pending ? <ActivityIndicator /> : <AccountActionIcon name={icon} />}
       </button>
+      {badgeCount !== undefined && badgeCount > 1 ? (
+        <span aria-hidden="true" className="account-action-button__badge">
+          {badgeCount > 99 ? "99+" : badgeCount}
+        </span>
+      ) : null}
       <span aria-hidden="true" className="account-action-tooltip__content">
         {label}
       </span>
@@ -476,6 +483,7 @@ export function OverviewAccountRow({
           ) : null}
           {resetAvailable ? (
             <AccountIconButton
+              badgeCount={account.quota?.resetCredits?.availableCount}
               disabled={actionBusy || busy}
               icon="reset"
               label={t("common:actions.useQuotaReset")}

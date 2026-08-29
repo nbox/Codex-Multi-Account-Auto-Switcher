@@ -128,6 +128,27 @@ export function validateQuotaResetCredits(resetCredits: QuotaResetCredits): read
   return errors;
 }
 
+function resetCreditExpiry(credit: QuotaResetCredit): number {
+  if (credit.expiresAt === undefined) return Number.POSITIVE_INFINITY;
+  const expiresAt = Date.parse(credit.expiresAt);
+  return Number.isFinite(expiresAt) ? expiresAt : Number.POSITIVE_INFINITY;
+}
+
+/** Select the available reset that would be lost first, independent of upstream array order. */
+export function selectNextQuotaResetCredit(
+  resetCredits: QuotaResetCredits,
+): QuotaResetCredit | undefined {
+  return resetCredits.credits
+    ?.filter((credit) => credit.status === "available")
+    .toSorted((left, right) => {
+      const expiryDifference = resetCreditExpiry(left) - resetCreditExpiry(right);
+      if (Number.isFinite(expiryDifference) && expiryDifference !== 0) return expiryDifference;
+      const grantDifference = Date.parse(left.grantedAt) - Date.parse(right.grantedAt);
+      if (grantDifference !== 0) return grantDifference;
+      return left.id.localeCompare(right.id, "en");
+    })[0];
+}
+
 export function areAbsoluteQuotasComparable(left: QuotaWindow, right: QuotaWindow): boolean {
   return (
     left.absolute !== undefined &&

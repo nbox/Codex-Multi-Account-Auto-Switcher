@@ -12,6 +12,7 @@ import {
   assessQuotaSnapshot,
   planQuotaCapacity,
   withAccountAvailability,
+  selectNextQuotaResetCredit,
   type AccountId,
   type AccountRepository,
   type Clock,
@@ -463,7 +464,7 @@ export class DesktopAccountActions implements AccountActions {
     ) {
       throw new Error("Quota reset requires re-authentication");
     }
-    const creditId = resetCredits.credits?.find((credit) => credit.status === "available")?.id;
+    const creditId = selectNextQuotaResetCredit(resetCredits)?.id;
     const outcome = await this.#quotaReset.consume({
       accessToken: credential.accessToken,
       providerAccountId: credential.accountId,

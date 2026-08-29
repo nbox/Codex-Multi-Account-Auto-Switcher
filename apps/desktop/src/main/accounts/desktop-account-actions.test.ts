@@ -483,13 +483,28 @@ describe("DesktopAccountActions", () => {
         },
       ],
       resetCredits: {
-        availableCount: 1,
+        availableCount: 3,
         credits: [
           {
             id: "credit-1",
             resetType: "codex-rate-limits",
             status: "available",
             grantedAt: "2026-07-22T00:00:00.000Z",
+            expiresAt: "2026-08-20T00:00:00.000Z",
+          },
+          {
+            id: "credit-next",
+            resetType: "codex-rate-limits",
+            status: "available",
+            grantedAt: "2026-07-23T00:00:00.000Z",
+            expiresAt: "2026-08-01T00:00:00.000Z",
+          },
+          {
+            id: "credit-redeemed",
+            resetType: "codex-rate-limits",
+            status: "redeemed",
+            grantedAt: "2026-07-20T00:00:00.000Z",
+            expiresAt: "2026-07-25T00:00:00.000Z",
           },
         ],
       },
@@ -505,7 +520,7 @@ describe("DesktopAccountActions", () => {
     const resetInput = resetCalls.at(-1)?.[0];
     expect(resetInput).toMatchObject({
       providerAccountId: "provider-account",
-      creditId: "credit-1",
+      creditId: "credit-next",
     });
     expect(typeof (resetInput as { idempotencyKey?: unknown } | undefined)?.idempotencyKey).toBe(
       "string",

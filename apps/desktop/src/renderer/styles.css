@@ -1901,6 +1901,26 @@ h1 {
   display: inline-grid;
 }
 
+.account-action-button__badge {
+  position: absolute;
+  z-index: 2;
+  top: -7px;
+  right: -7px;
+  display: grid;
+  min-width: 17px;
+  height: 17px;
+  place-items: center;
+  padding-inline: 4px;
+  border: 2px solid #10161f;
+  border-radius: 999px;
+  color: #fff;
+  background: #d95668;
+  font-size: 0.5rem;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+}
+
 .account-action-tooltip__content {
   position: absolute;
   z-index: 20;

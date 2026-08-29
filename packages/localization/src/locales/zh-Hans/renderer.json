@@ -112,7 +112,6 @@
         "actions": "操作"
       },
       "addedOn": "添加于 {{date}}",
-      "additionalPeriods": "另有 {{additional}} 个",
       "showDetails": "显示详情",
       "hideDetails": "隐藏详情",
       "accountId": "账户 ID",
@@ -237,6 +236,13 @@
       "other": "未识别周期",
       "fiveHour": "5 小时周期",
       "unidentified": "未识别周期"
+    },
+    "windowCompact": {
+      "short": "短期",
+      "weekly": "一周",
+      "monthly": "一个月",
+      "other": "其他",
+      "fiveHour": "5 小时"
     },
     "state": {
       "available": "可用",

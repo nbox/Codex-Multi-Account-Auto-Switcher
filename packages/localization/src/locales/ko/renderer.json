@@ -112,7 +112,6 @@
         "actions": "작업"
       },
       "addedOn": "{{date}}에 추가",
-      "additionalPeriods": "+{{additional}}개 더",
       "showDetails": "세부 정보 표시",
       "hideDetails": "세부 정보 숨기기",
       "accountId": "계정 ID",
@@ -237,6 +236,13 @@
       "other": "식별되지 않은 한도",
       "fiveHour": "5시간 한도",
       "unidentified": "식별되지 않은 한도"
+    },
+    "windowCompact": {
+      "short": "단기",
+      "weekly": "1주",
+      "monthly": "1개월",
+      "other": "기타",
+      "fiveHour": "5시간"
     },
     "state": {
       "available": "사용 가능",

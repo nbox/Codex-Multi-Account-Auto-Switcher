@@ -116,7 +116,6 @@
         "actions": "Ações"
       },
       "addedOn": "Adicionada em {{date}}",
-      "additionalPeriods": "+{{additional}} mais",
       "showDetails": "Mostrar detalhes",
       "hideDetails": "Ocultar detalhes",
       "accountId": "ID da conta",
@@ -241,6 +240,13 @@
       "other": "Janela não identificada",
       "fiveHour": "Janela de 5 horas",
       "unidentified": "Janela não identificada"
+    },
+    "windowCompact": {
+      "short": "Curto",
+      "weekly": "Semana",
+      "monthly": "Mês",
+      "other": "Outro",
+      "fiveHour": "5 horas"
     },
     "state": {
       "available": "Disponível",

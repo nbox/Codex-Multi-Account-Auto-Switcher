@@ -116,7 +116,6 @@
         "actions": "Commandes"
       },
       "addedOn": "Ajouté le {{date}}",
-      "additionalPeriods": "+{{additional}} de plus",
       "showDetails": "Afficher les détails",
       "hideDetails": "Masquer les détails",
       "accountId": "ID du compte",
@@ -241,6 +240,13 @@
       "other": "Fenêtre non identifiée",
       "fiveHour": "Fenêtre de 5 heures",
       "unidentified": "Fenêtre non identifiée"
+    },
+    "windowCompact": {
+      "short": "Court",
+      "weekly": "Semaine",
+      "monthly": "Mois",
+      "other": "Autre",
+      "fiveHour": "5 heures"
     },
     "state": {
       "available": "Disponible",

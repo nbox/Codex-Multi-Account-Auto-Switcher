@@ -1837,8 +1837,7 @@ h1 {
   font-size: 0.62rem;
 }
 
-.overview-account-row__quota-window-reset,
-.overview-account-row__quota-more {
+.overview-account-row__quota-window-reset {
   overflow: hidden;
   color: #718095;
   font-size: 0.55rem;

@@ -112,7 +112,6 @@
         "actions": "操作"
       },
       "addedOn": "{{date}} に追加",
-      "additionalPeriods": "他 {{additional}} 件",
       "showDetails": "詳細を表示",
       "hideDetails": "詳細を非表示",
       "accountId": "アカウント ID",
@@ -237,6 +236,13 @@
       "other": "未識別の枠",
       "fiveHour": "5時間枠",
       "unidentified": "未識別の枠"
+    },
+    "windowCompact": {
+      "short": "短期",
+      "weekly": "1週間",
+      "monthly": "1か月",
+      "other": "その他",
+      "fiveHour": "5時間"
     },
     "state": {
       "available": "利用可能",

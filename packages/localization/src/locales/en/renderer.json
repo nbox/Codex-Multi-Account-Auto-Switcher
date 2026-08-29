@@ -114,7 +114,6 @@
         "actions": "Actions"
       },
       "addedOn": "Added {{date}}",
-      "additionalPeriods": "+{{additional}} more",
       "showDetails": "Show details",
       "hideDetails": "Hide details",
       "accountId": "Account ID",
@@ -239,6 +238,13 @@
       "other": "Unidentified window",
       "fiveHour": "5-hour window",
       "unidentified": "Unidentified window"
+    },
+    "windowCompact": {
+      "short": "Short",
+      "weekly": "Week",
+      "monthly": "Month",
+      "other": "Other",
+      "fiveHour": "5 hours"
     },
     "state": {
       "available": "Available",

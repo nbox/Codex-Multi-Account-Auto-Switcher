@@ -114,7 +114,7 @@ describe("OverviewAccountRow interactions", () => {
     );
 
     expect(screen.getByText("74%")).toBeTruthy();
-    const quotaPeriod = screen.getByText("Weekly window");
+    const quotaPeriod = screen.getByText("Week");
     expect(
       quotaPeriod.closest(".overview-account-row__quota-window")?.getAttribute("title"),
     ).toContain("August 3, 2026");
@@ -126,7 +126,8 @@ describe("OverviewAccountRow interactions", () => {
     expect(screen.getByText("Quota windows")).toBeTruthy();
   });
 
-  it("renders five-hour and weekly windows as separate compact meters", () => {
+  it("renders short canonical labels and keeps extra product limits in details", async () => {
+    const user = userEvent.setup();
     render(
       <OverviewAccountRow
         {...props({
@@ -163,6 +164,20 @@ describe("OverviewAccountRow interactions", () => {
                   state: "available",
                   usedPercent: 19,
                 },
+                {
+                  absolute: null,
+                  confidence: "exact",
+                  durationSeconds: 2_592_000,
+                  kind: "monthly",
+                  limitId: "research",
+                  limitName: "Research tokens",
+                  observedAt: "2026-07-27T01:00:00.000Z",
+                  remainingPercent: 50,
+                  resetsAt: "2026-08-27T01:00:00.000Z",
+                  source: "upstream",
+                  state: "available",
+                  usedPercent: 50,
+                },
               ],
             },
           },
@@ -170,11 +185,18 @@ describe("OverviewAccountRow interactions", () => {
       />,
     );
 
-    expect(screen.getByText("5-hour window")).toBeTruthy();
-    expect(screen.getByText("Weekly window")).toBeTruthy();
+    expect(screen.getByText("5 hours")).toBeTruthy();
+    expect(screen.getByText("Week")).toBeTruthy();
     expect(screen.getByText("32%")).toBeTruthy();
     expect(screen.getByText("81%")).toBeTruthy();
     expect(screen.getAllByLabelText(/percent remaining/)).toHaveLength(2);
+    expect(screen.queryByText("Research tokens")).toBeNull();
+    expect(screen.queryByText(/more/u)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Use reset credit" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "More" }));
+    await user.click(screen.getByRole("button", { name: "Show details" }));
+    expect(screen.getByText("Research tokens")).toBeTruthy();
   });
 
   it("shows a reset badge only when multiple credits are available", () => {

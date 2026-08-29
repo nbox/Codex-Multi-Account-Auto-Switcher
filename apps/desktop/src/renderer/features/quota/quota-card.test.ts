@@ -10,6 +10,7 @@ import {
 
 import { QuotaCard } from "./quota-card.js";
 import {
+  formatCompactQuotaWindowName,
   formatQuotaValue,
   formatResetTime,
   isFiveHourQuotaWindow,
@@ -93,6 +94,38 @@ describe("quota card formatting", () => {
     expect(isFiveHourQuotaWindow(unknown)).toBe(false);
     expect(isWeeklyQuotaWindow(weekly)).toBe(true);
     expect(isWeeklyQuotaWindow(fiveHour)).toBe(false);
+    expect(
+      formatCompactQuotaWindowName(
+        {
+          ...fiveHour,
+          state: "available",
+          usedPercent: 20,
+          remainingPercent: 80,
+          absolute: null,
+          resetsAt: null,
+          observedAt: NOW.toISOString(),
+          source: "upstream",
+          confidence: "exact",
+        },
+        translate,
+      ),
+    ).toBe("5 hours");
+    expect(
+      formatCompactQuotaWindowName(
+        {
+          ...weekly,
+          state: "available",
+          usedPercent: 20,
+          remainingPercent: 80,
+          absolute: null,
+          resetsAt: null,
+          observedAt: NOW.toISOString(),
+          source: "upstream",
+          confidence: "exact",
+        },
+        translate,
+      ),
+    ).toBe("Week");
   });
 
   it("keeps minute precision for a five-hour reset countdown", () => {

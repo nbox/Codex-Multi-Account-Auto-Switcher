@@ -13,7 +13,7 @@ import { useAppLocalization } from "../../localization.js";
 import { QuotaCard } from "../quota/quota-card.js";
 import {
   formatQuotaValue,
-  formatQuotaWindowName,
+  formatCompactQuotaWindowName,
   formatResetCountdown,
   formatResetTime,
   isFiveHourQuotaWindow,
@@ -199,7 +199,6 @@ export function OverviewAccountRow({
   if (compactQuotaWindows.length === 0 && quotaWindow !== undefined) {
     compactQuotaWindows.push(quotaWindow);
   }
-  const additionalWindowCount = Math.max(0, quotaWindows.length - compactQuotaWindows.length);
   const resetWindow = fiveHourQuotaWindow ?? quotaWindow;
   const now = new Date();
   const createdAt = new Date(account.createdAt);
@@ -374,7 +373,7 @@ export function OverviewAccountRow({
             <div className="overview-account-row__quota-windows">
               {compactQuotaWindows.map((window, index) => {
                 const percent = window.remainingPercent;
-                const windowName = formatQuotaWindowName(window, t);
+                const windowName = formatCompactQuotaWindowName(window, t);
                 const reset = isFiveHourQuotaWindow(window)
                   ? formatResetCountdown(window.resetsAt, now, t, locale.formatLocale)
                   : formatResetTime(window.resetsAt, now, t, locale.formatLocale);
@@ -421,13 +420,6 @@ export function OverviewAccountRow({
                   </div>
                 );
               })}
-              {additionalWindowCount === 0 ? null : (
-                <span className="overview-account-row__quota-more">
-                  {t("renderer:accounts.table.additionalPeriods", {
-                    additional: additionalWindowCount,
-                  })}
-                </span>
-              )}
             </div>
           )}
         </div>

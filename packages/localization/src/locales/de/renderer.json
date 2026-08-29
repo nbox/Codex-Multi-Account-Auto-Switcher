@@ -114,7 +114,6 @@
         "actions": "Aktionen"
       },
       "addedOn": "Hinzugefügt am {{date}}",
-      "additionalPeriods": "+{{additional}} weitere",
       "showDetails": "Details anzeigen",
       "hideDetails": "Details ausblenden",
       "accountId": "Konto-ID",
@@ -239,6 +238,13 @@
       "other": "Nicht identifiziertes Fenster",
       "fiveHour": "5-Stunden-Fenster",
       "unidentified": "Nicht identifiziertes Fenster"
+    },
+    "windowCompact": {
+      "short": "Kurz",
+      "weekly": "Woche",
+      "monthly": "Monat",
+      "other": "Weitere",
+      "fiveHour": "5 Stunden"
     },
     "state": {
       "available": "Verfügbar",

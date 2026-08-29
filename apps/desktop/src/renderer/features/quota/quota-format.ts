@@ -54,6 +54,15 @@ export function formatQuotaWindowName(window: QuotaWindowDto, translate: Transla
   );
 }
 
+/** Compact labels are intentionally independent from verbose details labels. */
+export function formatCompactQuotaWindowName(window: QuotaWindowDto, translate: Translate): string {
+  if (isFiveHourQuotaWindow(window)) return translate("renderer:quota.windowCompact.fiveHour");
+  if (isWeeklyQuotaWindow(window)) return translate("renderer:quota.windowCompact.weekly");
+  if (window.kind === "monthly") return translate("renderer:quota.windowCompact.monthly");
+  if (window.kind === "short") return translate("renderer:quota.windowCompact.short");
+  return window.limitName ?? translate("renderer:quota.windowCompact.other");
+}
+
 export function formatResetTime(
   resetAt: string | null,
   now: Date,

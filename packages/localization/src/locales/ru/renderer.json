@@ -118,7 +118,6 @@
         "actions": "Действия"
       },
       "addedOn": "Добавлен {{date}}",
-      "additionalPeriods": "доп. периодов: {{additional}}",
       "showDetails": "Показать подробности",
       "hideDetails": "Скрыть подробности",
       "accountId": "ID аккаунта",
@@ -243,6 +242,13 @@
       "other": "Период без названия",
       "fiveHour": "Пятичасовой период",
       "unidentified": "Период без названия"
+    },
+    "windowCompact": {
+      "short": "Короткий",
+      "weekly": "Неделя",
+      "monthly": "Месяц",
+      "other": "Другой",
+      "fiveHour": "5 часов"
     },
     "state": {
       "available": "Доступно",

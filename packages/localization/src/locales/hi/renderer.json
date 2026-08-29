@@ -114,7 +114,6 @@
         "actions": "कार्रवाइयाँ"
       },
       "addedOn": "{{date}} को जोड़ा गया",
-      "additionalPeriods": "+{{additional}} और",
       "showDetails": "विवरण दिखाएँ",
       "hideDetails": "विवरण छिपाएँ",
       "accountId": "खाता ID",
@@ -239,6 +238,13 @@
       "other": "अज्ञात अवधि",
       "fiveHour": "5 घंटे की अवधि",
       "unidentified": "अज्ञात अवधि"
+    },
+    "windowCompact": {
+      "short": "छोटी",
+      "weekly": "सप्ताह",
+      "monthly": "महीना",
+      "other": "अन्य",
+      "fiveHour": "5 घंटे"
     },
     "state": {
       "available": "उपलब्ध",

@@ -147,27 +147,29 @@ describe("sortOverviewAccounts", () => {
       20,
       "2026-09-02T00:00:00.000Z",
     );
-    const withWindows = (source: AccountDto, shortReset: string): AccountDto => ({
-      ...source,
-      quota: {
-        ...source.quota!,
-        windows: [
-          {
-            ...source.quota!.windows[0],
-            durationSeconds: 604_800,
-            kind: "weekly",
-            resetsAt: source.quota!.windows[0].resetsAt,
-          },
-          {
-            ...source.quota!.windows[0],
-            durationSeconds: 18_000,
-            kind: "short",
-            remainingPercent: 80,
-            resetsAt: shortReset,
-          },
-        ],
-      },
-    });
+    const withWindows = (source: AccountDto, shortReset: string): AccountDto => {
+      const quota = source.quota;
+      const baseWindow = quota?.windows[0];
+      if (quota === undefined || baseWindow === undefined) {
+        throw new Error("Reset sorting fixture must have a quota window");
+      }
+      return {
+        ...source,
+        quota: {
+          ...quota,
+          windows: [
+            { ...baseWindow, durationSeconds: 604_800, kind: "weekly" },
+            {
+              ...baseWindow,
+              durationSeconds: 18_000,
+              kind: "short",
+              remainingPercent: 80,
+              resetsAt: shortReset,
+            },
+          ],
+        },
+      };
+    };
 
     expect(
       sortOverviewAccounts(

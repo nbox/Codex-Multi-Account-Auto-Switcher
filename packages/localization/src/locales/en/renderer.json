@@ -239,6 +239,12 @@
       "fiveHour": "5-hour window",
       "unidentified": "Unidentified window"
     },
+    "resetCompact": {
+      "days": "{{value}}d",
+      "hours": "{{value}}h",
+      "minutes": "{{value}}m",
+      "due": "Due"
+    },
     "windowCompact": {
       "short": "Short",
       "weekly": "Week",

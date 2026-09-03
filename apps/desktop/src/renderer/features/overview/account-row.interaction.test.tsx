@@ -33,6 +33,7 @@ function props(overrides: Partial<OverviewAccountRowProps> = {}): OverviewAccoun
       errorCode: null,
       mode: "native-manual",
     },
+    now: new Date("2026-09-03T00:00:00.000Z"),
     onCopyEmail: vi.fn(),
     onPin: vi.fn(),
     onReauthenticate: vi.fn(),
@@ -118,7 +119,10 @@ describe("OverviewAccountRow interactions", () => {
     expect(
       quotaPeriod.closest(".overview-account-row__quota-window")?.getAttribute("title"),
     ).toContain("August 3, 2026");
-    expect(screen.getByText("Reset due").getAttribute("title")).toContain("August 3, 2026");
+    expect(screen.getByText("Due")).toBeTruthy();
+    expect(screen.getByRole("group", { name: /Weekly window.*August 3, 2026/ })).toBeTruthy();
+    expect(screen.queryByText("5H")).toBeNull();
+    expect(screen.getByText("1W")).toBeTruthy();
     expect(screen.queryByText(ACCOUNT.id)).toBeNull();
     await user.click(screen.getByRole("button", { name: "More" }));
     await user.click(screen.getByRole("button", { name: "Show details" }));
@@ -131,6 +135,7 @@ describe("OverviewAccountRow interactions", () => {
     render(
       <OverviewAccountRow
         {...props({
+          now: new Date("2026-07-27T01:00:00.000Z"),
           account: {
             ...ACCOUNT,
             quota: {
@@ -190,6 +195,21 @@ describe("OverviewAccountRow interactions", () => {
     expect(screen.getByText("32%")).toBeTruthy();
     expect(screen.getByText("81%")).toBeTruthy();
     expect(screen.getAllByLabelText(/percent remaining/)).toHaveLength(2);
+    expect(screen.getByText("5H")).toBeTruthy();
+    expect(screen.getByText("1W")).toBeTruthy();
+    expect(screen.getByText("4h 35m")).toBeTruthy();
+    expect(screen.getByText("7d")).toBeTruthy();
+    expect(
+      Array.from(document.querySelectorAll(".overview-account-row__reset-code")).map(
+        (element) => element.textContent,
+      ),
+    ).toEqual(["5H", "1W"]);
+    const reset = screen.getByRole("group", { name: /5-hour window.*July 27, 2026/ });
+    expect(reset.getAttribute("tabindex")).toBe("0");
+    expect(reset.querySelector(".overview-account-row__reset-tooltip")?.textContent).toContain(
+      "July 27, 2026",
+    );
+    expect(screen.queryByText("1M")).toBeNull();
     expect(screen.queryByText("Research tokens")).toBeNull();
     expect(screen.queryByText(/more/u)).toBeNull();
     expect(screen.queryByRole("button", { name: "Use reset credit" })).toBeNull();
@@ -197,6 +217,47 @@ describe("OverviewAccountRow interactions", () => {
     await user.click(screen.getByRole("button", { name: "More" }));
     await user.click(screen.getByRole("button", { name: "Show details" }));
     expect(screen.getByText("Research tokens")).toBeTruthy();
+  });
+
+  it("renders a monthly-only reset and handles missing or invalid times without inventing dates", () => {
+    const accountWithReset = (resetsAt: string | null): AccountDto => ({
+      ...ACCOUNT,
+      quota: {
+        assessment: "stale",
+        availability: "available",
+        capturedAt: "2026-09-03T00:00:00.000Z",
+        resetCredits: null,
+        staleAfter: "2026-09-03T01:00:00.000Z",
+        windows: [
+          {
+            absolute: null,
+            confidence: "exact",
+            durationSeconds: 2_592_000,
+            kind: "monthly",
+            observedAt: "2026-09-03T00:00:00.000Z",
+            remainingPercent: 20,
+            resetsAt,
+            source: "upstream",
+            state: "available",
+            usedPercent: 80,
+          },
+        ],
+      },
+    });
+    const { rerender } = render(
+      <OverviewAccountRow {...props({ account: accountWithReset("2026-09-05T04:51:00.000Z") })} />,
+    );
+    expect(screen.getByText("1M")).toBeTruthy();
+    expect(screen.getByText("2d 4h 51m")).toBeTruthy();
+    expect(screen.queryByText("5H")).toBeNull();
+    expect(screen.queryByText("1W")).toBeNull();
+    for (const resetsAt of [null, "invalid"]) {
+      rerender(<OverviewAccountRow {...props({ account: accountWithReset(resetsAt) })} />);
+      expect(screen.getByText("—")).toBeTruthy();
+      expect(
+        screen.getByRole("group", { name: /Monthly window.*Reset time unknown/ }),
+      ).toBeTruthy();
+    }
   });
 
   it("shows a reset badge only when multiple credits are available", () => {

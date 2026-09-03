@@ -243,6 +243,12 @@
       "fiveHour": "Пятичасовой период",
       "unidentified": "Период без названия"
     },
+    "resetCompact": {
+      "days": "{{value}}д",
+      "hours": "{{value}}ч",
+      "minutes": "{{value}}м",
+      "due": "Ожидается"
+    },
     "windowCompact": {
       "short": "Короткий",
       "weekly": "Неделя",

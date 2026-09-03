@@ -1846,12 +1846,45 @@ h1 {
 }
 
 .overview-account-row__reset {
-  overflow: hidden;
+  display: grid;
+  min-width: 0;
+  gap: 5px;
   color: #8b98aa;
-  font-size: 0.64rem;
+  font-size: 0.6rem;
   line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
+.overview-account-row__reset-window {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  cursor: help;
+}
+
+.overview-account-row__reset-window:focus-visible {
+  border-radius: 3px;
+  outline: 2px solid #4eb4dd;
+  outline-offset: 2px;
+}
+
+.overview-account-row__reset-code {
+  max-width: 40%;
+  flex: 0 0 auto;
+  overflow: hidden;
+  color: #afbdcf;
+  font-weight: 650;
   text-overflow: ellipsis;
-  white-space: normal;
+  white-space: nowrap;
+}
+
+.overview-account-row__reset-countdown {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .overview-account-row__quota-meter {
@@ -1920,7 +1953,8 @@ h1 {
   pointer-events: none;
 }
 
-.account-action-tooltip__content {
+.account-action-tooltip__content,
+.overview-account-row__reset-tooltip {
   position: absolute;
   z-index: 20;
   bottom: calc(100% + 8px);
@@ -1948,7 +1982,9 @@ h1 {
 }
 
 .account-action-tooltip:hover .account-action-tooltip__content,
-.account-action-tooltip:focus-within .account-action-tooltip__content {
+.account-action-tooltip:focus-within .account-action-tooltip__content,
+.overview-account-row__reset-window:hover .overview-account-row__reset-tooltip,
+.overview-account-row__reset-window:focus-visible .overview-account-row__reset-tooltip {
   opacity: 1;
   transform: translate(-50%, 0);
   visibility: visible;

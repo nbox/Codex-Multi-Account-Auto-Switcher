@@ -241,6 +241,12 @@
       "fiveHour": "Fenêtre de 5 heures",
       "unidentified": "Fenêtre non identifiée"
     },
+    "resetCompact": {
+      "days": "{{value}}j",
+      "hours": "{{value}}h",
+      "minutes": "{{value}}m",
+      "due": "En attente"
+    },
     "windowCompact": {
       "short": "Court",
       "weekly": "Semaine",

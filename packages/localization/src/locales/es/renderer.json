@@ -241,6 +241,12 @@
       "fiveHour": "Ventana de 5 horas",
       "unidentified": "Ventana no identificada"
     },
+    "resetCompact": {
+      "days": "{{value}}d",
+      "hours": "{{value}}h",
+      "minutes": "{{value}}m",
+      "due": "Pendiente"
+    },
     "windowCompact": {
       "short": "Corto",
       "weekly": "Semana",

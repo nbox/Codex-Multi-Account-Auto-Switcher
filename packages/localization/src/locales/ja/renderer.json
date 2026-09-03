@@ -237,6 +237,12 @@
       "fiveHour": "5時間枠",
       "unidentified": "未識別の枠"
     },
+    "resetCompact": {
+      "days": "{{value}}日",
+      "hours": "{{value}}時",
+      "minutes": "{{value}}分",
+      "due": "更新待ち"
+    },
     "windowCompact": {
       "short": "短期",
       "weekly": "1週間",

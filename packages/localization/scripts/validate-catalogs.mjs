@@ -24,6 +24,10 @@ const intentionalEnglishLiteralKeys = new Set([
   "renderer:integration.cli",
   "renderer:integration.router",
   "renderer:accounts.issueHttpStatus",
+  // Narrow unit symbols legitimately coincide in several Latin-script locales.
+  "renderer:quota.resetCompact.days",
+  "renderer:quota.resetCompact.hours",
+  "renderer:quota.resetCompact.minutes",
   "renderer:quota.title",
   "renderer:settings.httpWebSocket",
   "renderer:settings.mode",

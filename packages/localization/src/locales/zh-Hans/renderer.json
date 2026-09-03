@@ -237,6 +237,12 @@
       "fiveHour": "5 小时周期",
       "unidentified": "未识别周期"
     },
+    "resetCompact": {
+      "days": "{{value}}天",
+      "hours": "{{value}}时",
+      "minutes": "{{value}}分",
+      "due": "待重置"
+    },
     "windowCompact": {
       "short": "短期",
       "weekly": "一周",

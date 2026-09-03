@@ -14,6 +14,9 @@ import { QuotaCard } from "../quota/quota-card.js";
 import {
   formatQuotaValue,
   formatCompactQuotaWindowName,
+  formatCompactResetCountdown,
+  formatQuotaWindowCode,
+  formatQuotaWindowName,
   formatResetCountdown,
   formatResetTime,
   isFiveHourQuotaWindow,
@@ -137,6 +140,7 @@ export interface OverviewAccountRowProps {
   readonly automaticMode: boolean;
   readonly busy: boolean;
   readonly integrationMode: IntegrationModeStatusResponse | null;
+  readonly now: Date;
   readonly onCopyEmail: () => void;
   readonly onPin: () => void;
   readonly onReauthenticate: () => void;
@@ -157,6 +161,7 @@ export function OverviewAccountRow({
   automaticMode,
   busy,
   integrationMode,
+  now,
   onCopyEmail,
   onPin,
   onReauthenticate,
@@ -199,8 +204,6 @@ export function OverviewAccountRow({
   if (compactQuotaWindows.length === 0 && quotaWindow !== undefined) {
     compactQuotaWindows.push(quotaWindow);
   }
-  const resetWindow = fiveHourQuotaWindow ?? quotaWindow;
-  const now = new Date();
   const createdAt = new Date(account.createdAt);
   const createdAtShort = formatDateTime(locale.formatLocale, createdAt, {
     day: "numeric",
@@ -320,19 +323,18 @@ export function OverviewAccountRow({
             maximumFractionDigits: 0,
             style: "percent",
           });
-  const quotaReset =
-    resetWindow === undefined
-      ? t("renderer:quota.resetUnknown")
-      : isFiveHourQuotaWindow(resetWindow)
-        ? formatResetCountdown(resetWindow.resetsAt, now, t, locale.formatLocale)
-        : formatResetTime(resetWindow.resetsAt, now, t, locale.formatLocale);
-  const quotaResetFull =
-    resetWindow?.resetsAt === null || resetWindow?.resetsAt === undefined
-      ? quotaReset
-      : formatDateTime(locale.formatLocale, new Date(resetWindow.resetsAt), {
-          dateStyle: "long",
-          timeStyle: "short",
-        });
+  const resetDescription = (window: QuotaWindowDto) => {
+    const fullTime =
+      window.resetsAt === null || !Number.isFinite(Date.parse(window.resetsAt))
+        ? t("renderer:quota.resetUnknown")
+        : t("renderer:quota.resetsDate", {
+            value: formatDateTime(locale.formatLocale, new Date(window.resetsAt), {
+              dateStyle: "long",
+              timeStyle: "short",
+            }),
+          });
+    return `${formatQuotaWindowName(window, t)} · ${fullTime}`;
+  };
   const detailsId = `account-details-${account.id}`;
 
   return (
@@ -377,18 +379,12 @@ export function OverviewAccountRow({
                 const reset = isFiveHourQuotaWindow(window)
                   ? formatResetCountdown(window.resetsAt, now, t, locale.formatLocale)
                   : formatResetTime(window.resetsAt, now, t, locale.formatLocale);
-                const resetFull =
-                  window.resetsAt === null
-                    ? reset
-                    : formatDateTime(locale.formatLocale, new Date(window.resetsAt), {
-                        dateStyle: "long",
-                        timeStyle: "short",
-                      });
+                const resetFull = resetDescription(window);
                 return (
                   <div
                     className="overview-account-row__quota-window"
                     key={`${window.kind}-${window.observedAt}-${index}`}
-                    title={`${windowName} · ${resetFull}`}
+                    title={resetFull}
                   >
                     <div className="overview-account-row__quota-window-topline">
                       <span>{windowName}</span>
@@ -423,9 +419,39 @@ export function OverviewAccountRow({
             </div>
           )}
         </div>
-        <span className="overview-account-row__reset" title={quotaResetFull}>
-          {quotaReset}
-        </span>
+        <div className="overview-account-row__reset">
+          {compactQuotaWindows.length === 0 ? (
+            <span
+              aria-label={t("renderer:quota.resetUnknown")}
+              title={t("renderer:quota.resetUnknown")}
+            >
+              —
+            </span>
+          ) : (
+            compactQuotaWindows.map((window, index) => {
+              const description = resetDescription(window);
+              return (
+                <span
+                  aria-label={description}
+                  className="overview-account-row__reset-window"
+                  key={`${window.kind}-${index}`}
+                  role="group"
+                  tabIndex={0}
+                >
+                  <span className="overview-account-row__reset-code" aria-hidden="true">
+                    {formatQuotaWindowCode(window, t)}
+                  </span>
+                  <span className="overview-account-row__reset-countdown">
+                    {formatCompactResetCountdown(window.resetsAt, now, t, locale.formatLocale)}
+                  </span>
+                  <span aria-hidden="true" className="overview-account-row__reset-tooltip">
+                    {description}
+                  </span>
+                </span>
+              );
+            })
+          )}
+        </div>
         <time
           className="overview-account-row__added"
           dateTime={account.createdAt}

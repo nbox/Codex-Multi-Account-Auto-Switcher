@@ -239,6 +239,12 @@
       "fiveHour": "5-Stunden-Fenster",
       "unidentified": "Nicht identifiziertes Fenster"
     },
+    "resetCompact": {
+      "days": "{{value}}T",
+      "hours": "{{value}}h",
+      "minutes": "{{value}}m",
+      "due": "Fällig"
+    },
     "windowCompact": {
       "short": "Kurz",
       "weekly": "Woche",

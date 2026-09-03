@@ -14,6 +14,7 @@ import { NativeAccountImportBanner } from "../../components/native-account-impor
 import { notifyAppSummaryChanged } from "../../app-summary-events.js";
 import { useAppLocalization } from "../../localization.js";
 import { ROUTING_STRATEGY_TITLE_KEYS } from "../routing/automatic-routing-settings.js";
+import { useQuotaClock } from "../quota/use-quota-clock.js";
 import { hasBlockingAccountIssue, OverviewAccountRow } from "./account-row.js";
 import {
   DEFAULT_OVERVIEW_ACCOUNT_SORT,
@@ -70,6 +71,7 @@ export function OverviewScreen({
   readonly onSetupGuideExpandedChange?: (expanded: boolean) => void;
 } = {}) {
   const { locale, t } = useAppLocalization();
+  const now = useQuotaClock();
   const [localSetupGuideExpanded, setLocalSetupGuideExpanded] = useState(setupGuideFirstLaunch);
   const [accounts, setAccounts] = useState<readonly AccountDto[]>([]);
   const [appStatus, setAppStatus] = useState<AppStatusResponse | null>(null);
@@ -420,6 +422,7 @@ export function OverviewScreen({
   ] as const;
   const renderAccountRow = (account: AccountDto) => (
     <OverviewAccountRow
+      now={now}
       account={account}
       automaticConnected={automaticConnected}
       automaticMode={automaticMode}

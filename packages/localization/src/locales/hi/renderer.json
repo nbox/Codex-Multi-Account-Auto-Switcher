@@ -239,6 +239,12 @@
       "fiveHour": "5 घंटे की अवधि",
       "unidentified": "अज्ञात अवधि"
     },
+    "resetCompact": {
+      "days": "{{value}}दि",
+      "hours": "{{value}}घं",
+      "minutes": "{{value}}मि",
+      "due": "प्रतीक्षित"
+    },
     "windowCompact": {
       "short": "छोटी",
       "weekly": "सप्ताह",

@@ -241,6 +241,12 @@
       "fiveHour": "Janela de 5 horas",
       "unidentified": "Janela não identificada"
     },
+    "resetCompact": {
+      "days": "{{value}}d",
+      "hours": "{{value}}h",
+      "minutes": "{{value}}m",
+      "due": "Pendente"
+    },
     "windowCompact": {
       "short": "Curto",
       "weekly": "Semana",

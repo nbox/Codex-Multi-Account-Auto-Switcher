@@ -237,6 +237,12 @@
       "fiveHour": "5시간 한도",
       "unidentified": "식별되지 않은 한도"
     },
+    "resetCompact": {
+      "days": "{{value}}일",
+      "hours": "{{value}}시",
+      "minutes": "{{value}}분",
+      "due": "대기 중"
+    },
     "windowCompact": {
       "short": "단기",
       "weekly": "1주",

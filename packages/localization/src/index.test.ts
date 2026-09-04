@@ -111,6 +111,22 @@ describe("localization instances", () => {
       }),
     ).toBe("子チャット 3 件 · 1 MiB");
   });
+
+  it("pluralizes subscription days and hours in Russian", () => {
+    const instance = createLocalizationInstance("ru");
+    for (const [count, days, hours] of [
+      [0, "Осталось 0 дней", "Осталось 0 часов"],
+      [1, "Остался 1 день", "Остался 1 час"],
+      [2, "Осталось 2 дня", "Осталось 2 часа"],
+      [5, "Осталось 5 дней", "Осталось 5 часов"],
+      [21, "Остался 21 день", "Остался 21 час"],
+    ] as const) {
+      expect(instance.t("renderer:accounts.metadata.daysLeft", { count, value: count })).toBe(days);
+      expect(instance.t("renderer:accounts.metadata.hoursLeft", { count, value: count })).toBe(
+        hours,
+      );
+    }
+  });
 });
 
 describe("locale-aware formatting", () => {

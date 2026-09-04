@@ -165,6 +165,8 @@
       "subscriptionChecked": "구독 확인 시각",
       "subscriptionUnknown": "구독 날짜 정보 없음",
       "activeUntil": "{{date}}까지 활성",
+      "daysLeft_other": "{{value}}일 남음",
+      "hoursLeft_other": "{{value}}시간 남음",
       "workspace": "워크스페이스",
       "workspaceRole": "워크스페이스 역할",
       "authProvider": "로그인 방식",

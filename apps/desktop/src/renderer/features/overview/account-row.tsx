@@ -437,15 +437,29 @@ export function OverviewAccountRow({
     account.subscriptionActiveUntil === undefined
       ? undefined
       : formatTimestamp(account.subscriptionActiveUntil);
-  const subscriptionActiveUntilShort =
+  const subscriptionRemainingMs =
     account.subscriptionActiveUntil === undefined ||
     !Number.isFinite(Date.parse(account.subscriptionActiveUntil))
       ? undefined
-      : formatDateTime(locale.formatLocale, new Date(account.subscriptionActiveUntil), {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-        });
+      : Math.max(0, Date.parse(account.subscriptionActiveUntil) - now.getTime());
+  const subscriptionRemainingCount =
+    subscriptionRemainingMs === undefined
+      ? undefined
+      : subscriptionRemainingMs >= 86_400_000
+        ? Math.floor(subscriptionRemainingMs / 86_400_000)
+        : Math.ceil(subscriptionRemainingMs / 3_600_000);
+  const subscriptionRemaining =
+    subscriptionRemainingMs === undefined || subscriptionRemainingCount === undefined
+      ? undefined
+      : t(
+          subscriptionRemainingMs >= 86_400_000
+            ? "renderer:accounts.metadata.daysLeft"
+            : "renderer:accounts.metadata.hoursLeft",
+          {
+            count: subscriptionRemainingCount,
+            value: formatNumber(locale.formatLocale, subscriptionRemainingCount),
+          },
+        );
   const accountMetadata = [
     { label: t("renderer:accounts.metadata.email"), value: account.email },
     { label: t("renderer:accounts.metadata.plan"), value: accountPlan },
@@ -677,17 +691,17 @@ export function OverviewAccountRow({
               </span>
             ) : null}
           </div>
-          {subscriptionActiveUntilShort === undefined ? (
+          {subscriptionRemaining === undefined ? (
             <small>{t("renderer:accounts.metadata.subscriptionUnknown")}</small>
           ) : (
             <time
               className="overview-account-row__subscription"
               dateTime={account.subscriptionActiveUntil}
-              title={subscriptionActiveUntil}
-            >
-              {t("renderer:accounts.metadata.activeUntil", {
-                date: subscriptionActiveUntilShort,
+              title={t("renderer:accounts.metadata.activeUntil", {
+                date: subscriptionActiveUntil,
               })}
+            >
+              {subscriptionRemaining}
             </time>
           )}
         </div>

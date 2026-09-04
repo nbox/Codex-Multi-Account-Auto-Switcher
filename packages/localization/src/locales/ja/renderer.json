@@ -165,6 +165,8 @@
       "subscriptionChecked": "サブスクリプション確認日時",
       "subscriptionUnknown": "有効期限情報なし",
       "activeUntil": "{{date}} まで有効",
+      "daysLeft_other": "残り {{value}} 日",
+      "hoursLeft_other": "残り {{value}} 時間",
       "workspace": "ワークスペース",
       "workspaceRole": "ワークスペースのロール",
       "authProvider": "サインイン方法",

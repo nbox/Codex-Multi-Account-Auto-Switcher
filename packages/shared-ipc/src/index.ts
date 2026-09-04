@@ -761,9 +761,7 @@ export const accountTokenUsageResponseSchema = z
     lifetimeTokens: z.number().int().nonnegative().nullable(),
     days: z
       .array(
-        z
-          .object({ date: calendarDateSchema, tokens: z.number().int().nonnegative() })
-          .strict(),
+        z.object({ date: calendarDateSchema, tokens: z.number().int().nonnegative() }).strict(),
       )
       .max(366),
     accounts: z

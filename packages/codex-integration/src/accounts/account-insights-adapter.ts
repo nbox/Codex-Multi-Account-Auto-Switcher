@@ -267,12 +267,8 @@ function normalizeProfile(value: unknown): CodexAccountProfileInsights | undefin
   const reasoningEffortPercent = boundedPercent(
     first(stats, "most_used_reasoning_effort_percentage", "reasoningEffortPercent"),
   );
-  const statsAsOf = timestamp(
-    firstAcross([metadata, stats, root], "stats_as_of", "statsAsOf"),
-  );
-  const generatedAt = timestamp(
-    firstAcross([metadata, root], "generated_at", "generatedAt"),
-  );
+  const statsAsOf = timestamp(firstAcross([metadata, stats, root], "stats_as_of", "statsAsOf"));
+  const generatedAt = timestamp(firstAcross([metadata, root], "generated_at", "generatedAt"));
   const topInvocations = normalizeTopInvocations(first(stats, "top_invocations", "topInvocations"));
   const dailyUsageBuckets = normalizeDailyUsageBuckets(
     first(root, "daily_usage_buckets", "dailyUsageBuckets"),

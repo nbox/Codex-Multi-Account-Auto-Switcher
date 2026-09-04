@@ -17,10 +17,7 @@ export interface AccountInsightsReadOptions {
 }
 
 export interface AccountInsightsCoordinatorPort {
-  get(
-    accountId: AccountId,
-    options?: AccountInsightsReadOptions,
-  ): Promise<AccountInsightsSnapshot>;
+  get(accountId: AccountId, options?: AccountInsightsReadOptions): Promise<AccountInsightsSnapshot>;
   invalidate(accountId: AccountId): void;
 }
 

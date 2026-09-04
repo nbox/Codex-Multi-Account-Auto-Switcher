@@ -45,9 +45,7 @@ async function mapConcurrent<T, R>(
       results[index] = await mapper(values[index] as T);
     }
   };
-  await Promise.all(
-    Array.from({ length: Math.min(concurrency, values.length) }, () => worker()),
-  );
+  await Promise.all(Array.from({ length: Math.min(concurrency, values.length) }, () => worker()));
   return results;
 }
 
@@ -146,9 +144,7 @@ export class DesktopUsageActions implements UsageActions {
       periodCoverageCount: periodRows.length,
       lifetimeCoverageCount: lifetimeRows.length,
       periodTokens:
-        periodRows.length === 0
-          ? null
-          : periodRows.reduce((sum, row) => sum + row.periodTokens, 0),
+        periodRows.length === 0 ? null : periodRows.reduce((sum, row) => sum + row.periodTokens, 0),
       lifetimeTokens:
         lifetimeRows.length === 0
           ? null

@@ -112,20 +112,17 @@ describe("localization instances", () => {
     ).toBe("子チャット 3 件 · 1 MiB");
   });
 
-  it("pluralizes subscription days and hours in Russian", () => {
+  it("uses compact subscription days and hours in Russian", () => {
     const instance = createLocalizationInstance("ru");
-    for (const [count, days, hours] of [
-      [0, "Осталось 0 дней", "Осталось 0 часов"],
-      [1, "Остался 1 день", "Остался 1 час"],
-      [2, "Осталось 2 дня", "Осталось 2 часа"],
-      [5, "Осталось 5 дней", "Осталось 5 часов"],
-      [21, "Остался 21 день", "Остался 21 час"],
-    ] as const) {
-      expect(instance.t("renderer:accounts.metadata.daysLeft", { count, value: count })).toBe(days);
-      expect(instance.t("renderer:accounts.metadata.hoursLeft", { count, value: count })).toBe(
-        hours,
+    for (const value of [0, 1, 2, 5, 21]) {
+      expect(
+        instance.t("renderer:accounts.metadata.daysHoursLeft", { days: value, hours: 20 }),
+      ).toBe(`Осталось ${value}д 20ч`);
+      expect(instance.t("renderer:accounts.metadata.hoursLeft", { hours: value })).toBe(
+        `Осталось ${value}ч`,
       );
     }
+    expect(instance.t("renderer:accounts.metadata.lessThanHourLeft")).toBe("Осталось <1ч");
   });
 });
 

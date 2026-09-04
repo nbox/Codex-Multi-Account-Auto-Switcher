@@ -91,7 +91,7 @@ describe("OverviewAccountRow interactions", () => {
     render(<OverviewAccountRow {...props()} />);
 
     expect(screen.getAllByText("Plus")).toHaveLength(2);
-    const subscription = screen.getByText("10 days left");
+    const subscription = screen.getByText("10d 10h left");
     expect(subscription.tagName).toBe("TIME");
     expect(subscription.getAttribute("title")).toContain("Active until Sep 13, 2026");
     expect(subscription.getAttribute("datetime")).toBe(ACCOUNT.subscriptionActiveUntil);
@@ -106,12 +106,13 @@ describe("OverviewAccountRow interactions", () => {
   });
 
   it.each([
-    ["2026-09-12T10:53:35.000Z", "1 day left"],
-    ["2026-09-12T11:53:35.000Z", "23 hours left"],
-    ["2026-09-13T08:23:35.000Z", "3 hours left"],
-    ["2026-09-13T10:53:34.000Z", "1 hour left"],
-    ["2026-09-13T10:53:35.000Z", "0 hours left"],
-    ["2026-09-14T10:53:35.000Z", "0 hours left"],
+    ["2026-09-11T14:53:35.000Z", "1d 20h left"],
+    ["2026-09-12T10:53:35.000Z", "1d 0h left"],
+    ["2026-09-12T11:53:35.000Z", "23h left"],
+    ["2026-09-13T08:23:35.000Z", "2h left"],
+    ["2026-09-13T10:53:34.000Z", "<1h left"],
+    ["2026-09-13T10:53:35.000Z", "0h left"],
+    ["2026-09-14T10:53:35.000Z", "0h left"],
   ])("shows a bounded subscription countdown at %s", (now, label) => {
     render(<OverviewAccountRow {...props({ now: new Date(now) })} />);
     expect(screen.getByText(label).getAttribute("title")).toContain("Sep 13, 2026");
@@ -119,9 +120,9 @@ describe("OverviewAccountRow interactions", () => {
 
   it("updates the subscription countdown when the clock changes", () => {
     const { rerender } = render(<OverviewAccountRow {...props()} />);
-    expect(screen.getByText("10 days left")).toBeTruthy();
+    expect(screen.getByText("10d 10h left")).toBeTruthy();
     rerender(<OverviewAccountRow {...props({ now: new Date("2026-09-04T00:00:00.000Z") })} />);
-    expect(screen.getByText("9 days left")).toBeTruthy();
+    expect(screen.getByText("9d 10h left")).toBeTruthy();
   });
 
   it("does not invent a countdown for an unknown subscription date", () => {

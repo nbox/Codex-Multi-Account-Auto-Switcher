@@ -23,6 +23,7 @@ import {
   isFiveHourQuotaWindow,
   isWeeklyQuotaWindow,
 } from "../quota/quota-format.js";
+import { formatSubscriptionRemaining } from "./subscription-format.js";
 
 function isRoutingEligible(account: AccountDto): boolean {
   return account.enabled && (account.status === "ready" || account.status === "refreshing");
@@ -437,29 +438,12 @@ export function OverviewAccountRow({
     account.subscriptionActiveUntil === undefined
       ? undefined
       : formatTimestamp(account.subscriptionActiveUntil);
-  const subscriptionRemainingMs =
-    account.subscriptionActiveUntil === undefined ||
-    !Number.isFinite(Date.parse(account.subscriptionActiveUntil))
-      ? undefined
-      : Math.max(0, Date.parse(account.subscriptionActiveUntil) - now.getTime());
-  const subscriptionRemainingCount =
-    subscriptionRemainingMs === undefined
-      ? undefined
-      : subscriptionRemainingMs >= 86_400_000
-        ? Math.floor(subscriptionRemainingMs / 86_400_000)
-        : Math.ceil(subscriptionRemainingMs / 3_600_000);
-  const subscriptionRemaining =
-    subscriptionRemainingMs === undefined || subscriptionRemainingCount === undefined
-      ? undefined
-      : t(
-          subscriptionRemainingMs >= 86_400_000
-            ? "renderer:accounts.metadata.daysLeft"
-            : "renderer:accounts.metadata.hoursLeft",
-          {
-            count: subscriptionRemainingCount,
-            value: formatNumber(locale.formatLocale, subscriptionRemainingCount),
-          },
-        );
+  const subscriptionRemaining = formatSubscriptionRemaining(
+    account.subscriptionActiveUntil,
+    now,
+    t,
+    locale.formatLocale,
+  );
   const accountMetadata = [
     { label: t("renderer:accounts.metadata.email"), value: account.email },
     { label: t("renderer:accounts.metadata.plan"), value: accountPlan },

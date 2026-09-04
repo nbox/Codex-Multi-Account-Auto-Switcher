@@ -15,6 +15,7 @@ function account(
   createdAt: string,
   remainingPercent?: number,
   resetsAt = "2026-09-01T00:00:00.000Z",
+  subscriptionActiveUntil?: string,
 ): AccountDto {
   return {
     createdAt,
@@ -22,6 +23,7 @@ function account(
     email: `${displayName.toLowerCase()}@example.com`,
     enabled: true,
     id,
+    ...(subscriptionActiveUntil === undefined ? {} : { subscriptionActiveUntil }),
     ...(remainingPercent === undefined
       ? {}
       : {
@@ -96,13 +98,14 @@ describe("sortOverviewAccounts", () => {
     ).toEqual([OLDER.id, UNKNOWN.id, NEWER.id]);
   });
 
-  it("sorts account state and the primary quota reset in both directions", () => {
+  it("sorts subscription end and the primary quota reset in both directions", () => {
     const readyLater = account(
       "44444444-4444-4444-8444-444444444444",
       "Later",
       "2026-08-04T00:00:00.000Z",
       50,
       "2026-09-03T00:00:00.000Z",
+      "2026-10-03T00:00:00.000Z",
     );
     const coolingSooner: AccountDto = {
       ...account(
@@ -111,15 +114,20 @@ describe("sortOverviewAccounts", () => {
         "2026-08-05T00:00:00.000Z",
         40,
         "2026-09-02T00:00:00.000Z",
+        "2026-10-02T00:00:00.000Z",
       ),
       status: "cooldown",
     };
     expect(
-      sortOverviewAccounts([coolingSooner, readyLater], "status-asc", "en").map(({ id }) => id),
-    ).toEqual([readyLater.id, coolingSooner.id]);
+      sortOverviewAccounts([readyLater, UNKNOWN, coolingSooner], "subscription-asc", "en").map(
+        ({ id }) => id,
+      ),
+    ).toEqual([coolingSooner.id, readyLater.id, UNKNOWN.id]);
     expect(
-      sortOverviewAccounts([readyLater, coolingSooner], "status-desc", "en").map(({ id }) => id),
-    ).toEqual([coolingSooner.id, readyLater.id]);
+      sortOverviewAccounts([coolingSooner, UNKNOWN, readyLater], "subscription-desc", "en").map(
+        ({ id }) => id,
+      ),
+    ).toEqual([readyLater.id, coolingSooner.id, UNKNOWN.id]);
     expect(
       sortOverviewAccounts([readyLater, coolingSooner, UNKNOWN], "reset-asc", "en").map(
         ({ id }) => id,

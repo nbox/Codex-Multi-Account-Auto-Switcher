@@ -13,11 +13,16 @@ const ACCOUNT: AccountDto = {
   createdAt: "2026-07-27T00:00:00.000Z",
   displayName: "Owner",
   email: "owner@example.com",
+  emailVerified: true,
   enabled: true,
   id: "11111111-1111-4111-8111-111111111111",
-  plan: "Personal",
+  mfaRequired: true,
+  plan: "plus",
   status: "ready",
+  subscriptionActiveUntil: "2026-09-13T10:53:35.000Z",
+  subscriptionStartedAt: "2026-07-13T10:53:35.000Z",
   updatedAt: "2026-07-27T00:00:00.000Z",
+  workspaceRole: "account-owner",
 };
 
 function props(overrides: Partial<OverviewAccountRowProps> = {}): OverviewAccountRowProps {
@@ -81,6 +86,21 @@ describe("OverviewAccountRow interactions", () => {
     expect(onTest).toHaveBeenCalledOnce();
   });
 
+  it("shows the plan, subscription end, and all available non-secret metadata on the name", () => {
+    render(<OverviewAccountRow {...props()} />);
+
+    expect(screen.getAllByText("Plus")).toHaveLength(2);
+    expect(screen.getByText(/Active until Sep 13, 2026/)).toBeTruthy();
+    const tooltip = screen.getByRole("tooltip");
+    expect(tooltip.textContent).toContain("Account details");
+    expect(tooltip.textContent).toContain("Subscription active until");
+    expect(tooltip.textContent).toContain("Workspace role");
+    expect(tooltip.textContent).toContain("account-owner");
+    expect(tooltip.textContent).toContain("MFA required");
+    expect(tooltip.textContent).not.toContain("accessToken");
+    expect(tooltip.textContent).not.toContain("refreshToken");
+  });
+
   it("keeps technical metadata and complete quota information behind details", async () => {
     const user = userEvent.setup();
     render(
@@ -123,10 +143,10 @@ describe("OverviewAccountRow interactions", () => {
     expect(screen.getByRole("group", { name: /Weekly window.*August 3, 2026/ })).toBeTruthy();
     expect(screen.queryByText("5H")).toBeNull();
     expect(screen.getByText("1W")).toBeTruthy();
-    expect(screen.queryByText(ACCOUNT.id)).toBeNull();
+    expect(screen.getByRole("tooltip").textContent).toContain(ACCOUNT.id);
     await user.click(screen.getByRole("button", { name: "More" }));
     await user.click(screen.getByRole("button", { name: "Show details" }));
-    expect(screen.getByText(ACCOUNT.id)).toBeTruthy();
+    expect(screen.getAllByText(ACCOUNT.id)).toHaveLength(2);
     expect(screen.getByText("Quota windows")).toBeTruthy();
   });
 

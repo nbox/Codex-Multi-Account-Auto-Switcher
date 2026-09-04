@@ -40,6 +40,16 @@ function canReauthenticate(account: AccountDto): boolean {
   );
 }
 
+function planLabel(plan: string | undefined): string | undefined {
+  const normalized = plan?.trim();
+  if (normalized === undefined || normalized.length === 0) return undefined;
+  return normalized
+    .split(/[\s_-]+/u)
+    .filter((part) => part.length > 0)
+    .map((part) => `${part.slice(0, 1).toLocaleUpperCase("en-US")}${part.slice(1)}`)
+    .join(" ");
+}
+
 function primaryQuotaWindow(windows: readonly QuotaWindowDto[]): QuotaWindowDto | undefined {
   let primary: QuotaWindowDto | undefined;
   for (const window of windows) {
@@ -215,11 +225,93 @@ export function OverviewAccountRow({
     timeStyle: "short",
   });
   const formatTimestamp = (value: string) =>
-    formatDateTime(locale.formatLocale, new Date(value), {
-      dateStyle: "medium",
-      timeStyle: "short",
-    });
+    Number.isFinite(Date.parse(value))
+      ? formatDateTime(locale.formatLocale, new Date(value), {
+          dateStyle: "medium",
+          timeStyle: "short",
+        })
+      : t("renderer:accounts.metadata.unknown");
   const closeActions = () => moreActionsRef.current?.removeAttribute("open");
+  const accountPlan = planLabel(account.plan);
+  const subscriptionActiveUntil =
+    account.subscriptionActiveUntil === undefined
+      ? undefined
+      : formatTimestamp(account.subscriptionActiveUntil);
+  const subscriptionActiveUntilShort =
+    account.subscriptionActiveUntil === undefined ||
+    !Number.isFinite(Date.parse(account.subscriptionActiveUntil))
+      ? undefined
+      : formatDateTime(locale.formatLocale, new Date(account.subscriptionActiveUntil), {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        });
+  const accountMetadata = [
+    { label: t("renderer:accounts.metadata.email"), value: account.email },
+    { label: t("renderer:accounts.metadata.plan"), value: accountPlan },
+    {
+      label: t("renderer:accounts.metadata.subscriptionStarted"),
+      value:
+        account.subscriptionStartedAt === undefined
+          ? undefined
+          : formatTimestamp(account.subscriptionStartedAt),
+    },
+    {
+      label: t("renderer:accounts.metadata.subscriptionActiveUntil"),
+      value: subscriptionActiveUntil,
+    },
+    {
+      label: t("renderer:accounts.metadata.subscriptionChecked"),
+      value:
+        account.subscriptionLastCheckedAt === undefined
+          ? undefined
+          : formatTimestamp(account.subscriptionLastCheckedAt),
+    },
+    { label: t("renderer:accounts.metadata.workspace"), value: account.workspaceName },
+    { label: t("renderer:accounts.metadata.workspaceRole"), value: account.workspaceRole },
+    { label: t("renderer:accounts.metadata.authProvider"), value: account.authProvider },
+    {
+      label: t("renderer:accounts.metadata.emailVerified"),
+      value:
+        account.emailVerified === undefined
+          ? undefined
+          : t(
+              account.emailVerified
+                ? "renderer:accounts.metadata.yes"
+                : "renderer:accounts.metadata.no",
+            ),
+    },
+    {
+      label: t("renderer:accounts.metadata.mfaRequired"),
+      value:
+        account.mfaRequired === undefined
+          ? undefined
+          : t(
+              account.mfaRequired
+                ? "renderer:accounts.metadata.yes"
+                : "renderer:accounts.metadata.no",
+            ),
+    },
+    { label: t("renderer:accounts.table.added"), value: createdAtFull },
+    { label: t("renderer:accounts.table.updated"), value: formatTimestamp(account.updatedAt) },
+    {
+      label: t("renderer:accounts.table.lastAuthenticated"),
+      value:
+        account.lastAuthenticatedAt === undefined
+          ? undefined
+          : formatTimestamp(account.lastAuthenticatedAt),
+    },
+    {
+      label: t("renderer:accounts.table.lastSuccessfulRequest"),
+      value:
+        account.lastSuccessfulRequestAt === undefined
+          ? undefined
+          : formatTimestamp(account.lastSuccessfulRequestAt),
+    },
+    { label: t("renderer:accounts.table.accountId"), value: account.id },
+    { label: t("renderer:accounts.table.workspaceId"), value: account.workspaceId },
+  ].filter((item): item is { label: string; value: string } => item.value !== undefined);
+  const accountMetadataId = `account-metadata-${account.id}`;
 
   const email = (primary = false) => (
     <button
@@ -240,12 +332,26 @@ export function OverviewAccountRow({
       <span className="account-avatar" aria-hidden="true">
         {account.email.slice(0, 1).toUpperCase()}
       </span>
-      <div>
-        {account.displayName === undefined ? (
-          email(true)
-        ) : (
-          <h3 title={account.displayName}>{account.displayName}</h3>
-        )}
+      <div className="overview-account-row__identity-copy">
+        <div aria-describedby={accountMetadataId} className="account-name-details" tabIndex={0}>
+          <div className="account-name-details__line">
+            {account.displayName === undefined ? email(true) : <h3>{account.displayName}</h3>}
+            {accountPlan === undefined ? null : (
+              <span className="account-plan-label">{accountPlan}</span>
+            )}
+          </div>
+          <div className="account-name-details__tooltip" id={accountMetadataId} role="tooltip">
+            <strong>{t("renderer:accounts.metadata.title")}</strong>
+            <dl>
+              {accountMetadata.map((item) => (
+                <div key={item.label}>
+                  <dt>{item.label}</dt>
+                  <dd>{item.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </div>
         {account.displayName === undefined ? null : email()}
         <span className="overview-account-row__added-inline" title={createdAtFull}>
           {t("renderer:accounts.table.addedOn", { date: createdAtShort })}
@@ -356,9 +462,19 @@ export function OverviewAccountRow({
               </span>
             ) : null}
           </div>
-          <small title={account.workspaceName ?? account.plan}>
-            {account.workspaceName ?? account.plan ?? t("renderer:accounts.workspaceUnknown")}
-          </small>
+          {subscriptionActiveUntilShort === undefined ? (
+            <small>{t("renderer:accounts.metadata.subscriptionUnknown")}</small>
+          ) : (
+            <time
+              className="overview-account-row__subscription"
+              dateTime={account.subscriptionActiveUntil}
+              title={subscriptionActiveUntil}
+            >
+              {t("renderer:accounts.metadata.activeUntil", {
+                date: subscriptionActiveUntilShort,
+              })}
+            </time>
+          )}
         </div>
         <div className="overview-account-row__quota">
           {quotaWindow === undefined || account.quota?.assessment !== "fresh" ? (

@@ -1628,8 +1628,102 @@ h1 {
   min-width: 0;
 }
 
-.overview-account-row__identity > div {
+.overview-account-row__identity-copy {
   min-width: 0;
+}
+
+.account-name-details {
+  position: relative;
+  min-width: 0;
+  cursor: help;
+}
+
+.account-name-details:focus-visible {
+  border-radius: 3px;
+  outline: 2px solid #4eb4dd;
+  outline-offset: 3px;
+}
+
+.account-name-details__line {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.account-name-details__line h3,
+.account-name-details__line .account-email-copy {
+  min-width: 0;
+}
+
+.account-plan-label {
+  flex: 0 0 auto;
+  color: #83cde8;
+  font-size: 0.57rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.account-name-details__tooltip {
+  position: absolute;
+  z-index: 24;
+  top: calc(100% + 8px);
+  left: 0;
+  width: min(360px, calc(100vw - 72px));
+  padding: 10px;
+  border: 1px solid #3a4656;
+  border-radius: 8px;
+  color: #dfe7f1;
+  background: #202936;
+  box-shadow: 0 12px 30px rgb(0 0 0 / 38%);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-3px);
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease;
+  visibility: hidden;
+}
+
+.account-name-details:hover .account-name-details__tooltip,
+.account-name-details:focus-within .account-name-details__tooltip {
+  opacity: 1;
+  transform: translateY(0);
+  visibility: visible;
+}
+
+.account-name-details__tooltip > strong {
+  display: block;
+  margin-bottom: 8px;
+  color: #f0f5fb;
+  font-size: 0.68rem;
+}
+
+.account-name-details__tooltip dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 12px;
+  margin: 0;
+}
+
+.account-name-details__tooltip dl > div {
+  min-width: 0;
+}
+
+.account-name-details__tooltip dt {
+  color: #8390a2;
+  font-size: 0.52rem;
+  font-weight: 700;
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+}
+
+.account-name-details__tooltip dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+  color: #d5deea;
+  font-size: 0.59rem;
+  line-height: 1.35;
 }
 
 .account-avatar {
@@ -1771,7 +1865,8 @@ h1 {
   gap: 5px;
 }
 
-.overview-account-row__state > small {
+.overview-account-row__state > small,
+.overview-account-row__subscription {
   overflow: hidden;
   color: #78869a;
   font-size: 0.63rem;

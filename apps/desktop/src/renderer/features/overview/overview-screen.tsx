@@ -415,7 +415,7 @@ export function OverviewScreen({
   const activeSortDirection = overviewAccountSortDirection(accountSort);
   const sortableColumns = [
     ["name", t("renderer:accounts.table.column.account")],
-    ["status", t("renderer:accounts.table.column.status")],
+    ["subscription", t("renderer:accounts.table.column.subscription")],
     ["quota", t("renderer:accounts.table.column.quota")],
     ["reset", t("renderer:accounts.table.column.reset")],
     ["added", t("renderer:accounts.table.column.added")],

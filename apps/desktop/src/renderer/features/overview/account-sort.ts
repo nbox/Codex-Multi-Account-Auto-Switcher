@@ -3,7 +3,13 @@ import type { AccountDto, QuotaWindowDto } from "@codex-switcher/shared-ipc";
 
 import { isFiveHourQuotaWindow } from "../quota/quota-format.js";
 
-export const OVERVIEW_ACCOUNT_SORT_COLUMNS = ["name", "status", "quota", "reset", "added"] as const;
+export const OVERVIEW_ACCOUNT_SORT_COLUMNS = [
+  "name",
+  "subscription",
+  "quota",
+  "reset",
+  "added",
+] as const;
 
 export type OverviewAccountSortColumn = (typeof OVERVIEW_ACCOUNT_SORT_COLUMNS)[number];
 export type OverviewAccountSortDirection = "asc" | "desc";
@@ -16,18 +22,7 @@ const DEFAULT_DIRECTIONS: Record<OverviewAccountSortColumn, OverviewAccountSortD
   name: "asc",
   quota: "desc",
   reset: "asc",
-  status: "asc",
-};
-
-const STATUS_ORDER: Record<AccountDto["status"], number> = {
-  ready: 0,
-  refreshing: 1,
-  unknown: 2,
-  cooldown: 3,
-  "quota-exhausted": 4,
-  "reauth-required": 5,
-  disabled: 6,
-  error: 7,
+  subscription: "asc",
 };
 
 export function isOverviewAccountSort(value: string | null): value is OverviewAccountSort {
@@ -131,11 +126,12 @@ export function sortOverviewAccounts(
       );
     } else if (column === "reset") {
       comparison = compareKnownNumbers(resetTimestamp(left), resetTimestamp(right), direction);
-    } else if (column === "status") {
-      comparison =
-        direction === "asc"
-          ? STATUS_ORDER[left.status] - STATUS_ORDER[right.status]
-          : STATUS_ORDER[right.status] - STATUS_ORDER[left.status];
+    } else if (column === "subscription") {
+      comparison = compareKnownNumbers(
+        timestamp(left.subscriptionActiveUntil ?? null),
+        timestamp(right.subscriptionActiveUntil ?? null),
+        direction,
+      );
     } else {
       const leftName = left.displayName ?? left.email;
       const rightName = right.displayName ?? right.email;

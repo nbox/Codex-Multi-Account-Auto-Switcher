@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  createWorkspaceInstallArguments,
   createPnpmShim,
   createToolchainEnvironment,
   nodeVersionSatisfiesEngine,
@@ -12,6 +13,14 @@ import {
 } from "../scripts/workspace-toolchain.mjs";
 
 describe("workspace toolchain", () => {
+  it("makes dependency installation non-interactive when pnpm needs to recreate modules", () => {
+    expect(createWorkspaceInstallArguments()).toEqual([
+      "install",
+      "--frozen-lockfile",
+      "--config.confirmModulesPurge=false",
+    ]);
+  });
+
   it("accepts only the Node.js range pinned by the workspace", () => {
     expect(nodeVersionSatisfiesEngine("22.20.0", ">=22.20.0 <23")).toBe(true);
     expect(nodeVersionSatisfiesEngine("22.23.1", ">=22.20.0 <23")).toBe(true);

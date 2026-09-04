@@ -146,6 +146,10 @@ export function runPinnedPnpm(
   return toolchain;
 }
 
+export function createWorkspaceInstallArguments() {
+  return ["install", "--frozen-lockfile", "--config.confirmModulesPurge=false"];
+}
+
 export function installWorkspace(options) {
-  return runPinnedPnpm(["install", "--frozen-lockfile"], options);
+  return runPinnedPnpm(createWorkspaceInstallArguments(), options);
 }

@@ -44,4 +44,5 @@ export function runPinnedPnpm(
   arguments_: readonly string[],
   options: RunPinnedPnpmOptions,
 ): WorkspaceToolchain;
+export function createWorkspaceInstallArguments(): readonly string[];
 export function installWorkspace(options: RunPinnedPnpmOptions): WorkspaceToolchain;

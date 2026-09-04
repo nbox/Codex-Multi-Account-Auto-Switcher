@@ -19,6 +19,7 @@ import type {
 import { describe, expect, it, vi } from "vitest";
 
 import { DesktopAccountActions } from "./desktop-account-actions.js";
+import { AccountInsightsCoordinator } from "./account-insights-coordinator.js";
 
 const ID = accountId("00000000-0000-4000-8000-000000000021");
 const ID_B = accountId("00000000-0000-4000-8000-000000000022");
@@ -184,14 +185,16 @@ function setup(
           profile: { totalThreads: 7 },
         })),
   );
+  const clock = { now: () => new Date("2026-07-22T00:05:00.000Z") };
+  const accountInsights = new AccountInsightsCoordinator({ get: accountInsightsMock }, clock);
   const copyTextMock = vi.fn();
   const actions = new DesktopAccountActions({
     authorization,
-    clock: { now: () => new Date("2026-07-22T00:05:00.000Z") },
+    clock,
     refresh,
     quotaRefresh,
     quotaReset: { consume: quotaResetMock },
-    accountInsights: { get: accountInsightsMock },
+    accountInsights,
     copyText: copyTextMock,
     repository,
     quotaSnapshots,

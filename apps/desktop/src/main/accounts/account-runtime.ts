@@ -93,6 +93,7 @@ import type { CodexDesktopRestarter } from "../integration/codex-desktop-restart
 import { RoutedQuotaObserver } from "./routed-quota-observer.js";
 import { CredentialVaultStartupError } from "../security/credential-vault-startup-error.js";
 import { FreshAccountCredentialPort } from "./fresh-account-credential-port.js";
+import { AccountInsightsCoordinator } from "./account-insights-coordinator.js";
 
 class RequiredCredentialVaultAdapter implements OAuthCredentialVaultPort {
   public constructor(private readonly vault: CredentialVault) {}
@@ -562,6 +563,19 @@ export async function createAccountRuntime(
           nativeAuthMode,
           desktopRestarter: nativeCredentialOptions.desktopRestarter,
         });
+  const accountInsights = new AccountInsightsCoordinator(
+    {
+      get: async (id) => {
+        const credential = await routerCredentials.get(id, { trigger: "request" });
+        if (credential === null) throw new Error("Account insights require authentication");
+        return probeCodexAccountInsights({
+          accessToken: credential.accessToken,
+          providerAccountId: credential.providerAccountId,
+        });
+      },
+    },
+    clock,
+  );
   const actions = new DesktopAccountActions({
     repository,
     quotaSnapshots,
@@ -572,16 +586,7 @@ export async function createAccountRuntime(
     quotaReset: {
       consume: (input) => consumeCodexQuotaReset(input),
     },
-    accountInsights: {
-      get: async (id) => {
-        const credential = await routerCredentials.get(id, { trigger: "request" });
-        if (credential === null) throw new Error("Account insights require authentication");
-        return probeCodexAccountInsights({
-          accessToken: credential.accessToken,
-          providerAccountId: credential.providerAccountId,
-        });
-      },
-    },
+    accountInsights,
     copyText: (value) => clipboard.writeText(value),
     activeNativeAccountId: async () => {
       const status = await nativeAuthMode.status();

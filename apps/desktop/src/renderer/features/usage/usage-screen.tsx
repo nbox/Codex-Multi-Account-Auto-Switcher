@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import type { UsageSummaryResponse } from "@codex-switcher/shared-ipc";
+import type { AccountTokenUsageResponse, UsageSummaryResponse } from "@codex-switcher/shared-ipc";
 import { formatDateTime, formatNumber } from "@codex-switcher/localization";
 
 import { ActivityIndicator, LoadingState } from "../../components/activity-indicator.js";
@@ -12,6 +12,10 @@ export interface UsagePanelProps {
   readonly summary: UsageSummaryResponse | null;
   readonly error: string | null;
   readonly loading?: boolean;
+  readonly accountTokenUsage?: AccountTokenUsageResponse | null;
+  readonly accountTokenUsageError?: string | null;
+  readonly accountTokenUsageLoading?: boolean;
+  readonly onRetryAccountTokenUsage?: () => void;
   readonly range?: UsageRange;
   readonly onRangeChange?: (range: UsageRange) => void;
   readonly customStart?: string;
@@ -66,6 +70,10 @@ export function UsagePanel({
   summary,
   error,
   loading = false,
+  accountTokenUsage = null,
+  accountTokenUsageError = null,
+  accountTokenUsageLoading = false,
+  onRetryAccountTokenUsage,
   range = "7d",
   onRangeChange = () => undefined,
   customStart,
@@ -80,22 +88,21 @@ export function UsagePanel({
 }: UsagePanelProps) {
   const { locale, t } = useAppLocalization();
   const number = (value: number) => formatNumber(locale.formatLocale, value);
-  if (summary === null && error === null) {
-    return (
-      <section className="usage-panel usage-panel--loading">
-        {collectionPaused ? (
-          <div className="notice notice--warning usage-collection-notice" role="status">
-            <strong>{t("renderer:usage.collectionPausedTitle")}</strong>
-            <span>{t("renderer:usage.collectionPausedDescription")}</span>
-          </div>
-        ) : null}
-        <LoadingState>{t("renderer:usage.loading")}</LoadingState>
-      </section>
-    );
-  }
+  const nullableNumber = (value: number | null) =>
+    value === null ? t("renderer:usage.accountTokensNotReported") : number(value);
+  const accountName = (accountId: string) =>
+    accountLabels[accountId] ?? <code>{formatCompactAccountId(accountId)}</code>;
+  const maximumAccountDay = Math.max(
+    ...(accountTokenUsage?.days.map(({ tokens }) => tokens) ?? []),
+    1,
+  );
 
   return (
-    <section aria-busy={loading} className="usage-panel" aria-labelledby="usage-title">
+    <section
+      aria-busy={loading || accountTokenUsageLoading}
+      className="usage-panel"
+      aria-labelledby="usage-title"
+    >
       <div className="usage-intro">
         <div>
           <p className="section-kicker">{t("renderer:usage.history")}</p>
@@ -136,6 +143,179 @@ export function UsagePanel({
         </div>
       </div>
 
+      <section className="usage-chart usage-account-tokens" aria-labelledby="account-tokens-title">
+        <div className="usage-section-heading">
+          <div>
+            <p className="section-kicker">{t("renderer:usage.accountTokensKicker")}</p>
+            <h2 id="account-tokens-title">{t("renderer:usage.accountTokensTitle")}</h2>
+            <p>{t("renderer:usage.accountTokensDescription")}</p>
+          </div>
+          {accountTokenUsage === null ? null : (
+            <span className="usage-section-heading__meta">
+              {t("renderer:usage.accountTokensFetchedAt", {
+                date: formatDateTime(locale.formatLocale, Date.parse(accountTokenUsage.fetchedAt), {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                }),
+              })}
+            </span>
+          )}
+        </div>
+
+        {accountTokenUsageLoading && accountTokenUsage === null ? (
+          <LoadingState>{t("renderer:usage.accountTokensLoading")}</LoadingState>
+        ) : null}
+        {accountTokenUsageLoading && accountTokenUsage !== null ? (
+          <LoadingState className="usage-refresh-state" compact>
+            {t("renderer:usage.accountTokensRefreshing")}
+          </LoadingState>
+        ) : null}
+        {accountTokenUsageError === null ? null : (
+          <div className="notice notice--error usage-account-tokens__error" role="alert">
+            <span>{accountTokenUsageError}</span>
+            {onRetryAccountTokenUsage === undefined ? null : (
+              <button
+                className="button"
+                disabled={accountTokenUsageLoading}
+                onClick={onRetryAccountTokenUsage}
+                type="button"
+              >
+                {t("renderer:usage.accountTokensRetry")}
+              </button>
+            )}
+          </div>
+        )}
+
+        {accountTokenUsage === null ? null : (
+          <>
+            {accountTokenUsage.unavailableAccountCount === 0 ? null : (
+              <div className="notice notice--warning" role="status">
+                {t("renderer:usage.accountTokensPartial", {
+                  available: number(accountTokenUsage.availableAccountCount),
+                  total: number(accountTokenUsage.accountCount),
+                })}
+              </div>
+            )}
+            <div
+              className="usage-summary-grid usage-summary-grid--account-tokens"
+              aria-label={t("renderer:usage.accountTokensSummary")}
+            >
+              <article className="summary-card">
+                <span className="summary-card__label">
+                  {t("renderer:usage.accountTokensSelectedPeriod")}
+                </span>
+                <strong>{nullableNumber(accountTokenUsage.periodTokens)}</strong>
+                <span className="summary-card__detail">
+                  {t("renderer:usage.accountTokensPeriodCoverage", {
+                    covered: number(accountTokenUsage.periodCoverageCount),
+                    total: number(accountTokenUsage.accountCount),
+                  })}
+                </span>
+              </article>
+              <article className="summary-card">
+                <span className="summary-card__label">
+                  {t("renderer:usage.accountTokensLifetime")}
+                </span>
+                <strong>{nullableNumber(accountTokenUsage.lifetimeTokens)}</strong>
+                <span className="summary-card__detail">
+                  {t("renderer:usage.accountTokensLifetimeCoverage", {
+                    covered: number(accountTokenUsage.lifetimeCoverageCount),
+                    total: number(accountTokenUsage.accountCount),
+                  })}
+                </span>
+              </article>
+              <article className="summary-card">
+                <span className="summary-card__label">
+                  {t("renderer:usage.accountTokensAccounts")}
+                </span>
+                <strong>
+                  {number(accountTokenUsage.availableAccountCount)} /{" "}
+                  {number(accountTokenUsage.accountCount)}
+                </strong>
+                <span className="summary-card__detail">
+                  {t("renderer:usage.accountTokensAccountsDetail")}
+                </span>
+              </article>
+            </div>
+
+            <div>
+              <h3 className="usage-subheading">{t("renderer:usage.accountTokensChart")}</h3>
+              {accountTokenUsage.days.length === 0 ? (
+                <div className="usage-empty">{t("renderer:usage.accountTokensChartEmpty")}</div>
+              ) : (
+                <div
+                  className="usage-chart__bars"
+                  role="img"
+                  aria-label={t("renderer:usage.accountTokensByDay")}
+                >
+                  {accountTokenUsage.days.map((day) => (
+                    <div
+                      className="usage-chart__bar"
+                      key={day.date}
+                      title={t("renderer:usage.accountTokensDayTitle", {
+                        date: day.date,
+                        tokens: number(day.tokens),
+                      })}
+                    >
+                      <span
+                        style={{
+                          height: `${Math.max(8, Math.round((day.tokens / maximumAccountDay) * 100))}%`,
+                        }}
+                      />
+                      <small>{day.date.slice(5)}</small>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {accountTokenUsage.accounts.length === 0 ? (
+              <div className="usage-empty">{t("renderer:usage.accountTokensNoAccounts")}</div>
+            ) : (
+              <div className="usage-table-wrap">
+                <table className="usage-table">
+                  <caption>{t("renderer:usage.accountTokensByAccount")}</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">{t("renderer:usage.account")}</th>
+                      <th scope="col">{t("renderer:usage.accountTokensSelectedPeriod")}</th>
+                      <th scope="col">{t("renderer:usage.accountTokensLifetime")}</th>
+                      <th scope="col">{t("renderer:usage.accountTokensPeakDay")}</th>
+                      <th scope="col">{t("renderer:usage.accountTokensUpdated")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {accountTokenUsage.accounts.map((account) => (
+                      <tr key={account.accountId}>
+                        <th scope="row">{accountName(account.accountId)}</th>
+                        {account.status === "unavailable" ? (
+                          <td colSpan={4}>{t("renderer:usage.accountTokensUnavailable")}</td>
+                        ) : (
+                          <>
+                            <td>{nullableNumber(account.periodTokens)}</td>
+                            <td>{nullableNumber(account.lifetimeTokens)}</td>
+                            <td>{nullableNumber(account.peakDailyTokens)}</td>
+                            <td>
+                              {account.statsAsOf === null && account.generatedAt === null
+                                ? t("renderer:usage.accountTokensNotReported")
+                                : formatDateTime(
+                                    locale.formatLocale,
+                                    Date.parse(account.statsAsOf ?? account.generatedAt ?? ""),
+                                    { dateStyle: "medium", timeStyle: "short" },
+                                  )}
+                            </td>
+                          </>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        )}
+      </section>
+
       {collectionPaused ? (
         <div className="notice notice--warning usage-collection-notice" role="status">
           <strong>{t("renderer:usage.collectionPausedTitle")}</strong>
@@ -150,6 +330,10 @@ export function UsagePanel({
           </LoadingState>
         ) : null}
       </div>
+
+      {summary === null && error === null ? (
+        <LoadingState>{t("renderer:usage.loading")}</LoadingState>
+      ) : null}
 
       {error === null ? null : (
         <div className="notice notice--error" role="alert">
@@ -474,6 +658,11 @@ export function UsageScreen() {
   const [summary, setSummary] = useState<UsageSummaryResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [accountTokenUsage, setAccountTokenUsage] = useState<AccountTokenUsageResponse | null>(
+    null,
+  );
+  const [accountTokenUsageLoading, setAccountTokenUsageLoading] = useState(true);
+  const [accountTokenUsageError, setAccountTokenUsageError] = useState<string | null>(null);
   const [accountLabels, setAccountLabels] = useState<Readonly<Record<string, string>>>({});
   const [range, setRange] = useState<UsageRange>("7d");
   const [customStart, setCustomStart] = useState(() => {
@@ -484,6 +673,8 @@ export function UsageScreen() {
   const [clearingHistory, setClearingHistory] = useState(false);
   const [clearHistoryResult, setClearHistoryResult] = useState<string | null>(null);
   const [refreshRevision, setRefreshRevision] = useState(0);
+  const [accountTokenUsageRefreshRevision, setAccountTokenUsageRefreshRevision] = useState(0);
+  const bypassAccountTokenUsageCache = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -536,6 +727,35 @@ export function UsageScreen() {
       if (timer !== null) clearTimeout(timer);
     };
   }, [customEnd, customStart, range, refreshRevision, t]);
+
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      const bypassCache = bypassAccountTokenUsageCache.current;
+      bypassAccountTokenUsageCache.current = false;
+      setAccountTokenUsageLoading(true);
+      setAccountTokenUsage((current) =>
+        current?.startDate === customStart && current.endDate === customEnd ? current : null,
+      );
+      void window.codexSwitcher
+        .getAccountTokenUsage(customStart, customEnd, bypassCache)
+        .then((response) => {
+          if (!active) return;
+          setAccountTokenUsage(response);
+          setAccountTokenUsageError(null);
+        })
+        .catch(() => {
+          if (active) setAccountTokenUsageError(t("renderer:usage.accountTokensLoadError"));
+        })
+        .finally(() => {
+          if (active) setAccountTokenUsageLoading(false);
+        });
+    };
+    refresh();
+    return () => {
+      active = false;
+    };
+  }, [accountTokenUsageRefreshRevision, customEnd, customStart, t]);
 
   useEffect(() => {
     let active = true;
@@ -600,9 +820,17 @@ export function UsageScreen() {
       .finally(() => setClearingHistory(false));
   };
 
+  const retryAccountTokenUsage = () => {
+    bypassAccountTokenUsageCache.current = true;
+    setAccountTokenUsageRefreshRevision((value) => value + 1);
+  };
+
   return (
     <UsagePanel
       accountLabels={accountLabels}
+      accountTokenUsage={accountTokenUsage}
+      accountTokenUsageError={accountTokenUsageError}
+      accountTokenUsageLoading={accountTokenUsageLoading}
       collectionPaused={collectionPaused}
       clearingHistory={clearingHistory}
       clearHistoryResult={clearHistoryResult}
@@ -618,6 +846,7 @@ export function UsageScreen() {
         setRange("custom");
         setCustomStart(value);
       }}
+      onRetryAccountTokenUsage={retryAccountTokenUsage}
       onRangeChange={updateRange}
       onClearHistory={clearHistory}
       range={range}

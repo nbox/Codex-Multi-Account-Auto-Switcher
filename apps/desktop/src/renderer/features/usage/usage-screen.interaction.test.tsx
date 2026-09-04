@@ -5,7 +5,11 @@ import { userEvent } from "@testing-library/user-event";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { RendererApi, UsageSummaryResponse } from "@codex-switcher/shared-ipc";
+import type {
+  AccountTokenUsageResponse,
+  RendererApi,
+  UsageSummaryResponse,
+} from "@codex-switcher/shared-ipc";
 
 import { installRendererApi } from "../../../../test/install-renderer-api.js";
 import { notifyAppSummaryChanged } from "../../app-summary-events.js";
@@ -49,6 +53,25 @@ function summary(requestCount: number): UsageSummaryResponse {
   };
 }
 
+function accountTokenUsage(): AccountTokenUsageResponse {
+  return {
+    accountCount: 0,
+    accounts: [],
+    apiVersion: 1,
+    availableAccountCount: 0,
+    coverage: "upstream-account-profile",
+    days: [],
+    endDate: "2026-07-28",
+    fetchedAt: "2026-07-28T12:00:00.000Z",
+    lifetimeCoverageCount: 0,
+    lifetimeTokens: null,
+    periodCoverageCount: 0,
+    periodTokens: null,
+    startDate: "2026-07-21",
+    unavailableAccountCount: 0,
+  };
+}
+
 describe("UsageScreen interactions", () => {
   afterEach(() => {
     cleanup();
@@ -67,6 +90,7 @@ describe("UsageScreen interactions", () => {
       return unsubscribe;
     });
     installRendererApi({
+      getAccountTokenUsage: vi.fn().mockResolvedValue(accountTokenUsage()),
       getIntegrationMode: vi.fn().mockResolvedValue({
         apiVersion: 1,
         mode: "automatic-router",
@@ -115,6 +139,7 @@ describe("UsageScreen interactions", () => {
         errorCode: null,
       });
     installRendererApi({
+      getAccountTokenUsage: vi.fn().mockResolvedValue(accountTokenUsage()),
       getIntegrationMode,
       getUsageSummary: vi.fn().mockResolvedValue(summary(1)),
       listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: [] }),
@@ -122,11 +147,15 @@ describe("UsageScreen interactions", () => {
 
     render(<UsageScreen />);
     await waitFor(() => expect(getIntegrationMode).toHaveBeenCalledOnce());
-    expect(screen.queryByText("Collection paused in native manual mode")).toBeNull();
+    expect(
+      screen.queryByText("Detailed local collection is paused in native manual mode"),
+    ).toBeNull();
 
     act(() => notifyAppSummaryChanged());
 
-    expect(await screen.findByText("Collection paused in native manual mode")).toBeTruthy();
+    expect(
+      await screen.findByText("Detailed local collection is paused in native manual mode"),
+    ).toBeTruthy();
     expect(getIntegrationMode).toHaveBeenCalledTimes(2);
   });
 
@@ -148,6 +177,7 @@ describe("UsageScreen interactions", () => {
     });
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     installRendererApi({
+      getAccountTokenUsage: vi.fn().mockResolvedValue(accountTokenUsage()),
       clearUsageHistory,
       getIntegrationMode: vi.fn().mockResolvedValue({
         apiVersion: 1,
@@ -168,5 +198,41 @@ describe("UsageScreen interactions", () => {
     await waitFor(() => expect(clearUsageHistory).toHaveBeenCalledOnce());
     expect(clearUsageHistory).toHaveBeenCalledWith();
     expect(await screen.findByText("Statistics cleared. Request groups removed: 1.")).toBeTruthy();
+  });
+
+  it("loads the selected all-account range and retries it without the cache", async () => {
+    const getAccountTokenUsage = vi
+      .fn<RendererApi["getAccountTokenUsage"]>()
+      .mockRejectedValueOnce(new Error("temporary"))
+      .mockResolvedValue(accountTokenUsage());
+    installRendererApi({
+      getAccountTokenUsage,
+      getIntegrationMode: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        mode: "native-manual",
+        activeAccountId: null,
+        available: true,
+        errorCode: null,
+      }),
+      getUsageSummary: vi.fn().mockResolvedValue(summary(1)),
+      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: [] }),
+    });
+
+    render(<UsageScreen />);
+    const user = userEvent.setup();
+
+    await waitFor(() => expect(getAccountTokenUsage).toHaveBeenCalledTimes(1));
+    expect(getAccountTokenUsage.mock.calls[0]?.[0]).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
+    expect(getAccountTokenUsage.mock.calls[0]?.[1]).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
+    expect(getAccountTokenUsage.mock.calls[0]?.[2]).toBe(false);
+
+    await user.click(await screen.findByRole("button", { name: "Retry account activity" }));
+    await waitFor(() => expect(getAccountTokenUsage).toHaveBeenCalledTimes(2));
+    expect(getAccountTokenUsage.mock.calls[1]?.[2]).toBe(true);
+
+    await user.click(screen.getByRole("button", { name: "Today" }));
+    await waitFor(() => expect(getAccountTokenUsage).toHaveBeenCalledTimes(3));
+    expect(getAccountTokenUsage.mock.calls[2]?.[0]).toBe(getAccountTokenUsage.mock.calls[2]?.[1]);
+    expect(getAccountTokenUsage.mock.calls[2]?.[2]).toBe(false);
   });
 });

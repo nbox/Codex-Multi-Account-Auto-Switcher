@@ -3694,6 +3694,47 @@ h1 {
   font-size: 0.75rem;
 }
 
+.usage-section-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.usage-section-heading__meta {
+  flex: 0 0 auto;
+  color: #718096;
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+
+.usage-account-tokens {
+  border-color: #274453;
+  background: linear-gradient(145deg, rgb(20 41 52 / 84%), #111720 52%);
+}
+
+.usage-account-tokens__error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.usage-account-tokens__error .button {
+  flex: 0 0 auto;
+}
+
+.usage-summary-grid--account-tokens {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.usage-subheading {
+  margin: 0 0 12px;
+  color: #c8d4e5;
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
 .usage-chart__bars {
   display: flex;
   align-items: flex-end;
@@ -4198,6 +4239,7 @@ h1 {
   }
 
   .usage-intro,
+  .usage-section-heading,
   .usage-history-storage__header,
   .diagnostics-intro,
   .diagnostic-logs__header,
@@ -4227,6 +4269,17 @@ h1 {
 
   .usage-history-storage__header .button {
     margin-top: 16px;
+  }
+
+  .usage-section-heading__meta {
+    display: block;
+    margin-top: 10px;
+    white-space: normal;
+  }
+
+  .usage-account-tokens__error {
+    align-items: stretch;
+    flex-direction: column;
   }
 
   .storage-section-heading,

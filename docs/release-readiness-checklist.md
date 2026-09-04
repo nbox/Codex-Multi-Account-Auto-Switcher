@@ -121,8 +121,8 @@ the test.
 5. Open the tray menu and switch to account B without opening the Switcher window.
 6. Verify one orderly restart, account B, preserved chats, and updated tray/sidebar quota.
 7. Switch back to account A from the Integration screen.
-8. Open **Usage**. Prior automatic history may remain visible, but collection must be marked paused
-   and native requests must not increase routing or token totals.
+8. Open **Usage**. Account-wide upstream activity remains available. Detailed local collection must
+   be marked paused, and native requests must not increase local routing or detailed token totals.
 9. While native-manual mode remains active, sign in directly inside Codex with another account that
    is already stored in Switcher. Return focus to Switcher and verify that Dashboard, Integration,
    sidebar, and tray identify the actual Codex account rather than the previously selected one.
@@ -228,13 +228,19 @@ Do not manually send a 512 MiB payload. Boundary behavior is covered by automate
 
 Verify live updates without reloading:
 
+- all-account token activity loads for every saved account in automatic mode;
+- the selected-period total, lifetime total, daily chart, and per-account rows never substitute
+  zero for missing upstream data;
+- a failed account produces a partial-data notice while other accounts remain visible;
+- the retry action performs a fresh account-activity read;
 - request, completion, error, failover, and active-account-change metrics;
 - input, cached input, output, and reasoning tokens;
 - account, model, and daily breakdowns;
 - **Today**, **7 days**, **30 days**, and custom **From/To** dates;
 - dates remain on one row at supported window widths;
 - failover requests and active-account changes remain separate metrics;
-- native-manual requests did not appear in token collection.
+- after switching to native-manual mode, all-account token activity remains available;
+- native-manual requests did not appear in the separate detailed local token collection.
 
 Then open **Settings → Usage history storage**:
 
@@ -294,7 +300,8 @@ Before clearing statistics, save one Diagnostics bundle as the manual-test evide
 1. Open Usage and choose **Clear statistics**.
 2. Cancel the first confirmation and verify nothing changes.
 3. Confirm the second attempt.
-4. Verify request, routing, and token totals become empty while accounts, credentials, current
+4. Verify local request, routing, and detailed token totals become empty while upstream account
+   activity, accounts, credentials, current
    quotas, chats, and the saved Diagnostics bundle remain available.
 5. Send one new automatic-mode request and verify collection starts again normally.
 

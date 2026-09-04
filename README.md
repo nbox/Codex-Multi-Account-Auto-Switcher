@@ -110,13 +110,15 @@ also kept as an OS-encrypted rollback value while Codex owns the selected rotati
 Importing a native Codex account is always explicit; the current file credential is copied into
 the same encrypted vault and is never exposed to renderer views or diagnostics.
 The router listens on loopback, renderer views never receive access or refresh tokens, prompts and
-responses are not stored in usage history, and telemetry/crash uploads are disabled. Exact numeric
-token totals are stored only for responses observed through automatic routing. Routing and token
-statistics share a configurable local disk budget of 50, 100, 250, or 500 MiB (100 MiB by
-default); the oldest completed request groups are removed first. The Usage screen can clear these
-statistics without removing accounts, credentials, quota state, or chats. In native-manual mode,
-the Usage screen keeps prior automatic-routing history visible and clearly marks current collection
-as paused.
+responses are not stored in usage history, and telemetry/crash uploads are disabled. The Usage
+screen reads summary token activity reported by Codex for every saved account in both integration
+modes. Upstream figures can arrive late and do not provide input, output, cached, or reasoning
+breakdowns. Exact detailed token totals are stored only for responses observed through automatic
+routing. Local routing and token statistics share a configurable disk budget of 50, 100, 250, or
+500 MiB (100 MiB by default); the oldest completed request groups are removed first. Clearing these
+statistics does not remove accounts, credentials, quota state, chats, or upstream account activity.
+In native-manual mode, the Usage screen keeps account-wide activity available while clearly marking
+only detailed local collection as paused.
 
 Read [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md) for the complete boundary.
 

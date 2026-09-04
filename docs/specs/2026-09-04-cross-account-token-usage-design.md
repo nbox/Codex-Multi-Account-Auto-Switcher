@@ -49,4 +49,3 @@ A dedicated `getAccountTokenUsage` IPC operation accepts an inclusive `startDate
 Authentication, network, unsupported response, and missing-data failures affect only the corresponding account. If every account is unavailable, the IPC call still returns a valid response with unavailable rows; only infrastructure failures before per-account work may reject the call.
 
 Reauthorization or account removal invalidates the shared account cache. A normal reload uses cached data for five minutes; an explicit retry bypasses the cache.
-

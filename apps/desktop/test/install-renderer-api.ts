@@ -23,6 +23,7 @@ const defaultApi: RendererApi = {
   executeStorageCleanup: unavailable,
   exportDiagnosticBundle: unavailable,
   getAppStatus: unavailable,
+  getAccountInsights: unavailable,
   getAuthorizationStatus: unavailable,
   getDiagnosticPreview: unavailable,
   getIntegrationMode: unavailable,

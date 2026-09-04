@@ -40,6 +40,7 @@ function props(overrides: Partial<OverviewAccountRowProps> = {}): OverviewAccoun
     },
     now: new Date("2026-09-03T00:00:00.000Z"),
     onCopyEmail: vi.fn(),
+    onLoadInsights: vi.fn().mockRejectedValue(new Error("insights unavailable")),
     onPin: vi.fn(),
     onReauthenticate: vi.fn(),
     onRefreshQuota: vi.fn(),
@@ -99,6 +100,27 @@ describe("OverviewAccountRow interactions", () => {
     expect(tooltip.textContent).toContain("MFA required");
     expect(tooltip.textContent).not.toContain("accessToken");
     expect(tooltip.textContent).not.toContain("refreshToken");
+  });
+
+  it("loads extended account insights once on first hover", async () => {
+    const user = userEvent.setup();
+    const onLoadInsights = vi.fn().mockResolvedValue({
+      apiVersion: 1,
+      accountId: ACCOUNT.id,
+      fetchedAt: "2026-09-03T12:01:00.000Z",
+      access: { canAccessWithSession: true, role: "account-owner" },
+      profile: { lifetimeTokens: 9_876, totalThreads: 42 },
+    });
+    render(<OverviewAccountRow {...props({ onLoadInsights })} />);
+
+    await user.hover(screen.getByRole("heading", { name: "Owner" }));
+    expect(await screen.findByText("Latest account details")).toBeTruthy();
+    expect(screen.getByText("Session access")).toBeTruthy();
+    expect(screen.getByText("9,876")).toBeTruthy();
+    expect(screen.getByText("42")).toBeTruthy();
+    await user.unhover(screen.getByRole("heading", { name: "Owner" }));
+    await user.hover(screen.getByRole("heading", { name: "Owner" }));
+    expect(onLoadInsights).toHaveBeenCalledTimes(1);
   });
 
   it("keeps technical metadata and complete quota information behind details", async () => {

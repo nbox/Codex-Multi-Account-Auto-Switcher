@@ -12,6 +12,7 @@ export const ipcChannels = {
   cancelAuthorization: "codex-switcher:accounts:authorization:cancel",
   copyAuthorizationUrl: "codex-switcher:accounts:authorization:copy-url",
   copyAccountEmail: "codex-switcher:accounts:copy-email",
+  getAccountInsights: "codex-switcher:accounts:insights",
   setAccountEnabled: "codex-switcher:accounts:set-enabled",
   testAccount: "codex-switcher:accounts:test",
   refreshQuota: "codex-switcher:accounts:refresh-quota",
@@ -196,6 +197,67 @@ export const listAccountsResponseSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
     accounts: z.array(accountDtoSchema).max(1_024),
+  })
+  .strict();
+
+const accountInsightTextSchema = z.string().min(1).max(1_024);
+const accountInsightCountSchema = z.number().nonnegative().finite();
+
+export const accountInsightsRequestSchema = z
+  .object({ apiVersion: z.literal(IPC_API_VERSION), accountId: accountIdSchema })
+  .strict();
+export const accountInsightsResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    accountId: accountIdSchema,
+    fetchedAt: timestampSchema,
+    access: z
+      .object({
+        role: accountInsightTextSchema.optional(),
+        structure: accountInsightTextSchema.optional(),
+        plan: accountInsightTextSchema.optional(),
+        residencyRegion: accountInsightTextSchema.optional(),
+        canAccessWithSession: z.boolean().optional(),
+        deactivated: z.boolean().optional(),
+        accountSwitchingEnabled: z.boolean().optional(),
+        zeroDataRetention: z.boolean().optional(),
+        internal: z.boolean().optional(),
+        fedRamp: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
+    profile: z
+      .object({
+        username: accountInsightTextSchema.optional(),
+        displayName: accountInsightTextSchema.optional(),
+        lifetimeTokens: accountInsightCountSchema.optional(),
+        peakDailyTokens: accountInsightCountSchema.optional(),
+        currentStreakDays: accountInsightCountSchema.optional(),
+        longestStreakDays: accountInsightCountSchema.optional(),
+        totalThreads: accountInsightCountSchema.optional(),
+        longestRunningTurnSeconds: accountInsightCountSchema.optional(),
+        fastModeUsagePercent: z.number().min(0).max(100).finite().optional(),
+        totalSkillsUsed: accountInsightCountSchema.optional(),
+        uniqueSkillsUsed: accountInsightCountSchema.optional(),
+        reasoningEffort: accountInsightTextSchema.optional(),
+        reasoningEffortPercent: z.number().min(0).max(100).finite().optional(),
+        statsAsOf: timestampSchema.optional(),
+        generatedAt: timestampSchema.optional(),
+        topInvocations: z
+          .array(
+            z
+              .object({
+                name: accountInsightTextSchema,
+                kind: accountInsightTextSchema.optional(),
+                count: accountInsightCountSchema,
+              })
+              .strict(),
+          )
+          .max(20)
+          .optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -596,6 +658,7 @@ export type QuotaWindowDto = z.infer<typeof quotaWindowDtoSchema>;
 export type QuotaSummaryDto = z.infer<typeof quotaSummaryDtoSchema>;
 export type AccountDto = z.infer<typeof accountDtoSchema>;
 export type ListAccountsResponse = z.infer<typeof listAccountsResponseSchema>;
+export type AccountInsightsResponse = z.infer<typeof accountInsightsResponseSchema>;
 export type AuthorizeAccountResponse = z.infer<typeof authorizeAccountResponseSchema>;
 export type StartAuthorizationResponse = z.infer<typeof startAuthorizationResponseSchema>;
 export type AuthorizationStatusResponse = z.infer<typeof authorizationStatusResponseSchema>;
@@ -1227,6 +1290,7 @@ export type ExportDiagnosticBundleResponse = z.infer<typeof exportDiagnosticBund
 export interface RendererApi {
   getAppStatus(): Promise<AppStatusResponse>;
   listAccounts(): Promise<ListAccountsResponse>;
+  getAccountInsights(accountId: string): Promise<AccountInsightsResponse>;
   authorizeAccount(targetAccountId?: string): Promise<AuthorizeAccountResponse>;
   startAuthorization(targetAccountId?: string): Promise<StartAuthorizationResponse>;
   getAuthorizationStatus(flowId: string): Promise<AuthorizationStatusResponse>;

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   IPC_API_VERSION,
   ipcChannels,
+  type AccountInsightsResponse,
   type AccountMutationResponse,
   type AuthorizeAccountResponse,
   type CancelAuthorizationResponse,
@@ -53,6 +54,7 @@ function actions(): {
   copyAuthorizationUrl: ReturnType<typeof vi.fn>;
   copyAccountEmail: ReturnType<typeof vi.fn>;
   consumeQuotaReset: ReturnType<typeof vi.fn>;
+  insights: ReturnType<typeof vi.fn>;
 } {
   const list: ListAccountsResponse = { apiVersion: IPC_API_VERSION, accounts: [account] };
   const authorize: AuthorizeAccountResponse = {
@@ -80,6 +82,12 @@ function actions(): {
     apiVersion: IPC_API_VERSION,
     accountId: ACCOUNT_ID,
     removed: true,
+  };
+  const insights: AccountInsightsResponse = {
+    apiVersion: IPC_API_VERSION,
+    accountId: ACCOUNT_ID,
+    fetchedAt: "2026-07-22T00:00:00.000Z",
+    access: { plan: "plus", canAccessWithSession: true },
   };
   const startAuthorization: StartAuthorizationResponse = {
     apiVersion: IPC_API_VERSION,
@@ -121,9 +129,11 @@ function actions(): {
     account,
     outcome: "reset",
   });
+  const insightsMock = vi.fn().mockResolvedValue(insights);
   return {
     actions: {
       list: listMock,
+      insights: insightsMock,
       authorize: authorizeMock,
       startAuthorization: startAuthorizationMock,
       authorizationStatus: authorizationStatusMock,
@@ -149,6 +159,7 @@ function actions(): {
     copyAuthorizationUrl: copyAuthorizationUrlMock,
     copyAccountEmail: copyAccountEmailMock,
     consumeQuotaReset: consumeQuotaResetMock,
+    insights: insightsMock,
   };
 }
 
@@ -161,6 +172,7 @@ describe("IpcAccountsService", () => {
 
     expect([...endpoint.handlers.keys()]).toEqual([
       ipcChannels.listAccounts,
+      ipcChannels.getAccountInsights,
       ipcChannels.authorizeAccount,
       ipcChannels.startAuthorization,
       ipcChannels.getAuthorizationStatus,
@@ -177,6 +189,12 @@ describe("IpcAccountsService", () => {
     await expect(
       endpoint.handlers.get(ipcChannels.listAccounts)?.({ apiVersion: 1 }),
     ).resolves.toMatchObject({ accounts: [{ id: ACCOUNT_ID }] });
+    await expect(
+      endpoint.handlers.get(ipcChannels.getAccountInsights)?.({
+        apiVersion: 1,
+        accountId: ACCOUNT_ID,
+      }),
+    ).resolves.toMatchObject({ access: { plan: "plus" } });
     await expect(
       endpoint.handlers.get(ipcChannels.authorizeAccount)?.({ apiVersion: 1 }),
     ).resolves.toMatchObject({ kind: "created" });

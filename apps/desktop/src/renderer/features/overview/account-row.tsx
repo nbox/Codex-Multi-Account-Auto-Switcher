@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { formatDateTime, formatNumber } from "@codex-switcher/localization";
 import type {
   AccountDto,
+  AccountInsightsResponse,
   IntegrationModeStatusResponse,
   QuotaWindowDto,
   RoutingStatusResponse,
@@ -63,6 +64,199 @@ function primaryQuotaWindow(windows: readonly QuotaWindowDto[]): QuotaWindowDto 
     }
   }
   return primary ?? windows[0];
+}
+
+type AccountInsightsState =
+  | { readonly state: "idle" }
+  | { readonly state: "loading" }
+  | { readonly state: "failed" }
+  | { readonly state: "ready"; readonly value: AccountInsightsResponse };
+
+function AccountInsightsMetadata({
+  formatTimestamp,
+  insights,
+}: {
+  readonly formatTimestamp: (value: string) => string;
+  readonly insights: AccountInsightsState;
+}) {
+  const { locale, t } = useAppLocalization();
+  if (insights.state === "idle") return null;
+  if (insights.state === "loading") {
+    return (
+      <span className="account-name-details__insights-state">
+        {t("renderer:accounts.insights.loading")}
+      </span>
+    );
+  }
+  if (insights.state === "failed") {
+    return (
+      <span className="account-name-details__insights-state account-name-details__insights-state--failed">
+        {t("renderer:accounts.insights.unavailable")}
+      </span>
+    );
+  }
+  const booleanLabel = (value: boolean) =>
+    t(value ? "renderer:accounts.metadata.yes" : "renderer:accounts.metadata.no");
+  const access = insights.value.access;
+  const profile = insights.value.profile;
+  const rows = [
+    { label: t("renderer:accounts.insights.accountRole"), value: access?.role },
+    { label: t("renderer:accounts.insights.structure"), value: access?.structure },
+    { label: t("renderer:accounts.insights.residency"), value: access?.residencyRegion },
+    {
+      label: t("renderer:accounts.insights.sessionAccess"),
+      value:
+        access?.canAccessWithSession === undefined
+          ? undefined
+          : booleanLabel(access.canAccessWithSession),
+    },
+    {
+      label: t("renderer:accounts.insights.deactivated"),
+      value: access?.deactivated === undefined ? undefined : booleanLabel(access.deactivated),
+    },
+    {
+      label: t("renderer:accounts.insights.accountSwitching"),
+      value:
+        access?.accountSwitchingEnabled === undefined
+          ? undefined
+          : booleanLabel(access.accountSwitchingEnabled),
+    },
+    {
+      label: t("renderer:accounts.insights.zeroDataRetention"),
+      value:
+        access?.zeroDataRetention === undefined
+          ? undefined
+          : booleanLabel(access.zeroDataRetention),
+    },
+    {
+      label: t("renderer:accounts.insights.internal"),
+      value: access?.internal === undefined ? undefined : booleanLabel(access.internal),
+    },
+    {
+      label: t("renderer:accounts.insights.fedRamp"),
+      value: access?.fedRamp === undefined ? undefined : booleanLabel(access.fedRamp),
+    },
+    { label: t("renderer:accounts.insights.username"), value: profile?.username },
+    { label: t("renderer:accounts.insights.profileName"), value: profile?.displayName },
+    {
+      label: t("renderer:accounts.insights.lifetimeTokens"),
+      value:
+        profile?.lifetimeTokens === undefined
+          ? undefined
+          : formatNumber(locale.formatLocale, profile.lifetimeTokens),
+    },
+    {
+      label: t("renderer:accounts.insights.peakDailyTokens"),
+      value:
+        profile?.peakDailyTokens === undefined
+          ? undefined
+          : formatNumber(locale.formatLocale, profile.peakDailyTokens),
+    },
+    {
+      label: t("renderer:accounts.insights.currentStreak"),
+      value:
+        profile?.currentStreakDays === undefined
+          ? undefined
+          : formatNumber(locale.formatLocale, profile.currentStreakDays),
+    },
+    {
+      label: t("renderer:accounts.insights.longestStreak"),
+      value:
+        profile?.longestStreakDays === undefined
+          ? undefined
+          : formatNumber(locale.formatLocale, profile.longestStreakDays),
+    },
+    {
+      label: t("renderer:accounts.insights.totalThreads"),
+      value:
+        profile?.totalThreads === undefined
+          ? undefined
+          : formatNumber(locale.formatLocale, profile.totalThreads),
+    },
+    {
+      label: t("renderer:accounts.insights.longestTurn"),
+      value:
+        profile?.longestRunningTurnSeconds === undefined
+          ? undefined
+          : t("renderer:accounts.insights.seconds", {
+              value: formatNumber(locale.formatLocale, profile.longestRunningTurnSeconds),
+            }),
+    },
+    {
+      label: t("renderer:accounts.insights.fastMode"),
+      value:
+        profile?.fastModeUsagePercent === undefined
+          ? undefined
+          : formatNumber(locale.formatLocale, profile.fastModeUsagePercent / 100, {
+              maximumFractionDigits: 1,
+              style: "percent",
+            }),
+    },
+    {
+      label: t("renderer:accounts.insights.totalSkills"),
+      value:
+        profile?.totalSkillsUsed === undefined
+          ? undefined
+          : formatNumber(locale.formatLocale, profile.totalSkillsUsed),
+    },
+    {
+      label: t("renderer:accounts.insights.uniqueSkills"),
+      value:
+        profile?.uniqueSkillsUsed === undefined
+          ? undefined
+          : formatNumber(locale.formatLocale, profile.uniqueSkillsUsed),
+    },
+    {
+      label: t("renderer:accounts.insights.reasoning"),
+      value:
+        profile?.reasoningEffort === undefined
+          ? undefined
+          : profile.reasoningEffortPercent === undefined
+            ? profile.reasoningEffort
+            : `${profile.reasoningEffort} · ${formatNumber(
+                locale.formatLocale,
+                profile.reasoningEffortPercent / 100,
+                { maximumFractionDigits: 1, style: "percent" },
+              )}`,
+    },
+    {
+      label: t("renderer:accounts.insights.topInvocations"),
+      value: profile?.topInvocations
+        ?.map((item) => `${item.name} (${formatNumber(locale.formatLocale, item.count)})`)
+        .join(", "),
+    },
+    {
+      label: t("renderer:accounts.insights.profileUpdated"),
+      value:
+        profile?.statsAsOf === undefined
+          ? profile?.generatedAt === undefined
+            ? undefined
+            : formatTimestamp(profile.generatedAt)
+          : formatTimestamp(profile.statsAsOf),
+    },
+  ].filter((item): item is { label: string; value: string } => item.value !== undefined);
+  if (rows.length === 0) {
+    return (
+      <span className="account-name-details__insights-state">
+        {t("renderer:accounts.insights.noData")}
+      </span>
+    );
+  }
+  return (
+    <>
+      <strong className="account-name-details__insights-title">
+        {t("renderer:accounts.insights.title")}
+      </strong>
+      <dl>
+        {rows.map((item) => (
+          <div key={item.label}>
+            <dt>{item.label}</dt>
+            <dd>{item.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  );
 }
 
 type AccountActionIconName =
@@ -152,6 +346,7 @@ export interface OverviewAccountRowProps {
   readonly integrationMode: IntegrationModeStatusResponse | null;
   readonly now: Date;
   readonly onCopyEmail: () => void;
+  readonly onLoadInsights: () => Promise<AccountInsightsResponse>;
   readonly onPin: () => void;
   readonly onReauthenticate: () => void;
   readonly onRefreshQuota: () => void;
@@ -173,6 +368,7 @@ export function OverviewAccountRow({
   integrationMode,
   now,
   onCopyEmail,
+  onLoadInsights,
   onPin,
   onReauthenticate,
   onRefreshQuota,
@@ -187,6 +383,10 @@ export function OverviewAccountRow({
 }: OverviewAccountRowProps) {
   const { locale, t } = useAppLocalization();
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [insights, setInsights] = useState<
+    | { readonly state: "idle" | "loading" | "failed" }
+    | { readonly state: "ready"; readonly value: AccountInsightsResponse }
+  >({ state: "idle" });
   const moreActionsRef = useRef<HTMLDetailsElement>(null);
   const actionBusy = pending?.endsWith(account.id) ?? false;
   const nativeActive =
@@ -312,6 +512,14 @@ export function OverviewAccountRow({
     { label: t("renderer:accounts.table.workspaceId"), value: account.workspaceId },
   ].filter((item): item is { label: string; value: string } => item.value !== undefined);
   const accountMetadataId = `account-metadata-${account.id}`;
+  const loadInsights = () => {
+    if (insights.state !== "idle") return;
+    setInsights({ state: "loading" });
+    void onLoadInsights().then(
+      (value) => setInsights({ state: "ready", value }),
+      () => setInsights({ state: "failed" }),
+    );
+  };
 
   const email = (primary = false) => (
     <button
@@ -333,7 +541,13 @@ export function OverviewAccountRow({
         {account.email.slice(0, 1).toUpperCase()}
       </span>
       <div className="overview-account-row__identity-copy">
-        <div aria-describedby={accountMetadataId} className="account-name-details" tabIndex={0}>
+        <div
+          aria-describedby={accountMetadataId}
+          className="account-name-details"
+          onFocus={loadInsights}
+          onPointerEnter={loadInsights}
+          tabIndex={0}
+        >
           <div className="account-name-details__line">
             {account.displayName === undefined ? email(true) : <h3>{account.displayName}</h3>}
             {accountPlan === undefined ? null : (
@@ -350,6 +564,7 @@ export function OverviewAccountRow({
                 </div>
               ))}
             </dl>
+            <AccountInsightsMetadata formatTimestamp={formatTimestamp} insights={insights} />
           </div>
         </div>
         {account.displayName === undefined ? null : email()}

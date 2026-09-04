@@ -142,6 +142,10 @@ function setup(
     readonly activeNativeAccountId?: () => Promise<AccountId | null>;
     readonly onCredentialAuthorized?: (accountId: AccountId) => Promise<void>;
     readonly onAuthorizationSessionError?: (error: unknown, code: string) => void;
+    readonly accountInsights?: () => Promise<{
+      readonly access?: { readonly plan?: string; readonly canAccessWithSession?: boolean };
+      readonly profile?: { readonly totalThreads?: number };
+    }>;
   } = {},
 ) {
   const repository = new MemoryRepository();
@@ -172,6 +176,14 @@ function setup(
   const quotaCancelMock = vi.fn().mockReturnValue(false);
   const quotaRefresh = { refresh: quotaRefreshMock, cancel: quotaCancelMock };
   const quotaResetMock = vi.fn().mockResolvedValue("reset" as const);
+  const accountInsightsMock = vi.fn().mockImplementation(
+    bulkOptions.accountInsights ??
+      (() =>
+        Promise.resolve({
+          access: { plan: "plus", canAccessWithSession: true },
+          profile: { totalThreads: 7 },
+        })),
+  );
   const copyTextMock = vi.fn();
   const actions = new DesktopAccountActions({
     authorization,
@@ -179,6 +191,7 @@ function setup(
     refresh,
     quotaRefresh,
     quotaReset: { consume: quotaResetMock },
+    accountInsights: { get: accountInsightsMock },
     copyText: copyTextMock,
     repository,
     quotaSnapshots,
@@ -209,6 +222,7 @@ function setup(
     quotaRefreshMock,
     quotaCancelMock,
     quotaResetMock,
+    accountInsightsMock,
     copyTextMock,
   };
 }
@@ -224,6 +238,24 @@ describe("DesktopAccountActions", () => {
     expect(JSON.stringify(authorized)).not.toMatch(/access-secret|refresh-secret|token/i);
     expect(authorizeMock).toHaveBeenCalledWith({});
     expect(quotaRefreshMock).toHaveBeenCalledWith(ID, undefined, "account-change");
+  });
+
+  it("returns bounded non-secret insights and coalesces cached reads", async () => {
+    const state = setup();
+
+    const first = state.actions.insights(ID);
+    const second = state.actions.insights(ID);
+    await expect(first).resolves.toMatchObject({
+      apiVersion: 1,
+      accountId: ID,
+      access: { plan: "plus" },
+      profile: { totalThreads: 7 },
+    });
+    await expect(second).resolves.toEqual(await first);
+    await expect(state.actions.insights(ID)).resolves.toEqual(await first);
+    expect(state.accountInsightsMock).toHaveBeenCalledTimes(1);
+    expect(state.accountInsightsMock).toHaveBeenCalledWith(ID);
+    expect(JSON.stringify(await first)).not.toMatch(/access-secret|refresh-secret|token/i);
   });
 
   it("projects independent normalized quota windows without raw protocol data", async () => {

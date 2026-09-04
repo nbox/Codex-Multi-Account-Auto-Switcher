@@ -13,6 +13,7 @@ import {
 } from "@codex-switcher/auth";
 import {
   consumeCodexQuotaReset,
+  probeCodexAccountInsights,
   DEFAULT_PROTOCOL_FEATURE_FLAGS,
   probeCodexUsage,
   QuotaProbeError,
@@ -570,6 +571,16 @@ export async function createAccountRuntime(
     quotaRefresh,
     quotaReset: {
       consume: (input) => consumeCodexQuotaReset(input),
+    },
+    accountInsights: {
+      get: async (id) => {
+        const credential = await routerCredentials.get(id, { trigger: "request" });
+        if (credential === null) throw new Error("Account insights require authentication");
+        return probeCodexAccountInsights({
+          accessToken: credential.accessToken,
+          providerAccountId: credential.providerAccountId,
+        });
+      },
     },
     copyText: (value) => clipboard.writeText(value),
     activeNativeAccountId: async () => {

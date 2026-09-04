@@ -20,8 +20,10 @@ import {
   type QuotaSnapshotRepository,
   type VersionedEntity,
 } from "@codex-switcher/core";
+import type { CodexAccountInsights } from "@codex-switcher/codex-integration";
 import {
   IPC_API_VERSION,
+  type AccountInsightsResponse,
   type AccountDto,
   type AccountMutationResponse,
   type AuthorizeAccountResponse,
@@ -50,6 +52,7 @@ export interface DesktopAccountActionsOptions {
   readonly refresh: Pick<RefreshCoordinator, "refresh">;
   readonly quotaRefresh: QuotaRefreshPort;
   readonly quotaReset?: QuotaResetPort;
+  readonly accountInsights?: AccountInsightsPort;
   readonly copyText?: (value: string) => void;
   readonly clock: Clock;
   readonly bulkQuotaRefreshDelayMs?: number;
@@ -80,6 +83,10 @@ export interface QuotaResetPort {
   }): Promise<"reset" | "already-redeemed" | "nothing-to-reset" | "no-credit">;
 }
 
+export interface AccountInsightsPort {
+  get(accountId: AccountId): Promise<CodexAccountInsights>;
+}
+
 interface PendingAuthorizationSession {
   readonly flowId: string;
   state: "pending" | "completed" | "failed" | "cancelled";
@@ -106,6 +113,7 @@ class AccountActionError extends Error {
 
 const DEFAULT_BULK_QUOTA_REFRESH_DELAY_MS = 300;
 const MAX_BULK_QUOTA_REFRESH_DELAY_MS = 5_000;
+const ACCOUNT_INSIGHTS_CACHE_MS = 5 * 60_000;
 
 function bulkRefreshDelay(value: number | undefined): number {
   const selected = value ?? DEFAULT_BULK_QUOTA_REFRESH_DELAY_MS;
@@ -217,6 +225,7 @@ export class DesktopAccountActions implements AccountActions {
   readonly #refresh: Pick<RefreshCoordinator, "refresh">;
   readonly #quotaRefresh: QuotaRefreshPort;
   readonly #quotaReset: QuotaResetPort;
+  readonly #accountInsights: AccountInsightsPort;
   readonly #copyText: (value: string) => void;
   readonly #clock: Clock;
   readonly #bulkQuotaRefreshDelayMs: number;
@@ -228,6 +237,11 @@ export class DesktopAccountActions implements AccountActions {
     code: PendingAuthorizationSessionErrorCode,
   ) => void;
   readonly #authorizationSessions = new Map<string, PendingAuthorizationSession>();
+  readonly #accountInsightsCache = new Map<
+    AccountId,
+    { readonly expiresAt: number; readonly response: AccountInsightsResponse }
+  >();
+  readonly #accountInsightsRequests = new Map<AccountId, Promise<AccountInsightsResponse>>();
   #bulkQuotaRefresh: Promise<RefreshAllQuotasResponse> | undefined;
 
   public constructor(options: DesktopAccountActionsOptions) {
@@ -242,6 +256,11 @@ export class DesktopAccountActions implements AccountActions {
       ({
         consume: () => Promise.reject(new Error("Quota reset is unavailable")),
       } satisfies QuotaResetPort);
+    this.#accountInsights =
+      options.accountInsights ??
+      ({
+        get: () => Promise.reject(new Error("Account insights are unavailable")),
+      } satisfies AccountInsightsPort);
     this.#copyText =
       options.copyText ??
       (() => {
@@ -271,11 +290,40 @@ export class DesktopAccountActions implements AccountActions {
     return { apiVersion: IPC_API_VERSION, accounts: result };
   }
 
+  public async insights(rawAccountId: string): Promise<AccountInsightsResponse> {
+    const id = accountId(rawAccountId);
+    await this.#requireAccount(id);
+    const now = this.#clock.now();
+    const cached = this.#accountInsightsCache.get(id);
+    if (cached !== undefined && cached.expiresAt > now.getTime()) return cached.response;
+    const pending = this.#accountInsightsRequests.get(id);
+    if (pending !== undefined) return pending;
+    const request = this.#accountInsights
+      .get(id)
+      .then((insights) => {
+        const response: AccountInsightsResponse = {
+          apiVersion: IPC_API_VERSION,
+          accountId: id,
+          fetchedAt: this.#clock.now().toISOString(),
+          ...insights,
+        };
+        this.#accountInsightsCache.set(id, {
+          expiresAt: this.#clock.now().getTime() + ACCOUNT_INSIGHTS_CACHE_MS,
+          response,
+        });
+        return response;
+      })
+      .finally(() => this.#accountInsightsRequests.delete(id));
+    this.#accountInsightsRequests.set(id, request);
+    return request;
+  }
+
   public async authorize(targetAccountId?: string): Promise<AuthorizeAccountResponse> {
     const result = await this.#authorization.authorize({
       ...(targetAccountId === undefined ? {} : { targetAccountId: accountId(targetAccountId) }),
     });
     await this.#onCredentialAuthorized(result.account.entity.id);
+    this.#accountInsightsCache.delete(result.account.entity.id);
     await this.#quotaRefresh
       .refresh(result.account.entity.id, undefined, "account-change")
       .catch(() => undefined);
@@ -506,6 +554,7 @@ export class DesktopAccountActions implements AccountActions {
     try {
       const removed = await this.#repository.remove(id, current.revision);
       if (!removed) throw new Error("Account metadata removal did not commit");
+      this.#accountInsightsCache.delete(id);
       return { apiVersion: IPC_API_VERSION, accountId: id, removed: true };
     } catch (error) {
       if (previousCredential !== null) {
@@ -568,6 +617,7 @@ export class DesktopAccountActions implements AccountActions {
     let nativeSyncStarted = false;
     try {
       const result = await resultPromise;
+      this.#accountInsightsCache.delete(result.account.entity.id);
       const quotaResult = await this.#quotaRefresh
         .refresh(result.account.entity.id, undefined, "account-change")
         .catch(() => null);

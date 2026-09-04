@@ -444,6 +444,7 @@ export function OverviewScreen({
           false,
         )
       }
+      onLoadInsights={() => window.codexSwitcher.getAccountInsights(account.id)}
       onPin={() =>
         void run(`routing:${account.id}`, async () => {
           setRouting(await window.codexSwitcher.setGlobalPin(account.id));

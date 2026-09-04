@@ -1,4 +1,12 @@
 export {
+  CodexAccountInsightsError,
+  probeCodexAccountInsights,
+  type CodexAccountAccessInsights,
+  type CodexAccountInsights,
+  type CodexAccountInsightsOptions,
+  type CodexAccountProfileInsights,
+} from "./accounts/account-insights-adapter.js";
+export {
   CodexBackupRotation,
   CodexBackupRotationError,
   type CodexBackupRotationFileSystem,

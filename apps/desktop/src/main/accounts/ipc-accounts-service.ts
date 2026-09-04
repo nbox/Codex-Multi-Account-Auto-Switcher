@@ -1,5 +1,7 @@
 import {
   accountMutationResponseSchema,
+  accountInsightsRequestSchema,
+  accountInsightsResponseSchema,
   authorizeAccountRequestSchema,
   authorizeAccountResponseSchema,
   authorizationStatusRequestSchema,
@@ -26,6 +28,7 @@ import {
   testAccountRequestSchema,
   testAccountResponseSchema,
   type AccountMutationResponse,
+  type AccountInsightsResponse,
   type AuthorizeAccountResponse,
   type AuthorizationStatusResponse,
   type CancelAuthorizationResponse,
@@ -46,6 +49,7 @@ import type { LifecycleService } from "../bootstrap/service-lifecycle.js";
 
 export interface AccountActions {
   list(): Promise<ListAccountsResponse>;
+  insights(accountId: string): Promise<AccountInsightsResponse>;
   authorize(targetAccountId?: string): Promise<AuthorizeAccountResponse>;
   startAuthorization(targetAccountId?: string): Promise<StartAuthorizationResponse>;
   authorizationStatus(flowId: string): AuthorizationStatusResponse;
@@ -72,6 +76,10 @@ export class IpcAccountsService implements LifecycleService {
     this.endpoint.register(ipcChannels.listAccounts, async (request) => {
       listAccountsRequestSchema.parse(request);
       return listAccountsResponseSchema.parse(await this.actions.list());
+    });
+    this.endpoint.register(ipcChannels.getAccountInsights, async (request) => {
+      const parsed = accountInsightsRequestSchema.parse(request);
+      return accountInsightsResponseSchema.parse(await this.actions.insights(parsed.accountId));
     });
     this.endpoint.register(ipcChannels.authorizeAccount, async (request) => {
       const parsed = authorizeAccountRequestSchema.parse(request);
@@ -155,5 +163,6 @@ export class IpcAccountsService implements LifecycleService {
     this.endpoint.unregister(ipcChannels.copyAccountEmail);
     this.endpoint.unregister(ipcChannels.startAuthorization);
     this.endpoint.unregister(ipcChannels.listAccounts);
+    this.endpoint.unregister(ipcChannels.getAccountInsights);
   }
 }

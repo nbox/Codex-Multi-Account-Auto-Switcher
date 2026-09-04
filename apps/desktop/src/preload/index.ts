@@ -3,6 +3,8 @@ import {
   activateAutomaticIntegrationRequestSchema,
   activateNativeAccountRequestSchema,
   accountMutationResponseSchema,
+  accountInsightsRequestSchema,
+  accountInsightsResponseSchema,
   appStatusRequestSchema,
   appStatusResponseSchema,
   authorizeAccountRequestSchema,
@@ -115,6 +117,14 @@ const rendererApi: RendererApi = Object.freeze({
     const request = listAccountsRequestSchema.parse({ apiVersion: IPC_API_VERSION });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.listAccounts, request);
     return listAccountsResponseSchema.parse(response);
+  },
+  async getAccountInsights(accountId: string) {
+    const request = accountInsightsRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      accountId,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.getAccountInsights, request);
+    return accountInsightsResponseSchema.parse(response);
   },
   async authorizeAccount(targetAccountId?: string) {
     const request = authorizeAccountRequestSchema.parse({

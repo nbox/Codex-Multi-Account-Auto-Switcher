@@ -3,6 +3,7 @@ import { localeMetadata } from "@codex-switcher/localization";
 
 import {
   accountDtoSchema,
+  accountInsightsResponseSchema,
   appStatusRequestSchema,
   appStatusResponseSchema,
   activateAutomaticIntegrationRequestSchema,
@@ -91,6 +92,7 @@ describe("shared IPC contract", () => {
     expect(ipcChannels.refreshQuota).toBe("codex-switcher:accounts:refresh-quota");
     expect(ipcChannels.refreshAllQuotas).toBe("codex-switcher:accounts:refresh-all-quotas");
     expect(ipcChannels.copyAccountEmail).toBe("codex-switcher:accounts:copy-email");
+    expect(ipcChannels.getAccountInsights).toBe("codex-switcher:accounts:insights");
 
     const account = accountDtoSchema.parse({
       id: "00000000-0000-4000-8000-000000000021",
@@ -101,6 +103,20 @@ describe("shared IPC contract", () => {
       updatedAt: "2026-07-22T00:00:00.000Z",
     });
     expect(JSON.stringify(account)).not.toMatch(/token|secret|credential/i);
+    const insights = accountInsightsResponseSchema.parse({
+      apiVersion: 1,
+      accountId: account.id,
+      fetchedAt: "2026-07-22T00:02:00.000Z",
+      access: { plan: "plus", canAccessWithSession: true },
+      profile: { lifetimeTokens: 1_234, totalThreads: 7 },
+    });
+    expect(JSON.stringify(insights)).not.toMatch(/accessToken|refreshToken|credential/i);
+    expect(() =>
+      accountInsightsResponseSchema.parse({
+        ...insights,
+        accessToken: "must-not-cross-ipc",
+      }),
+    ).toThrow();
     expect(
       listAccountsResponseSchema.parse({ apiVersion: 1, accounts: [account] }).accounts,
     ).toHaveLength(1);

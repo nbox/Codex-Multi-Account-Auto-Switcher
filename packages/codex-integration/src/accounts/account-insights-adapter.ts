@@ -1,0 +1,325 @@
+const ACCOUNT_CHECK_URL = "https://chatgpt.com/backend-api/wham/accounts/check";
+const PROFILE_URL = "https://chatgpt.com/backend-api/wham/profiles/me";
+const MAX_RESPONSE_BYTES = 1024 * 1024;
+const MAX_TEXT_LENGTH = 1_024;
+const MAX_ACCOUNT_CANDIDATES = 256;
+const MAX_TOP_INVOCATIONS = 20;
+
+type JsonRecord = Record<string, unknown>;
+
+export interface CodexAccountAccessInsights {
+  readonly role?: string;
+  readonly structure?: string;
+  readonly plan?: string;
+  readonly residencyRegion?: string;
+  readonly canAccessWithSession?: boolean;
+  readonly deactivated?: boolean;
+  readonly accountSwitchingEnabled?: boolean;
+  readonly zeroDataRetention?: boolean;
+  readonly internal?: boolean;
+  readonly fedRamp?: boolean;
+}
+
+export interface CodexAccountProfileInsights {
+  readonly username?: string;
+  readonly displayName?: string;
+  readonly lifetimeTokens?: number;
+  readonly peakDailyTokens?: number;
+  readonly currentStreakDays?: number;
+  readonly longestStreakDays?: number;
+  readonly totalThreads?: number;
+  readonly longestRunningTurnSeconds?: number;
+  readonly fastModeUsagePercent?: number;
+  readonly totalSkillsUsed?: number;
+  readonly uniqueSkillsUsed?: number;
+  readonly reasoningEffort?: string;
+  readonly reasoningEffortPercent?: number;
+  readonly statsAsOf?: string;
+  readonly generatedAt?: string;
+  readonly topInvocations?: {
+    readonly name: string;
+    readonly kind?: string;
+    readonly count: number;
+  }[];
+}
+
+export interface CodexAccountInsights {
+  readonly access?: CodexAccountAccessInsights;
+  readonly profile?: CodexAccountProfileInsights;
+}
+
+export interface CodexAccountInsightsOptions {
+  readonly providerAccountId: string;
+  readonly accessToken: string;
+  readonly signal?: AbortSignal;
+  readonly fetch?: typeof fetch;
+}
+
+export class CodexAccountInsightsError extends Error {
+  public constructor(
+    public readonly code: "AUTH_REQUIRED" | "FAILED" | "NO_DATA" | "INVALID_RESPONSE",
+    message: string,
+  ) {
+    super(message);
+    this.name = "CodexAccountInsightsError";
+  }
+}
+
+function asRecord(value: unknown): JsonRecord | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as JsonRecord)
+    : undefined;
+}
+
+function first(record: JsonRecord | undefined, ...keys: readonly string[]): unknown {
+  if (record === undefined) return undefined;
+  for (const key of keys) {
+    if (record[key] !== undefined && record[key] !== null) return record[key];
+  }
+  return undefined;
+}
+
+function boundedText(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 && trimmed.length <= MAX_TEXT_LENGTH ? trimmed : undefined;
+}
+
+function finiteNonNegative(value: unknown): number | undefined {
+  const parsed =
+    typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
+}
+
+function boundedPercent(value: unknown): number | undefined {
+  const parsed = finiteNonNegative(value);
+  return parsed !== undefined && parsed <= 100 ? parsed : undefined;
+}
+
+function booleanValue(value: unknown): boolean | undefined {
+  if (typeof value === "boolean") return value;
+  if (value === 1 || value === "1" || value === "true") return true;
+  if (value === 0 || value === "0" || value === "false") return false;
+  return undefined;
+}
+
+function timestamp(value: unknown): string | undefined {
+  const parsed = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : undefined;
+}
+
+function compact<T extends object>(value: T): T | undefined {
+  return Object.keys(value).length === 0 ? undefined : value;
+}
+
+function accountRecord(value: unknown, providerAccountId: string): JsonRecord | undefined {
+  const root = asRecord(value);
+  if (root === undefined) return undefined;
+  const direct = asRecord(first(root, "account", "current_account", "currentAccount"));
+  if (direct !== undefined) return direct;
+  const accounts = first(root, "accounts", "items");
+  if (Array.isArray(accounts) && accounts.length <= MAX_ACCOUNT_CANDIDATES) {
+    return accounts.map(asRecord).find((candidate) => {
+      return boundedText(first(candidate, "id", "account_id", "accountId")) === providerAccountId;
+    });
+  }
+  const keyed = asRecord(accounts)?.[providerAccountId];
+  return asRecord(keyed) ?? root;
+}
+
+function normalizeAccess(
+  value: unknown,
+  providerAccountId: string,
+): CodexAccountAccessInsights | undefined {
+  const record = accountRecord(value, providerAccountId);
+  if (record === undefined) return undefined;
+  const role = boundedText(first(record, "role", "account_role", "accountRole"));
+  const structure = boundedText(
+    first(record, "structure", "account_structure", "accountStructure"),
+  );
+  const plan = boundedText(first(record, "plan", "plan_type", "planType"));
+  const residencyRegion = boundedText(first(record, "residency_region", "residencyRegion"));
+  const canAccessWithSession = booleanValue(
+    first(record, "can_access_with_session", "canAccessWithSession"),
+  );
+  const deactivated = booleanValue(first(record, "is_deactivated", "deactivated"));
+  const accountSwitchingEnabled = booleanValue(
+    first(record, "enable_account_switching", "accountSwitchingEnabled"),
+  );
+  const zeroDataRetention = booleanValue(
+    first(record, "is_zdr", "zero_data_retention", "zeroDataRetention"),
+  );
+  const internal = booleanValue(first(record, "is_internal", "internal"));
+  const fedRamp = booleanValue(first(record, "is_fedramp", "fedramp", "fedRamp"));
+  return compact({
+    ...(role === undefined ? {} : { role }),
+    ...(structure === undefined ? {} : { structure }),
+    ...(plan === undefined ? {} : { plan }),
+    ...(residencyRegion === undefined ? {} : { residencyRegion }),
+    ...(canAccessWithSession === undefined ? {} : { canAccessWithSession }),
+    ...(deactivated === undefined ? {} : { deactivated }),
+    ...(accountSwitchingEnabled === undefined ? {} : { accountSwitchingEnabled }),
+    ...(zeroDataRetention === undefined ? {} : { zeroDataRetention }),
+    ...(internal === undefined ? {} : { internal }),
+    ...(fedRamp === undefined ? {} : { fedRamp }),
+  });
+}
+
+function normalizeTopInvocations(value: unknown): CodexAccountProfileInsights["topInvocations"] {
+  if (!Array.isArray(value) || value.length > 256) return undefined;
+  const normalized = value
+    .map((item) => {
+      const record = asRecord(item);
+      const name = boundedText(first(record, "name", "invocation", "label"));
+      const count = finiteNonNegative(first(record, "count", "usage_count", "usageCount"));
+      const kind = boundedText(first(record, "type", "kind"));
+      return name === undefined || count === undefined
+        ? undefined
+        : { name, count, ...(kind === undefined ? {} : { kind }) };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== undefined)
+    .slice(0, MAX_TOP_INVOCATIONS);
+  return normalized.length === 0 ? undefined : normalized;
+}
+
+function normalizeProfile(value: unknown): CodexAccountProfileInsights | undefined {
+  const root = asRecord(value);
+  if (root === undefined) return undefined;
+  const profile = asRecord(first(root, "profile", "user")) ?? root;
+  const stats = asRecord(first(root, "stats", "statistics")) ?? asRecord(profile["stats"]) ?? root;
+  const username = boundedText(first(profile, "username", "user_name", "handle"));
+  const displayName = boundedText(first(profile, "display_name", "displayName", "name"));
+  const lifetimeTokens = finiteNonNegative(first(stats, "lifetime_tokens", "lifetimeTokens"));
+  const peakDailyTokens = finiteNonNegative(first(stats, "peak_daily_tokens", "peakDailyTokens"));
+  const currentStreakDays = finiteNonNegative(
+    first(stats, "current_streak", "current_streak_days", "currentStreakDays"),
+  );
+  const longestStreakDays = finiteNonNegative(
+    first(stats, "longest_streak", "longest_streak_days", "longestStreakDays"),
+  );
+  const totalThreads = finiteNonNegative(first(stats, "total_threads", "totalThreads"));
+  const longestRunningTurnSeconds = finiteNonNegative(
+    first(stats, "longest_running_turn_sec", "longestRunningTurnSeconds"),
+  );
+  const fastModeUsagePercent = boundedPercent(
+    first(stats, "fast_mode_usage_percentage", "fastModeUsagePercent"),
+  );
+  const totalSkillsUsed = finiteNonNegative(first(stats, "total_skills_used", "totalSkillsUsed"));
+  const uniqueSkillsUsed = finiteNonNegative(
+    first(stats, "unique_skills_used", "uniqueSkillsUsed"),
+  );
+  const reasoningEffort = boundedText(
+    first(stats, "most_used_reasoning_effort", "reasoningEffort"),
+  );
+  const reasoningEffortPercent = boundedPercent(
+    first(stats, "most_used_reasoning_effort_percentage", "reasoningEffortPercent"),
+  );
+  const statsAsOf = timestamp(first(stats, "stats_as_of", "statsAsOf"));
+  const generatedAt = timestamp(first(root, "generated_at", "generatedAt"));
+  const topInvocations = normalizeTopInvocations(first(stats, "top_invocations", "topInvocations"));
+  return compact({
+    ...(username === undefined ? {} : { username }),
+    ...(displayName === undefined ? {} : { displayName }),
+    ...(lifetimeTokens === undefined ? {} : { lifetimeTokens }),
+    ...(peakDailyTokens === undefined ? {} : { peakDailyTokens }),
+    ...(currentStreakDays === undefined ? {} : { currentStreakDays }),
+    ...(longestStreakDays === undefined ? {} : { longestStreakDays }),
+    ...(totalThreads === undefined ? {} : { totalThreads }),
+    ...(longestRunningTurnSeconds === undefined ? {} : { longestRunningTurnSeconds }),
+    ...(fastModeUsagePercent === undefined ? {} : { fastModeUsagePercent }),
+    ...(totalSkillsUsed === undefined ? {} : { totalSkillsUsed }),
+    ...(uniqueSkillsUsed === undefined ? {} : { uniqueSkillsUsed }),
+    ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+    ...(reasoningEffortPercent === undefined ? {} : { reasoningEffortPercent }),
+    ...(statsAsOf === undefined ? {} : { statsAsOf }),
+    ...(generatedAt === undefined ? {} : { generatedAt }),
+    ...(topInvocations === undefined ? {} : { topInvocations }),
+  });
+}
+
+function requestHeaders(accessToken: string, providerAccountId: string): Headers {
+  if (accessToken.trim().length === 0) throw new TypeError("Access token is required");
+  if (providerAccountId.trim().length === 0 || providerAccountId.length > MAX_TEXT_LENGTH) {
+    throw new TypeError("Provider account ID is invalid");
+  }
+  return new Headers({
+    accept: "application/json",
+    authorization: `Bearer ${accessToken}`,
+    "cache-control": "no-cache, no-store",
+    "chatgpt-account-id": providerAccountId,
+    "oai-product-sku": "CODEX",
+    "openai-beta": "codex-1",
+    originator: "codex_cli_rs",
+  });
+}
+
+async function readJson(response: Response): Promise<unknown> {
+  const body = await response.text();
+  if (body.length > MAX_RESPONSE_BYTES) {
+    throw new CodexAccountInsightsError("INVALID_RESPONSE", "Account response is too large");
+  }
+  try {
+    return body.length === 0 ? undefined : JSON.parse(body);
+  } catch {
+    throw new CodexAccountInsightsError("INVALID_RESPONSE", "Account response is invalid JSON");
+  }
+}
+
+async function requestJson(
+  requestFetch: typeof fetch,
+  url: string,
+  headers: Headers,
+  signal: AbortSignal | undefined,
+): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await requestFetch(url, {
+      method: "GET",
+      headers,
+      ...(signal === undefined ? {} : { signal }),
+    });
+  } catch {
+    throw new CodexAccountInsightsError("FAILED", "Account insights request failed");
+  }
+  if (response.status === 401 || response.status === 403) {
+    throw new CodexAccountInsightsError("AUTH_REQUIRED", "Account insights require authentication");
+  }
+  if (!response.ok) {
+    throw new CodexAccountInsightsError("FAILED", "Account insights request was rejected");
+  }
+  return readJson(response);
+}
+
+/** Read non-secret account and profile metadata without creating a model response. */
+export async function probeCodexAccountInsights(
+  options: CodexAccountInsightsOptions,
+): Promise<CodexAccountInsights> {
+  const requestFetch = options.fetch ?? globalThis.fetch;
+  const headers = requestHeaders(options.accessToken, options.providerAccountId);
+  const [accessResult, profileResult] = await Promise.allSettled([
+    requestJson(requestFetch, ACCOUNT_CHECK_URL, headers, options.signal),
+    requestJson(requestFetch, PROFILE_URL, headers, options.signal),
+  ]);
+  const access =
+    accessResult.status === "fulfilled"
+      ? normalizeAccess(accessResult.value, options.providerAccountId)
+      : undefined;
+  const profile =
+    profileResult.status === "fulfilled" ? normalizeProfile(profileResult.value) : undefined;
+  if (access === undefined && profile === undefined) {
+    const failures = [accessResult, profileResult].filter(
+      (result): result is PromiseRejectedResult => result.status === "rejected",
+    );
+    for (const failure of failures) {
+      const reason: unknown = failure.reason;
+      if (reason instanceof CodexAccountInsightsError && reason.code === "AUTH_REQUIRED") {
+        throw reason;
+      }
+    }
+    throw new CodexAccountInsightsError("NO_DATA", "Account insights did not include known data");
+  }
+  return {
+    ...(access === undefined ? {} : { access }),
+    ...(profile === undefined ? {} : { profile }),
+  };
+}

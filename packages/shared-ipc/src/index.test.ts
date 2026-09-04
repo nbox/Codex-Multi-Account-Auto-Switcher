@@ -4,6 +4,8 @@ import { localeMetadata } from "@codex-switcher/localization";
 import {
   accountDtoSchema,
   accountInsightsResponseSchema,
+  accountTokenUsageRequestSchema,
+  accountTokenUsageResponseSchema,
   appStatusRequestSchema,
   appStatusResponseSchema,
   activateAutomaticIntegrationRequestSchema,
@@ -461,6 +463,77 @@ describe("shared IPC contract", () => {
     expect(JSON.stringify(summary)).not.toMatch(/credential|authorization/iu);
     expect(() =>
       usageSummaryResponseSchema.parse({ ...summary, accessToken: "must-not-cross-ipc" }),
+    ).toThrow();
+  });
+
+  it("defines strict cross-account token activity dates and partial coverage", () => {
+    const accountId = "00000000-0000-4000-8000-000000000081";
+    expect(ipcChannels.getAccountTokenUsage).toBe("codex-switcher:usage:account-tokens");
+    expect(
+      accountTokenUsageRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        startDate: "2026-09-01",
+        endDate: "2026-09-04",
+        bypassCache: true,
+      }),
+    ).toEqual({
+      apiVersion: 1,
+      startDate: "2026-09-01",
+      endDate: "2026-09-04",
+      bypassCache: true,
+    });
+    expect(() =>
+      accountTokenUsageRequestSchema.parse({
+        apiVersion: 1,
+        startDate: "2026-02-31",
+        endDate: "2026-09-04",
+      }),
+    ).toThrow();
+    expect(() =>
+      accountTokenUsageRequestSchema.parse({
+        apiVersion: 1,
+        startDate: "2025-09-01",
+        endDate: "2026-09-04",
+      }),
+    ).toThrow();
+
+    const response = accountTokenUsageResponseSchema.parse({
+      apiVersion: 1,
+      coverage: "upstream-account-profile",
+      startDate: "2026-09-01",
+      endDate: "2026-09-04",
+      fetchedAt: "2026-09-04T10:00:00.000Z",
+      accountCount: 2,
+      availableAccountCount: 1,
+      unavailableAccountCount: 1,
+      periodCoverageCount: 1,
+      lifetimeCoverageCount: 1,
+      periodTokens: 300,
+      lifetimeTokens: 1_000,
+      days: [{ date: "2026-09-03", tokens: 300 }],
+      accounts: [
+        {
+          accountId,
+          status: "available",
+          periodTokens: 300,
+          lifetimeTokens: 1_000,
+          peakDailyTokens: 400,
+          statsAsOf: "2026-09-03T00:00:00.000Z",
+          generatedAt: "2026-09-04T09:00:00.000Z",
+        },
+        {
+          accountId: "00000000-0000-4000-8000-000000000082",
+          status: "unavailable",
+        },
+      ],
+    });
+    expect(response.periodTokens).toBe(300);
+    expect(JSON.stringify(response)).not.toMatch(/credential|authorization|providerAccount/iu);
+    expect(() =>
+      accountTokenUsageResponseSchema.parse({
+        ...response,
+        accessToken: "must-not-cross-ipc",
+      }),
     ).toThrow();
   });
 

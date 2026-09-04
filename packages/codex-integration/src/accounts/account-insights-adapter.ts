@@ -214,6 +214,7 @@ function normalizeDailyUsageBuckets(
   value: unknown,
 ): readonly CodexAccountTokenUsageBucket[] | undefined {
   if (!Array.isArray(value)) return undefined;
+  if (value.length === 0) return [];
   const byDate = new Map<string, number>();
   for (const item of value.slice(0, MAX_DAILY_USAGE_BUCKETS)) {
     const record = asRecord(item);

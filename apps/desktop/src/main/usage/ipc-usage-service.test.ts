@@ -78,9 +78,36 @@ describe("IpcUsageService", () => {
         tokenRecordCount: 0,
       },
     });
+    const accountTokenUsage = vi.fn().mockResolvedValue({
+      apiVersion: IPC_API_VERSION,
+      coverage: "upstream-account-profile",
+      startDate: "2026-07-28",
+      endDate: "2026-07-29",
+      fetchedAt: "2026-07-29T10:00:00.000Z",
+      accountCount: 1,
+      availableAccountCount: 1,
+      unavailableAccountCount: 0,
+      periodCoverageCount: 1,
+      lifetimeCoverageCount: 1,
+      periodTokens: 100,
+      lifetimeTokens: 1_000,
+      days: [{ date: "2026-07-28", tokens: 100 }],
+      accounts: [
+        {
+          accountId: "00000000-0000-4000-8000-000000000081",
+          status: "available",
+          periodTokens: 100,
+          lifetimeTokens: 1_000,
+          peakDailyTokens: 200,
+          statsAsOf: "2026-07-28T00:00:00.000Z",
+          generatedAt: "2026-07-29T09:00:00.000Z",
+        },
+      ],
+    });
     const endpoint = new TestEndpoint();
     const service = new IpcUsageService(endpoint, {
       summary,
+      accountTokenUsage,
       historyStatus,
       setHistoryBudget,
       clearHistory,
@@ -94,6 +121,14 @@ describe("IpcUsageService", () => {
         endAt: "2026-07-29T00:00:00.000Z",
       }),
     ).resolves.toMatchObject({ requestCount: 1 });
+    await expect(
+      endpoint.handlers.get(ipcChannels.getAccountTokenUsage)?.({
+        apiVersion: 1,
+        startDate: "2026-07-28",
+        endDate: "2026-07-29",
+        bypassCache: true,
+      }),
+    ).resolves.toMatchObject({ periodTokens: 100 });
     await expect(
       endpoint.handlers.get(ipcChannels.getUsageHistoryStatus)?.({ apiVersion: 1 }),
     ).resolves.toMatchObject({ storage: STORAGE });
@@ -117,6 +152,12 @@ describe("IpcUsageService", () => {
     ).rejects.toThrow();
 
     expect(setHistoryBudget).toHaveBeenCalledWith(50 * 1024 * 1024);
+    expect(accountTokenUsage).toHaveBeenCalledWith({
+      apiVersion: 1,
+      startDate: "2026-07-28",
+      endDate: "2026-07-29",
+      bypassCache: true,
+    });
     service.stop();
     expect(endpoint.handlers.size).toBe(0);
   });

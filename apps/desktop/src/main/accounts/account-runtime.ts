@@ -625,7 +625,11 @@ export async function createAccountRuntime(
   return {
     actions,
     routingActions,
-    usageActions: new DesktopUsageActions(routingUsage, tokenUsage, usageHistory),
+    usageActions: new DesktopUsageActions(routingUsage, tokenUsage, usageHistory, {
+      accounts: repository,
+      insights: accountInsights,
+      clock,
+    }),
     resetNotificationSource: new MetadataResetNotificationSource(repository, quotaSnapshots),
     accountSwitchNotificationSource: new RoutingHistoryAccountSwitchSource(routingHistory),
     nativeAuthMode,

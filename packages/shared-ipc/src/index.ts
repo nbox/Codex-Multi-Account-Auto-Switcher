@@ -44,6 +44,7 @@ export const ipcChannels = {
   deleteStorageBackup: "codex-switcher:storage:backup:delete",
   deleteAllStorageBackups: "codex-switcher:storage:backup:delete-all",
   getUsageSummary: "codex-switcher:usage:summary",
+  getAccountTokenUsage: "codex-switcher:usage:account-tokens",
   getUsageHistoryStatus: "codex-switcher:usage:history:status",
   setUsageHistoryBudget: "codex-switcher:usage:history-budget:set",
   clearUsageHistory: "codex-switcher:usage:history:clear",
@@ -706,6 +707,87 @@ export const usageSummaryRequestSchema = z
     (value) => Date.parse(value.endAt) - Date.parse(value.startAt) <= 366 * 24 * 60 * 60_000,
     { message: "Usage interval is too large" },
   );
+const calendarDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/u)
+  .refine((value) => {
+    const parsed = Date.parse(`${value}T00:00:00.000Z`);
+    return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
+  }, "Invalid calendar date");
+export const accountTokenUsageRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    startDate: calendarDateSchema,
+    endDate: calendarDateSchema,
+    bypassCache: z.boolean().optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    const start = Date.parse(`${value.startDate}T00:00:00.000Z`);
+    const end = Date.parse(`${value.endDate}T00:00:00.000Z`);
+    if (start > end) {
+      context.addIssue({ code: "custom", message: "Usage date range must be increasing" });
+    } else if (end - start > 365 * 24 * 60 * 60_000) {
+      context.addIssue({ code: "custom", message: "Usage date range is too large" });
+    }
+  });
+const accountTokenUsageAvailableAccountSchema = z
+  .object({
+    accountId: accountIdSchema,
+    status: z.literal("available"),
+    periodTokens: z.number().int().nonnegative().nullable(),
+    lifetimeTokens: z.number().int().nonnegative().nullable(),
+    peakDailyTokens: z.number().int().nonnegative().nullable(),
+    statsAsOf: timestampSchema.nullable(),
+    generatedAt: timestampSchema.nullable(),
+  })
+  .strict();
+const accountTokenUsageUnavailableAccountSchema = z
+  .object({ accountId: accountIdSchema, status: z.literal("unavailable") })
+  .strict();
+export const accountTokenUsageResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    coverage: z.literal("upstream-account-profile"),
+    startDate: calendarDateSchema,
+    endDate: calendarDateSchema,
+    fetchedAt: timestampSchema,
+    accountCount: z.number().int().nonnegative().max(1_024),
+    availableAccountCount: z.number().int().nonnegative().max(1_024),
+    unavailableAccountCount: z.number().int().nonnegative().max(1_024),
+    periodCoverageCount: z.number().int().nonnegative().max(1_024),
+    lifetimeCoverageCount: z.number().int().nonnegative().max(1_024),
+    periodTokens: z.number().int().nonnegative().nullable(),
+    lifetimeTokens: z.number().int().nonnegative().nullable(),
+    days: z
+      .array(
+        z
+          .object({ date: calendarDateSchema, tokens: z.number().int().nonnegative() })
+          .strict(),
+      )
+      .max(366),
+    accounts: z
+      .array(
+        z.discriminatedUnion("status", [
+          accountTokenUsageAvailableAccountSchema,
+          accountTokenUsageUnavailableAccountSchema,
+        ]),
+      )
+      .max(1_024),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (
+      value.accountCount !== value.availableAccountCount + value.unavailableAccountCount ||
+      value.accounts.length !== value.accountCount ||
+      value.periodCoverageCount > value.availableAccountCount ||
+      value.lifetimeCoverageCount > value.availableAccountCount ||
+      (value.periodCoverageCount === 0) !== (value.periodTokens === null) ||
+      (value.lifetimeCoverageCount === 0) !== (value.lifetimeTokens === null)
+    ) {
+      context.addIssue({ code: "custom", message: "Account token coverage is inconsistent" });
+    }
+  });
 export const usageChangedEventSchema = appStatusRequestSchema;
 export const usageHistoryBudgetBytesSchema = z.union([
   z.literal(50 * 1024 * 1024),
@@ -1085,6 +1167,8 @@ export type DeleteStorageBackupResponse = z.infer<typeof deleteStorageBackupResp
 export type DeleteAllStorageBackupsResponse = z.infer<typeof deleteAllStorageBackupsResponseSchema>;
 export type UsageSummaryResponse = z.infer<typeof usageSummaryResponseSchema>;
 export type UsageSummaryRequest = z.infer<typeof usageSummaryRequestSchema>;
+export type AccountTokenUsageResponse = z.infer<typeof accountTokenUsageResponseSchema>;
+export type AccountTokenUsageRequest = z.infer<typeof accountTokenUsageRequestSchema>;
 export type UsageChangedEvent = z.infer<typeof usageChangedEventSchema>;
 export type UsageHistoryBudgetBytes = z.infer<typeof usageHistoryBudgetBytesSchema>;
 export type UsageHistoryStorage = z.infer<typeof usageHistoryStorageSchema>;
@@ -1347,6 +1431,11 @@ export interface RendererApi {
   deleteStorageBackup(backupId: string): Promise<DeleteStorageBackupResponse>;
   deleteAllStorageBackups(): Promise<DeleteAllStorageBackupsResponse>;
   getUsageSummary(startAt: string, endAt: string): Promise<UsageSummaryResponse>;
+  getAccountTokenUsage(
+    startDate: string,
+    endDate: string,
+    bypassCache?: boolean,
+  ): Promise<AccountTokenUsageResponse>;
   getUsageHistoryStatus(): Promise<UsageHistoryStatusResponse>;
   setUsageHistoryBudget(
     budgetBytes: z.infer<typeof usageHistoryBudgetBytesSchema>,

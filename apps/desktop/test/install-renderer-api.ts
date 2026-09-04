@@ -24,6 +24,7 @@ const defaultApi: RendererApi = {
   exportDiagnosticBundle: unavailable,
   getAppStatus: unavailable,
   getAccountInsights: unavailable,
+  getAccountTokenUsage: unavailable,
   getAuthorizationStatus: unavailable,
   getDiagnosticPreview: unavailable,
   getIntegrationMode: unavailable,

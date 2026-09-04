@@ -74,6 +74,8 @@ import {
   setAccountEnabledRequestSchema,
   testAccountRequestSchema,
   testAccountResponseSchema,
+  accountTokenUsageRequestSchema,
+  accountTokenUsageResponseSchema,
   usageSummaryRequestSchema,
   usageSummaryResponseSchema,
   usageChangedEventSchema,
@@ -433,6 +435,16 @@ const rendererApi: RendererApi = Object.freeze({
     });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.getUsageSummary, request);
     return usageSummaryResponseSchema.parse(response);
+  },
+  async getAccountTokenUsage(startDate: string, endDate: string, bypassCache?: boolean) {
+    const request = accountTokenUsageRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      startDate,
+      endDate,
+      ...(bypassCache === undefined ? {} : { bypassCache }),
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.getAccountTokenUsage, request);
+    return accountTokenUsageResponseSchema.parse(response);
   },
   async getUsageHistoryStatus() {
     const request = usageHistoryStatusRequestSchema.parse({ apiVersion: IPC_API_VERSION });

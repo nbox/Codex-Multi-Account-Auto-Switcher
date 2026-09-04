@@ -103,6 +103,59 @@ describe("Codex account insights adapter", () => {
     }
   });
 
+  it("normalizes canonical daily token buckets and profile metadata", async () => {
+    const request = vi.fn<typeof fetch>((input) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith("/accounts/check")) {
+        return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            profile: { username: "owner" },
+            stats: { peak_daily_tokens: 3_000 },
+            lifetime_tokens: 12_345,
+            daily_usage_buckets: [
+              { start_date: "2026-09-03", tokens: 300 },
+              { startDate: "2026-09-01", tokens: 100 },
+              { start_date: "2026-09-03", tokens: 250 },
+              { start_date: "2026-09-02", tokens: 200 },
+              { start_date: "2026-02-31", tokens: 999 },
+              { start_date: "2026-09-04", tokens: -1 },
+              { start_date: "2026-09-05", tokens: 1.5 },
+            ],
+            metadata: {
+              stats_as_of: "2026-09-03",
+              generated_at: "2026-09-04T10:30:00Z",
+            },
+          }),
+          { status: 200 },
+        ),
+      );
+    });
+
+    await expect(
+      probeCodexAccountInsights({
+        accessToken: "access-secret",
+        providerAccountId: "provider-account",
+        fetch: request,
+      }),
+    ).resolves.toMatchObject({
+      profile: {
+        dailyUsageBuckets: [
+          { startDate: "2026-09-01", tokens: 100 },
+          { startDate: "2026-09-02", tokens: 200 },
+          { startDate: "2026-09-03", tokens: 300 },
+        ],
+        generatedAt: "2026-09-04T10:30:00.000Z",
+        lifetimeTokens: 12_345,
+        peakDailyTokens: 3_000,
+        statsAsOf: "2026-09-03T00:00:00.000Z",
+      },
+    });
+  });
+
   it("keeps partial data when one private endpoint is unavailable", async () => {
     const request = vi
       .fn<typeof fetch>()

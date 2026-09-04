@@ -4,6 +4,7 @@ const MAX_RESPONSE_BYTES = 1024 * 1024;
 const MAX_TEXT_LENGTH = 1_024;
 const MAX_ACCOUNT_CANDIDATES = 256;
 const MAX_TOP_INVOCATIONS = 20;
+const MAX_DAILY_USAGE_BUCKETS = 400;
 
 type JsonRecord = Record<string, unknown>;
 
@@ -36,11 +37,17 @@ export interface CodexAccountProfileInsights {
   readonly reasoningEffortPercent?: number;
   readonly statsAsOf?: string;
   readonly generatedAt?: string;
+  readonly dailyUsageBuckets?: readonly CodexAccountTokenUsageBucket[];
   readonly topInvocations?: {
     readonly name: string;
     readonly kind?: string;
     readonly count: number;
   }[];
+}
+
+export interface CodexAccountTokenUsageBucket {
+  readonly startDate: string;
+  readonly tokens: number;
 }
 
 export interface CodexAccountInsights {
@@ -91,6 +98,11 @@ function finiteNonNegative(value: unknown): number | undefined {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
 }
 
+function nonNegativeSafeInteger(value: unknown): number | undefined {
+  const parsed = finiteNonNegative(value);
+  return parsed !== undefined && Number.isSafeInteger(parsed) ? parsed : undefined;
+}
+
 function boundedPercent(value: unknown): number | undefined {
   const parsed = finiteNonNegative(value);
   return parsed !== undefined && parsed <= 100 ? parsed : undefined;
@@ -106,6 +118,22 @@ function booleanValue(value: unknown): boolean | undefined {
 function timestamp(value: unknown): string | undefined {
   const parsed = typeof value === "string" ? Date.parse(value) : Number.NaN;
   return Number.isFinite(parsed) ? new Date(parsed).toISOString() : undefined;
+}
+
+function calendarDate(value: unknown): string | undefined {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(value)) return undefined;
+  const parsed = Date.parse(`${value}T00:00:00.000Z`);
+  return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value
+    ? value
+    : undefined;
+}
+
+function firstAcross(records: readonly (JsonRecord | undefined)[], ...keys: readonly string[]) {
+  for (const record of records) {
+    const value = first(record, ...keys);
+    if (value !== undefined && value !== null) return value;
+  }
+  return undefined;
 }
 
 function compact<T extends object>(value: T): T | undefined {
@@ -182,15 +210,39 @@ function normalizeTopInvocations(value: unknown): CodexAccountProfileInsights["t
   return normalized.length === 0 ? undefined : normalized;
 }
 
+function normalizeDailyUsageBuckets(
+  value: unknown,
+): readonly CodexAccountTokenUsageBucket[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const byDate = new Map<string, number>();
+  for (const item of value.slice(0, MAX_DAILY_USAGE_BUCKETS)) {
+    const record = asRecord(item);
+    const startDate = calendarDate(first(record, "start_date", "startDate", "date"));
+    const tokens = nonNegativeSafeInteger(first(record, "tokens", "token_count", "tokenCount"));
+    if (startDate === undefined || tokens === undefined) continue;
+    byDate.set(startDate, Math.max(tokens, byDate.get(startDate) ?? 0));
+  }
+  const buckets = [...byDate]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([startDate, tokens]) => ({ startDate, tokens }));
+  return buckets.length === 0 ? undefined : buckets;
+}
+
 function normalizeProfile(value: unknown): CodexAccountProfileInsights | undefined {
   const root = asRecord(value);
   if (root === undefined) return undefined;
   const profile = asRecord(first(root, "profile", "user")) ?? root;
   const stats = asRecord(first(root, "stats", "statistics")) ?? asRecord(profile["stats"]) ?? root;
+  const metadata = asRecord(first(root, "metadata", "meta"));
+  const statSources = [stats, root, profile] as const;
   const username = boundedText(first(profile, "username", "user_name", "handle"));
   const displayName = boundedText(first(profile, "display_name", "displayName", "name"));
-  const lifetimeTokens = finiteNonNegative(first(stats, "lifetime_tokens", "lifetimeTokens"));
-  const peakDailyTokens = finiteNonNegative(first(stats, "peak_daily_tokens", "peakDailyTokens"));
+  const lifetimeTokens = nonNegativeSafeInteger(
+    firstAcross(statSources, "lifetime_tokens", "lifetimeTokens"),
+  );
+  const peakDailyTokens = nonNegativeSafeInteger(
+    firstAcross(statSources, "peak_daily_tokens", "peakDailyTokens"),
+  );
   const currentStreakDays = finiteNonNegative(
     first(stats, "current_streak", "current_streak_days", "currentStreakDays"),
   );
@@ -214,9 +266,16 @@ function normalizeProfile(value: unknown): CodexAccountProfileInsights | undefin
   const reasoningEffortPercent = boundedPercent(
     first(stats, "most_used_reasoning_effort_percentage", "reasoningEffortPercent"),
   );
-  const statsAsOf = timestamp(first(stats, "stats_as_of", "statsAsOf"));
-  const generatedAt = timestamp(first(root, "generated_at", "generatedAt"));
+  const statsAsOf = timestamp(
+    firstAcross([metadata, stats, root], "stats_as_of", "statsAsOf"),
+  );
+  const generatedAt = timestamp(
+    firstAcross([metadata, root], "generated_at", "generatedAt"),
+  );
   const topInvocations = normalizeTopInvocations(first(stats, "top_invocations", "topInvocations"));
+  const dailyUsageBuckets = normalizeDailyUsageBuckets(
+    first(root, "daily_usage_buckets", "dailyUsageBuckets"),
+  );
   return compact({
     ...(username === undefined ? {} : { username }),
     ...(displayName === undefined ? {} : { displayName }),
@@ -233,6 +292,7 @@ function normalizeProfile(value: unknown): CodexAccountProfileInsights | undefin
     ...(reasoningEffortPercent === undefined ? {} : { reasoningEffortPercent }),
     ...(statsAsOf === undefined ? {} : { statsAsOf }),
     ...(generatedAt === undefined ? {} : { generatedAt }),
+    ...(dailyUsageBuckets === undefined ? {} : { dailyUsageBuckets }),
     ...(topInvocations === undefined ? {} : { topInvocations }),
   });
 }

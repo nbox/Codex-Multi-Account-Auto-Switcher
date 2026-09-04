@@ -271,7 +271,7 @@ function normalizeProfile(value: unknown): CodexAccountProfileInsights | undefin
   const generatedAt = timestamp(firstAcross([metadata, root], "generated_at", "generatedAt"));
   const topInvocations = normalizeTopInvocations(first(stats, "top_invocations", "topInvocations"));
   const dailyUsageBuckets = normalizeDailyUsageBuckets(
-    first(root, "daily_usage_buckets", "dailyUsageBuckets"),
+    firstAcross(statSources, "daily_usage_buckets", "dailyUsageBuckets"),
   );
   return compact({
     ...(username === undefined ? {} : { username }),

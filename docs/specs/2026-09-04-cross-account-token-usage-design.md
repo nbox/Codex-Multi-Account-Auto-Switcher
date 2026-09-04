@@ -29,7 +29,7 @@ The native-manual notice states that only detailed local routing metrics are pau
 
 ## Architecture
 
-`probeCodexAccountInsights` normalizes bounded `daily_usage_buckets` alongside the existing profile summary. A main-process `AccountInsightsCoordinator` owns five-minute caching, request coalescing, and invalidation so the Overview tooltip and Usage aggregation share one upstream read per account.
+`probeCodexAccountInsights` normalizes bounded `stats.daily_usage_buckets` alongside the existing profile summary, retaining root-level and camelCase compatibility. Nested statistics take precedence, including an explicitly empty array. Cumulative and weekly buckets are not substitutes for daily usage. A main-process `AccountInsightsCoordinator` owns five-minute caching, request coalescing, and invalidation so the Overview tooltip and Usage aggregation share one upstream read per account.
 
 A dedicated `getAccountTokenUsage` IPC operation accepts an inclusive `startDate` and `endDate`. `DesktopUsageActions` reads every saved account through the shared coordinator with concurrency limited to three, aggregates only valid calendar buckets, and returns a secret-free, partially successful response. This operation is independent of the existing local `getUsageSummary` operation so upstream latency or failure cannot block local history.
 

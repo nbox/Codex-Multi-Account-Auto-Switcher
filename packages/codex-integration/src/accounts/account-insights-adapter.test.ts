@@ -156,6 +156,105 @@ describe("Codex account insights adapter", () => {
     });
   });
 
+  it.each([
+    { statsKey: "stats", bucketsKey: "daily_usage_buckets" },
+    { statsKey: "stats", bucketsKey: "dailyUsageBuckets" },
+    { statsKey: "statistics", bucketsKey: "daily_usage_buckets" },
+  ])("reads $bucketsKey from $statsKey", async ({ statsKey, bucketsKey }) => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({})))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            profile: { username: "owner" },
+            [statsKey]: {
+              lifetime_tokens: 12_345,
+              [bucketsKey]: [
+                { start_date: "2026-09-03", tokens: 300 },
+                { start_date: "2026-09-01", tokens: 100 },
+              ],
+              cumulative_daily_usage_buckets: [{ start_date: "2026-09-03", tokens: 12_345 }],
+              weekly_usage_buckets: [{ start_date: "2026-09-01", tokens: 9_000 }],
+            },
+            daily_usage_buckets: [{ start_date: "2026-09-01", tokens: 999 }],
+            metadata: { stats_as_of: "2026-09-03", generated_at: "2026-09-04T10:30:00Z" },
+          }),
+        ),
+      );
+
+    await expect(
+      probeCodexAccountInsights({
+        accessToken: "access-secret",
+        providerAccountId: "provider-account",
+        fetch: request,
+      }),
+    ).resolves.toMatchObject({
+      profile: {
+        lifetimeTokens: 12_345,
+        dailyUsageBuckets: [
+          { startDate: "2026-09-01", tokens: 100 },
+          { startDate: "2026-09-03", tokens: 300 },
+        ],
+        statsAsOf: "2026-09-03T00:00:00.000Z",
+        generatedAt: "2026-09-04T10:30:00.000Z",
+      },
+    });
+  });
+
+  it.each([
+    { nested: [], expected: [] },
+    { nested: null, expected: [{ startDate: "2026-09-01", tokens: 100 }] },
+  ])(
+    "preserves empty daily statistics and falls back for null ($nested)",
+    async ({ nested, expected }) => {
+      const request = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response(JSON.stringify({})))
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              stats: { daily_usage_buckets: nested },
+              daily_usage_buckets: [{ start_date: "2026-09-01", tokens: 100 }],
+            }),
+          ),
+        );
+
+      await expect(
+        probeCodexAccountInsights({
+          accessToken: "access-secret",
+          providerAccountId: "provider-account",
+          fetch: request,
+        }),
+      ).resolves.toMatchObject({ profile: { dailyUsageBuckets: expected } });
+    },
+  );
+
+  it("does not substitute cumulative or weekly statistics for missing daily usage", async () => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({})))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            stats: {
+              lifetime_tokens: 12_345,
+              cumulative_daily_usage_buckets: [{ start_date: "2026-09-03", tokens: 12_345 }],
+              weekly_usage_buckets: [{ start_date: "2026-09-01", tokens: 9_000 }],
+            },
+          }),
+        ),
+      );
+
+    await expect(
+      probeCodexAccountInsights({
+        accessToken: "access-secret",
+        providerAccountId: "provider-account",
+        fetch: request,
+      }),
+    ).resolves.toEqual({ profile: { lifetimeTokens: 12_345 } });
+  });
+
   it("keeps partial data when one private endpoint is unavailable", async () => {
     const request = vi
       .fn<typeof fetch>()

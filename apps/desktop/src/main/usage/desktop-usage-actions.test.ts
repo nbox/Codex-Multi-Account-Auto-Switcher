@@ -1,3 +1,4 @@
+import { probeCodexAccountInsights } from "@codex-switcher/codex-integration";
 import {
   accountId,
   type AccountId,
@@ -5,9 +6,13 @@ import {
   type RoutingUsageRepository,
   type VersionedEntity,
 } from "@codex-switcher/core";
+import { accountTokenUsageResponseSchema } from "@codex-switcher/shared-ipc";
 import { describe, expect, it, vi } from "vitest";
 
-import type { AccountInsightsCoordinatorPort } from "../accounts/account-insights-coordinator.js";
+import {
+  AccountInsightsCoordinator,
+  type AccountInsightsCoordinatorPort,
+} from "../accounts/account-insights-coordinator.js";
 import { DesktopUsageActions } from "./desktop-usage-actions.js";
 
 const ACCOUNT_A = accountId("11111111-1111-4111-8111-111111111111");
@@ -199,6 +204,73 @@ describe("DesktopUsageActions", () => {
     });
     expect(get).toHaveBeenCalledTimes(3);
     expect(get).toHaveBeenCalledWith(ACCOUNT_A, { bypassCache: true });
+  });
+
+  it("passes nested provider daily usage through the coordinator and IPC summary without router activity", async () => {
+    const request = vi.fn<typeof fetch>((input) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      return Promise.resolve(
+        new Response(
+          JSON.stringify(
+            url.endsWith("/accounts/check")
+              ? {}
+              : {
+                  profile: { username: "owner" },
+                  stats: {
+                    lifetime_tokens: 1_000,
+                    daily_usage_buckets: [
+                      { start_date: "2026-08-31", tokens: 50 },
+                      { start_date: "2026-09-01", tokens: 100 },
+                      { start_date: "2026-09-03", tokens: 300 },
+                    ],
+                    cumulative_daily_usage_buckets: [{ start_date: "2026-09-03", tokens: 1_000 }],
+                  },
+                  metadata: { stats_as_of: "2026-09-03" },
+                },
+          ),
+        ),
+      );
+    });
+    const clock = { now: () => new Date("2026-09-04T10:30:00.000Z") };
+    const insights = new AccountInsightsCoordinator(
+      {
+        get: () =>
+          probeCodexAccountInsights({
+            accessToken: "access-secret",
+            providerAccountId: "provider-account",
+            fetch: request,
+          }),
+      },
+      clock,
+    );
+    const actions = new DesktopUsageActions(EMPTY_ROUTING_USAGE, undefined, undefined, {
+      accounts: { list: () => Promise.resolve([accountRecord(ACCOUNT_A, "a@example.com")]) },
+      insights,
+      clock,
+    });
+
+    const result = accountTokenUsageResponseSchema.parse(
+      await actions.accountTokenUsage({
+        apiVersion: 1,
+        startDate: "2026-09-01",
+        endDate: "2026-09-04",
+      }),
+    );
+
+    expect(result).toMatchObject({
+      accountCount: 1,
+      periodCoverageCount: 1,
+      periodTokens: 400,
+      lifetimeTokens: 1_000,
+      days: [
+        { date: "2026-09-01", tokens: 100 },
+        { date: "2026-09-03", tokens: 300 },
+      ],
+      accounts: [{ accountId: ACCOUNT_A, status: "available", periodTokens: 400 }],
+    });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(result)).not.toContain("access-secret");
   });
 
   it("limits concurrent upstream account reads to three", async () => {

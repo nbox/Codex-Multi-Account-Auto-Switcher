@@ -21,15 +21,21 @@ export interface OAuthWorkspaceIdentity {
 }
 
 export interface OAuthIdentity {
+  readonly authProvider?: string;
   readonly claimsVerified: false;
   readonly confidence: IdentityConfidence;
   readonly displayName?: string;
   readonly email?: string;
+  readonly emailVerified?: boolean;
+  readonly mfaRequired?: boolean;
   readonly normalizedEmail?: string;
   readonly plan?: string;
   readonly providerAccountId?: string;
   readonly providerSubject?: string;
   readonly source: IdentitySource;
+  readonly subscriptionActiveUntil?: string;
+  readonly subscriptionLastCheckedAt?: string;
+  readonly subscriptionStartedAt?: string;
   readonly workspace?: OAuthWorkspaceIdentity;
   readonly workspaces: readonly OAuthWorkspaceIdentity[];
 }
@@ -51,6 +57,28 @@ function booleanValue(value: unknown): boolean | undefined {
   if (normalized === "true") return true;
   if (normalized === "false") return false;
   return undefined;
+}
+
+function mfaRequiredValue(value: unknown): boolean | undefined {
+  if (typeof value === "boolean") return value;
+  if (typeof value !== "string") return undefined;
+  const normalized = value.trim().toLowerCase();
+  if (["yes", "true", "required"].includes(normalized)) return true;
+  if (["no", "false", "optional", "not_required", "not-required"].includes(normalized)) {
+    return false;
+  }
+  return undefined;
+}
+
+function timestampValue(value: unknown): string | undefined {
+  if (typeof value !== "string" && typeof value !== "number") return undefined;
+  const parsed =
+    typeof value === "number"
+      ? value < 10_000_000_000
+        ? value * 1_000
+        : value
+      : Date.parse(value);
+  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : undefined;
 }
 
 function emailValue(value: unknown): string | undefined {
@@ -246,6 +274,27 @@ export function extractOAuthIdentity(accessToken?: string, idToken?: string): OA
       )
       .find((value) => value !== undefined);
   const plan = firstString(records, ["chatgpt_plan_type", "plan_type"]);
+  const authProvider = firstString(records, ["auth_provider", "chatgpt_auth_provider"]);
+  const emailVerified = [idClaims, accessClaims]
+    .filter((value): value is JsonRecord => value !== null)
+    .map((record) => booleanValue(record["email_verified"]))
+    .find((value) => value !== undefined);
+  const mfaRequired = [idClaims, accessClaims]
+    .filter((value): value is JsonRecord => value !== null)
+    .map((record) => {
+      const mfa = record["https://api.openai.com/mfa"];
+      return isRecord(mfa) ? mfaRequiredValue(mfa["required"]) : undefined;
+    })
+    .find((value) => value !== undefined);
+  const subscriptionStartedAt = records
+    .map((record) => timestampValue(record?.["chatgpt_subscription_active_start"]))
+    .find((value) => value !== undefined);
+  const subscriptionActiveUntil = records
+    .map((record) => timestampValue(record?.["chatgpt_subscription_active_until"]))
+    .find((value) => value !== undefined);
+  const subscriptionLastCheckedAt = records
+    .map((record) => timestampValue(record?.["chatgpt_subscription_last_checked"]))
+    .find((value) => value !== undefined);
   const providerSubject = firstString(records, ["sub"]);
   const providerAccountId = firstString(records, ["chatgpt_account_id", "account_id", "accountId"]);
   const workspaces = uniqueCandidates([
@@ -264,16 +313,22 @@ export function extractOAuthIdentity(accessToken?: string, idToken?: string): OA
           ? "low"
           : "unknown";
   return {
+    ...(authProvider === undefined ? {} : { authProvider }),
     claimsVerified: false,
     confidence,
     ...(displayName === undefined ? {} : { displayName }),
     ...(resolvedEmail === undefined
       ? {}
       : { email: resolvedEmail, normalizedEmail: normalizeAccountEmail(resolvedEmail) }),
+    ...(emailVerified === undefined ? {} : { emailVerified }),
+    ...(mfaRequired === undefined ? {} : { mfaRequired }),
     ...(plan === undefined ? {} : { plan }),
     ...(providerAccountId === undefined ? {} : { providerAccountId }),
     ...(providerSubject === undefined ? {} : { providerSubject }),
     source: sourceForClaims(accessClaims, idClaims),
+    ...(subscriptionActiveUntil === undefined ? {} : { subscriptionActiveUntil }),
+    ...(subscriptionLastCheckedAt === undefined ? {} : { subscriptionLastCheckedAt }),
+    ...(subscriptionStartedAt === undefined ? {} : { subscriptionStartedAt }),
     ...(workspace === undefined ? {} : { workspace }),
     workspaces,
   };

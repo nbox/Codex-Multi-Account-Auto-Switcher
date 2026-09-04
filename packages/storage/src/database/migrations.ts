@@ -237,4 +237,32 @@ export const metadataMigrations: readonly SchemaMigration[] = [
       database.exec("ALTER TABLE accounts DROP COLUMN issue_json");
     },
   },
+  {
+    version: 9,
+    name: "account-subscription-metadata",
+    up(database) {
+      database.exec(`
+        ALTER TABLE accounts ADD COLUMN auth_provider TEXT;
+        ALTER TABLE accounts ADD COLUMN email_verified INTEGER
+          CHECK (email_verified IS NULL OR email_verified IN (0, 1));
+        ALTER TABLE accounts ADD COLUMN mfa_required INTEGER
+          CHECK (mfa_required IS NULL OR mfa_required IN (0, 1));
+        ALTER TABLE accounts ADD COLUMN subscription_started_at TEXT;
+        ALTER TABLE accounts ADD COLUMN subscription_active_until TEXT;
+        ALTER TABLE accounts ADD COLUMN subscription_last_checked_at TEXT;
+        ALTER TABLE accounts ADD COLUMN workspace_role TEXT;
+      `);
+    },
+    down(database) {
+      database.exec(`
+        ALTER TABLE accounts DROP COLUMN workspace_role;
+        ALTER TABLE accounts DROP COLUMN subscription_last_checked_at;
+        ALTER TABLE accounts DROP COLUMN subscription_active_until;
+        ALTER TABLE accounts DROP COLUMN subscription_started_at;
+        ALTER TABLE accounts DROP COLUMN mfa_required;
+        ALTER TABLE accounts DROP COLUMN email_verified;
+        ALTER TABLE accounts DROP COLUMN auth_provider;
+      `);
+    },
+  },
 ];

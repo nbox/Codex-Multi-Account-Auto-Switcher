@@ -54,22 +54,44 @@ export function mergeAccountIdentityMetadata(
   const displayName = nonempty(identity.displayName);
   const email = nonempty(identity.email);
   const plan = nonempty(identity.plan ?? identity.workspace?.plan);
+  const authProvider = nonempty(identity.authProvider);
   const workspaceId = nonempty(identity.workspace?.id);
   const workspaceName = nonempty(identity.workspace?.name);
+  const workspaceRole = nonempty(identity.workspace?.role);
   const merged: ManagedAccount = {
     ...account,
+    ...(authProvider === undefined ? {} : { authProvider }),
     ...(displayName === undefined ? {} : { displayName }),
     ...(email === undefined ? {} : { email }),
     ...(plan === undefined ? {} : { plan }),
+    ...(identity.emailVerified === undefined ? {} : { emailVerified: identity.emailVerified }),
+    ...(identity.mfaRequired === undefined ? {} : { mfaRequired: identity.mfaRequired }),
+    ...(identity.subscriptionStartedAt === undefined
+      ? {}
+      : { subscriptionStartedAt: identity.subscriptionStartedAt }),
+    ...(identity.subscriptionActiveUntil === undefined
+      ? {}
+      : { subscriptionActiveUntil: identity.subscriptionActiveUntil }),
+    ...(identity.subscriptionLastCheckedAt === undefined
+      ? {}
+      : { subscriptionLastCheckedAt: identity.subscriptionLastCheckedAt }),
     ...(workspaceId === undefined ? {} : { workspaceId }),
     ...(workspaceName === undefined ? {} : { workspaceName }),
+    ...(workspaceRole === undefined ? {} : { workspaceRole }),
   };
 
-  return merged.displayName === account.displayName &&
+  return merged.authProvider === account.authProvider &&
+    merged.displayName === account.displayName &&
     merged.email === account.email &&
+    merged.emailVerified === account.emailVerified &&
+    merged.mfaRequired === account.mfaRequired &&
     merged.plan === account.plan &&
+    merged.subscriptionActiveUntil === account.subscriptionActiveUntil &&
+    merged.subscriptionLastCheckedAt === account.subscriptionLastCheckedAt &&
+    merged.subscriptionStartedAt === account.subscriptionStartedAt &&
     merged.workspaceId === account.workspaceId &&
-    merged.workspaceName === account.workspaceName
+    merged.workspaceName === account.workspaceName &&
+    merged.workspaceRole === account.workspaceRole
     ? null
     : merged;
 }

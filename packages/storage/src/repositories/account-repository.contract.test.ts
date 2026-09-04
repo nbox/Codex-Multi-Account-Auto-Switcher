@@ -52,8 +52,15 @@ describe("SqliteAccountRepository contract", () => {
 
   it("creates, reads, orders, and updates secret-free accounts with revisions", async () => {
     const alice = account(ACCOUNT_A, "Alice@Example.com", {
+      authProvider: "password",
       displayName: "Alice",
+      emailVerified: true,
+      mfaRequired: true,
+      subscriptionActiveUntil: "2026-09-13T10:53:35.000Z",
+      subscriptionLastCheckedAt: "2026-08-30T13:35:27.669Z",
+      subscriptionStartedAt: "2026-07-13T10:53:35.000Z",
       workspaceId: "workspace-a",
+      workspaceRole: "account-owner",
     });
     const bob = account(ACCOUNT_B, "bob@example.com", {
       createdAt: "2026-07-21T00:00:01.000Z",

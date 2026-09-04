@@ -179,8 +179,21 @@ function toDto(account: ManagedAccount, quota?: QuotaSummaryDto): AccountDto {
     email: account.email,
     ...(account.displayName === undefined ? {} : { displayName: account.displayName }),
     ...(account.plan === undefined ? {} : { plan: account.plan }),
+    ...(account.authProvider === undefined ? {} : { authProvider: account.authProvider }),
+    ...(account.emailVerified === undefined ? {} : { emailVerified: account.emailVerified }),
+    ...(account.mfaRequired === undefined ? {} : { mfaRequired: account.mfaRequired }),
+    ...(account.subscriptionStartedAt === undefined
+      ? {}
+      : { subscriptionStartedAt: account.subscriptionStartedAt }),
+    ...(account.subscriptionActiveUntil === undefined
+      ? {}
+      : { subscriptionActiveUntil: account.subscriptionActiveUntil }),
+    ...(account.subscriptionLastCheckedAt === undefined
+      ? {}
+      : { subscriptionLastCheckedAt: account.subscriptionLastCheckedAt }),
     ...(account.workspaceId === undefined ? {} : { workspaceId: account.workspaceId }),
     ...(account.workspaceName === undefined ? {} : { workspaceName: account.workspaceName }),
+    ...(account.workspaceRole === undefined ? {} : { workspaceRole: account.workspaceRole }),
     status: account.status,
     ...(account.issue === undefined ? {} : { issue: account.issue }),
     enabled: account.enabled,

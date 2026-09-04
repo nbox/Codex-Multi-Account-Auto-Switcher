@@ -48,8 +48,15 @@ export interface ManagedAccount {
   readonly normalizedEmail: string;
   readonly displayName?: string;
   readonly plan?: string;
+  readonly authProvider?: string;
+  readonly emailVerified?: boolean;
+  readonly mfaRequired?: boolean;
+  readonly subscriptionStartedAt?: string;
+  readonly subscriptionActiveUntil?: string;
+  readonly subscriptionLastCheckedAt?: string;
   readonly workspaceId?: string;
   readonly workspaceName?: string;
+  readonly workspaceRole?: string;
   readonly status: AccountAvailability;
   readonly issue?: AccountIssue;
   readonly enabled: boolean;

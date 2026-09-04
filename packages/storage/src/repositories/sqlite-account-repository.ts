@@ -45,6 +45,13 @@ function booleanInteger(row: Record<string, unknown>, key: string): boolean {
   return value === 1;
 }
 
+function optionalBooleanInteger(row: Record<string, unknown>, key: string): boolean | undefined {
+  const value = row[key];
+  if (value === null) return undefined;
+  if (value !== 0 && value !== 1) throw new TypeError(`Account row has invalid ${key}`);
+  return value === 1;
+}
+
 function decodeIssue(value: unknown): AccountIssue | undefined {
   if (value === null) return undefined;
   if (typeof value !== "string" || value.length === 0 || value.length > 2_048) {
@@ -125,8 +132,10 @@ function validateAccount(account: ManagedAccount): void {
   for (const value of [
     account.displayName,
     account.plan,
+    account.authProvider,
     account.workspaceId,
     account.workspaceName,
+    account.workspaceRole,
     account.lastAuthenticatedAt,
     account.lastSuccessfulRequestAt,
     account.issue?.providerCode,
@@ -135,7 +144,13 @@ function validateAccount(account: ManagedAccount): void {
       throw new DomainError("INVALID_DOMAIN_VALUE", "Optional account metadata must not be empty");
     }
   }
-  for (const timestamp of [account.lastAuthenticatedAt, account.lastSuccessfulRequestAt]) {
+  for (const timestamp of [
+    account.lastAuthenticatedAt,
+    account.lastSuccessfulRequestAt,
+    account.subscriptionStartedAt,
+    account.subscriptionActiveUntil,
+    account.subscriptionLastCheckedAt,
+  ]) {
     if (timestamp !== undefined && !isCanonicalTimestamp(timestamp)) {
       throw new DomainError("INVALID_DOMAIN_VALUE", "Account timestamp is invalid");
     }
@@ -163,8 +178,15 @@ function decodeAccount(row: Record<string, unknown>): AccountRecord {
   }
   const displayName = optionalString(row, "display_name");
   const plan = optionalString(row, "plan");
+  const authProvider = optionalString(row, "auth_provider");
+  const emailVerified = optionalBooleanInteger(row, "email_verified");
+  const mfaRequired = optionalBooleanInteger(row, "mfa_required");
+  const subscriptionStartedAt = optionalString(row, "subscription_started_at");
+  const subscriptionActiveUntil = optionalString(row, "subscription_active_until");
+  const subscriptionLastCheckedAt = optionalString(row, "subscription_last_checked_at");
   const workspaceId = optionalString(row, "workspace_id");
   const workspaceName = optionalString(row, "workspace_name");
+  const workspaceRole = optionalString(row, "workspace_role");
   const lastAuthenticatedAt = optionalString(row, "last_authenticated_at");
   const lastSuccessfulRequestAt = optionalString(row, "last_successful_request_at");
   const issue = decodeIssue(row["issue_json"]);
@@ -174,8 +196,15 @@ function decodeAccount(row: Record<string, unknown>): AccountRecord {
     normalizedEmail: requiredString(row, "normalized_email"),
     ...(displayName === undefined ? {} : { displayName }),
     ...(plan === undefined ? {} : { plan }),
+    ...(authProvider === undefined ? {} : { authProvider }),
+    ...(emailVerified === undefined ? {} : { emailVerified }),
+    ...(mfaRequired === undefined ? {} : { mfaRequired }),
+    ...(subscriptionStartedAt === undefined ? {} : { subscriptionStartedAt }),
+    ...(subscriptionActiveUntil === undefined ? {} : { subscriptionActiveUntil }),
+    ...(subscriptionLastCheckedAt === undefined ? {} : { subscriptionLastCheckedAt }),
     ...(workspaceId === undefined ? {} : { workspaceId }),
     ...(workspaceName === undefined ? {} : { workspaceName }),
+    ...(workspaceRole === undefined ? {} : { workspaceRole }),
     status: status as ManagedAccount["status"],
     ...(issue === undefined ? {} : { issue }),
     enabled: booleanInteger(row, "enabled"),
@@ -190,7 +219,9 @@ function decodeAccount(row: Record<string, unknown>): AccountRecord {
 }
 
 const ACCOUNT_COLUMNS = `
-  id, email, normalized_email, display_name, plan, workspace_id, workspace_name,
+  id, email, normalized_email, display_name, plan, auth_provider, email_verified, mfa_required,
+  subscription_started_at, subscription_active_until, subscription_last_checked_at,
+  workspace_id, workspace_name, workspace_role,
   status, enabled, manually_pinned, created_at, updated_at,
   last_authenticated_at, last_successful_request_at, revision, issue_json
 `;
@@ -315,10 +346,13 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
         this.#connection
           .prepare(
             `INSERT INTO accounts (
-              id, email, normalized_email, display_name, plan, workspace_id, workspace_name,
+              id, email, normalized_email, display_name, plan,
+              auth_provider, email_verified, mfa_required,
+              subscription_started_at, subscription_active_until, subscription_last_checked_at,
+              workspace_id, workspace_name, workspace_role,
               status, enabled, manually_pinned, created_at, updated_at,
               last_authenticated_at, last_successful_request_at, revision, issue_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
           )
           .run(
             account.id,
@@ -326,8 +360,15 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
             account.normalizedEmail,
             account.displayName ?? null,
             account.plan ?? null,
+            account.authProvider ?? null,
+            account.emailVerified === undefined ? null : account.emailVerified ? 1 : 0,
+            account.mfaRequired === undefined ? null : account.mfaRequired ? 1 : 0,
+            account.subscriptionStartedAt ?? null,
+            account.subscriptionActiveUntil ?? null,
+            account.subscriptionLastCheckedAt ?? null,
             account.workspaceId ?? null,
             account.workspaceName ?? null,
+            account.workspaceRole ?? null,
             account.status,
             account.enabled ? 1 : 0,
             account.manuallyPinned ? 1 : 0,
@@ -371,7 +412,10 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
         .prepare(
           `UPDATE accounts SET
             email = ?, normalized_email = ?, display_name = ?, plan = ?,
-            workspace_id = ?, workspace_name = ?, status = ?, enabled = ?,
+            auth_provider = ?, email_verified = ?, mfa_required = ?,
+            subscription_started_at = ?, subscription_active_until = ?,
+            subscription_last_checked_at = ?, workspace_id = ?, workspace_name = ?,
+            workspace_role = ?, status = ?, enabled = ?,
             manually_pinned = ?, updated_at = ?, last_authenticated_at = ?,
             last_successful_request_at = ?, issue_json = ?, revision = revision + 1
            WHERE id = ? AND revision = ?`,
@@ -381,8 +425,15 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
           account.normalizedEmail,
           account.displayName ?? null,
           account.plan ?? null,
+          account.authProvider ?? null,
+          account.emailVerified === undefined ? null : account.emailVerified ? 1 : 0,
+          account.mfaRequired === undefined ? null : account.mfaRequired ? 1 : 0,
+          account.subscriptionStartedAt ?? null,
+          account.subscriptionActiveUntil ?? null,
+          account.subscriptionLastCheckedAt ?? null,
           account.workspaceId ?? null,
           account.workspaceName ?? null,
+          account.workspaceRole ?? null,
           account.status,
           account.enabled ? 1 : 0,
           account.manuallyPinned ? 1 : 0,

@@ -65,15 +65,27 @@ describe("defensive JWT and OAuth identity extraction", () => {
       extractOAuthIdentity(
         fixtureJwt({ email: "access@example.com", name: "Access User" }),
         fixtureJwt({
+          auth_provider: "password",
           email: "id@example.com",
+          email_verified: true,
           given_name: "Ada",
           family_name: "Lovelace",
           chatgpt_plan_type: "pro",
+          "https://api.openai.com/auth": {
+            chatgpt_subscription_active_start: "2026-07-13T10:53:35+00:00",
+            chatgpt_subscription_active_until: "2026-09-13T10:53:35+00:00",
+            chatgpt_subscription_last_checked: "2026-08-30T13:35:27.669786+00:00",
+          },
         }),
       ),
     ).toMatchObject({
+      authProvider: "password",
       displayName: "Ada Lovelace",
+      emailVerified: true,
       plan: "pro",
+      subscriptionActiveUntil: "2026-09-13T10:53:35.000Z",
+      subscriptionLastCheckedAt: "2026-08-30T13:35:27.669Z",
+      subscriptionStartedAt: "2026-07-13T10:53:35.000Z",
     });
     expect(
       extractOAuthIdentity(fixtureJwt({ email: "user@example.com", name: " user@example.com " })),
@@ -86,6 +98,27 @@ describe("defensive JWT and OAuth identity extraction", () => {
         }),
       ),
     ).not.toHaveProperty("displayName");
+  });
+
+  it("normalizes observed MFA requirement claims without guessing unknown values", () => {
+    expect(
+      extractOAuthIdentity(
+        fixtureJwt({
+          email: "user@example.com",
+          sub: "subject",
+          "https://api.openai.com/mfa": { required: "yes" },
+        }),
+      ),
+    ).toMatchObject({ mfaRequired: true });
+    expect(
+      extractOAuthIdentity(
+        fixtureJwt({
+          email: "user@example.com",
+          sub: "subject",
+          "https://api.openai.com/mfa": { required: "unexpected" },
+        }),
+      ),
+    ).not.toHaveProperty("mfaRequired");
   });
 
   it("accepts observed direct and wrapped workspace shapes but ignores untrusted malformed values", () => {

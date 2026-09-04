@@ -104,16 +104,21 @@ describe("account metadata reconciliation", () => {
           credential({
             email: "User@Example.com",
             name: "Ada Lovelace",
+            auth_provider: "password",
+            email_verified: true,
             sub: "provider-subject",
             "https://api.openai.com/auth": {
               chatgpt_account_id: "provider-account",
               chatgpt_plan_type: "plus",
+              chatgpt_subscription_active_until: "2026-09-13T10:53:35+00:00",
+              chatgpt_subscription_last_checked: "2026-08-30T13:35:27.669786+00:00",
               organizations: [
                 {
                   id: "workspace-a",
                   title: "Personal",
                   is_default: true,
                   is_personal: true,
+                  role: "account-owner",
                 },
               ],
             },
@@ -132,9 +137,14 @@ describe("account metadata reconciliation", () => {
     expect(repository.record.entity).toMatchObject({
       displayName: "Ada Lovelace",
       email: "User@Example.com",
+      emailVerified: true,
+      authProvider: "password",
       plan: "plus",
+      subscriptionActiveUntil: "2026-09-13T10:53:35.000Z",
+      subscriptionLastCheckedAt: "2026-08-30T13:35:27.669Z",
       workspaceId: "workspace-a",
       workspaceName: "Personal",
+      workspaceRole: "account-owner",
       status: "ready",
       updatedAt: NOW,
     });

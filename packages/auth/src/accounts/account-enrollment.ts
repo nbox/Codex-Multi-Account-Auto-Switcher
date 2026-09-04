@@ -256,7 +256,16 @@ export class AccountEnrollmentService {
       ...(input.identity.displayName === undefined
         ? {}
         : { displayName: input.identity.displayName }),
+      ...(input.identity.authProvider === undefined
+        ? {}
+        : { authProvider: input.identity.authProvider }),
       email: input.identity.email ?? existing.entity.email,
+      ...(input.identity.emailVerified === undefined
+        ? {}
+        : { emailVerified: input.identity.emailVerified }),
+      ...(input.identity.mfaRequired === undefined
+        ? {}
+        : { mfaRequired: input.identity.mfaRequired }),
       normalizedEmail: input.identity.normalizedEmail ?? existing.entity.normalizedEmail,
       ...(input.identity.workspace?.name === undefined
         ? {}
@@ -265,6 +274,18 @@ export class AccountEnrollmentService {
       ...(input.identity.workspace?.id === undefined
         ? {}
         : { workspaceId: input.identity.workspace.id }),
+      ...(input.identity.workspace?.role === undefined
+        ? {}
+        : { workspaceRole: input.identity.workspace.role }),
+      ...(input.identity.subscriptionStartedAt === undefined
+        ? {}
+        : { subscriptionStartedAt: input.identity.subscriptionStartedAt }),
+      ...(input.identity.subscriptionActiveUntil === undefined
+        ? {}
+        : { subscriptionActiveUntil: input.identity.subscriptionActiveUntil }),
+      ...(input.identity.subscriptionLastCheckedAt === undefined
+        ? {}
+        : { subscriptionLastCheckedAt: input.identity.subscriptionLastCheckedAt }),
       lastAuthenticatedAt: now,
       updatedAt: now,
     };
@@ -293,11 +314,24 @@ export class AccountEnrollmentService {
     return {
       id,
       ...(identity.displayName === undefined ? {} : { displayName: identity.displayName }),
+      ...(identity.authProvider === undefined ? {} : { authProvider: identity.authProvider }),
       email: identity.email ?? "",
+      ...(identity.emailVerified === undefined ? {} : { emailVerified: identity.emailVerified }),
+      ...(identity.mfaRequired === undefined ? {} : { mfaRequired: identity.mfaRequired }),
       normalizedEmail: identity.normalizedEmail ?? "",
       ...(plan === undefined ? {} : { plan }),
       ...(identity.workspace?.id === undefined ? {} : { workspaceId: identity.workspace.id }),
       ...(identity.workspace?.name === undefined ? {} : { workspaceName: identity.workspace.name }),
+      ...(identity.workspace?.role === undefined ? {} : { workspaceRole: identity.workspace.role }),
+      ...(identity.subscriptionStartedAt === undefined
+        ? {}
+        : { subscriptionStartedAt: identity.subscriptionStartedAt }),
+      ...(identity.subscriptionActiveUntil === undefined
+        ? {}
+        : { subscriptionActiveUntil: identity.subscriptionActiveUntil }),
+      ...(identity.subscriptionLastCheckedAt === undefined
+        ? {}
+        : { subscriptionLastCheckedAt: identity.subscriptionLastCheckedAt }),
       status: "unknown",
       enabled: true,
       manuallyPinned: false,

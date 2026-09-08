@@ -3,6 +3,7 @@ import {
   DomainError,
   type AutomaticRoutingPolicy,
   type AutomaticRoutingPolicyRepository,
+  type AutomaticAccountPoolMode,
   type AutomaticRoutingStrategy,
   type AsyncMutex,
 } from "@codex-switcher/core";
@@ -16,6 +17,25 @@ const STRATEGIES = new Set<AutomaticRoutingStrategy>([
   "quota-aware",
   "round-robin",
 ]);
+const POOL_MODES = new Set<AutomaticAccountPoolMode>(["compatible", "paid", "free", "custom"]);
+const MAX_RETRY_ATTEMPTS = 6;
+
+function decodeAccountIds(value: unknown): readonly ReturnType<typeof accountId>[] {
+  if (typeof value !== "string") throw new TypeError("Custom account IDs are invalid");
+  const parsed = JSON.parse(value) as unknown;
+  if (!Array.isArray(parsed) || parsed.length > 1_024) {
+    throw new TypeError("Custom account IDs are invalid");
+  }
+  const entries: readonly unknown[] = parsed;
+  return [
+    ...new Set(
+      entries.map((entry) => {
+        if (typeof entry !== "string") throw new TypeError("Custom account IDs are invalid");
+        return accountId(entry);
+      }),
+    ),
+  ];
+}
 
 function canonicalTimestamp(value: string): boolean {
   const parsed = Date.parse(value);
@@ -28,12 +48,26 @@ function decode(row: Record<string, unknown> | undefined): AutomaticRoutingPolic
   const active = row["active_account_id"];
   const cursor = row["round_robin_cursor_account_id"];
   const updatedAt = row["updated_at"];
+  const poolMode = row["account_pool_mode"];
+  const requireCompatibility = row["require_model_compatibility"];
+  const retryTransient = row["retry_transient_errors"];
+  const retryCapacity = row["retry_capacity_errors"];
+  const maxRetryAttempts = row["max_retry_attempts"];
   if (
     typeof strategy !== "string" ||
     !STRATEGIES.has(strategy as AutomaticRoutingStrategy) ||
     (active !== null && typeof active !== "string") ||
     (cursor !== null && typeof cursor !== "string") ||
     typeof updatedAt !== "string" ||
+    typeof poolMode !== "string" ||
+    !POOL_MODES.has(poolMode as AutomaticAccountPoolMode) ||
+    (requireCompatibility !== 0 && requireCompatibility !== 1) ||
+    (retryTransient !== 0 && retryTransient !== 1) ||
+    (retryCapacity !== 0 && retryCapacity !== 1) ||
+    typeof maxRetryAttempts !== "number" ||
+    !Number.isSafeInteger(maxRetryAttempts) ||
+    maxRetryAttempts < 1 ||
+    maxRetryAttempts > MAX_RETRY_ATTEMPTS ||
     !canonicalTimestamp(updatedAt)
   ) {
     throw new TypeError("Automatic routing policy is invalid");
@@ -42,12 +76,29 @@ function decode(row: Record<string, unknown> | undefined): AutomaticRoutingPolic
     strategy: strategy as AutomaticRoutingStrategy,
     activeAccountId: active === null ? null : accountId(active),
     roundRobinCursorAccountId: cursor === null ? null : accountId(cursor),
+    accountPoolMode: poolMode as AutomaticAccountPoolMode,
+    customAccountIds: decodeAccountIds(row["custom_account_ids_json"]),
+    requireModelCompatibility: requireCompatibility === 1,
+    retryTransientErrors: retryTransient === 1,
+    retryCapacityErrors: retryCapacity === 1,
+    maxRetryAttempts,
     updatedAt,
   };
 }
 
-function validate(policy: AutomaticRoutingPolicy): AutomaticRoutingPolicy {
-  if (!STRATEGIES.has(policy.strategy) || !canonicalTimestamp(policy.updatedAt)) {
+function validate(policy: AutomaticRoutingPolicy): Required<AutomaticRoutingPolicy> {
+  const poolMode = policy.accountPoolMode ?? "compatible";
+  const customAccountIds = [...new Set((policy.customAccountIds ?? []).map(accountId))];
+  const maxRetryAttempts = policy.maxRetryAttempts ?? MAX_RETRY_ATTEMPTS;
+  if (
+    !STRATEGIES.has(policy.strategy) ||
+    !canonicalTimestamp(policy.updatedAt) ||
+    !POOL_MODES.has(poolMode) ||
+    customAccountIds.length > 1_024 ||
+    !Number.isSafeInteger(maxRetryAttempts) ||
+    maxRetryAttempts < 1 ||
+    maxRetryAttempts > MAX_RETRY_ATTEMPTS
+  ) {
     throw new DomainError("INVALID_DOMAIN_VALUE", "Automatic routing policy is invalid");
   }
   return {
@@ -57,6 +108,12 @@ function validate(policy: AutomaticRoutingPolicy): AutomaticRoutingPolicy {
       policy.roundRobinCursorAccountId === null
         ? null
         : accountId(policy.roundRobinCursorAccountId),
+    accountPoolMode: poolMode,
+    customAccountIds,
+    requireModelCompatibility: policy.requireModelCompatibility ?? true,
+    retryTransientErrors: policy.retryTransientErrors ?? true,
+    retryCapacityErrors: policy.retryCapacityErrors ?? true,
+    maxRetryAttempts,
     updatedAt: policy.updatedAt,
   };
 }
@@ -77,7 +134,10 @@ export class SqliteAutomaticRoutingPolicyRepository implements AutomaticRoutingP
         decode(
           this.#connection
             .prepare(
-              `SELECT strategy, active_account_id, round_robin_cursor_account_id, updated_at
+              `SELECT strategy, active_account_id, round_robin_cursor_account_id,
+                      account_pool_mode, custom_account_ids_json,
+                      require_model_compatibility, retry_transient_errors,
+                      retry_capacity_errors, max_retry_attempts, updated_at
                  FROM automatic_routing_policy WHERE singleton_id = 1`,
             )
             .get(),
@@ -97,13 +157,22 @@ export class SqliteAutomaticRoutingPolicyRepository implements AutomaticRoutingP
         .prepare(
           `UPDATE automatic_routing_policy
               SET strategy = ?, active_account_id = ?,
-                  round_robin_cursor_account_id = ?, updated_at = ?
+                  round_robin_cursor_account_id = ?, account_pool_mode = ?,
+                  custom_account_ids_json = ?, require_model_compatibility = ?,
+                  retry_transient_errors = ?, retry_capacity_errors = ?,
+                  max_retry_attempts = ?, updated_at = ?
             WHERE singleton_id = 1`,
         )
         .run(
           value.strategy,
           value.activeAccountId,
           value.roundRobinCursorAccountId,
+          value.accountPoolMode,
+          JSON.stringify(value.customAccountIds),
+          value.requireModelCompatibility ? 1 : 0,
+          value.retryTransientErrors ? 1 : 0,
+          value.retryCapacityErrors ? 1 : 0,
+          value.maxRetryAttempts,
           value.updatedAt,
         );
     });

@@ -8,8 +8,10 @@ describe("AutomaticRoutingSettings", () => {
   it("distinguishes a saved preference from operational routing", () => {
     const markup = renderToStaticMarkup(
       <AutomaticRoutingSettings
+        accounts={[]}
         connected={false}
         busy={false}
+        onPreferences={() => undefined}
         onStrategy={() => undefined}
         saving={false}
         routing={{
@@ -18,6 +20,12 @@ describe("AutomaticRoutingSettings", () => {
           globalPinAccountId: null,
           automaticStrategy: "active-first",
           activeAccountId: null,
+          accountPoolMode: "compatible",
+          customAccountIds: [],
+          requireModelCompatibility: true,
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxRetryAttempts: 6,
         }}
       />,
     );
@@ -32,8 +40,10 @@ describe("AutomaticRoutingSettings", () => {
   it("shows an explicit paused state when one account is locked", () => {
     const markup = renderToStaticMarkup(
       <AutomaticRoutingSettings
+        accounts={[]}
         connected
         busy={false}
+        onPreferences={() => undefined}
         onStrategy={() => undefined}
         saving={false}
         routing={{
@@ -42,6 +52,12 @@ describe("AutomaticRoutingSettings", () => {
           globalPinAccountId: "00000000-0000-4000-8000-000000000081",
           automaticStrategy: "quota-aware",
           activeAccountId: "00000000-0000-4000-8000-000000000082",
+          accountPoolMode: "compatible",
+          customAccountIds: [],
+          requireModelCompatibility: true,
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxRetryAttempts: 6,
         }}
       />,
     );

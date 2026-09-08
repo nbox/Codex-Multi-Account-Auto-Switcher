@@ -6,6 +6,8 @@ export const IPC_API_VERSION = 1 as const;
 export const ipcChannels = {
   getAppStatus: "codex-switcher:app-status:get",
   listAccounts: "codex-switcher:accounts:list",
+  importCredentialFile: "codex-switcher:accounts:import-credential-file",
+  rotateAccountTokens: "codex-switcher:accounts:rotate-tokens",
   authorizeAccount: "codex-switcher:accounts:authorize",
   startAuthorization: "codex-switcher:accounts:authorization:start",
   getAuthorizationStatus: "codex-switcher:accounts:authorization:status",
@@ -23,6 +25,7 @@ export const ipcChannels = {
   setGlobalPin: "codex-switcher:routing:set-global-pin",
   clearGlobalPin: "codex-switcher:routing:clear-global-pin",
   setAutomaticRoutingStrategy: "codex-switcher:routing:set-automatic-strategy",
+  setAutomaticRoutingPreferences: "codex-switcher:routing:set-automatic-preferences",
   getIntegrationStatus: "codex-switcher:integration:status",
   connectIntegration: "codex-switcher:integration:connect",
   disconnectIntegration: "codex-switcher:integration:disconnect",
@@ -142,6 +145,7 @@ export const accountDtoSchema = z
     displayName: z.string().min(1).optional(),
     plan: z.string().min(1).optional(),
     authProvider: z.string().min(1).optional(),
+    credentialSource: z.enum(["codex-auth-file", "sub2api-oauth"]).optional(),
     emailVerified: z.boolean().optional(),
     mfaRequired: z.boolean().optional(),
     subscriptionStartedAt: timestampSchema.optional(),
@@ -341,6 +345,39 @@ export const accountMutationResponseSchema = z
 export const testAccountRequestSchema = z
   .object({ apiVersion: z.literal(IPC_API_VERSION), accountId: accountIdSchema })
   .strict();
+
+export const importCredentialFileRequestSchema = appStatusRequestSchema;
+export const importCredentialFileResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    result: z.enum(["cancelled", "imported", "partial", "failed"]),
+    imported: z.number().int().nonnegative().max(1_024),
+    updated: z.number().int().nonnegative().max(1_024),
+    failed: z.number().int().nonnegative().max(1_024),
+    source: z.enum(["codex-auth-file", "sub2api-oauth"]).optional(),
+  })
+  .strict();
+export const rotateAccountTokensRequestSchema = z
+  .object({ apiVersion: z.literal(IPC_API_VERSION), accountId: accountIdSchema })
+  .strict();
+export const rotateAccountTokensResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    account: accountDtoSchema,
+    result: z.enum([
+      "rotated",
+      "reauth-required",
+      "retry-scheduled",
+      "missing-credential",
+      "cancelled",
+      "failed",
+    ]),
+    refreshTokenRotated: z.boolean(),
+    accessTokenRotated: z.boolean(),
+    expiresAt: timestampSchema.optional(),
+    reason: z.string().min(1).optional(),
+  })
+  .strict();
 export const testAccountResponseSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
@@ -440,6 +477,7 @@ export const automaticRoutingStrategySchema = z.enum([
   "quota-aware",
   "round-robin",
 ]);
+export const automaticAccountPoolModeSchema = z.enum(["compatible", "paid", "free", "custom"]);
 export const routingStatusRequestSchema = appStatusRequestSchema;
 export const routingStatusResponseSchema = z
   .object({
@@ -448,6 +486,12 @@ export const routingStatusResponseSchema = z
     globalPinAccountId: accountIdSchema.nullable(),
     automaticStrategy: automaticRoutingStrategySchema,
     activeAccountId: accountIdSchema.nullable(),
+    accountPoolMode: automaticAccountPoolModeSchema,
+    customAccountIds: z.array(accountIdSchema).max(1_024),
+    requireModelCompatibility: z.boolean(),
+    retryTransientErrors: z.boolean(),
+    retryCapacityErrors: z.boolean(),
+    maxRetryAttempts: z.number().int().min(1).max(6),
   })
   .strict();
 export const setGlobalPinRequestSchema = z
@@ -458,6 +502,17 @@ export const setAutomaticRoutingStrategyRequestSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
     strategy: automaticRoutingStrategySchema,
+  })
+  .strict();
+export const setAutomaticRoutingPreferencesRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    accountPoolMode: automaticAccountPoolModeSchema,
+    customAccountIds: z.array(accountIdSchema).max(1_024),
+    requireModelCompatibility: z.boolean(),
+    retryTransientErrors: z.boolean(),
+    retryCapacityErrors: z.boolean(),
+    maxRetryAttempts: z.number().int().min(1).max(6),
   })
   .strict();
 
@@ -659,6 +714,8 @@ export type QuotaWindowDto = z.infer<typeof quotaWindowDtoSchema>;
 export type QuotaSummaryDto = z.infer<typeof quotaSummaryDtoSchema>;
 export type AccountDto = z.infer<typeof accountDtoSchema>;
 export type ListAccountsResponse = z.infer<typeof listAccountsResponseSchema>;
+export type ImportCredentialFileResponse = z.infer<typeof importCredentialFileResponseSchema>;
+export type RotateAccountTokensResponse = z.infer<typeof rotateAccountTokensResponseSchema>;
 export type AccountInsightsResponse = z.infer<typeof accountInsightsResponseSchema>;
 export type AuthorizeAccountResponse = z.infer<typeof authorizeAccountResponseSchema>;
 export type StartAuthorizationResponse = z.infer<typeof startAuthorizationResponseSchema>;
@@ -673,6 +730,10 @@ export type RefreshAllQuotasResponse = z.infer<typeof refreshAllQuotasResponseSc
 export type ConsumeQuotaResetResponse = z.infer<typeof consumeQuotaResetResponseSchema>;
 export type RemoveAccountResponse = z.infer<typeof removeAccountResponseSchema>;
 export type AutomaticRoutingStrategy = z.infer<typeof automaticRoutingStrategySchema>;
+export type AutomaticRoutingPreferences = Omit<
+  z.infer<typeof setAutomaticRoutingPreferencesRequestSchema>,
+  "apiVersion"
+>;
 export type RoutingStatusResponse = z.infer<typeof routingStatusResponseSchema>;
 
 const usageAccountSummarySchema = z
@@ -1372,6 +1433,8 @@ export type ExportDiagnosticBundleResponse = z.infer<typeof exportDiagnosticBund
 export interface RendererApi {
   getAppStatus(): Promise<AppStatusResponse>;
   listAccounts(): Promise<ListAccountsResponse>;
+  importCredentialFile(): Promise<ImportCredentialFileResponse>;
+  rotateAccountTokens(accountId: string): Promise<RotateAccountTokensResponse>;
   getAccountInsights(accountId: string): Promise<AccountInsightsResponse>;
   authorizeAccount(targetAccountId?: string): Promise<AuthorizeAccountResponse>;
   startAuthorization(targetAccountId?: string): Promise<StartAuthorizationResponse>;
@@ -1393,6 +1456,9 @@ export interface RendererApi {
   clearGlobalPin(): Promise<RoutingStatusResponse>;
   setAutomaticRoutingStrategy(
     strategy: z.infer<typeof automaticRoutingStrategySchema>,
+  ): Promise<RoutingStatusResponse>;
+  setAutomaticRoutingPreferences(
+    preferences: AutomaticRoutingPreferences,
   ): Promise<RoutingStatusResponse>;
   getIntegrationStatus(): Promise<IntegrationStatusResponse>;
   connectIntegration(consent: true): Promise<IntegrationMutationResponse>;

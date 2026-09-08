@@ -5,6 +5,7 @@ import {
   withAccountAvailability,
   type AccountId,
   type AccountRepository,
+  type AccountCredentialSource,
   type AsyncMutex,
   type Clock,
   type ManagedAccount,
@@ -67,6 +68,7 @@ export interface ImportOAuthAccountInput {
   readonly credential: ImportOAuthCredential;
   readonly identity: OAuthIdentity;
   readonly targetAccountId?: AccountId;
+  readonly credentialSource?: AccountCredentialSource;
 }
 
 export interface AccountEnrollmentResult {
@@ -85,6 +87,7 @@ export interface AccountEnrollmentServiceOptions {
 interface PreparedEnrollmentInput {
   readonly identity: OAuthIdentity;
   readonly targetAccountId?: AccountId;
+  readonly credentialSource?: AccountCredentialSource;
   readonly storedCredential: (
     previous: OAuthStoredCredential | null,
     now: string,
@@ -164,6 +167,9 @@ export class AccountEnrollmentService {
           ...(input.targetAccountId === undefined
             ? {}
             : { targetAccountId: input.targetAccountId }),
+          ...(input.credentialSource === undefined
+            ? {}
+            : { credentialSource: input.credentialSource }),
           storedCredential: (previous) => this.#importedStoredCredential(input, previous),
         }),
       signal,
@@ -225,7 +231,7 @@ export class AccountEnrollmentService {
   async #createNew(input: PreparedEnrollmentInput): Promise<AccountEnrollmentResult> {
     const now = this.#now();
     const id = accountId(this.#accountIdFactory());
-    const account = this.#accountFromIdentity(id, input.identity, now);
+    const account = this.#accountFromIdentity(id, input.identity, now, input.credentialSource);
     const storedCredential = input.storedCredential(null, now);
     await this.#vault.put(id, storedCredential);
     try {
@@ -259,6 +265,7 @@ export class AccountEnrollmentService {
       ...(input.identity.authProvider === undefined
         ? {}
         : { authProvider: input.identity.authProvider }),
+      ...(input.credentialSource === undefined ? {} : { credentialSource: input.credentialSource }),
       email: input.identity.email ?? existing.entity.email,
       ...(input.identity.emailVerified === undefined
         ? {}
@@ -309,12 +316,18 @@ export class AccountEnrollmentService {
     }
   }
 
-  #accountFromIdentity(id: AccountId, identity: OAuthIdentity, now: string): ManagedAccount {
+  #accountFromIdentity(
+    id: AccountId,
+    identity: OAuthIdentity,
+    now: string,
+    credentialSource?: AccountCredentialSource,
+  ): ManagedAccount {
     const plan = identity.plan ?? identity.workspace?.plan;
     return {
       id,
       ...(identity.displayName === undefined ? {} : { displayName: identity.displayName }),
       ...(identity.authProvider === undefined ? {} : { authProvider: identity.authProvider }),
+      ...(credentialSource === undefined ? {} : { credentialSource }),
       email: identity.email ?? "",
       ...(identity.emailVerified === undefined ? {} : { emailVerified: identity.emailVerified }),
       ...(identity.mfaRequired === undefined ? {} : { mfaRequired: identity.mfaRequired }),

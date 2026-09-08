@@ -143,6 +143,12 @@ dynamic(
     (strategy) => `renderer:routing.strategyDescription.${strategy}`,
   ),
 );
+dynamic(
+  "renderer:integration.routing.pool.${}",
+  ["compatible", "paid", "free", "custom"].map(
+    (mode) => `renderer:integration.routing.pool.${mode}`,
+  ),
+);
 for (const field of ["status", "statusDetail"]) {
   dynamic(
     `renderer:integration.routing.${field}.\${}`,

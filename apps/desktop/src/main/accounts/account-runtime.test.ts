@@ -17,7 +17,7 @@ import { createQuotaRefreshProbe, DesktopRouterAccountSelector } from "./account
 const ACCOUNT_A = accountId("00000000-0000-4000-8000-000000000741");
 const ACCOUNT_B = accountId("00000000-0000-4000-8000-000000000742");
 
-function managedAccount(id: AccountId): ManagedAccount {
+function managedAccount(id: AccountId, plan?: string): ManagedAccount {
   return {
     id,
     email: `${id}@example.com`,
@@ -27,6 +27,7 @@ function managedAccount(id: AccountId): ManagedAccount {
     manuallyPinned: false,
     createdAt: "2026-07-23T00:00:00.000Z",
     updatedAt: "2026-07-23T00:00:00.000Z",
+    ...(plan === undefined ? {} : { plan }),
   };
 }
 
@@ -117,5 +118,100 @@ describe("account runtime protocol features", () => {
         reasonCode: "confirmed-account-transition",
       }),
     );
+  });
+
+  it("filters by paid pool and confirmed model access before applying the strategy", async () => {
+    const policy: AutomaticRoutingPolicy = {
+      strategy: "active-first",
+      activeAccountId: ACCOUNT_A,
+      roundRobinCursorAccountId: null,
+      accountPoolMode: "paid",
+      customAccountIds: [],
+      requireModelCompatibility: true,
+      retryTransientErrors: true,
+      retryCapacityErrors: true,
+      maxRetryAttempts: 6,
+      updatedAt: "2026-07-23T00:00:00.000Z",
+    };
+    const records = [managedAccount(ACCOUNT_A, "free"), managedAccount(ACCOUNT_B, "plus")];
+    const repository: AccountRepository = {
+      list: () => Promise.resolve(records.map((entity) => ({ entity, revision: 0 }))),
+      findById: () => Promise.resolve(null),
+      findByNormalizedEmail: () => Promise.resolve(null),
+      create: () => Promise.reject(new Error("not used")),
+      update: () => Promise.reject(new Error("not used")),
+      remove: () => Promise.reject(new Error("not used")),
+    };
+    const selector = new DesktopRouterAccountSelector(
+      repository,
+      {
+        getGlobalManualPin: () => Promise.resolve(null),
+        setGlobalManualPin: () => Promise.resolve(),
+      },
+      {
+        latestForAccount: () => Promise.resolve(null),
+        save: () => Promise.resolve(),
+      },
+      { get: () => Promise.resolve(policy), save: () => Promise.resolve() },
+      { append: () => Promise.resolve() },
+      { now: () => new Date("2026-07-23T00:00:00.000Z") },
+      {
+        access: (id, model) =>
+          Promise.resolve(
+            id === ACCOUNT_B && model === "gpt-6-astra" ? "supported" : "unsupported",
+          ),
+        recordUnsupported: () => Promise.resolve(),
+      },
+    );
+
+    await expect(
+      selector.select({
+        requestId: "request-model-aware",
+        model: "gpt-6-astra",
+        signal: new AbortController().signal,
+      }),
+    ).resolves.toMatchObject({ accountId: ACCOUNT_B });
+  });
+
+  it("fails closed when strict compatibility has no confirmed account", async () => {
+    const policy: AutomaticRoutingPolicy = {
+      strategy: "active-first",
+      activeAccountId: ACCOUNT_A,
+      roundRobinCursorAccountId: null,
+      accountPoolMode: "compatible",
+      requireModelCompatibility: true,
+      updatedAt: "2026-07-23T00:00:00.000Z",
+    };
+    const record = managedAccount(ACCOUNT_A, "plus");
+    const selector = new DesktopRouterAccountSelector(
+      {
+        list: () => Promise.resolve([{ entity: record, revision: 0 }]),
+        findById: () => Promise.resolve(null),
+        findByNormalizedEmail: () => Promise.resolve(null),
+        create: () => Promise.reject(new Error("not used")),
+        update: () => Promise.reject(new Error("not used")),
+        remove: () => Promise.reject(new Error("not used")),
+      },
+      {
+        getGlobalManualPin: () => Promise.resolve(null),
+        setGlobalManualPin: () => Promise.resolve(),
+      },
+      { latestForAccount: () => Promise.resolve(null), save: () => Promise.resolve() },
+      { get: () => Promise.resolve(policy), save: () => Promise.resolve() },
+      { append: () => Promise.resolve() },
+      { now: () => new Date("2026-07-23T00:00:00.000Z") },
+      {
+        access: () => Promise.resolve("unknown"),
+        recordUnsupported: () => Promise.resolve(),
+      },
+    );
+
+    await expect(
+      selector.select({
+        requestId: "request-unknown-model",
+        model: "gpt-6-astra",
+        signal: new AbortController().signal,
+      }),
+    ).resolves.toBeNull();
   });
 });

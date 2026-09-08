@@ -37,6 +37,8 @@
   "dialogs": {
     "exportTitle": "진단 패키지 내보내기",
     "jsonFiles": "JSON 파일",
+    "credentialImportTitle": "Codex 또는 Sub2API 인증 정보 가져오기",
+    "credentialImportButton": "가져오기",
     "shutdownTitle": "Codex Switcher가 정상적으로 종료되지 않았습니다",
     "startupTitle": "Codex Switcher를 시작할 수 없습니다",
     "startupFallback": "알 수 없는 시작 오류",

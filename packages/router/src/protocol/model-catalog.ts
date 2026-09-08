@@ -1,4 +1,5 @@
 import type { ProxyModel, ProxyModelsResponse } from "../server/loopback-proxy-server.js";
+import type { AccountId } from "@codex-switcher/core";
 
 const DEFAULT_OWNED_BY = "codex-switcher";
 const DEFAULT_TRUNCATION_POLICY = Object.freeze({ mode: "tokens", limit: 114_688 });
@@ -96,7 +97,9 @@ export function normalizeModelCatalog(
     const sanitized = sanitize(entry);
     if (typeof sanitized !== "object" || sanitized === null || Array.isArray(sanitized)) continue;
     const record = sanitized as Record<string, unknown>;
-    const id = safeString(record["id"], MAX_MODEL_ID_LENGTH);
+    const id =
+      safeString(record["id"], MAX_MODEL_ID_LENGTH) ??
+      safeString(record["slug"], MAX_MODEL_ID_LENGTH);
     if (id === undefined || seen.has(id)) continue;
     seen.add(id);
     data.push({
@@ -112,7 +115,10 @@ export function normalizeModelCatalog(
 }
 
 export interface ModelCatalogProvider {
-  list(input: { readonly clientVersion?: string }): Promise<ProxyModelsResponse>;
+  list(input: {
+    readonly clientVersion?: string;
+    readonly oneRunAccountId?: AccountId;
+  }): Promise<ProxyModelsResponse>;
 }
 
 function booleanValue(value: unknown, fallback: boolean): boolean {

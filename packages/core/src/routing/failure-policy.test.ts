@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   classifyHttpFailure,
+  classifyUpstreamFailure,
   classifyTransportFailure,
   evaluateHttpFailover,
 } from "./failure-policy.js";
@@ -18,6 +19,46 @@ describe("HTTP failure policy", () => {
     expect(classifyHttpFailure(503)).toMatchObject({ kind: "server" });
     expect(classifyHttpFailure(700)).toEqual({ kind: "unknown", status: null, retryAfterMs: null });
     expect(classifyTransportFailure("connection")).toMatchObject({ kind: "network" });
+  });
+
+  it("refines bounded structured provider codes into model and quota failures", () => {
+    expect(classifyUpstreamFailure(200, "model_at_capacity")).toMatchObject({
+      kind: "model-capacity",
+    });
+    expect(classifyUpstreamFailure(403, "model_not_available")).toMatchObject({
+      kind: "model-unsupported",
+    });
+    expect(classifyUpstreamFailure(200, "usage_limit_reached")).toMatchObject({
+      kind: "quota-exhausted",
+    });
+  });
+
+  it("retries capacity on the same account before allowing compatible-account failover", () => {
+    const failure = classifyUpstreamFailure(200, "model_at_capacity")!;
+    expect(
+      evaluateHttpFailover({
+        failure,
+        lifecycle: "upstream-pending",
+        replayBarriers: [],
+        attemptsUsed: 1,
+        maxAttempts: 6,
+        hasAlternateAccount: true,
+        sameAccountRetriesUsed: 0,
+        maxSameAccountRetries: 2,
+      }),
+    ).toMatchObject({ action: "retry-same-account", recordCircuitFailure: false });
+    expect(
+      evaluateHttpFailover({
+        failure,
+        lifecycle: "upstream-pending",
+        replayBarriers: [],
+        attemptsUsed: 3,
+        maxAttempts: 6,
+        hasAlternateAccount: true,
+        sameAccountRetriesUsed: 2,
+        maxSameAccountRetries: 2,
+      }),
+    ).toMatchObject({ action: "retry-next-account", recordCircuitFailure: false });
   });
 
   it("retries a bounded pre-visible 429 on the next account", () => {

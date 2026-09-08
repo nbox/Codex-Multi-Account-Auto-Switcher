@@ -1,5 +1,5 @@
 import {
-  classifyHttpFailure,
+  classifyUpstreamFailure,
   classifyTransportFailure,
   evaluateHttpFailover,
   requestId,
@@ -66,6 +66,11 @@ export interface AccountSelectionPort {
   }): Promise<SelectedAccount | null>;
   recordAccepted?(acceptance: AccountSelectionAcceptance): void | Promise<void>;
   recordFailure?(failure: AccountSelectionFailure): void;
+  recordModelUnsupported?(input: {
+    readonly accountId: AccountId;
+    readonly model: string;
+    readonly providerCode?: string;
+  }): void | Promise<void>;
 }
 
 export interface ResponseAnchorOwnershipPort {
@@ -199,6 +204,7 @@ function recordSelectionFailure(
 interface ObservedResponseEvent {
   readonly responseId: string;
   readonly terminal: "completed" | "failed" | null;
+  readonly failureCode: string | null;
   readonly completedOutput: readonly unknown[] | null;
   readonly tokenUsage: Omit<
     ResponseTokenUsage,
@@ -280,6 +286,7 @@ function responseEventFromPayload(payload: unknown): ObservedResponseEvent | nul
   return {
     responseId,
     terminal: failed ? "failed" : completed ? "completed" : null,
+    failureCode: failed ? (typedUpstreamFailure(JSON.stringify(record))?.reasonCode ?? null) : null,
     completedOutput: completed && Array.isArray(output) ? output : null,
     tokenUsage: completed ? tokenUsageFromResponse(responseRecord) : null,
   };
@@ -463,6 +470,27 @@ function retryAfterMilliseconds(
   return Number.isFinite(timestamp) ? Math.max(0, timestamp - now.getTime()) : null;
 }
 
+function abortableDelay(milliseconds: number, signal: AbortSignal): Promise<void> {
+  if (milliseconds <= 0 || signal.aborted) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const complete = () => {
+      signal.removeEventListener("abort", abort);
+      resolve();
+    };
+    const timer = setTimeout(complete, milliseconds);
+    const abort = () => {
+      clearTimeout(timer);
+      reject(
+        signal.reason instanceof Error
+          ? signal.reason
+          : new DOMException("Request aborted", "AbortError"),
+      );
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    timer.unref?.();
+  });
+}
+
 function transportFailure(error: unknown, signal: AbortSignal): HttpFailure {
   if (signal.aborted) return classifyTransportFailure("cancelled");
   if (error instanceof DOMException && error.name === "TimeoutError") {
@@ -536,16 +564,39 @@ function typedUpstreamFailure(text: string): TypedUpstreamFailure | null {
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
   const root = parsed as Record<string, unknown>;
+  const response =
+    typeof root["response"] === "object" &&
+    root["response"] !== null &&
+    !Array.isArray(root["response"])
+      ? (root["response"] as Record<string, unknown>)
+      : null;
   const error =
     typeof root["error"] === "object" && root["error"] !== null && !Array.isArray(root["error"])
       ? (root["error"] as Record<string, unknown>)
-      : root;
+      : response !== null &&
+          typeof response["error"] === "object" &&
+          response["error"] !== null &&
+          !Array.isArray(response["error"])
+        ? (response["error"] as Record<string, unknown>)
+        : root;
   const code = error["code"];
   const type = error["type"];
   const parameter = error["param"] ?? error["parameter"];
   const boundedCode = boundedFailureFragment(code);
   const boundedType = boundedFailureFragment(type);
-  const reasonCode = boundedCode ?? boundedType;
+  const message = error["message"];
+  const compatibilityCode =
+    typeof message === "string" && message.length <= 4_096
+      ? /^selected model is at capacity\. please try a different model\.?$/iu.test(message.trim())
+        ? "model_at_capacity"
+        : /^(?:you(?:'|’)ve hit your usage limit|usage limit reached)\.?$/iu.test(message.trim())
+          ? "usage_limit_reached"
+          : null
+      : null;
+  // Provider responses sometimes pair a generic envelope code (for example
+  // `server_error`) with a precise compatibility message. Prefer that bounded
+  // exact message so capacity and usage-limit failover is not lost.
+  const reasonCode = compatibilityCode ?? boundedCode ?? boundedType;
   if (reasonCode === null) return null;
   return {
     ...(typeof code === "string" && boundedCode !== null ? { code: boundedCode } : {}),
@@ -558,6 +609,133 @@ function typedUpstreamFailure(text: string): TypedUpstreamFailure | null {
       : {}),
     reasonCode,
   };
+}
+
+interface PrevisibleStreamInspection {
+  readonly response: ResponsesProxyResponse;
+  readonly failureCode: string | null;
+}
+
+class PrevisibleSseObserver {
+  readonly #decoder = new TextDecoder();
+  #buffer = "";
+
+  public observe(chunk: Uint8Array | string): {
+    readonly barrier: boolean;
+    readonly failureCode: string | null;
+  } {
+    this.#buffer +=
+      typeof chunk === "string" ? chunk : this.#decoder.decode(chunk, { stream: true });
+    if (this.#buffer.length > MAX_FAILURE_BODY_BYTES) return { barrier: true, failureCode: null };
+    this.#buffer = this.#buffer.replaceAll("\r\n", "\n");
+    let boundary = this.#buffer.indexOf("\n\n");
+    while (boundary >= 0) {
+      const block = this.#buffer.slice(0, boundary);
+      this.#buffer = this.#buffer.slice(boundary + 2);
+      const data = block
+        .split("\n")
+        .filter((line) => line.startsWith("data:"))
+        .map((line) => line.slice(5).trimStart())
+        .join("\n");
+      boundary = this.#buffer.indexOf("\n\n");
+      if (data.length === 0 || data === "[DONE]") continue;
+      try {
+        const payload = JSON.parse(data) as unknown;
+        if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+          return { barrier: true, failureCode: null };
+        }
+        const type = (payload as Record<string, unknown>)["type"];
+        if (type === "response.failed" || type === "error") {
+          return {
+            barrier: false,
+            failureCode: typedUpstreamFailure(data)?.reasonCode ?? null,
+          };
+        }
+        if (
+          type !== "response.created" &&
+          type !== "response.queued" &&
+          type !== "response.in_progress" &&
+          type !== "ping"
+        ) {
+          return { barrier: true, failureCode: null };
+        }
+      } catch {
+        return { barrier: true, failureCode: null };
+      }
+    }
+    return { barrier: false, failureCode: null };
+  }
+}
+
+async function inspectPrevisibleStream(
+  response: ResponsesProxyResponse,
+): Promise<PrevisibleStreamInspection> {
+  const body = response.body;
+  if (body === undefined || typeof body === "string" || body instanceof Uint8Array) {
+    return { response, failureCode: null };
+  }
+  const observer = new PrevisibleSseObserver();
+  const prefix: (Uint8Array | string)[] = [];
+  const stream = body as ReadableStream<Uint8Array>;
+  const reader = typeof stream.getReader === "function" ? stream.getReader() : null;
+  const iterator =
+    reader === null ? (body as AsyncIterable<Uint8Array | string>)[Symbol.asyncIterator]() : null;
+  const next = () => (reader === null ? iterator!.next() : reader.read());
+  const cancel = async () => {
+    if (reader !== null) await reader.cancel().catch(() => undefined);
+    else await Promise.resolve(iterator?.return?.()).catch(() => undefined);
+  };
+  const release = () => reader?.releaseLock();
+  try {
+    while (true) {
+      const item = await next();
+      if (item.done) {
+        release();
+        const materialized = prefix
+          .map((chunk) => (typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk)))
+          .join("");
+        return {
+          response: { ...response, body: materialized },
+          failureCode: failureInspection(materialized, response).failureCode,
+        };
+      }
+      prefix.push(item.value);
+      const result = observer.observe(item.value);
+      if (result.failureCode !== null) {
+        await cancel();
+        release();
+        return {
+          response: {
+            ...response,
+            body: prefix
+              .map((chunk) => (typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk)))
+              .join(""),
+          },
+          failureCode: result.failureCode,
+        };
+      }
+      if (result.barrier || prefix.length >= 256) {
+        const stitched = (async function* () {
+          try {
+            yield* prefix;
+            while (true) {
+              const item = await next();
+              if (item.done) return;
+              yield item.value;
+            }
+          } finally {
+            await cancel();
+            release();
+          }
+        })();
+        return { response: { ...response, body: stitched }, failureCode: null };
+      }
+    }
+  } catch (error) {
+    await cancel();
+    release();
+    throw error;
+  }
 }
 
 function isExactPreviousResponseNotFoundMessage(message: unknown): boolean {
@@ -792,6 +970,12 @@ export function createAccountAwareResponsesHandler(options: {
   readonly responseMetadata?: AccountResponseMetadataSink;
   readonly protocolTrace?: RouterProtocolTraceSink;
   readonly now?: () => Date;
+  readonly retryPolicy?: () => Promise<{
+    readonly retryTransientErrors: boolean;
+    readonly retryCapacityErrors: boolean;
+    readonly maxAttempts: number;
+  }>;
+  readonly retryDelay?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
 }): (request: ResponsesProxyRequest) => Promise<ResponsesProxyResponse> {
   const now = options.now ?? (() => new Date());
   const continuity = options.freshReplayContinuity ?? new InMemoryFreshReplayContinuityStore();
@@ -836,6 +1020,12 @@ export function createAccountAwareResponsesHandler(options: {
     }
     trace("accepted");
     record("request-accepted", "accepted", undefined, routingOperationKind(requestKind));
+    const configuredRetryPolicy = await options.retryPolicy?.().catch(() => undefined);
+    const retryPolicy = {
+      retryTransientErrors: configuredRetryPolicy?.retryTransientErrors ?? true,
+      retryCapacityErrors: configuredRetryPolicy?.retryCapacityErrors ?? true,
+      maxAttempts: Math.max(1, Math.min(6, configuredRetryPolicy?.maxAttempts ?? 2)),
+    };
 
     let currentBody: ProxyRequestBody = isReplayableJsonBody(request.body)
       ? request.body
@@ -937,8 +1127,11 @@ export function createAccountAwareResponsesHandler(options: {
       return errorResponse(409, "anchor_account_mismatch");
     }
     const attemptedAccountIds: AccountId[] = [];
-    for (let attempt = 1; attempt <= 2; attempt += 1) {
-      const currentSelection = selected;
+    let capacityRetriesOnCurrentAccount = 0;
+    let lastAccountId = selected.accountId;
+    for (let attempt = 1; attempt <= retryPolicy.maxAttempts; attempt += 1) {
+      const currentSelection: SelectedAccount = selected;
+      lastAccountId = currentSelection.accountId;
       const attemptBody = currentBody;
       attemptedAccountIds.push(currentSelection.accountId);
       trace("account-selection", {
@@ -974,7 +1167,7 @@ export function createAccountAwareResponsesHandler(options: {
           anchorSource === undefined ||
           (anchorSource === "session-injected" && freshReplayBody !== undefined);
         let alternate: SelectedAccount | null = null;
-        if (attempt < 2 && canMove) {
+        if (attempt < retryPolicy.maxAttempts && canMove) {
           try {
             alternate = await select(undefined, [...attemptedAccountIds]);
           } catch {
@@ -1008,7 +1201,7 @@ export function createAccountAwareResponsesHandler(options: {
 
       let response: ResponsesProxyResponse | null = null;
       let failureReasonCode: string | null = null;
-      let failure: HttpFailure;
+      let failure: HttpFailure | null = null;
       try {
         const send = async (
           selectedCredential: NonNullable<typeof credential>,
@@ -1103,7 +1296,7 @@ export function createAccountAwareResponsesHandler(options: {
               completeFreshInputAvailable: freshReplayBody !== undefined,
               staleRecoveryAttempts,
             });
-            if (recovery.eligible && attempt < 2) {
+            if (recovery.eligible && attempt < retryPolicy.maxAttempts) {
               trace("replay", {
                 attempt,
                 replay: true,
@@ -1134,138 +1327,176 @@ export function createAccountAwareResponsesHandler(options: {
             return response;
           }
         }
-        const classified = classifyHttpFailure(
+        const classified = classifyUpstreamFailure(
           response.status,
+          failureReasonCode,
           retryAfterMilliseconds(response.headers ?? {}, now()),
         );
         if (classified === null && response.status >= 200 && response.status < 300) {
-          const responseStatus = response.status;
-          trace("upstream-response", {
-            attempt,
-            upstreamStatus: responseStatus,
-          });
-          if (options.responseMetadata !== undefined) {
-            try {
-              await options.responseMetadata.observe({
-                accountId: currentSelection.accountId,
-                model,
-                status: responseStatus,
-                headers: safeResponseMetadataHeaders(response.headers),
-                observedAt: now().toISOString(),
-              });
-            } catch {
-              // Response metadata is observability and cannot replace a valid upstream response.
-            }
+          const previsible = await inspectPrevisibleStream(response);
+          response = previsible.response;
+          const previsibleClassification =
+            previsible.failureCode === null
+              ? null
+              : classifyUpstreamFailure(
+                  response.status,
+                  previsible.failureCode,
+                  retryAfterMilliseconds(response.headers ?? {}, now()),
+                );
+          if (previsibleClassification !== null) {
+            failure = previsibleClassification;
+            failureReasonCode = previsible.failureCode;
           }
-          try {
-            await options.selector.recordAccepted?.({
-              requestId: request.requestId,
-              accountId: currentSelection.accountId,
-              ...(request.sessionKey === undefined ? {} : { sessionKey: request.sessionKey }),
-              ...(request.oneRunAccountId === undefined
-                ? {}
-                : { oneRunAccountId: request.oneRunAccountId }),
-              responseStatus,
+          const materializedEvents =
+            response.body === undefined ||
+            (typeof response.body !== "string" && !(response.body instanceof Uint8Array))
+              ? []
+              : responseEventsFromMaterializedBody(response.body);
+          const applicationFailure = materializedEvents.find(
+            (event) => event.terminal === "failed" && event.failureCode !== null,
+          );
+          const applicationFailureClassification =
+            failure !== null || applicationFailure === undefined
+              ? null
+              : classifyUpstreamFailure(
+                  response.status,
+                  applicationFailure.failureCode,
+                  retryAfterMilliseconds(response.headers ?? {}, now()),
+                );
+          if (failure !== null) {
+            // A typed terminal failure was observed before any output/tool barrier.
+          } else if (applicationFailureClassification !== null) {
+            failure = applicationFailureClassification;
+            failureReasonCode = applicationFailure?.failureCode ?? null;
+          } else {
+            const responseStatus = response.status;
+            trace("upstream-response", {
+              attempt,
+              upstreamStatus: responseStatus,
             });
-          } catch {
-            // Affinity is an optimization and must not replace a valid upstream response.
-          }
-          const terminal = {
-            completed: () => {
-              trace("terminal", { attempt, upstreamStatus: responseStatus });
-              record("request-completed", "success", currentSelection.accountId);
-            },
-            cancelled: () => {
-              trace("terminal", { attempt, failureCode: "request-cancelled" });
-              record("request-cancelled", "request-cancelled", currentSelection.accountId);
-            },
-            interrupted: () => {
-              trace("terminal", { attempt, failureCode: "stream-interrupted" });
-              record("request-interrupted", "stream-interrupted", currentSelection.accountId);
-            },
-            failed: () => {
+            if (options.responseMetadata !== undefined) {
               try {
-                options.selector.recordFailure?.({
-                  requestId: request.requestId,
-                  accountId: currentSelection.accountId,
-                  reason: "upstream",
-                });
-              } catch {
-                // Circuit feedback cannot replace a valid upstream response.
-              }
-              trace("terminal", { attempt, failureCode: "stream-failed" });
-              record("request-failed", "stream-failed", currentSelection.accountId);
-            },
-          };
-          const observedOwners = new Set<string>();
-          let usageRecorded = false;
-          const completeBodyForContinuity = freshReplayBody;
-          const observeResponseEvent = async (event: ObservedResponseEvent) => {
-            if (!observedOwners.has(event.responseId) && options.responseAnchors !== undefined) {
-              observedOwners.add(event.responseId);
-              try {
-                await options.responseAnchors.recordOwner({
-                  responseId: event.responseId,
-                  accountId: currentSelection.accountId,
-                  ...(request.sessionKey === undefined ? {} : { sessionKey: request.sessionKey }),
-                });
-              } catch {
-                // A later anchored continuation fails closed if ownership was not persisted.
-              }
-            }
-            if (!usageRecorded && event.tokenUsage !== null && options.tokenUsage !== undefined) {
-              usageRecorded = true;
-              try {
-                await options.tokenUsage.record({
-                  requestId: requestId(request.requestId),
+                await options.responseMetadata.observe({
                   accountId: currentSelection.accountId,
                   model,
-                  capturedAt: now().toISOString(),
-                  ...event.tokenUsage,
+                  status: responseStatus,
+                  headers: safeResponseMetadataHeaders(response.headers),
+                  observedAt: now().toISOString(),
                 });
               } catch {
-                // Usage persistence is observability and cannot affect a valid response.
+                // Response metadata is observability and cannot replace a valid upstream response.
               }
             }
-            if (
-              event.completedOutput !== null &&
-              request.sessionKey !== undefined &&
-              completeBodyForContinuity !== undefined
-            ) {
-              continuity.record({
-                sessionKey: request.sessionKey,
+            try {
+              await options.selector.recordAccepted?.({
+                requestId: request.requestId,
                 accountId: currentSelection.accountId,
-                responseId: event.responseId,
-                completeRequestBody: completeBodyForContinuity,
-                responseOutput: event.completedOutput,
+                ...(request.sessionKey === undefined ? {} : { sessionKey: request.sessionKey }),
+                ...(request.oneRunAccountId === undefined
+                  ? {}
+                  : { oneRunAccountId: request.oneRunAccountId }),
+                responseStatus,
               });
+            } catch {
+              // Affinity is an optimization and must not replace a valid upstream response.
             }
-          };
-          if (
-            response.body === undefined ||
-            typeof response.body === "string" ||
-            response.body instanceof Uint8Array
-          ) {
-            if (response.body !== undefined) {
-              let failedEventObserved = false;
-              for (const event of responseEventsFromMaterializedBody(response.body)) {
-                failedEventObserved ||= event.terminal === "failed";
-                await observeResponseEvent(event);
+            const terminal = {
+              completed: () => {
+                trace("terminal", { attempt, upstreamStatus: responseStatus });
+                record("request-completed", "success", currentSelection.accountId);
+              },
+              cancelled: () => {
+                trace("terminal", { attempt, failureCode: "request-cancelled" });
+                record("request-cancelled", "request-cancelled", currentSelection.accountId);
+              },
+              interrupted: () => {
+                trace("terminal", { attempt, failureCode: "stream-interrupted" });
+                record("request-interrupted", "stream-interrupted", currentSelection.accountId);
+              },
+              failed: () => {
+                try {
+                  options.selector.recordFailure?.({
+                    requestId: request.requestId,
+                    accountId: currentSelection.accountId,
+                    reason: "upstream",
+                  });
+                } catch {
+                  // Circuit feedback cannot replace a valid upstream response.
+                }
+                trace("terminal", { attempt, failureCode: "stream-failed" });
+                record("request-failed", "stream-failed", currentSelection.accountId);
+              },
+            };
+            const observedOwners = new Set<string>();
+            let usageRecorded = false;
+            const completeBodyForContinuity = freshReplayBody;
+            const observeResponseEvent = async (event: ObservedResponseEvent) => {
+              if (!observedOwners.has(event.responseId) && options.responseAnchors !== undefined) {
+                observedOwners.add(event.responseId);
+                try {
+                  await options.responseAnchors.recordOwner({
+                    responseId: event.responseId,
+                    accountId: currentSelection.accountId,
+                    ...(request.sessionKey === undefined ? {} : { sessionKey: request.sessionKey }),
+                  });
+                } catch {
+                  // A later anchored continuation fails closed if ownership was not persisted.
+                }
               }
-              if (failedEventObserved) {
-                terminal.failed();
-                return response;
+              if (!usageRecorded && event.tokenUsage !== null && options.tokenUsage !== undefined) {
+                usageRecorded = true;
+                try {
+                  await options.tokenUsage.record({
+                    requestId: requestId(request.requestId),
+                    accountId: currentSelection.accountId,
+                    model,
+                    capturedAt: now().toISOString(),
+                    ...event.tokenUsage,
+                  });
+                } catch {
+                  // Usage persistence is observability and cannot affect a valid response.
+                }
               }
+              if (
+                event.completedOutput !== null &&
+                request.sessionKey !== undefined &&
+                completeBodyForContinuity !== undefined
+              ) {
+                continuity.record({
+                  sessionKey: request.sessionKey,
+                  accountId: currentSelection.accountId,
+                  responseId: event.responseId,
+                  completeRequestBody: completeBodyForContinuity,
+                  responseOutput: event.completedOutput,
+                });
+              }
+            };
+            if (
+              response.body === undefined ||
+              typeof response.body === "string" ||
+              response.body instanceof Uint8Array
+            ) {
+              if (response.body !== undefined) {
+                let failedEventObserved = false;
+                for (const event of materializedEvents) {
+                  failedEventObserved ||= event.terminal === "failed";
+                  await observeResponseEvent(event);
+                }
+                if (failedEventObserved) {
+                  terminal.failed();
+                  return response;
+                }
+              }
+              terminal.completed();
+              return response;
             }
-            terminal.completed();
-            return response;
+            return {
+              ...response,
+              body: observedStream(response.body, request.signal, terminal, observeResponseEvent),
+            };
           }
-          return {
-            ...response,
-            body: observedStream(response.body, request.signal, terminal, observeResponseEvent),
-          };
         }
-        if (classified === null) {
+        if (classified === null && failure === null) {
           trace("terminal", {
             attempt,
             upstreamStatus: response.status,
@@ -1279,7 +1510,7 @@ export function createAccountAwareResponsesHandler(options: {
           );
           return response;
         }
-        failure = classified;
+        failure ??= classified;
       } catch (error) {
         failure = transportFailure(error, request.signal);
         trace("upstream-response", {
@@ -1288,6 +1519,10 @@ export function createAccountAwareResponsesHandler(options: {
         });
       }
 
+      if (failure === null) {
+        record("request-failed", "upstream-unclassified", currentSelection.accountId);
+        return response ?? errorResponse(502, "upstream_error");
+      }
       if (failure.kind === "cancelled") {
         trace("terminal", { attempt, failureCode: "request-cancelled" });
         record("request-cancelled", "request-cancelled", currentSelection.accountId);
@@ -1299,17 +1534,36 @@ export function createAccountAwareResponsesHandler(options: {
         (anchorSource === "session-injected" && freshReplayBody !== undefined);
       const allowAuthenticationReplay =
         anchorSource === "session-injected" && freshReplayBody !== undefined;
+      if (failure.kind === "model-unsupported") {
+        try {
+          await options.selector.recordModelUnsupported?.({
+            accountId: currentSelection.accountId,
+            model,
+            ...(failureReasonCode === null ? {} : { providerCode: failureReasonCode }),
+          });
+        } catch {
+          // Capability feedback cannot replace the upstream outcome.
+        }
+      }
       let alternate: SelectedAccount | null = null;
-      const eligibleToRetry = evaluateHttpFailover({
+      const preliminary = evaluateHttpFailover({
         failure,
         lifecycle: "upstream-pending",
         replayBarriers: [],
         attemptsUsed: attempt,
-        maxAttempts: 2,
-        hasAlternateAccount: canReplayOnAnotherAccount,
+        maxAttempts: retryPolicy.maxAttempts,
+        hasAlternateAccount: false,
         allowAuthenticationReplay,
+        sameAccountRetriesUsed: capacityRetriesOnCurrentAccount,
+        maxSameAccountRetries: 2,
+        retryTransientErrors: retryPolicy.retryTransientErrors,
+        retryCapacityErrors: retryPolicy.retryCapacityErrors,
       });
-      if (attempt < 2 && eligibleToRetry.action === "retry-next-account") {
+      if (
+        attempt < retryPolicy.maxAttempts &&
+        preliminary.action !== "retry-same-account" &&
+        canReplayOnAnotherAccount
+      ) {
         try {
           alternate = await select(undefined, [...attemptedAccountIds]);
         } catch {
@@ -1321,9 +1575,13 @@ export function createAccountAwareResponsesHandler(options: {
         lifecycle: "upstream-pending",
         replayBarriers: [],
         attemptsUsed: attempt,
-        maxAttempts: 2,
+        maxAttempts: retryPolicy.maxAttempts,
         hasAlternateAccount: alternate !== null,
         allowAuthenticationReplay,
+        sameAccountRetriesUsed: capacityRetriesOnCurrentAccount,
+        maxSameAccountRetries: 2,
+        retryTransientErrors: retryPolicy.retryTransientErrors,
+        retryCapacityErrors: retryPolicy.retryCapacityErrors,
       });
       recordSelectionFailure(
         options.selector,
@@ -1332,6 +1590,24 @@ export function createAccountAwareResponsesHandler(options: {
         failure,
         decision,
       );
+      if (decision.action === "retry-same-account") {
+        capacityRetriesOnCurrentAccount += 1;
+        const delayMs = Math.min(
+          8_000,
+          decision.cooldownMs ?? 500 * 2 ** (capacityRetriesOnCurrentAccount - 1),
+        );
+        trace("replay", {
+          attempt,
+          replay: true,
+          failureCode: "model-capacity-retry",
+        });
+        if (response !== null) await releaseFailedResponse(response);
+        const delay = options.retryDelay ?? abortableDelay;
+        await delay(delayMs, request.signal).catch(() => undefined);
+        if (request.signal.aborted) return errorResponse(499, "request_cancelled");
+        selected = currentSelection;
+        continue;
+      }
       if (decision.action === "retry-next-account" && alternate !== null) {
         trace("fallback", {
           attempt,
@@ -1346,6 +1622,7 @@ export function createAccountAwareResponsesHandler(options: {
         requiredAccountId = undefined;
         anchorSource = undefined;
         selected = alternate;
+        capacityRetriesOnCurrentAccount = 0;
         continue;
       }
 
@@ -1365,8 +1642,11 @@ export function createAccountAwareResponsesHandler(options: {
       return response ?? errorResponse(502, "upstream_error");
     }
 
-    trace("terminal", { attempt: 2, failureCode: "attempt-budget-exhausted" });
-    record("request-failed", "attempt-budget-exhausted", selected.accountId);
+    trace("terminal", {
+      attempt: retryPolicy.maxAttempts,
+      failureCode: "attempt-budget-exhausted",
+    });
+    record("request-failed", "attempt-budget-exhausted", lastAccountId);
     return errorResponse(502, "upstream_error");
   };
 }

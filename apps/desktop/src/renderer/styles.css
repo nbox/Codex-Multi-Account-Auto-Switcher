@@ -696,6 +696,70 @@ h1 {
   font-size: 0.68rem;
 }
 
+.routing-policy-fieldset {
+  border: 1px solid #2b3543;
+  border-radius: 14px;
+  display: grid;
+  gap: 12px;
+  margin: 18px 0 0;
+  padding: 16px;
+}
+
+.routing-policy-fieldset > legend {
+  color: #e8eef6;
+  font-weight: 700;
+  padding: 0 8px;
+}
+
+.routing-policy-fieldset > p,
+.routing-policy-note {
+  color: #8793a5;
+  margin: 0;
+}
+
+.routing-pool-options {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.routing-policy-control,
+.routing-attempt-limit {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+}
+
+.routing-policy-control--safety {
+  align-items: flex-start;
+  border-top: 1px solid #2b3543;
+  margin-top: 4px;
+  padding-top: 14px;
+}
+
+.routing-policy-control--safety > span {
+  display: grid;
+  gap: 3px;
+}
+
+.routing-policy-control small {
+  color: #8793a5;
+}
+
+.routing-custom-accounts {
+  background: #121821;
+  border-radius: 10px;
+  display: grid;
+  gap: 8px;
+  max-height: 180px;
+  overflow: auto;
+  padding: 12px;
+}
+
+.routing-attempt-limit {
+  justify-content: space-between;
+}
+
 .integration-summary-card,
 .integration-actions,
 .integration-safety {
@@ -1566,6 +1630,84 @@ h1 {
 .overview-account-table .overview-account-row + .overview-account-row,
 .account-list--attention .overview-account-row + .overview-account-row {
   border-top: 1px solid #252d3a;
+}
+
+.imported-accounts-panel {
+  overflow: hidden;
+  border: 1px solid rgb(72 141 176 / 42%);
+  border-radius: 14px;
+  background: linear-gradient(145deg, rgb(19 42 54 / 46%), #111720);
+}
+
+.imported-accounts-panel__heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 16px 18px;
+  border-bottom: 1px solid #283240;
+}
+
+.imported-accounts-panel__heading h3,
+.imported-accounts-panel__heading p {
+  margin: 0;
+}
+
+.imported-accounts-panel__heading h3 {
+  color: #e9f1f8;
+  font-size: 0.92rem;
+}
+
+.imported-accounts-panel__heading p:last-child {
+  margin-top: 5px;
+  color: #8292a5;
+  font-size: 0.72rem;
+}
+
+.imported-accounts-panel__heading > span {
+  display: grid;
+  min-width: 28px;
+  min-height: 28px;
+  place-items: center;
+  border: 1px solid rgb(83 175 211 / 50%);
+  border-radius: 999px;
+  color: #8dd9f3;
+  font-size: 0.72rem;
+  font-weight: 750;
+}
+
+.overview-account-row--imported {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.3fr) minmax(180px, 0.8fr) auto;
+  align-items: center;
+  gap: 16px;
+  min-height: 72px;
+  padding: 9px 14px;
+}
+
+.account-list--imported .overview-account-row + .overview-account-row {
+  border-top: 1px solid #252d3a;
+}
+
+.overview-account-row__imported-meta {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 10px;
+}
+
+.overview-account-row__imported-meta small {
+  color: #8997aa;
+  font-size: 0.7rem;
+}
+
+.overview-account-row__imported-meta code {
+  overflow: hidden;
+  color: #d8a9ad;
+  font-size: 0.63rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .accounts-routing-state {
@@ -4178,6 +4320,20 @@ h1 {
   }
 
   .overview-account-row--problem .overview-account-row__actions {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .overview-account-row--imported {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .overview-account-row--imported .overview-account-row__imported-meta {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .overview-account-row--imported .overview-account-row__actions {
     grid-column: 2;
     grid-row: 1;
   }

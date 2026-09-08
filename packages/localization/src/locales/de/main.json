@@ -37,6 +37,8 @@
   "dialogs": {
     "exportTitle": "Diagnosepaket exportieren",
     "jsonFiles": "JSON-Dateien",
+    "credentialImportTitle": "Codex- oder Sub2API-Anmeldedaten importieren",
+    "credentialImportButton": "Importieren",
     "shutdownTitle": "Codex Switcher wurde nicht ordnungsgemäß beendet",
     "startupTitle": "Codex Switcher kann nicht gestartet werden",
     "startupFallback": "Unbekannter Startfehler",

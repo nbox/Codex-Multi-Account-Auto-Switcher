@@ -1,3 +1,11 @@
+export { classifyAccountPlan, type AccountPlanClass } from "./domain/account-plan.js";
+export {
+  modelAccessStates,
+  modelCapabilitySources,
+  type AccountModelCapability,
+  type ModelAccessState,
+  type ModelCapabilitySource,
+} from "./domain/model-capability.js";
 export {
   createAsyncMutex,
   MutexAcquisitionAbortedError,
@@ -8,12 +16,14 @@ export {
   accountAvailabilityStates,
   accountIssueCodes,
   accountIssueSources,
+  accountCredentialSources,
   normalizeAccountEmail,
   withAccountAvailability,
   type AccountAvailability,
   type AccountIssue,
   type AccountIssueCode,
   type AccountIssueSource,
+  type AccountCredentialSource,
   type ManagedAccount,
 } from "./domain/account.js";
 export {
@@ -89,6 +99,8 @@ export {
 } from "./health/health-score.js";
 export {
   replayBarrierKinds,
+  automaticAccountPoolModes,
+  type AutomaticAccountPoolMode,
   type AutomaticRoutingPolicy,
   type AutomaticRoutingStrategy,
   type ReplayBarrier,
@@ -154,6 +166,7 @@ export {
 } from "./routing/attempt-budget.js";
 export {
   classifyHttpFailure,
+  classifyUpstreamFailure,
   classifyTransportFailure,
   evaluateHttpFailover,
   type HttpFailure,
@@ -196,6 +209,7 @@ export {
   type DomainErrorCode,
 } from "./errors/domain-error.js";
 export {
+  type AccountModelCapabilityRepository,
   type AccountRepository,
   type AutomaticRoutingPolicyRepository,
   type ManualPinRepository,

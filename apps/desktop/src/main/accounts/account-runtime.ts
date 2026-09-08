@@ -36,6 +36,8 @@ import {
   type Clock,
   type ManualPinRepository,
   type AccountRepository,
+  classifyAccountPlan,
+  type ModelAccessState,
   type QuotaSnapshotRepository,
   type TokenUsageRepository,
 } from "@codex-switcher/core";
@@ -54,6 +56,7 @@ import {
   openEncryptedCredentialVault,
   openMetadataDatabase,
   SqliteAccountRepository,
+  SqliteAccountModelCapabilityRepository,
   SqliteAutomaticRoutingPolicyRepository,
   SqliteQuotaSnapshotRepository,
   SqliteRoutingHistoryRepository,
@@ -93,6 +96,11 @@ import type { CodexDesktopRestarter } from "../integration/codex-desktop-restart
 import { RoutedQuotaObserver } from "./routed-quota-observer.js";
 import { CredentialVaultStartupError } from "../security/credential-vault-startup-error.js";
 import { FreshAccountCredentialPort } from "./fresh-account-credential-port.js";
+import {
+  DesktopAccountModelCatalog,
+  type AccountAwareModelCatalog,
+  type AccountModelAccessPort,
+} from "./account-model-catalog.js";
 import { AccountInsightsCoordinator } from "./account-insights-coordinator.js";
 
 class RequiredCredentialVaultAdapter implements OAuthCredentialVaultPort {
@@ -269,6 +277,12 @@ export interface AccountRuntime {
     readonly responseAnchors: ResponseAnchorOwnershipPort;
     readonly tokenUsage: TokenUsageRepository;
     readonly routedQuota: RoutedQuotaObserver;
+    readonly modelCatalog: AccountAwareModelCatalog;
+    readonly retryPolicy: () => Promise<{
+      readonly retryTransientErrors: boolean;
+      readonly retryCapacityErrors: boolean;
+      readonly maxAttempts: number;
+    }>;
   };
   readonly dataDirectory: string;
   readonly storageDiagnostics: {
@@ -289,6 +303,7 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
     private readonly automaticPolicy: AutomaticRoutingPolicyRepository,
     private readonly events: RoutingEventSink,
     private readonly clock: Clock,
+    private readonly modelAccess?: AccountModelAccessPort,
   ) {}
 
   public async select(
@@ -316,13 +331,38 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
     });
     if (manual.kind === "unavailable") return null;
     if (manual.kind === "selected") {
+      if ((await this.#modelState(manual.accountId, input.model, input.signal)) === "unsupported") {
+        return null;
+      }
       return this.#trySelect(manual.accountId);
     }
 
     const policy = await this.automaticPolicy.get();
-    let eligibleRecords = records.filter(
-      ({ entity }) => this.#circuit(entity.id).getSnapshot().state !== "open",
+    const customIds = new Set(policy.customAccountIds ?? []);
+    const poolMode = policy.accountPoolMode ?? "compatible";
+    const poolRecords = records.filter(({ entity }) => {
+      if (poolMode === "custom") return customIds.has(entity.id);
+      if (poolMode === "paid" || poolMode === "free") {
+        return classifyAccountPlan(entity.plan) === poolMode;
+      }
+      return true;
+    });
+    const accessStates = new Map<AccountId, ModelAccessState>(
+      await Promise.all(
+        poolRecords.map(
+          async ({ entity }) =>
+            [entity.id, await this.#modelState(entity.id, input.model, input.signal)] as const,
+        ),
+      ),
     );
+    const requireCompatibility = policy.requireModelCompatibility ?? true;
+    let eligibleRecords = poolRecords.filter(({ entity }) => {
+      const state = accessStates.get(entity.id) ?? "unknown";
+      return (
+        this.#circuit(entity.id).getSnapshot().state !== "open" &&
+        (requireCompatibility ? state === "supported" : state !== "unsupported")
+      );
+    });
     while (eligibleRecords.length > 0) {
       const eligibleCandidates = eligibleRecords.map(({ entity }) => ({
         id: entity.id,
@@ -335,7 +375,7 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
         const quotaCandidates = await Promise.all(
           eligibleRecords.map(async ({ entity }) => ({
             account: { id: entity.id, enabled: entity.enabled, status: entity.status },
-            snapshot: await this.quotaSnapshots.latestForAccount(entity.id),
+            snapshot: await this.quotaSnapshots.latestForAccount(entity.id, input.model),
           })),
         );
         automatic = selectQuotaAwareAccount(quotaCandidates, this.clock.now());
@@ -356,6 +396,15 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
       eligibleRecords = eligibleRecords.filter(({ entity }) => entity.id !== automatic.accountId);
     }
     return null;
+  }
+
+  async #modelState(
+    accountIdValue: AccountId,
+    model: string,
+    signal: AbortSignal,
+  ): Promise<ModelAccessState> {
+    if (this.modelAccess === undefined) return "supported";
+    return this.modelAccess.access(accountIdValue, model, signal).catch(() => "unknown");
   }
 
   public async recordAccepted(
@@ -385,6 +434,15 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
         });
       }
     });
+  }
+
+  public recordModelUnsupported(input: {
+    readonly accountId: AccountId;
+    readonly model: string;
+    readonly providerCode?: string;
+  }): Promise<void> {
+    if (this.modelAccess === undefined) return Promise.resolve();
+    return this.modelAccess.recordUnsupported(input.accountId, input.model, input.providerCode);
   }
 
   public recordFailure(
@@ -453,6 +511,9 @@ export async function createAccountRuntime(
     readonly onAuthorizationSessionError?: (error: unknown, code: string) => void;
     readonly onQuotaRefresh?: (observation: QuotaRefreshObservation) => void;
   },
+  credentialImportOptions?: {
+    readonly selectFile: () => Promise<string | null>;
+  },
 ): Promise<AccountRuntime> {
   const dataDirectory =
     dataDirectoryOverride ??
@@ -480,6 +541,7 @@ export async function createAccountRuntime(
   const routingUsage = new SqliteRoutingUsageRepository(database);
   const runtimeSessions = new SqliteRuntimeSessionRepository(database);
   const automaticPolicy = new SqliteAutomaticRoutingPolicyRepository(database);
+  const modelCapabilities = new SqliteAccountModelCapabilityRepository(database);
   const tokenUsage = new SqliteTokenUsageRepository(database);
   const usageHistory = new UsageHistoryController(
     new SqliteUsageHistoryMaintenance(database),
@@ -537,6 +599,13 @@ export async function createAccountRuntime(
     quotaRefresh,
   );
   const routerCredentials = new FreshAccountCredentialPort(vaultResult.vault, refresh, clock);
+  const modelCatalog = new DesktopAccountModelCatalog({
+    accounts: repository,
+    capabilities: modelCapabilities,
+    credentials: routerCredentials,
+    clock,
+    localCachePath: path.join(electronApp.getPath("home"), ".codex", "models_cache.json"),
+  });
   const nativeAuthMode = await NativeAuthModeManager.open({
     dataDirectory,
     codexHome: resolveCodexHome({
@@ -581,6 +650,7 @@ export async function createAccountRuntime(
     quotaSnapshots,
     vault,
     authorization,
+    enrollment,
     refresh,
     quotaRefresh,
     quotaReset: {
@@ -599,6 +669,9 @@ export async function createAccountRuntime(
       ? {}
       : { onAuthorizationSessionError: nativeCredentialOptions.onAuthorizationSessionError }),
     clock,
+    ...(credentialImportOptions === undefined
+      ? {}
+      : { selectCredentialFile: credentialImportOptions.selectFile }),
   });
   const routingActions = new DesktopRoutingActions({
     accounts: repository,
@@ -613,6 +686,7 @@ export async function createAccountRuntime(
     automaticPolicy,
     routingEvents,
     clock,
+    modelCatalog,
   );
   const sessionSelector = new SessionAffinitySelector({
     store: new SessionAffinityStore(),
@@ -639,6 +713,15 @@ export async function createAccountRuntime(
       events: routingEvents,
       tokenUsage,
       routedQuota: new RoutedQuotaObserver(quotaSnapshots),
+      modelCatalog,
+      retryPolicy: async () => {
+        const policy = await automaticPolicy.get();
+        return {
+          retryTransientErrors: policy.retryTransientErrors ?? true,
+          retryCapacityErrors: policy.retryCapacityErrors ?? true,
+          maxAttempts: policy.maxRetryAttempts ?? 6,
+        };
+      },
       responseAnchors: new DesktopResponseAnchorOwnership(runtimeSessions, clock),
     },
     dataDirectory,

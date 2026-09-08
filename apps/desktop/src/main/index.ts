@@ -1,6 +1,6 @@
 import { app, BrowserWindow, crashReporter, dialog, ipcMain, Notification, shell } from "electron";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -338,6 +338,23 @@ async function startDesktopApplication(): Promise<void> {
         }
       },
     },
+    {
+      selectFile: async () => {
+        const result = await dialog.showOpenDialog({
+          title: localization.t("main:dialogs.credentialImportTitle"),
+          buttonLabel: localization.t("main:dialogs.credentialImportButton"),
+          properties: ["openFile"],
+          filters: [{ name: localization.t("main:dialogs.jsonFiles"), extensions: ["json"] }],
+        });
+        if (result.canceled) return null;
+        const filePath = result.filePaths.at(0);
+        if (filePath === undefined) return null;
+        if (statSync(filePath).size > 1 * 1024 * 1024) {
+          throw new Error("Credential file is too large (maximum 1 MiB)");
+        }
+        return readFileSync(filePath, "utf8");
+      },
+    },
   );
   const trayQuotaAttemptAt = new Map<string, number>();
   logSinks.add(
@@ -389,6 +406,8 @@ async function startDesktopApplication(): Promise<void> {
     credentials: accounts.routerPorts.credentials,
     events: new DevelopmentRoutingEventSink(usageEvents, developmentTrace),
     responseAnchors: accounts.routerPorts.responseAnchors,
+    modelCatalog: accounts.routerPorts.modelCatalog,
+    retryPolicy: accounts.routerPorts.retryPolicy,
     responseMetadata: {
       observe: async (metadata) => {
         if (await accounts.routerPorts.routedQuota.observe(metadata)) notifyUsageChanged();

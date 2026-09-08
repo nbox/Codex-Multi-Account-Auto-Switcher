@@ -89,6 +89,12 @@ const ROUTING_STATUS = {
   automaticStrategy: "active-first" as const,
   globalPinAccountId: null,
   mode: "automatic" as const,
+  accountPoolMode: "compatible" as const,
+  customAccountIds: [],
+  requireModelCompatibility: true,
+  retryTransientErrors: true,
+  retryCapacityErrors: true,
+  maxRetryAttempts: 6,
 };
 
 function modeStatus(
@@ -231,8 +237,14 @@ describe("IntegrationPanel interactions", () => {
         activeAccountId: null,
         apiVersion: 1,
         automaticStrategy: "active-first",
+        accountPoolMode: "compatible",
+        customAccountIds: [],
         globalPinAccountId: null,
+        maxRetryAttempts: 6,
         mode: "automatic",
+        requireModelCompatibility: true,
+        retryCapacityErrors: true,
+        retryTransientErrors: true,
       }),
       getSessionHistoryStatus,
       listAccounts: vi.fn().mockResolvedValue({ accounts: [], apiVersion: 1 }),
@@ -241,7 +253,11 @@ describe("IntegrationPanel interactions", () => {
     const user = userEvent.setup();
     render(<IntegrationScreen />);
 
-    await user.click(await screen.findByRole("checkbox"));
+    await user.click(
+      await screen.findByRole("checkbox", {
+        name: "I understand that connecting will update my Codex configuration.",
+      }),
+    );
     await user.click(screen.getByRole("button", { name: "Connect Codex" }));
 
     await waitFor(() => expect(connectIntegration).toHaveBeenCalledWith(true));

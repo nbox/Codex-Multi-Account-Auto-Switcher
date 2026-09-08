@@ -24,6 +24,7 @@ const intentionalEnglishLiteralKeys = new Set([
   "renderer:integration.cli",
   "renderer:integration.router",
   "renderer:accounts.issueHttpStatus",
+  "renderer:accounts.imported.sourceCodex",
   // Narrow unit symbols legitimately coincide in several Latin-script locales.
   "renderer:quota.resetCompact.days",
   "renderer:quota.resetCompact.hours",
@@ -49,6 +50,7 @@ const countNeutralKeys = new Set([
   "renderer:settings.usageHistoryLimitOption",
   "renderer:usage.cachedTokens",
   "renderer:usage.reasoningTokens",
+  "renderer:accounts.credentialImportSucceeded",
 ]);
 const latinWordRestrictedLocales = new Set(["hi", "ja", "ko", "ru", "zh-Hans"]);
 const intentionalLatinWords = new Set([
@@ -78,6 +80,13 @@ const intentionalLatinWords = new Set([
   "dev",
   "macOS",
   "pnpm",
+  "OAuth",
+  "OAuth-",
+  "Sub2API",
+  "auth",
+  "json",
+  "Refresh",
+  "Refresh-",
 ]);
 const intentionalLatinWordsByKey = new Map([
   ["main:dialogs.keychainRecoverySteps", new Set(["Safe", "Storage"])],

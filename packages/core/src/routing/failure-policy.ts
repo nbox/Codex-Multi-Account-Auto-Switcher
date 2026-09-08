@@ -9,7 +9,10 @@ export type HttpFailureKind =
   | "cancelled"
   | "client"
   | "empty-response"
+  | "model-capacity"
+  | "model-unsupported"
   | "network"
+  | "quota-exhausted"
   | "rate-limit"
   | "server"
   | "timeout"
@@ -21,7 +24,55 @@ export interface HttpFailure {
   readonly retryAfterMs: number | null;
 }
 
+const CAPACITY_CODES = new Set([
+  "model_at_capacity",
+  "model_capacity",
+  "server_overloaded",
+  "capacity_exceeded",
+  "engine_overloaded",
+]);
+const MODEL_UNSUPPORTED_CODES = new Set([
+  "model_not_found",
+  "model_not_available",
+  "unsupported_model",
+  "model_unsupported",
+  "model_access_denied",
+]);
+const QUOTA_CODES = new Set([
+  "usage_limit_reached",
+  "usage_limit_exceeded",
+  "insufficient_quota",
+  "quota_exceeded",
+  "rate_limit_exceeded",
+]);
+
+/** Refines status classification using only bounded structured provider codes. */
+export function classifyUpstreamFailure(
+  status: number,
+  providerCode?: string | null,
+  retryAfterMs?: number | null,
+): HttpFailure | null {
+  const normalized = providerCode?.trim().toLowerCase();
+  if (normalized !== undefined && CAPACITY_CODES.has(normalized)) {
+    return { kind: "model-capacity", status, retryAfterMs: retryAfter(retryAfterMs) };
+  }
+  if (normalized !== undefined && MODEL_UNSUPPORTED_CODES.has(normalized)) {
+    return { kind: "model-unsupported", status, retryAfterMs: null };
+  }
+  if (normalized !== undefined && QUOTA_CODES.has(normalized)) {
+    return { kind: "quota-exhausted", status, retryAfterMs: retryAfter(retryAfterMs) };
+  }
+  return classifyHttpFailure(status, retryAfterMs);
+}
+
 export type HttpFailoverDecision =
+  | {
+      readonly action: "retry-same-account";
+      readonly reason: "pre-visible-model-capacity";
+      readonly cooldownMs: number | null;
+      readonly markRateLimited: false;
+      readonly recordCircuitFailure: false;
+    }
   | {
       readonly action: "retry-next-account";
       readonly reason: "pre-visible-retryable-failure";
@@ -85,8 +136,13 @@ export function evaluateHttpFailover(input: {
   readonly hasAlternateAccount: boolean;
   readonly ambiguousState?: boolean;
   readonly allowAuthenticationReplay?: boolean;
+  readonly sameAccountRetriesUsed?: number;
+  readonly maxSameAccountRetries?: number;
+  readonly retryTransientErrors?: boolean;
+  readonly retryCapacityErrors?: boolean;
 }): HttpFailoverDecision {
-  const markRateLimited = input.failure.kind === "rate-limit";
+  const markRateLimited =
+    input.failure.kind === "rate-limit" || input.failure.kind === "quota-exhausted";
   const recordCircuitFailure = ["network", "server", "timeout"].includes(input.failure.kind);
   const cooldownMs = input.failure.retryAfterMs;
   const stop = (
@@ -110,8 +166,28 @@ export function evaluateHttpFailover(input: {
   ) {
     return stop("attempt-budget-exhausted");
   }
+  if (input.failure.kind === "model-capacity") {
+    if (input.retryCapacityErrors === false) return stop("failure-not-retryable");
+    const used = input.sameAccountRetriesUsed ?? 0;
+    const maximum = input.maxSameAccountRetries ?? 2;
+    if (used < maximum) {
+      return {
+        action: "retry-same-account",
+        reason: "pre-visible-model-capacity",
+        cooldownMs,
+        markRateLimited: false,
+        recordCircuitFailure: false,
+      };
+    }
+  }
   const retryable =
-    ["empty-response", "network", "rate-limit", "server", "timeout"].includes(input.failure.kind) ||
+    (input.retryTransientErrors !== false &&
+      ["empty-response", "network", "rate-limit", "server", "timeout"].includes(
+        input.failure.kind,
+      )) ||
+    input.failure.kind === "quota-exhausted" ||
+    input.failure.kind === "model-unsupported" ||
+    input.failure.kind === "model-capacity" ||
     (input.allowAuthenticationReplay === true && input.failure.kind === "authentication");
   if (!retryable) return stop("failure-not-retryable");
   if (!input.hasAlternateAccount) return stop("no-alternate-account");

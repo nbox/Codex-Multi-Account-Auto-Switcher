@@ -37,6 +37,8 @@
   "dialogs": {
     "exportTitle": "Экспортировать пакет диагностики",
     "jsonFiles": "Файлы JSON",
+    "credentialImportTitle": "Импорт авторизации Codex или Sub2API",
+    "credentialImportButton": "Импортировать",
     "shutdownTitle": "Не удалось корректно завершить Codex Switcher",
     "startupTitle": "Не удалось запустить Codex Switcher",
     "startupFallback": "Неизвестная ошибка запуска",

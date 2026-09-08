@@ -395,6 +395,177 @@ describe("account-aware response handler", () => {
     expect(events.at(-1)?.kind).toBe("request-completed");
   });
 
+  it("retries a typed model-capacity failure on the same account before output", async () => {
+    const state = ports();
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream", "retry-after": "3600" },
+        body: `data: ${JSON.stringify({
+          type: "response.failed",
+          response: {
+            id: "resp_capacity",
+            status: "failed",
+            error: {
+              code: "server_error",
+              type: "server_error",
+              message: "Selected model is at capacity. Please try a different model.",
+            },
+          },
+        })}\n\n`,
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: "data: recovered\n\n",
+      });
+    const retryDelay = vi.fn().mockResolvedValue(undefined);
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 4,
+        }),
+      retryDelay,
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({
+      status: 200,
+      body: "data: recovered\n\n",
+    });
+    expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+    expect(state.selectorMock).toHaveBeenCalledOnce();
+    expect(retryDelay).toHaveBeenCalledWith(8_000, expect.any(AbortSignal));
+  });
+
+  it("detects capacity inside a live SSE prefix and retries before forwarding it", async () => {
+    const state = ports();
+    async function* capacityStream() {
+      await Promise.resolve();
+      yield `data: ${JSON.stringify({
+        type: "response.created",
+        response: { id: "resp_stream_capacity" },
+      })}\n\n`;
+      yield `data: ${JSON.stringify({
+        type: "response.failed",
+        response: {
+          id: "resp_stream_capacity",
+          status: "failed",
+          error: { code: "model_at_capacity" },
+        },
+      })}\n\n`;
+    }
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: capacityStream(),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: "data: recovered\n\n",
+      });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 3,
+        }),
+      retryDelay: () => Promise.resolve(),
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({
+      status: 200,
+      body: "data: recovered\n\n",
+    });
+    expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("never replays a capacity failure after output has crossed the visible barrier", async () => {
+    const state = ports();
+    async function* visibleThenFailedStream() {
+      await Promise.resolve();
+      yield `data: ${JSON.stringify({
+        type: "response.output_text.delta",
+        delta: "Already visible",
+      })}\n\n`;
+      yield `data: ${JSON.stringify({
+        type: "response.failed",
+        response: {
+          id: "resp_visible_capacity",
+          status: "failed",
+          error: { code: "model_at_capacity" },
+        },
+      })}\n\n`;
+    }
+    state.upstreamMock.mockResolvedValueOnce({
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+      body: visibleThenFailedStream(),
+    });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 6,
+        }),
+      retryDelay: () => Promise.resolve(),
+    });
+
+    const response = await handler(request());
+    expect(response.status).toBe(200);
+    const chunks: string[] = [];
+    for await (const chunk of response.body as AsyncIterable<Uint8Array | string>) {
+      chunks.push(typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk));
+    }
+    expect(chunks.join("")).toContain("Already visible");
+    expect(state.upstreamMock).toHaveBeenCalledOnce();
+    expect(state.selectorMock).toHaveBeenCalledOnce();
+  });
+
+  it("records an unsupported account-model pair and selects a compatible alternate", async () => {
+    const state = ports();
+    const recordModelUnsupported = vi.fn().mockResolvedValue(undefined);
+    state.selector = {
+      select: state.selectorMock,
+      recordModelUnsupported,
+    };
+    state.selectorMock.mockImplementation((input) =>
+      Promise.resolve(
+        input.excludeAccountIds?.includes(ACCOUNT_ID) === true
+          ? { accountId: ACCOUNT_ID_B, providerAccountId: "provider-account-2" }
+          : { accountId: ACCOUNT_ID, providerAccountId: PROVIDER_ACCOUNT_ID },
+      ),
+    );
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 403,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ error: { code: "model_not_available" } }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: "data: alternate-ready\n\n",
+      });
+    const handler = createAccountAwareResponsesHandler(state);
+
+    await expect(handler(request())).resolves.toMatchObject({ status: 200 });
+    expect(recordModelUnsupported).toHaveBeenCalledWith({
+      accountId: ACCOUNT_ID,
+      model: "gpt-5.6-sol",
+      providerCode: "model_not_available",
+    });
+    expect(state.selectorMock).toHaveBeenCalledTimes(2);
+  });
+
   it("does not move an anchored continuation to another account", async () => {
     const state = ports();
     state.upstreamMock.mockResolvedValueOnce({ status: 429, headers: {}, body: "limited" });

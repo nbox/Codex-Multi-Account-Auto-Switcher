@@ -37,6 +37,8 @@
   "dialogs": {
     "exportTitle": "Export diagnostic bundle",
     "jsonFiles": "JSON files",
+    "credentialImportTitle": "Import Codex or Sub2API credentials",
+    "credentialImportButton": "Import",
     "shutdownTitle": "Codex Switcher did not stop cleanly",
     "startupTitle": "Unable to start Codex Switcher",
     "startupFallback": "Unknown startup error",

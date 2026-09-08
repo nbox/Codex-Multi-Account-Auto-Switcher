@@ -40,8 +40,9 @@ describe("metadata migrations", () => {
   it("creates the complete current secret-free schema", async () => {
     const database = await open();
 
-    expect(database.schemaVersion).toBe(9);
+    expect(database.schemaVersion).toBe(11);
     expect(tableNames(database)).toEqual([
+      "account_model_capabilities",
       "accounts",
       "automatic_routing_policy",
       "integration_backups",
@@ -60,6 +61,7 @@ describe("metadata migrations", () => {
     expect(accountColumns).not.toEqual(
       expect.arrayContaining(["access_token", "refresh_token", "id_token", "credential", "secret"]),
     );
+    expect(accountColumns).toContain("credential_source");
     expect(
       getConnection(database)
         .prepare("SELECT version, name, applied_at FROM schema_migrations ORDER BY version")
@@ -108,6 +110,16 @@ describe("metadata migrations", () => {
       {
         version: 9,
         name: "account-subscription-metadata",
+        applied_at: "2026-07-21T00:00:00.000Z",
+      },
+      {
+        version: 10,
+        name: "account-credential-source",
+        applied_at: "2026-07-21T00:00:00.000Z",
+      },
+      {
+        version: 11,
+        name: "model-aware-automatic-routing",
         applied_at: "2026-07-21T00:00:00.000Z",
       },
     ]);

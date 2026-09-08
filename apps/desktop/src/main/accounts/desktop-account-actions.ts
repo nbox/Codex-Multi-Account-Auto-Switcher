@@ -1,6 +1,7 @@
 import type {
   AccountAuthorizationError,
   AccountAuthorizationService,
+  AccountEnrollmentService,
   OAuthCredentialVaultPort,
   OAuthFlowId,
   QuotaRefreshOutcome,
@@ -38,23 +39,28 @@ import {
   type RefreshAllQuotasResponse,
   type TestAccountResponse,
   type StartAuthorizationResponse,
+  type ImportCredentialFileResponse,
+  type RotateAccountTokensResponse,
 } from "@codex-switcher/shared-ipc";
 import { randomUUID } from "node:crypto";
 
 import type { AccountActions } from "./ipc-accounts-service.js";
 import type { AccountInsightsCoordinatorPort } from "./account-insights-coordinator.js";
+import { parseCredentialImportFile } from "./credential-file-import.js";
 
 export interface DesktopAccountActionsOptions {
   readonly repository: AccountRepository;
   readonly quotaSnapshots: QuotaSnapshotRepository;
   readonly vault: OAuthCredentialVaultPort;
   readonly authorization: AccountAuthorizationService;
+  readonly enrollment?: Pick<AccountEnrollmentService, "importCredential">;
   readonly refresh: Pick<RefreshCoordinator, "refresh">;
   readonly quotaRefresh: QuotaRefreshPort;
   readonly quotaReset?: QuotaResetPort;
   readonly accountInsights?: AccountInsightsCoordinatorPort;
   readonly copyText?: (value: string) => void;
   readonly clock: Clock;
+  readonly selectCredentialFile?: () => Promise<string | null>;
   readonly bulkQuotaRefreshDelayMs?: number;
   readonly bulkQuotaRefreshSleep?: (delayMs: number) => Promise<void>;
   readonly activeNativeAccountId?: () => Promise<AccountId | null>;
@@ -183,6 +189,9 @@ function toDto(account: ManagedAccount, quota?: QuotaSummaryDto): AccountDto {
     ...(account.displayName === undefined ? {} : { displayName: account.displayName }),
     ...(account.plan === undefined ? {} : { plan: account.plan }),
     ...(account.authProvider === undefined ? {} : { authProvider: account.authProvider }),
+    ...(account.credentialSource === undefined
+      ? {}
+      : { credentialSource: account.credentialSource }),
     ...(account.emailVerified === undefined ? {} : { emailVerified: account.emailVerified }),
     ...(account.mfaRequired === undefined ? {} : { mfaRequired: account.mfaRequired }),
     ...(account.subscriptionStartedAt === undefined
@@ -217,12 +226,14 @@ export class DesktopAccountActions implements AccountActions {
   readonly #quotaSnapshots: QuotaSnapshotRepository;
   readonly #vault: OAuthCredentialVaultPort;
   readonly #authorization: AccountAuthorizationService;
+  readonly #enrollment: Pick<AccountEnrollmentService, "importCredential"> | undefined;
   readonly #refresh: Pick<RefreshCoordinator, "refresh">;
   readonly #quotaRefresh: QuotaRefreshPort;
   readonly #quotaReset: QuotaResetPort;
   readonly #accountInsights: AccountInsightsCoordinatorPort;
   readonly #copyText: (value: string) => void;
   readonly #clock: Clock;
+  readonly #selectCredentialFile: (() => Promise<string | null>) | undefined;
   readonly #bulkQuotaRefreshDelayMs: number;
   readonly #bulkQuotaRefreshSleep: (delayMs: number) => Promise<void>;
   readonly #activeNativeAccountId: () => Promise<AccountId | null>;
@@ -239,6 +250,7 @@ export class DesktopAccountActions implements AccountActions {
     this.#quotaSnapshots = options.quotaSnapshots;
     this.#vault = options.vault;
     this.#authorization = options.authorization;
+    this.#enrollment = options.enrollment;
     this.#refresh = options.refresh;
     this.#quotaRefresh = options.quotaRefresh;
     this.#quotaReset =
@@ -263,6 +275,7 @@ export class DesktopAccountActions implements AccountActions {
     this.#activeNativeAccountId = options.activeNativeAccountId ?? (() => Promise.resolve(null));
     this.#onCredentialAuthorized = options.onCredentialAuthorized ?? (() => Promise.resolve());
     this.#onAuthorizationSessionError = options.onAuthorizationSessionError ?? (() => undefined);
+    this.#selectCredentialFile = options.selectCredentialFile;
   }
 
   public async list(): Promise<ListAccountsResponse> {
@@ -279,6 +292,93 @@ export class DesktopAccountActions implements AccountActions {
       ),
     );
     return { apiVersion: IPC_API_VERSION, accounts: result };
+  }
+
+  public async importCredentialFile(): Promise<ImportCredentialFileResponse> {
+    if (this.#selectCredentialFile === undefined) {
+      throw new Error("Credential file import is unavailable");
+    }
+    const raw = await this.#selectCredentialFile();
+    if (raw === null) {
+      return {
+        apiVersion: IPC_API_VERSION,
+        result: "cancelled",
+        imported: 0,
+        updated: 0,
+        failed: 0,
+      };
+    }
+    const candidates = parseCredentialImportFile(raw, this.#clock.now());
+    if (this.#enrollment === undefined) throw new Error("Credential enrollment is unavailable");
+    let imported = 0;
+    let updated = 0;
+    let failed = 0;
+    let source: ImportCredentialFileResponse["source"];
+    for (const candidate of candidates) {
+      source = candidate.source;
+      try {
+        const result = await this.#enrollment.importCredential({
+          credential: candidate.credential,
+          identity: candidate.identity,
+          credentialSource: candidate.source,
+        });
+        if (result.kind === "created") imported += 1;
+        else updated += 1;
+        await this.#quotaRefresh
+          .refresh(result.account.entity.id, undefined, "account-change")
+          .catch(() => undefined);
+      } catch {
+        failed += 1;
+      }
+    }
+    const total = imported + updated + failed;
+    return {
+      apiVersion: IPC_API_VERSION,
+      result: failed === total ? "failed" : failed > 0 ? "partial" : "imported",
+      imported,
+      updated,
+      failed,
+      ...(source === undefined ? {} : { source }),
+    };
+  }
+
+  public async rotateAccountTokens(rawAccountId: string): Promise<RotateAccountTokensResponse> {
+    const id = accountId(rawAccountId);
+    await this.#assertAccountMutationAllowed(id);
+    const current = await this.#requireAccount(id);
+    if (current.entity.credentialSource === undefined) {
+      throw new Error("Token rotation is available only for imported credential accounts");
+    }
+    const before = await this.#vault.get(id);
+    const outcome = await this.#refresh.refresh(id);
+    const after = await this.#vault.get(id);
+    const latest = await this.#requireAccount(id);
+    const mapped =
+      outcome.status === "refreshed"
+        ? "rotated"
+        : outcome.status === "reauth-required" ||
+            outcome.status === "retry-scheduled" ||
+            outcome.status === "missing-credential" ||
+            outcome.status === "cancelled"
+          ? outcome.status
+          : "failed";
+    return {
+      apiVersion: IPC_API_VERSION,
+      account: toDto(
+        latest.entity,
+        toQuotaSummary(
+          await this.#quotaSnapshots.latestForAccount(latest.entity.id),
+          this.#clock.now(),
+        ),
+      ),
+      result: mapped,
+      refreshTokenRotated:
+        before?.refreshToken !== undefined && after?.refreshToken !== before?.refreshToken,
+      accessTokenRotated:
+        before?.accessToken !== undefined && after?.accessToken !== before?.accessToken,
+      ...(after?.expiresAt === undefined ? {} : { expiresAt: after.expiresAt }),
+      ...(outcome.status === "refreshed" ? {} : { reason: outcome.reason }),
+    };
   }
 
   public async insights(rawAccountId: string): Promise<AccountInsightsResponse> {

@@ -15,10 +15,20 @@ export type AutomaticRoutingStrategy = Extract<
   "quota-aware" | "round-robin" | "active-first"
 >;
 
+export const automaticAccountPoolModes = ["compatible", "paid", "free", "custom"] as const;
+export type AutomaticAccountPoolMode = (typeof automaticAccountPoolModes)[number];
+
 export interface AutomaticRoutingPolicy {
   readonly strategy: AutomaticRoutingStrategy;
   readonly activeAccountId: AccountId | null;
   readonly roundRobinCursorAccountId: AccountId | null;
+  /** Defaults preserve compatibility with policies created before schema version 11. */
+  readonly accountPoolMode?: AutomaticAccountPoolMode;
+  readonly customAccountIds?: readonly AccountId[];
+  readonly requireModelCompatibility?: boolean;
+  readonly retryTransientErrors?: boolean;
+  readonly retryCapacityErrors?: boolean;
+  readonly maxRetryAttempts?: number;
   readonly updatedAt: string;
 }
 

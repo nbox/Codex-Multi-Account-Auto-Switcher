@@ -289,6 +289,14 @@ describe("shared IPC contract", () => {
 
   it("defines strict secret-free routing status and manual pin requests", () => {
     const accountId = "00000000-0000-4000-8000-000000000081";
+    const automaticPreferences = {
+      accountPoolMode: "compatible" as const,
+      customAccountIds: [],
+      requireModelCompatibility: true,
+      retryTransientErrors: true,
+      retryCapacityErrors: true,
+      maxRetryAttempts: 6,
+    };
     expect(
       routingStatusResponseSchema.parse({
         apiVersion: IPC_API_VERSION,
@@ -296,6 +304,7 @@ describe("shared IPC contract", () => {
         globalPinAccountId: accountId,
         automaticStrategy: "active-first",
         activeAccountId: accountId,
+        ...automaticPreferences,
       }),
     ).toEqual({
       apiVersion: 1,
@@ -303,6 +312,7 @@ describe("shared IPC contract", () => {
       globalPinAccountId: accountId,
       automaticStrategy: "active-first",
       activeAccountId: accountId,
+      ...automaticPreferences,
     });
     expect(
       setGlobalPinRequestSchema.parse({ apiVersion: IPC_API_VERSION, accountId }).accountId,
@@ -314,6 +324,7 @@ describe("shared IPC contract", () => {
         globalPinAccountId: null,
         automaticStrategy: "active-first",
         activeAccountId: null,
+        ...automaticPreferences,
         accessToken: "must-not-cross-ipc",
       }),
     ).toThrow();

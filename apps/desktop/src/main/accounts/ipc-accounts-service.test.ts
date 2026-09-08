@@ -13,6 +13,8 @@ import {
   type RefreshQuotaResponse,
   type StartAuthorizationResponse,
   type TestAccountResponse,
+  type ImportCredentialFileResponse,
+  type RotateAccountTokensResponse,
 } from "@codex-switcher/shared-ipc";
 
 import { IpcAccountsService, type AccountActions } from "./ipc-accounts-service.js";
@@ -55,6 +57,8 @@ function actions(): {
   copyAccountEmail: ReturnType<typeof vi.fn>;
   consumeQuotaReset: ReturnType<typeof vi.fn>;
   insights: ReturnType<typeof vi.fn>;
+  importCredentialFile: ReturnType<typeof vi.fn>;
+  rotateAccountTokens: ReturnType<typeof vi.fn>;
 } {
   const list: ListAccountsResponse = { apiVersion: IPC_API_VERSION, accounts: [account] };
   const authorize: AuthorizeAccountResponse = {
@@ -105,6 +109,22 @@ function actions(): {
     flowId: startAuthorization.flowId,
     cancelled: true,
   };
+  const imported: ImportCredentialFileResponse = {
+    apiVersion: IPC_API_VERSION,
+    result: "imported",
+    imported: 1,
+    updated: 0,
+    failed: 0,
+    source: "codex-auth-file",
+  };
+  const rotated: RotateAccountTokensResponse = {
+    apiVersion: IPC_API_VERSION,
+    account: { ...account, credentialSource: "codex-auth-file" },
+    result: "rotated",
+    refreshTokenRotated: true,
+    accessTokenRotated: true,
+    expiresAt: "2026-07-22T01:00:00.000Z",
+  };
   const listMock = vi.fn().mockResolvedValue(list);
   const authorizeMock = vi.fn().mockResolvedValue(authorize);
   const setEnabledMock = vi.fn().mockResolvedValue(mutation);
@@ -130,9 +150,13 @@ function actions(): {
     outcome: "reset",
   });
   const insightsMock = vi.fn().mockResolvedValue(insights);
+  const importCredentialFileMock = vi.fn().mockResolvedValue(imported);
+  const rotateAccountTokensMock = vi.fn().mockResolvedValue(rotated);
   return {
     actions: {
       list: listMock,
+      importCredentialFile: importCredentialFileMock,
+      rotateAccountTokens: rotateAccountTokensMock,
       insights: insightsMock,
       authorize: authorizeMock,
       startAuthorization: startAuthorizationMock,
@@ -160,6 +184,8 @@ function actions(): {
     copyAccountEmail: copyAccountEmailMock,
     consumeQuotaReset: consumeQuotaResetMock,
     insights: insightsMock,
+    importCredentialFile: importCredentialFileMock,
+    rotateAccountTokens: rotateAccountTokensMock,
   };
 }
 
@@ -172,6 +198,8 @@ describe("IpcAccountsService", () => {
 
     expect([...endpoint.handlers.keys()]).toEqual([
       ipcChannels.listAccounts,
+      ipcChannels.importCredentialFile,
+      ipcChannels.rotateAccountTokens,
       ipcChannels.getAccountInsights,
       ipcChannels.authorizeAccount,
       ipcChannels.startAuthorization,
@@ -189,6 +217,15 @@ describe("IpcAccountsService", () => {
     await expect(
       endpoint.handlers.get(ipcChannels.listAccounts)?.({ apiVersion: 1 }),
     ).resolves.toMatchObject({ accounts: [{ id: ACCOUNT_ID }] });
+    await expect(
+      endpoint.handlers.get(ipcChannels.importCredentialFile)?.({ apiVersion: 1 }),
+    ).resolves.toMatchObject({ result: "imported", imported: 1 });
+    await expect(
+      endpoint.handlers.get(ipcChannels.rotateAccountTokens)?.({
+        apiVersion: 1,
+        accountId: ACCOUNT_ID,
+      }),
+    ).resolves.toMatchObject({ result: "rotated", refreshTokenRotated: true });
     await expect(
       endpoint.handlers.get(ipcChannels.getAccountInsights)?.({
         apiVersion: 1,
@@ -268,6 +305,8 @@ describe("IpcAccountsService", () => {
     ).rejects.toThrow();
 
     expect(mocks.authorize).toHaveBeenCalledWith(undefined);
+    expect(mocks.importCredentialFile).toHaveBeenCalledWith();
+    expect(mocks.rotateAccountTokens).toHaveBeenCalledWith(ACCOUNT_ID);
     expect(mocks.startAuthorization).toHaveBeenCalledWith(undefined);
     expect(mocks.authorizationStatus).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000031");
     expect(mocks.cancelAuthorization).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000031");

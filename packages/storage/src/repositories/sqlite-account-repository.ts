@@ -14,6 +14,7 @@ import {
   type ManualPinRepository,
   type ManagedAccount,
   type AccountIssue,
+  accountCredentialSources,
   type VersionedEntity,
 } from "@codex-switcher/core";
 import type { DatabaseSync, StatementResultingChanges } from "node:sqlite";
@@ -179,6 +180,15 @@ function decodeAccount(row: Record<string, unknown>): AccountRecord {
   const displayName = optionalString(row, "display_name");
   const plan = optionalString(row, "plan");
   const authProvider = optionalString(row, "auth_provider");
+  const credentialSource = optionalString(row, "credential_source");
+  if (
+    credentialSource !== undefined &&
+    !accountCredentialSources.includes(
+      credentialSource as (typeof accountCredentialSources)[number],
+    )
+  ) {
+    throw new TypeError("Account row has invalid credential_source");
+  }
   const emailVerified = optionalBooleanInteger(row, "email_verified");
   const mfaRequired = optionalBooleanInteger(row, "mfa_required");
   const subscriptionStartedAt = optionalString(row, "subscription_started_at");
@@ -197,6 +207,9 @@ function decodeAccount(row: Record<string, unknown>): AccountRecord {
     ...(displayName === undefined ? {} : { displayName }),
     ...(plan === undefined ? {} : { plan }),
     ...(authProvider === undefined ? {} : { authProvider }),
+    ...(credentialSource === undefined
+      ? {}
+      : { credentialSource: credentialSource as (typeof accountCredentialSources)[number] }),
     ...(emailVerified === undefined ? {} : { emailVerified }),
     ...(mfaRequired === undefined ? {} : { mfaRequired }),
     ...(subscriptionStartedAt === undefined ? {} : { subscriptionStartedAt }),
@@ -219,7 +232,7 @@ function decodeAccount(row: Record<string, unknown>): AccountRecord {
 }
 
 const ACCOUNT_COLUMNS = `
-  id, email, normalized_email, display_name, plan, auth_provider, email_verified, mfa_required,
+  id, email, normalized_email, display_name, plan, auth_provider, credential_source, email_verified, mfa_required,
   subscription_started_at, subscription_active_until, subscription_last_checked_at,
   workspace_id, workspace_name, workspace_role,
   status, enabled, manually_pinned, created_at, updated_at,
@@ -347,12 +360,12 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
           .prepare(
             `INSERT INTO accounts (
               id, email, normalized_email, display_name, plan,
-              auth_provider, email_verified, mfa_required,
+              auth_provider, credential_source, email_verified, mfa_required,
               subscription_started_at, subscription_active_until, subscription_last_checked_at,
               workspace_id, workspace_name, workspace_role,
               status, enabled, manually_pinned, created_at, updated_at,
               last_authenticated_at, last_successful_request_at, revision, issue_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
           )
           .run(
             account.id,
@@ -361,6 +374,7 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
             account.displayName ?? null,
             account.plan ?? null,
             account.authProvider ?? null,
+            account.credentialSource ?? null,
             account.emailVerified === undefined ? null : account.emailVerified ? 1 : 0,
             account.mfaRequired === undefined ? null : account.mfaRequired ? 1 : 0,
             account.subscriptionStartedAt ?? null,
@@ -412,7 +426,7 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
         .prepare(
           `UPDATE accounts SET
             email = ?, normalized_email = ?, display_name = ?, plan = ?,
-            auth_provider = ?, email_verified = ?, mfa_required = ?,
+            auth_provider = ?, credential_source = ?, email_verified = ?, mfa_required = ?,
             subscription_started_at = ?, subscription_active_until = ?,
             subscription_last_checked_at = ?, workspace_id = ?, workspace_name = ?,
             workspace_role = ?, status = ?, enabled = ?,
@@ -426,6 +440,7 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
           account.displayName ?? null,
           account.plan ?? null,
           account.authProvider ?? null,
+          account.credentialSource ?? null,
           account.emailVerified === undefined ? null : account.emailVerified ? 1 : 0,
           account.mfaRequired === undefined ? null : account.mfaRequired ? 1 : 0,
           account.subscriptionStartedAt ?? null,

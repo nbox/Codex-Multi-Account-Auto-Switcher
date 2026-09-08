@@ -1,4 +1,5 @@
 import type { ManagedAccount } from "../domain/account.js";
+import type { AccountModelCapability } from "../domain/model-capability.js";
 import type { AccountId, RequestId, RuntimeSessionId } from "../domain/ids.js";
 import type { AccountQuotaSnapshot } from "../domain/quota.js";
 import type {
@@ -30,6 +31,18 @@ export interface ManualPinRepository {
 export interface AutomaticRoutingPolicyRepository {
   get(): Promise<AutomaticRoutingPolicy>;
   save(policy: AutomaticRoutingPolicy): Promise<void>;
+}
+
+export interface AccountModelCapabilityRepository {
+  find(accountId: AccountId, model: string): Promise<AccountModelCapability | null>;
+  listForAccount(accountId: AccountId): Promise<readonly AccountModelCapability[]>;
+  replaceLiveCatalog(input: {
+    readonly accountId: AccountId;
+    readonly models: readonly string[];
+    readonly observedAt: string;
+    readonly expiresAt: string;
+  }): Promise<void>;
+  recordRejection(capability: AccountModelCapability): Promise<void>;
 }
 
 export interface TokenUsageRepository {

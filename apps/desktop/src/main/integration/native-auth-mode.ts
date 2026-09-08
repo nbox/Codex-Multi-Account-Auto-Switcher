@@ -460,7 +460,18 @@ export class NativeAuthModeManager {
       if (existing === null) {
         throw new NativeAuthModeError("account-not-found", "Observed account was not found");
       }
-      return { account: existing, kind: "matched" };
+      const marked =
+        existing.entity.credentialSource === "codex-auth-file"
+          ? existing
+          : await this.options.accounts.update(
+              {
+                ...existing.entity,
+                credentialSource: "codex-auth-file",
+                updatedAt: this.options.now().toISOString(),
+              },
+              existing.revision,
+            );
+      return { account: marked, kind: "matched" };
     }
     if (this.options.enrollment === undefined || !identityCanBeImported(observed.identity)) {
       throw new NativeAuthModeError(
@@ -482,6 +493,7 @@ export class NativeAuthModeManager {
             : { workspaceId: observed.identity.workspace.id }),
         },
         identity: observed.identity,
+        credentialSource: "codex-auth-file",
       });
     } catch (error) {
       if (error instanceof AccountEnrollmentError) {

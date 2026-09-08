@@ -6,6 +6,7 @@ export {
 export { MigrationError, type MigrationErrorCode } from "./database/migration-runner.js";
 export { SqliteAccountRepository } from "./repositories/sqlite-account-repository.js";
 export { SqliteAutomaticRoutingPolicyRepository } from "./repositories/sqlite-automatic-routing-policy-repository.js";
+export { SqliteAccountModelCapabilityRepository } from "./repositories/sqlite-account-model-capability-repository.js";
 export { SqliteQuotaSnapshotRepository } from "./repositories/sqlite-quota-snapshot-repository.js";
 export { SqliteRoutingHistoryRepository } from "./repositories/sqlite-routing-history-repository.js";
 export { SqliteRoutingUsageRepository } from "./repositories/sqlite-routing-usage-repository.js";

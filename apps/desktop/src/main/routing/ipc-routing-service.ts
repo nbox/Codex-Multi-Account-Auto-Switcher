@@ -4,8 +4,10 @@ import {
   routingStatusRequestSchema,
   routingStatusResponseSchema,
   setAutomaticRoutingStrategyRequestSchema,
+  setAutomaticRoutingPreferencesRequestSchema,
   setGlobalPinRequestSchema,
   type AutomaticRoutingStrategy,
+  type AutomaticRoutingPreferences,
   type RoutingStatusResponse,
 } from "@codex-switcher/shared-ipc";
 
@@ -17,6 +19,7 @@ export interface RoutingActions {
   setGlobalPin(accountId: string): Promise<RoutingStatusResponse>;
   clearGlobalPin(): Promise<RoutingStatusResponse>;
   setAutomaticStrategy(strategy: AutomaticRoutingStrategy): Promise<RoutingStatusResponse>;
+  setAutomaticPreferences(preferences: AutomaticRoutingPreferences): Promise<RoutingStatusResponse>;
 }
 
 export class IpcRoutingService implements LifecycleService {
@@ -46,9 +49,23 @@ export class IpcRoutingService implements LifecycleService {
         await this.actions.setAutomaticStrategy(parsed.strategy),
       );
     });
+    this.endpoint.register(ipcChannels.setAutomaticRoutingPreferences, async (request) => {
+      const parsed = setAutomaticRoutingPreferencesRequestSchema.parse(request);
+      return routingStatusResponseSchema.parse(
+        await this.actions.setAutomaticPreferences({
+          accountPoolMode: parsed.accountPoolMode,
+          customAccountIds: parsed.customAccountIds,
+          requireModelCompatibility: parsed.requireModelCompatibility,
+          retryTransientErrors: parsed.retryTransientErrors,
+          retryCapacityErrors: parsed.retryCapacityErrors,
+          maxRetryAttempts: parsed.maxRetryAttempts,
+        }),
+      );
+    });
   }
 
   public stop(): void {
+    this.endpoint.unregister(ipcChannels.setAutomaticRoutingPreferences);
     this.endpoint.unregister(ipcChannels.setAutomaticRoutingStrategy);
     this.endpoint.unregister(ipcChannels.clearGlobalPin);
     this.endpoint.unregister(ipcChannels.setGlobalPin);

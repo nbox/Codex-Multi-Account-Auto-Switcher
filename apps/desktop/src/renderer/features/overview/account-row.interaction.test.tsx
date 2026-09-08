@@ -62,6 +62,24 @@ describe("OverviewAccountRow interactions", () => {
     vi.restoreAllMocks();
   });
 
+  it("renders imported credentials as a compact row with a dedicated rotation action", async () => {
+    const onRotateTokens = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <OverviewAccountRow
+        {...props({
+          account: { ...ACCOUNT, credentialSource: "sub2api-oauth" },
+          onRotateTokens,
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Sub2API OAuth export")).toBeTruthy();
+    expect(screen.queryByText("Limit remaining")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Rotate OAuth tokens" }));
+    expect(onRotateTokens).toHaveBeenCalledOnce();
+  });
+
   it("keeps the current-mode action visible and moves infrequent actions behind More", async () => {
     const onUseNative = vi.fn();
     const onTest = vi.fn();
@@ -396,6 +414,12 @@ describe("OverviewAccountRow interactions", () => {
             automaticStrategy: "active-first",
             globalPinAccountId: null,
             mode: "automatic",
+            accountPoolMode: "compatible",
+            customAccountIds: [],
+            requireModelCompatibility: true,
+            retryTransientErrors: true,
+            retryCapacityErrors: true,
+            maxRetryAttempts: 6,
           },
         })}
       />,

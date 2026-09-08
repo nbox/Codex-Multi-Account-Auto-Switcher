@@ -23,6 +23,10 @@ import {
   ipcChannels,
   listAccountsRequestSchema,
   listAccountsResponseSchema,
+  importCredentialFileRequestSchema,
+  importCredentialFileResponseSchema,
+  rotateAccountTokensRequestSchema,
+  rotateAccountTokensResponseSchema,
   removeAccountRequestSchema,
   removeAccountResponseSchema,
   removeActiveNativeAccountRequestSchema,
@@ -33,6 +37,7 @@ import {
   routingStatusRequestSchema,
   routingStatusResponseSchema,
   setAutomaticRoutingStrategyRequestSchema,
+  setAutomaticRoutingPreferencesRequestSchema,
   setGlobalPinRequestSchema,
   clearGlobalPinRequestSchema,
   connectIntegrationRequestSchema,
@@ -105,6 +110,7 @@ import {
   type RendererTraceSample,
   type RendererApi,
   type AutomaticRoutingStrategy,
+  type AutomaticRoutingPreferences,
   type UsageHistoryBudgetBytes,
 } from "@codex-switcher/shared-ipc";
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
@@ -119,6 +125,19 @@ const rendererApi: RendererApi = Object.freeze({
     const request = listAccountsRequestSchema.parse({ apiVersion: IPC_API_VERSION });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.listAccounts, request);
     return listAccountsResponseSchema.parse(response);
+  },
+  async importCredentialFile() {
+    const request = importCredentialFileRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.importCredentialFile, request);
+    return importCredentialFileResponseSchema.parse(response);
+  },
+  async rotateAccountTokens(accountId: string) {
+    const request = rotateAccountTokensRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      accountId,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.rotateAccountTokens, request);
+    return rotateAccountTokensResponseSchema.parse(response);
   },
   async getAccountInsights(accountId: string) {
     const request = accountInsightsRequestSchema.parse({
@@ -247,6 +266,17 @@ const rendererApi: RendererApi = Object.freeze({
     });
     const response: unknown = await ipcRenderer.invoke(
       ipcChannels.setAutomaticRoutingStrategy,
+      request,
+    );
+    return routingStatusResponseSchema.parse(response);
+  },
+  async setAutomaticRoutingPreferences(preferences: AutomaticRoutingPreferences) {
+    const request = setAutomaticRoutingPreferencesRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      ...preferences,
+    });
+    const response: unknown = await ipcRenderer.invoke(
+      ipcChannels.setAutomaticRoutingPreferences,
       request,
     );
     return routingStatusResponseSchema.parse(response);

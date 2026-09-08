@@ -34,6 +34,11 @@ export const accountIssueSources = [
 
 export type AccountIssueSource = (typeof accountIssueSources)[number];
 
+/** Identifies how a credential entered the local account vault. */
+export const accountCredentialSources = ["codex-auth-file", "sub2api-oauth"] as const;
+
+export type AccountCredentialSource = (typeof accountCredentialSources)[number];
+
 export interface AccountIssue {
   readonly code: AccountIssueCode;
   readonly source: AccountIssueSource;
@@ -49,6 +54,7 @@ export interface ManagedAccount {
   readonly displayName?: string;
   readonly plan?: string;
   readonly authProvider?: string;
+  readonly credentialSource?: AccountCredentialSource;
   readonly emailVerified?: boolean;
   readonly mfaRequired?: boolean;
   readonly subscriptionStartedAt?: string;

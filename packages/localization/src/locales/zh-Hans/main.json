@@ -37,6 +37,8 @@
   "dialogs": {
     "exportTitle": "导出诊断包",
     "jsonFiles": "JSON 文件",
+    "credentialImportTitle": "导入 Codex 或 Sub2API 凭据",
+    "credentialImportButton": "导入",
     "shutdownTitle": "Codex Switcher 未能正常退出",
     "startupTitle": "无法启动 Codex Switcher",
     "startupFallback": "未知启动错误",

@@ -15,7 +15,11 @@ import { notifyAppSummaryChanged } from "../../app-summary-events.js";
 import { useAppLocalization } from "../../localization.js";
 import { ROUTING_STRATEGY_TITLE_KEYS } from "../routing/automatic-routing-settings.js";
 import { useQuotaClock } from "../quota/use-quota-clock.js";
-import { hasBlockingAccountIssue, OverviewAccountRow } from "./account-row.js";
+import {
+  hasBlockingAccountIssue,
+  isImportedCredentialAccount,
+  OverviewAccountRow,
+} from "./account-row.js";
 import {
   DEFAULT_OVERVIEW_ACCOUNT_SORT,
   isOverviewAccountSort,
@@ -320,15 +324,50 @@ export function OverviewScreen({
     }
   };
 
+  const importCredentialFile = async () => {
+    setPending("credential-import");
+    setNotice(null);
+    try {
+      const result = await window.codexSwitcher.importCredentialFile();
+      if (result.result === "cancelled") return;
+      await loadAccounts();
+      notifyAppSummaryChanged();
+      setNotice({
+        kind: result.result === "failed" ? "error" : "success",
+        text:
+          result.result === "failed"
+            ? t("renderer:accounts.credentialImportFailed")
+            : result.result === "partial"
+              ? t("renderer:accounts.credentialImportPartial", { failed: result.failed })
+              : t("renderer:accounts.credentialImportSucceeded", {
+                  count: result.imported + result.updated,
+                }),
+      });
+    } catch {
+      setNotice({ kind: "error", text: t("renderer:accounts.credentialImportFailed") });
+    } finally {
+      setPending(null);
+    }
+  };
+
   const busy = pending !== null || authorization !== null;
   const enabledCount = accounts.filter((account) => account.enabled).length;
   const attentionAccounts = sortOverviewAccounts(
-    accounts.filter(hasBlockingAccountIssue),
+    accounts.filter(
+      (account) => !isImportedCredentialAccount(account) && hasBlockingAccountIssue(account),
+    ),
     accountSort,
     locale.formatLocale,
   );
   const availableAccounts = sortOverviewAccounts(
-    accounts.filter((account) => !hasBlockingAccountIssue(account)),
+    accounts.filter(
+      (account) => !isImportedCredentialAccount(account) && !hasBlockingAccountIssue(account),
+    ),
+    accountSort,
+    locale.formatLocale,
+  );
+  const importedAccounts = sortOverviewAccounts(
+    accounts.filter(isImportedCredentialAccount),
     accountSort,
     locale.formatLocale,
   );
@@ -497,6 +536,19 @@ export function OverviewScreen({
               };
         })
       }
+      {...(account.credentialSource === undefined
+        ? {}
+        : {
+            onRotateTokens: () =>
+              void run(`rotate:${account.id}`, async () => {
+                const result = await window.codexSwitcher.rotateAccountTokens(account.id);
+                return result.result === "rotated"
+                  ? { message: t("renderer:accounts.tokenRotationSucceeded"), success: true }
+                  : result.result === "reauth-required"
+                    ? { message: t("renderer:accounts.tokenRotationReauth"), success: false }
+                    : { message: t("renderer:accounts.tokenRotationFailed"), success: false };
+              }),
+          })}
       onTest={() =>
         void run(`test:${account.id}`, async () => {
           const result = await window.codexSwitcher.testAccount(account.id);
@@ -645,6 +697,16 @@ export function OverviewScreen({
                   {pending === "authorization:start"
                     ? t("renderer:accounts.startingAuthorization")
                     : t("common:actions.addAccount")}
+                </button>
+                <button
+                  aria-busy={pending === "credential-import"}
+                  className="button"
+                  disabled={busy}
+                  onClick={() => void importCredentialFile()}
+                  type="button"
+                >
+                  {pending === "credential-import" ? <ActivityIndicator /> : null}
+                  {t("renderer:accounts.credentialImportButton")}
                 </button>
               </div>
             </div>
@@ -816,6 +878,26 @@ export function OverviewScreen({
                     </div>
                     <ul className="account-list account-list--attention">
                       {attentionAccounts.map(renderAccountRow)}
+                    </ul>
+                  </section>
+                )}
+                {importedAccounts.length === 0 ? null : (
+                  <section
+                    aria-labelledby="imported-accounts-title"
+                    className="imported-accounts-panel"
+                  >
+                    <div className="imported-accounts-panel__heading">
+                      <div>
+                        <p className="section-kicker">{t("renderer:accounts.imported.kicker")}</p>
+                        <h3 id="imported-accounts-title">
+                          {t("renderer:accounts.imported.title")}
+                        </h3>
+                        <p>{t("renderer:accounts.imported.description")}</p>
+                      </div>
+                      <span>{importedAccounts.length}</span>
+                    </div>
+                    <ul className="account-list account-list--imported">
+                      {importedAccounts.map(renderAccountRow)}
                     </ul>
                   </section>
                 )}

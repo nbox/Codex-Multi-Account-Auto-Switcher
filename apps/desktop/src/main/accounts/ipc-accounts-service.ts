@@ -15,6 +15,8 @@ import {
   consumeQuotaResetRequestSchema,
   consumeQuotaResetResponseSchema,
   ipcChannels,
+  importCredentialFileRequestSchema,
+  importCredentialFileResponseSchema,
   listAccountsRequestSchema,
   listAccountsResponseSchema,
   removeAccountRequestSchema,
@@ -27,6 +29,8 @@ import {
   setAccountEnabledRequestSchema,
   testAccountRequestSchema,
   testAccountResponseSchema,
+  rotateAccountTokensRequestSchema,
+  rotateAccountTokensResponseSchema,
   type AccountMutationResponse,
   type AccountInsightsResponse,
   type AuthorizeAccountResponse,
@@ -41,6 +45,8 @@ import {
   type RefreshAllQuotasResponse,
   type StartAuthorizationResponse,
   type TestAccountResponse,
+  type ImportCredentialFileResponse,
+  type RotateAccountTokensResponse,
 } from "@codex-switcher/shared-ipc";
 import type { QuotaRefreshTrigger } from "@codex-switcher/auth";
 
@@ -49,6 +55,8 @@ import type { LifecycleService } from "../bootstrap/service-lifecycle.js";
 
 export interface AccountActions {
   list(): Promise<ListAccountsResponse>;
+  importCredentialFile(): Promise<ImportCredentialFileResponse>;
+  rotateAccountTokens(accountId: string): Promise<RotateAccountTokensResponse>;
   insights(accountId: string): Promise<AccountInsightsResponse>;
   authorize(targetAccountId?: string): Promise<AuthorizeAccountResponse>;
   startAuthorization(targetAccountId?: string): Promise<StartAuthorizationResponse>;
@@ -76,6 +84,16 @@ export class IpcAccountsService implements LifecycleService {
     this.endpoint.register(ipcChannels.listAccounts, async (request) => {
       listAccountsRequestSchema.parse(request);
       return listAccountsResponseSchema.parse(await this.actions.list());
+    });
+    this.endpoint.register(ipcChannels.importCredentialFile, async (request) => {
+      importCredentialFileRequestSchema.parse(request);
+      return importCredentialFileResponseSchema.parse(await this.actions.importCredentialFile());
+    });
+    this.endpoint.register(ipcChannels.rotateAccountTokens, async (request) => {
+      const parsed = rotateAccountTokensRequestSchema.parse(request);
+      return rotateAccountTokensResponseSchema.parse(
+        await this.actions.rotateAccountTokens(parsed.accountId),
+      );
     });
     this.endpoint.register(ipcChannels.getAccountInsights, async (request) => {
       const parsed = accountInsightsRequestSchema.parse(request);
@@ -150,6 +168,8 @@ export class IpcAccountsService implements LifecycleService {
   }
 
   public stop(): void {
+    this.endpoint.unregister(ipcChannels.rotateAccountTokens);
+    this.endpoint.unregister(ipcChannels.importCredentialFile);
     this.endpoint.unregister(ipcChannels.removeAccount);
     this.endpoint.unregister(ipcChannels.consumeQuotaReset);
     this.endpoint.unregister(ipcChannels.refreshAllQuotas);

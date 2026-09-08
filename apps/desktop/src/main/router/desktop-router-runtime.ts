@@ -10,6 +10,7 @@ import {
   type AccountSelectionPort,
   type AccountUpstreamPort,
   type AccountWebSocketUpstreamPort,
+  type ModelCatalogProvider,
   type RequestBodyEvent,
   type ResponseAnchorOwnershipPort,
   type ResponseTokenUsageSink,
@@ -25,38 +26,6 @@ import {
 import type { LifecycleService } from "../bootstrap/service-lifecycle.js";
 import { FetchAccountUpstream } from "./fetch-account-upstream.js";
 import { UndiciAccountWebSocketUpstream } from "./undici-account-websocket-upstream.js";
-
-const COMMON_PLANS = [
-  "plus",
-  "pro",
-  "prolite",
-  "team",
-  "business",
-  "enterprise",
-  "edu",
-  "education",
-  "k12",
-  "go",
-  "hc",
-  "finserv",
-  "free",
-  "free_workspace",
-  "quorum",
-  "self_serve_business_usage_based",
-  "enterprise_cbp_usage_based",
-] as const;
-
-const CORE_PLANS = COMMON_PLANS.filter(
-  (plan) => plan !== "free" && plan !== "free_workspace" && plan !== "k12",
-);
-
-const GPT_56_PLANS = [
-  ...COMMON_PLANS,
-  "edu_plus",
-  "edu_pro",
-  "enterprise_cbp_automation",
-  "sci",
-] as const;
 
 const EXTENDED_REASONING = [
   { effort: "low", description: "Low reasoning effort" },
@@ -110,7 +79,9 @@ function localModel(input: {
     context_window: input.contextWindow ?? 272_000,
     max_context_window: input.maxContextWindow ?? input.contextWindow ?? 272_000,
     input_modalities: ["text", "image"],
-    available_in_plans: input.plans ?? COMMON_PLANS,
+    // The emergency catalog is intentionally not an authorization source. Live
+    // per-account discovery decides whether an identity can use a model.
+    available_in_plans: input.plans ?? [],
     prefer_websockets: true,
     visibility: "list",
     shell_type: "shell_command",
@@ -149,14 +120,27 @@ function localModel(input: {
 
 export const LOCAL_MODELS = [
   localModel({
+    id: "gpt-6-astra",
+    displayName: "GPT-6 Astra",
+    description: "OpenAI flagship model for complex coding work.",
+    minimalClientVersion: "0.153.0",
+    defaultReasoning: "low",
+    reasoning: MAX_REASONING,
+    contextWindow: 272_000,
+    maxContextWindow: 872_000,
+    plans: [],
+    priority: 0,
+    gpt56MultiAgentVersion: "v2",
+  }),
+  localModel({
     id: "gpt-5.6-sol",
     displayName: "GPT-5.6-Sol",
     description: "Latest frontier agentic coding model.",
     minimalClientVersion: "0.144.0",
     defaultReasoning: "low",
     reasoning: ULTRA_REASONING,
-    contextWindow: 372_000,
-    plans: GPT_56_PLANS,
+    contextWindow: 272_000,
+    plans: [],
     priority: 1,
     gpt56MultiAgentVersion: "v2",
   }),
@@ -166,8 +150,8 @@ export const LOCAL_MODELS = [
     description: "Balanced agentic coding model for everyday work.",
     minimalClientVersion: "0.144.0",
     reasoning: ULTRA_REASONING,
-    contextWindow: 372_000,
-    plans: GPT_56_PLANS,
+    contextWindow: 272_000,
+    plans: [],
     priority: 2,
     gpt56MultiAgentVersion: "v2",
   }),
@@ -177,8 +161,8 @@ export const LOCAL_MODELS = [
     description: "Fast and affordable agentic coding model.",
     minimalClientVersion: "0.144.0",
     reasoning: MAX_REASONING,
-    contextWindow: 372_000,
-    plans: GPT_56_PLANS,
+    contextWindow: 272_000,
+    plans: [],
     priority: 3,
     gpt56MultiAgentVersion: "v1",
   }),
@@ -186,19 +170,6 @@ export const LOCAL_MODELS = [
     id: "gpt-5.5",
     displayName: "GPT-5.5",
     minimalClientVersion: "0.124.0",
-  }),
-  localModel({
-    id: "gpt-5.4",
-    displayName: "GPT-5.4",
-    minimalClientVersion: "0.98.0",
-    plans: CORE_PLANS,
-    maxContextWindow: 1_000_000,
-  }),
-  localModel({
-    id: "gpt-5.4-mini",
-    displayName: "GPT-5.4 Mini",
-    minimalClientVersion: "0.98.0",
-    defaultVerbosity: "medium",
   }),
 ] as const;
 
@@ -217,6 +188,12 @@ export interface DesktopRouterRuntimeOptions {
   readonly websocketUpstream?: AccountWebSocketUpstreamPort;
   readonly onRequestBodyEvent?: (event: RequestBodyEvent) => void;
   readonly protocolTrace?: RouterProtocolTraceSink;
+  readonly modelCatalog?: ModelCatalogProvider;
+  readonly retryPolicy?: () => Promise<{
+    readonly retryTransientErrors: boolean;
+    readonly retryCapacityErrors: boolean;
+    readonly maxAttempts: number;
+  }>;
 }
 
 export interface DesktopRouterConnection {
@@ -247,6 +224,7 @@ export class DesktopRouterRuntime implements LifecycleService {
         ? {}
         : { responseMetadata: options.responseMetadata }),
       ...(options.protocolTrace === undefined ? {} : { protocolTrace: options.protocolTrace }),
+      ...(options.retryPolicy === undefined ? {} : { retryPolicy: options.retryPolicy }),
     });
     const models = createModelCatalogProvider(() => Promise.resolve(LOCAL_MODELS));
     const nativePrewarm = createAccountAwareWebSocketPrewarmHandler({
@@ -265,7 +243,7 @@ export class DesktopRouterRuntime implements LifecycleService {
       ...(options.onRequestBodyEvent === undefined
         ? {}
         : { onRequestBodyEvent: options.onRequestBodyEvent }),
-      models: (request) => models.list(request),
+      models: (request) => (options.modelCatalog ?? models).list(request),
       responses,
       ...(this.#features.webSocketResponses
         ? {

@@ -147,6 +147,7 @@ function setup(
       readonly access?: { readonly plan?: string; readonly canAccessWithSession?: boolean };
       readonly profile?: { readonly totalThreads?: number };
     }>;
+    readonly selectCredentialFile?: () => Promise<string | null>;
   } = {},
 ) {
   const repository = new MemoryRepository();
@@ -187,6 +188,10 @@ function setup(
   );
   const clock = { now: () => new Date("2026-07-22T00:05:00.000Z") };
   const accountInsights = new AccountInsightsCoordinator({ get: accountInsightsMock }, clock);
+  const enrollmentImportMock = vi.fn().mockResolvedValue({
+    account: repository.record,
+    kind: "created" as const,
+  });
   const copyTextMock = vi.fn();
   const actions = new DesktopAccountActions({
     authorization,
@@ -199,6 +204,10 @@ function setup(
     repository,
     quotaSnapshots,
     vault,
+    enrollment: { importCredential: enrollmentImportMock },
+    ...(bulkOptions.selectCredentialFile === undefined
+      ? {}
+      : { selectCredentialFile: bulkOptions.selectCredentialFile }),
     ...(bulkOptions.delayMs === undefined ? {} : { bulkQuotaRefreshDelayMs: bulkOptions.delayMs }),
     ...(bulkOptions.sleep === undefined ? {} : { bulkQuotaRefreshSleep: bulkOptions.sleep }),
     ...(bulkOptions.activeNativeAccountId === undefined
@@ -227,10 +236,76 @@ function setup(
     quotaResetMock,
     accountInsightsMock,
     copyTextMock,
+    enrollmentImportMock,
   };
 }
 
 describe("DesktopAccountActions", () => {
+  it("imports a credential file through enrollment without returning secrets", async () => {
+    const accessToken = `${Buffer.from('{"alg":"none"}').toString("base64url")}.${Buffer.from(
+      JSON.stringify({
+        email: "user@example.com",
+        sub: "provider-subject",
+        chatgpt_account_id: "workspace-a",
+      }),
+    ).toString("base64url")}.signature`;
+    const state = setup(result("refreshed"), {
+      selectCredentialFile: () =>
+        Promise.resolve(
+          JSON.stringify({
+            auth_mode: "chatgpt",
+            tokens: {
+              access_token: accessToken,
+              refresh_token: "imported-refresh-secret",
+              account_id: "workspace-a",
+            },
+          }),
+        ),
+    });
+
+    const response = await state.actions.importCredentialFile();
+
+    expect(response).toMatchObject({ result: "imported", imported: 1, failed: 0 });
+    expect(state.enrollmentImportMock).toHaveBeenCalledWith(
+      expect.objectContaining({ credentialSource: "codex-auth-file" }),
+    );
+    expect(JSON.stringify(response)).not.toContain("imported-refresh-secret");
+  });
+
+  it("rotates both imported tokens and only returns rotation metadata", async () => {
+    const state = setup();
+    state.repository.record = {
+      ...state.repository.record,
+      entity: { ...state.repository.record.entity, credentialSource: "codex-auth-file" },
+    };
+    state.refreshMock.mockImplementation(() => {
+      state.vault.credential = {
+        accessToken: "rotated-access-secret",
+        refreshToken: "rotated-refresh-secret",
+        expiresAt: "2026-07-22T02:00:00.000Z",
+        tokenVersion: 2,
+      };
+      return Promise.resolve({
+        accountId: ID,
+        accessToken: "rotated-access-secret",
+        attempts: 1,
+        expiresAt: "2026-07-22T02:00:00.000Z",
+        refreshTokenRotated: true,
+        status: "refreshed",
+      });
+    });
+
+    const response = await state.actions.rotateAccountTokens(ID);
+
+    expect(response).toMatchObject({
+      result: "rotated",
+      refreshTokenRotated: true,
+      accessTokenRotated: true,
+      expiresAt: "2026-07-22T02:00:00.000Z",
+    });
+    expect(JSON.stringify(response)).not.toMatch(/rotated-(access|refresh)-secret/u);
+  });
+
   it("projects metadata only and keeps credentials out of list/authorization DTOs", async () => {
     const { actions, authorizeMock, quotaRefreshMock } = setup();
     const list = await actions.list();

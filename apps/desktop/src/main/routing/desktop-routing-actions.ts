@@ -4,6 +4,7 @@ import {
   type AccountRepository,
   type AutomaticRoutingPolicyRepository,
   type AutomaticRoutingStrategy,
+  type AutomaticAccountPoolMode,
   type Clock,
   type ManualPinRepository,
 } from "@codex-switcher/core";
@@ -29,6 +30,12 @@ export class DesktopRoutingActions implements RoutingActions {
           strategy: "active-first" as const,
           activeAccountId: null,
           roundRobinCursorAccountId: null,
+          accountPoolMode: "compatible" as const,
+          customAccountIds: [],
+          requireModelCompatibility: true,
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxRetryAttempts: 6,
           updatedAt: "1970-01-01T00:00:00.000Z",
         }),
     ]);
@@ -38,6 +45,12 @@ export class DesktopRoutingActions implements RoutingActions {
       globalPinAccountId,
       automaticStrategy: automaticPolicy.strategy,
       activeAccountId: automaticPolicy.activeAccountId,
+      accountPoolMode: automaticPolicy.accountPoolMode ?? "compatible",
+      customAccountIds: [...(automaticPolicy.customAccountIds ?? [])],
+      requireModelCompatibility: automaticPolicy.requireModelCompatibility ?? true,
+      retryTransientErrors: automaticPolicy.retryTransientErrors ?? true,
+      retryCapacityErrors: automaticPolicy.retryCapacityErrors ?? true,
+      maxRetryAttempts: automaticPolicy.maxRetryAttempts ?? 6,
     };
   }
 
@@ -64,9 +77,47 @@ export class DesktopRoutingActions implements RoutingActions {
     const current = await this.options.automaticPolicy.get();
     await this.options.automaticPolicy.save({
       ...current,
+      accountPoolMode: current.accountPoolMode ?? "compatible",
+      customAccountIds: current.customAccountIds ?? [],
+      requireModelCompatibility: current.requireModelCompatibility ?? true,
+      retryTransientErrors: current.retryTransientErrors ?? true,
+      retryCapacityErrors: current.retryCapacityErrors ?? true,
+      maxRetryAttempts: current.maxRetryAttempts ?? 6,
       strategy,
       roundRobinCursorAccountId:
         strategy === "round-robin" ? current.roundRobinCursorAccountId : null,
+      updatedAt: this.options.clock.now().toISOString(),
+    });
+    return this.status();
+  }
+
+  public async setAutomaticPreferences(preferences: {
+    readonly accountPoolMode: AutomaticAccountPoolMode;
+    readonly customAccountIds: readonly string[];
+    readonly requireModelCompatibility: boolean;
+    readonly retryTransientErrors: boolean;
+    readonly retryCapacityErrors: boolean;
+    readonly maxRetryAttempts: number;
+  }): Promise<RoutingStatusResponse> {
+    if (this.options.automaticPolicy === undefined) {
+      throw new Error("Automatic routing policy repository is unavailable");
+    }
+    const current = await this.options.automaticPolicy.get();
+    const knownAccounts = new Set(
+      (await this.options.accounts.list()).map(({ entity }) => entity.id),
+    );
+    const customAccountIds = preferences.customAccountIds.map(accountId);
+    if (customAccountIds.some((id) => !knownAccounts.has(id))) {
+      throw new EntityNotFoundError("Account");
+    }
+    await this.options.automaticPolicy.save({
+      ...current,
+      accountPoolMode: preferences.accountPoolMode,
+      customAccountIds,
+      requireModelCompatibility: preferences.requireModelCompatibility,
+      retryTransientErrors: preferences.retryTransientErrors,
+      retryCapacityErrors: preferences.retryCapacityErrors,
+      maxRetryAttempts: preferences.maxRetryAttempts,
       updatedAt: this.options.clock.now().toISOString(),
     });
     return this.status();

@@ -7,6 +7,7 @@ import type {
   IntegrationStatusResponse,
   RestartCodexResponse,
   RoutingStatusResponse,
+  AutomaticRoutingPreferences,
   SessionHistoryStatusResponse,
 } from "@codex-switcher/shared-ipc";
 import type { TranslationKey } from "@codex-switcher/localization";
@@ -861,6 +862,20 @@ export function IntegrationScreen() {
     }
   };
 
+  const changeRoutingPreferences = async (preferences: AutomaticRoutingPreferences) => {
+    setPending("routing-preferences");
+    setError(null);
+    setMessage(null);
+    try {
+      setRouting(await window.codexSwitcher.setAutomaticRoutingPreferences(preferences));
+      setMessage(t("renderer:integration.routing.strategyChanged"));
+    } catch {
+      setError(t("renderer:integration.routing.strategyError"));
+    } finally {
+      setPending(null);
+    }
+  };
+
   const importNativeAccount = async () => {
     setPending("import-native-account");
     setError(null);
@@ -1228,6 +1243,7 @@ export function IntegrationScreen() {
       >
         {mode.mode === "automatic-router" ? (
           <AutomaticRoutingSettings
+            accounts={accounts}
             busy={pending !== null}
             connected={
               status.code === "connected-and-healthy" &&
@@ -1236,8 +1252,9 @@ export function IntegrationScreen() {
               status.router === "healthy"
             }
             onStrategy={(strategy) => void changeRoutingStrategy(strategy)}
+            onPreferences={(preferences) => void changeRoutingPreferences(preferences)}
             routing={routing}
-            saving={pending === "routing-strategy"}
+            saving={pending === "routing-strategy" || pending === "routing-preferences"}
           />
         ) : null}
         <IntegrationPanel

@@ -33,17 +33,32 @@ describe("routing policy and token usage repositories", () => {
     await expect(repository.get()).resolves.toMatchObject({
       strategy: "active-first",
       activeAccountId: null,
+      accountPoolMode: "compatible",
+      requireModelCompatibility: true,
+      maxRetryAttempts: 6,
     });
     await repository.save({
       strategy: "round-robin",
       activeAccountId: ACCOUNT,
       roundRobinCursorAccountId: ACCOUNT,
+      accountPoolMode: "paid",
+      customAccountIds: [],
+      requireModelCompatibility: true,
+      retryTransientErrors: true,
+      retryCapacityErrors: true,
+      maxRetryAttempts: 5,
       updatedAt: TIMESTAMP,
     });
     await expect(repository.get()).resolves.toEqual({
       strategy: "round-robin",
       activeAccountId: ACCOUNT,
       roundRobinCursorAccountId: ACCOUNT,
+      accountPoolMode: "paid",
+      customAccountIds: [],
+      requireModelCompatibility: true,
+      retryTransientErrors: true,
+      retryCapacityErrors: true,
+      maxRetryAttempts: 5,
       updatedAt: TIMESTAMP,
     });
   });

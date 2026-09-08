@@ -33,6 +33,10 @@ export function hasBlockingAccountIssue(account: AccountDto): boolean {
   return account.status === "reauth-required" || account.status === "error";
 }
 
+export function isImportedCredentialAccount(account: AccountDto): boolean {
+  return account.credentialSource !== undefined;
+}
+
 function canReauthenticate(account: AccountDto): boolean {
   return (
     account.issue === undefined ||
@@ -351,6 +355,7 @@ export interface OverviewAccountRowProps {
   readonly onPin: () => void;
   readonly onReauthenticate: () => void;
   readonly onRefreshQuota: () => void;
+  readonly onRotateTokens?: () => void;
   readonly onRemove: () => void;
   readonly onRemoveActive: () => void;
   readonly onResetQuota: () => void;
@@ -373,6 +378,7 @@ export function OverviewAccountRow({
   onPin,
   onReauthenticate,
   onRefreshQuota,
+  onRotateTokens,
   onRemove,
   onRemoveActive,
   onResetQuota,
@@ -579,6 +585,60 @@ export function OverviewAccountRow({
       onRemove();
     }
   };
+
+  if (isImportedCredentialAccount(account)) {
+    const sourceLabel =
+      account.credentialSource === "codex-auth-file"
+        ? t("renderer:accounts.imported.sourceCodex")
+        : t("renderer:accounts.imported.sourceSub2Api");
+    return (
+      <li
+        className={`overview-account-row overview-account-row--imported${rowActive ? " overview-account-row--active" : ""}`}
+        data-account-id={account.id}
+      >
+        {identity}
+        <div className="overview-account-row__imported-meta">
+          <span className={`account-status account-status--${account.status}`}>
+            {t(`renderer:accounts.status.${account.status}`)}
+          </span>
+          <small>{sourceLabel}</small>
+          {account.issue === undefined ? null : (
+            <code>{t("renderer:accounts.issueCode", { code: technicalCode })}</code>
+          )}
+        </div>
+        <div className="overview-account-row__actions">
+          <AccountIconButton
+            disabled={actionBusy || busy || onRotateTokens === undefined}
+            icon="refresh"
+            label={
+              pending === `rotate:${account.id}`
+                ? t("renderer:accounts.tokenRotationInProgress")
+                : t("renderer:accounts.rotateTokens")
+            }
+            onClick={() => onRotateTokens?.()}
+            pending={pending === `rotate:${account.id}`}
+          />
+          {canReauthenticate(account) ? (
+            <AccountIconButton
+              disabled={actionBusy || busy}
+              icon="reauthenticate"
+              label={t("common:actions.reauthenticate")}
+              onClick={onReauthenticate}
+              pending={pending === `authorization:${account.id}`}
+            />
+          ) : null}
+          <AccountIconButton
+            danger
+            disabled={actionBusy || busy}
+            icon="remove"
+            label={t("common:actions.remove")}
+            onClick={removeAccount}
+            pending={pending === `remove:${account.id}`}
+          />
+        </div>
+      </li>
+    );
+  }
 
   if (blockingIssue) {
     return (

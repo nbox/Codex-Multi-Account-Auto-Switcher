@@ -265,4 +265,63 @@ export const metadataMigrations: readonly SchemaMigration[] = [
       `);
     },
   },
+  {
+    version: 10,
+    name: "account-credential-source",
+    up(database) {
+      database.exec(`
+        ALTER TABLE accounts ADD COLUMN credential_source TEXT
+          CHECK (credential_source IS NULL OR credential_source IN ('codex-auth-file', 'sub2api-oauth'));
+      `);
+    },
+    down(database) {
+      database.exec("ALTER TABLE accounts DROP COLUMN credential_source");
+    },
+  },
+  {
+    version: 11,
+    name: "model-aware-automatic-routing",
+    up(database) {
+      database.exec(`
+        ALTER TABLE automatic_routing_policy ADD COLUMN account_pool_mode TEXT NOT NULL
+          DEFAULT 'compatible'
+          CHECK (account_pool_mode IN ('compatible', 'paid', 'free', 'custom'));
+        ALTER TABLE automatic_routing_policy ADD COLUMN custom_account_ids_json TEXT NOT NULL
+          DEFAULT '[]';
+        ALTER TABLE automatic_routing_policy ADD COLUMN require_model_compatibility INTEGER NOT NULL
+          DEFAULT 1 CHECK (require_model_compatibility IN (0, 1));
+        ALTER TABLE automatic_routing_policy ADD COLUMN retry_transient_errors INTEGER NOT NULL
+          DEFAULT 1 CHECK (retry_transient_errors IN (0, 1));
+        ALTER TABLE automatic_routing_policy ADD COLUMN retry_capacity_errors INTEGER NOT NULL
+          DEFAULT 1 CHECK (retry_capacity_errors IN (0, 1));
+        ALTER TABLE automatic_routing_policy ADD COLUMN max_retry_attempts INTEGER NOT NULL
+          DEFAULT 6 CHECK (max_retry_attempts BETWEEN 1 AND 6);
+
+        CREATE TABLE account_model_capabilities (
+          account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+          model TEXT NOT NULL,
+          state TEXT NOT NULL CHECK (state IN ('supported', 'unsupported')),
+          source TEXT NOT NULL CHECK (source IN ('live-catalog', 'observed-rejection')),
+          observed_at TEXT NOT NULL,
+          expires_at TEXT NOT NULL,
+          provider_code TEXT,
+          PRIMARY KEY (account_id, model)
+        ) STRICT;
+        CREATE INDEX account_model_capabilities_expiry
+          ON account_model_capabilities(expires_at);
+      `);
+    },
+    down(database) {
+      database.exec(`
+        DROP INDEX IF EXISTS account_model_capabilities_expiry;
+        DROP TABLE IF EXISTS account_model_capabilities;
+        ALTER TABLE automatic_routing_policy DROP COLUMN max_retry_attempts;
+        ALTER TABLE automatic_routing_policy DROP COLUMN retry_capacity_errors;
+        ALTER TABLE automatic_routing_policy DROP COLUMN retry_transient_errors;
+        ALTER TABLE automatic_routing_policy DROP COLUMN require_model_compatibility;
+        ALTER TABLE automatic_routing_policy DROP COLUMN custom_account_ids_json;
+        ALTER TABLE automatic_routing_policy DROP COLUMN account_pool_mode;
+      `);
+    },
+  },
 ];

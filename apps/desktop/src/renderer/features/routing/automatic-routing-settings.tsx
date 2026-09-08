@@ -1,4 +1,8 @@
-import type { RoutingStatusResponse } from "@codex-switcher/shared-ipc";
+import type {
+  AccountDto,
+  AutomaticRoutingPreferences,
+  RoutingStatusResponse,
+} from "@codex-switcher/shared-ipc";
 import type { TranslationKey } from "@codex-switcher/localization";
 
 import { LoadingState } from "../../components/activity-indicator.js";
@@ -9,7 +13,9 @@ export interface AutomaticRoutingSettingsProps {
   readonly busy: boolean;
   readonly saving: boolean;
   readonly routing: RoutingStatusResponse;
+  readonly accounts: readonly AccountDto[];
   readonly onStrategy: (strategy: RoutingStatusResponse["automaticStrategy"]) => void;
+  readonly onPreferences: (preferences: AutomaticRoutingPreferences) => void;
 }
 
 const ADVANCED_STRATEGIES = ["quota-aware", "round-robin"] as const;
@@ -26,12 +32,24 @@ export function AutomaticRoutingSettings({
   busy,
   saving,
   routing,
+  accounts,
   onStrategy,
+  onPreferences,
 }: AutomaticRoutingSettingsProps) {
   const { t } = useAppLocalization();
   const pinned = routing.globalPinAccountId !== null;
   const state = !connected ? "saved" : pinned ? "pinned" : "active";
   const disabled = !connected || busy;
+  const preferences = (patch: Partial<AutomaticRoutingPreferences>) =>
+    onPreferences({
+      accountPoolMode: routing.accountPoolMode,
+      customAccountIds: routing.customAccountIds,
+      requireModelCompatibility: routing.requireModelCompatibility,
+      retryTransientErrors: routing.retryTransientErrors,
+      retryCapacityErrors: routing.retryCapacityErrors,
+      maxRetryAttempts: routing.maxRetryAttempts,
+      ...patch,
+    });
 
   const option = (strategy: RoutingStatusResponse["automaticStrategy"], recommended = false) => (
     <label
@@ -92,6 +110,98 @@ export function AutomaticRoutingSettings({
             {ADVANCED_STRATEGIES.map((strategy) => option(strategy))}
           </div>
         </details>
+      </fieldset>
+
+      <fieldset className="routing-policy-fieldset" disabled={disabled}>
+        <legend>{t("renderer:integration.routing.poolLegend")}</legend>
+        <p>{t("renderer:integration.routing.poolDescription")}</p>
+        <div className="routing-pool-options">
+          {(["compatible", "paid", "free", "custom"] as const).map((mode) => (
+            <label key={mode} className="routing-policy-control">
+              <input
+                checked={routing.accountPoolMode === mode}
+                name="automatic-account-pool"
+                onChange={() => preferences({ accountPoolMode: mode })}
+                type="radio"
+              />
+              <span>{t(`renderer:integration.routing.pool.${mode}`)}</span>
+            </label>
+          ))}
+        </div>
+        {routing.accountPoolMode === "custom" ? (
+          <div className="routing-custom-accounts">
+            {accounts.map((account) => {
+              const checked = routing.customAccountIds.includes(account.id);
+              return (
+                <label className="routing-policy-control" key={account.id}>
+                  <input
+                    checked={checked}
+                    onChange={() =>
+                      preferences({
+                        customAccountIds: checked
+                          ? routing.customAccountIds.filter((id) => id !== account.id)
+                          : [...routing.customAccountIds, account.id],
+                      })
+                    }
+                    type="checkbox"
+                  />
+                  <span>{account.displayName ?? account.email}</span>
+                </label>
+              );
+            })}
+          </div>
+        ) : null}
+        <label className="routing-policy-control routing-policy-control--safety">
+          <input
+            checked={routing.requireModelCompatibility}
+            onChange={(event) =>
+              preferences({ requireModelCompatibility: event.currentTarget.checked })
+            }
+            type="checkbox"
+          />
+          <span>
+            <strong>{t("renderer:integration.routing.compatibilityTitle")}</strong>
+            <small>{t("renderer:integration.routing.compatibilityDescription")}</small>
+          </span>
+        </label>
+      </fieldset>
+
+      <fieldset className="routing-policy-fieldset" disabled={disabled}>
+        <legend>{t("renderer:integration.routing.reliabilityLegend")}</legend>
+        <label className="routing-policy-control">
+          <input
+            checked={routing.retryTransientErrors}
+            onChange={(event) => preferences({ retryTransientErrors: event.currentTarget.checked })}
+            type="checkbox"
+          />
+          <span>{t("renderer:integration.routing.retryTransient")}</span>
+        </label>
+        <label className="routing-policy-control">
+          <input
+            checked={routing.retryCapacityErrors}
+            onChange={(event) => preferences({ retryCapacityErrors: event.currentTarget.checked })}
+            type="checkbox"
+          />
+          <span>{t("renderer:integration.routing.retryCapacity")}</span>
+        </label>
+        <label className="routing-attempt-limit">
+          <span>{t("renderer:integration.routing.maxAttempts")}</span>
+          <select
+            onChange={(event) =>
+              preferences({ maxRetryAttempts: Number(event.currentTarget.value) })
+            }
+            value={routing.maxRetryAttempts}
+          >
+            {[2, 3, 4, 5, 6].map((count) => (
+              <option key={count} value={count}>
+                {count}
+              </option>
+            ))}
+          </select>
+        </label>
+        <small className="routing-policy-note">
+          {t("renderer:integration.routing.noSilentModelFallback")}
+        </small>
       </fieldset>
 
       {saving ? (

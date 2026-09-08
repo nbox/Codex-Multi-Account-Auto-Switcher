@@ -86,9 +86,15 @@ and recovery.
   verified exhaustion or a safe pre-visible failover moves work to a replacement.
 - **Highest verified balance** selects the eligible account with the greatest verified remaining
   quota; **Distribute evenly** rotates new sessions.
+- Automatic routing can use all compatible accounts, only known paid accounts, only known free
+  accounts, or an explicit account set. Unknown plan values are excluded from paid/free pools.
+- Model access is discovered from each account's live Codex catalog and cached as secret-free local
+  metadata. With the default compatibility guard, a request is never assigned to an account unless
+  that account has confirmed access to the exact requested model.
 - An accepted session stays on its account. If an unanchored request fails with a retryable
-  rate-limit, network, timeout, or server error before any output, the router makes at most one
-  attempt on another eligible account and then keeps that session on the replacement.
+  quota, network, timeout, server, model-capacity, or model-availability error before any output,
+  the router uses the configured finite attempt budget. Capacity is retried briefly on the same
+  account before a compatible alternate is considered. The requested model is never changed.
 - **Use only this account** on a Dashboard card locks new chats to that account. If it is
   unavailable, the request fails instead of silently switching identities.
 - Account ownership is preserved for account-bound continuations, after output becomes visible,

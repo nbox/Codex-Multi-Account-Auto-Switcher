@@ -192,9 +192,22 @@ Use separate disposable chats for strategy tests.
 3. Return to automatic selection.
 4. Verify the next new chat follows the selected strategy.
 
-Do not manufacture a 429 in a valuable task. A real failover test is optional unless an account
-naturally becomes unavailable. A safe pre-visible failure may make at most one attempt on another
-account.
+### Account pools and model compatibility
+
+1. Keep **Require confirmed model access** enabled.
+2. Verify **Compatible accounts** can use every account whose live catalog contains the selected
+   model.
+3. Verify **Paid accounts only** excludes Free and unknown plans.
+4. Verify **Free accounts only** excludes paid and unknown plans.
+5. Verify **Selected accounts** never routes outside its explicit allowlist.
+6. Start a new chat with a model unavailable to at least one saved account and verify that account
+   is not selected.
+7. Confirm the selected model does not change during a capacity or account failover.
+
+Do not manufacture a 429 in a valuable task. Real quota and capacity failover tests are optional
+unless an account naturally becomes unavailable. Automated tests cover bounded same-account
+capacity retry, compatible-account failover, model rejection caching, and the no-replay barrier
+after visible output.
 
 ## Phase 8: transport and accounting regression checks
 

@@ -95,6 +95,13 @@ For automatic mode:
 4. Choose **Connect Codex**.
 5. Wait for **Connected and healthy**.
 
+Then choose the automatic account pool. **Compatible accounts** is the safe default. Paid-only and
+free-only pools use known subscription values; unrecognized plans are not guessed. **Selected
+accounts** creates an explicit allowlist. Keep **Require confirmed model access** enabled for long
+tasks so every routed account must advertise the exact model selected in Codex. Reliability
+settings bound pre-output retries; they never authorize a silent model change or a replay after
+text or a tool event has become visible.
+
 The application adds a managed local provider binding to the Codex configuration while preserving
 unrelated TOML settings. A recovery backup is kept in the application-data directory. The official
 Codex binary and operating-system shortcuts are never changed.

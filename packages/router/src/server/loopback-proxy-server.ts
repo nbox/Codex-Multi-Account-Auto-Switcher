@@ -582,7 +582,7 @@ export class LoopbackProxyServer {
       sendJson(response, 200, { status: "ok" }, requestId);
       return;
     }
-    if (pathname !== "/v1/models" && pathname !== "/v1/responses") {
+    if (pathname !== "/v1/health" && pathname !== "/v1/models" && pathname !== "/v1/responses") {
       sendError(response, 404, "not_found", requestId);
       return;
     }
@@ -596,6 +596,15 @@ export class LoopbackProxyServer {
     }
     if (!authorized) {
       sendError(response, 401, "invalid_client", requestId);
+      return;
+    }
+    if (pathname === "/v1/health") {
+      if (request.method !== "GET") {
+        response.setHeader("allow", "GET");
+        sendError(response, 405, "method_not_allowed", requestId);
+        return;
+      }
+      sendJson(response, 200, { status: "ok", service: "codex-switcher-router" }, requestId);
       return;
     }
     const oneRunPin = await resolveOneRunAccountPin(

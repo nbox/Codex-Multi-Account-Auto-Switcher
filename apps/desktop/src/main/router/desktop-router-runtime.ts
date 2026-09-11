@@ -193,6 +193,7 @@ export interface DesktopRouterRuntimeOptions {
     readonly retryTransientErrors: boolean;
     readonly retryCapacityErrors: boolean;
     readonly maxAttempts: number;
+    readonly maxAttemptsPerAccount: number;
   }>;
 }
 
@@ -233,6 +234,7 @@ export class DesktopRouterRuntime implements LifecycleService {
       upstream: options.websocketUpstream ?? new UndiciAccountWebSocketUpstream(),
       events: options.events,
       responseAnchors: options.responseAnchors,
+      ...(options.retryPolicy === undefined ? {} : { retryPolicy: options.retryPolicy }),
       ...(options.protocolTrace === undefined ? {} : { protocolTrace: options.protocolTrace }),
     });
     this.#server = new LoopbackCodexRouterServer({

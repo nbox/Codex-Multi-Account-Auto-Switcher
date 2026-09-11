@@ -144,6 +144,7 @@ function props(overrides: Partial<IntegrationPanelProps> = {}): IntegrationPanel
 describe("IntegrationPanel interactions", () => {
   afterEach(() => {
     cleanup();
+    window.location.hash = "";
     vi.restoreAllMocks();
   });
 
@@ -513,6 +514,50 @@ describe("IntegrationPanel interactions", () => {
     await waitFor(() => expect(activateAutomaticIntegration).toHaveBeenCalledWith());
   });
 
+  it("shows the exact failed transition phase and a diagnostics path", async () => {
+    const activateAutomaticIntegration = vi
+      .fn<RendererApi["activateAutomaticIntegration"]>()
+      .mockResolvedValue({
+        apiVersion: 1,
+        errorCode: "operation-failed",
+        failurePhase: "credential",
+        outcome: "restarted",
+        status: modeStatus("native-manual", FIRST_ACCOUNT_ID),
+      });
+    installRendererApi({
+      activateAutomaticIntegration,
+      getIntegrationMode: vi
+        .fn<RendererApi["getIntegrationMode"]>()
+        .mockResolvedValue(modeStatus("native-manual", FIRST_ACCOUNT_ID)),
+      getIntegrationStatus: vi.fn().mockResolvedValue(NOT_CONNECTED),
+      getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+      getSessionHistoryStatus: vi.fn().mockResolvedValue(historyWithMatches("forward")),
+      listAccounts: vi.fn().mockResolvedValue({ accounts: ACCOUNTS, apiVersion: 1 }),
+    });
+
+    const user = userEvent.setup();
+    render(<IntegrationScreen />);
+
+    await user.click(
+      await screen.findByRole("tab", {
+        name: "Automatic switching",
+      }),
+    );
+    await user.click(
+      screen.getByRole("button", {
+        name: "Enable automatic switching and restart Codex",
+      }),
+    );
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "The integration mode could not be changed",
+    );
+    expect(screen.getByText("mode-transition:operation-failed:credential:restarted")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open diagnostics" }).getAttribute("href")).toBe(
+      "#/diagnostics",
+    );
+  });
+
   it("does not allow the renderer to opt out of preserving chat visibility", async () => {
     const activateAutomaticIntegration = vi
       .fn<RendererApi["activateAutomaticIntegration"]>()
@@ -636,6 +681,31 @@ describe("IntegrationPanel interactions", () => {
 
     await user.click(nativeAccountActions.find((button) => !button.disabled)!);
     await waitFor(() => expect(activateNativeAccount).toHaveBeenCalled());
+  });
+
+  it("opens the requested native panel without claiming that the mode already changed", async () => {
+    window.location.hash = "#/integration?mode=native-manual";
+    installRendererApi({
+      getIntegrationMode: vi
+        .fn<RendererApi["getIntegrationMode"]>()
+        .mockResolvedValue(modeStatus("automatic-router", null)),
+      getIntegrationStatus: vi.fn().mockResolvedValue(NOT_CONNECTED),
+      getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+      getSessionHistoryStatus: vi.fn().mockResolvedValue(HISTORY),
+      listAccounts: vi.fn().mockResolvedValue({ accounts: ACCOUNTS, apiVersion: 1 }),
+    });
+
+    render(<IntegrationScreen />);
+
+    expect(await screen.findByText("Current mode: Automatic switching")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "The mode has not changed yet. Choose an account below to switch to native manual mode.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Native manual" }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
   });
 
   it("restores migrated chat visibility automatically when leaving automatic mode", async () => {

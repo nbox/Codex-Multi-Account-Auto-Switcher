@@ -68,7 +68,7 @@ export function classifyUpstreamFailure(
 export type HttpFailoverDecision =
   | {
       readonly action: "retry-same-account";
-      readonly reason: "pre-visible-model-capacity";
+      readonly reason: "pre-visible-model-capacity" | "pre-visible-transient-failure";
       readonly cooldownMs: number | null;
       readonly markRateLimited: false;
       readonly recordCircuitFailure: false;
@@ -140,6 +140,8 @@ export function evaluateHttpFailover(input: {
   readonly maxSameAccountRetries?: number;
   readonly retryTransientErrors?: boolean;
   readonly retryCapacityErrors?: boolean;
+  /** When enabled, transient failures consume the current account budget first. */
+  readonly retryTransientOnSameAccount?: boolean;
 }): HttpFailoverDecision {
   const markRateLimited =
     input.failure.kind === "rate-limit" || input.failure.kind === "quota-exhausted";
@@ -182,14 +184,29 @@ export function evaluateHttpFailover(input: {
   }
   const retryable =
     (input.retryTransientErrors !== false &&
-      ["empty-response", "network", "rate-limit", "server", "timeout"].includes(
-        input.failure.kind,
-      )) ||
+      ["empty-response", "network", "server", "timeout"].includes(input.failure.kind)) ||
+    input.failure.kind === "rate-limit" ||
     input.failure.kind === "quota-exhausted" ||
     input.failure.kind === "model-unsupported" ||
     input.failure.kind === "model-capacity" ||
-    (input.allowAuthenticationReplay === true && input.failure.kind === "authentication");
+    input.failure.kind === "authentication";
   if (!retryable) return stop("failure-not-retryable");
+  if (
+    input.retryTransientOnSameAccount === true &&
+    ["empty-response", "network", "server", "timeout"].includes(input.failure.kind)
+  ) {
+    const used = input.sameAccountRetriesUsed ?? 0;
+    const maximum = input.maxSameAccountRetries ?? 0;
+    if (used < maximum) {
+      return {
+        action: "retry-same-account",
+        reason: "pre-visible-transient-failure",
+        cooldownMs,
+        markRateLimited: false,
+        recordCircuitFailure: false,
+      };
+    }
+  }
   if (!input.hasAlternateAccount) return stop("no-alternate-account");
   return {
     action: "retry-next-account",

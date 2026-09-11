@@ -8,6 +8,7 @@ describe("safe upstream response headers", () => {
       "content-type",
       "retry-after",
       "x-request-id",
+      "x-codex-turn-state",
       "X-Codex-Primary-Used-Percent",
       "x-codex-secondary-reset-at",
       "x-codex-additional-comparability-key",

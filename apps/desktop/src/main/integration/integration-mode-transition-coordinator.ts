@@ -5,6 +5,7 @@ import {
   type CodexRouterConnection,
   type CodexSessionRetagService,
 } from "@codex-switcher/codex-integration";
+import { randomUUID } from "node:crypto";
 
 import type {
   CodexDesktopRestarter,
@@ -30,6 +31,42 @@ export interface IntegrationModeTransitionResult {
   readonly outcome: CodexDesktopRestartOutcome | null;
   readonly errorCode: IntegrationModeTransitionErrorCode | null;
   readonly failurePhase: IntegrationModeTransitionFailurePhase | null;
+}
+
+export interface IntegrationModeTransitionFailureDiagnostic {
+  readonly transitionId: string;
+  readonly operation: "activate-automatic" | "activate-native" | "remove-active-native";
+  readonly phase: IntegrationModeTransitionFailurePhase;
+  readonly code: IntegrationModeTransitionErrorCode;
+  readonly error: unknown;
+}
+
+export type IntegrationModeTransitionStep =
+  | "transition"
+  | "native-preflight"
+  | "integration-preflight"
+  | "history-preflight"
+  | "restart-codex"
+  | "history-reverse"
+  | "history-apply"
+  | "binding-disconnect"
+  | "binding-connect"
+  | "native-account-activate"
+  | "native-account-remove"
+  | "native-automatic-restore"
+  | "compensation-binding-connect"
+  | "compensation-binding-disconnect"
+  | "compensation-history-apply"
+  | "compensation-native-account-activate";
+
+export interface IntegrationModeTransitionStepDiagnostic {
+  readonly transitionId: string;
+  readonly operation: IntegrationModeTransitionFailureDiagnostic["operation"];
+  readonly step: IntegrationModeTransitionStep;
+  readonly state: "started" | "completed" | "failed";
+  readonly durationMs?: number;
+  readonly outcome?: CodexDesktopRestartOutcome;
+  readonly error?: unknown;
 }
 
 class TransitionFailureError extends Error {
@@ -115,40 +152,136 @@ export class IntegrationModeTransitionCoordinator {
         | "preflightActiveAccountRemoval"
         | "activateAccountWhileStopped"
         | "removeActiveAccountWhileStopped"
+        | "preflightAutomaticRestore"
         | "restoreAutomaticWhileStopped"
       >;
+      readonly onFailure?: (failure: IntegrationModeTransitionFailureDiagnostic) => void;
+      readonly onStep?: (event: IntegrationModeTransitionStepDiagnostic) => void;
     },
   ) {}
+
+  #trace(event: IntegrationModeTransitionStepDiagnostic): void {
+    try {
+      this.options.onStep?.(event);
+    } catch {
+      // Diagnostics must never alter transition or compensation behavior.
+    }
+  }
+
+  async #step<T>(
+    transitionId: string,
+    operation: IntegrationModeTransitionFailureDiagnostic["operation"],
+    step: IntegrationModeTransitionStep,
+    action: () => Promise<T> | T,
+  ): Promise<T> {
+    const startedAt = Date.now();
+    this.#trace({ transitionId, operation, step, state: "started" });
+    try {
+      const result = await action();
+      this.#trace({
+        transitionId,
+        operation,
+        step,
+        state: "completed",
+        durationMs: Math.max(0, Date.now() - startedAt),
+      });
+      return result;
+    } catch (error) {
+      this.#trace({
+        transitionId,
+        operation,
+        step,
+        state: "failed",
+        durationMs: Math.max(0, Date.now() - startedAt),
+        error,
+      });
+      throw error;
+    }
+  }
+
+  #finish(
+    transitionId: string,
+    operation: IntegrationModeTransitionFailureDiagnostic["operation"],
+    result: IntegrationModeTransitionResult,
+    error?: unknown,
+  ): IntegrationModeTransitionResult {
+    this.#trace({
+      transitionId,
+      operation,
+      step: "transition",
+      state:
+        result.errorCode === null && result.outcome !== null && restartSucceeded(result.outcome)
+          ? "completed"
+          : "failed",
+      ...(result.outcome === null ? {} : { outcome: result.outcome }),
+      ...(error === undefined ? {} : { error }),
+    });
+    return result;
+  }
+
+  #reportFailure(
+    transitionId: string,
+    operation: IntegrationModeTransitionFailureDiagnostic["operation"],
+    failed: TransitionFailureError,
+  ): void {
+    try {
+      this.options.onFailure?.({
+        transitionId,
+        operation,
+        phase: failed.phase,
+        code: failed.code,
+        error: failed.error,
+      });
+    } catch {
+      // Diagnostics must never alter transition or compensation behavior.
+    }
+  }
 
   public async removeActiveNativeAccount(
     accountId: string,
     replacementAccountId: string | null,
   ): Promise<IntegrationModeTransitionResult> {
+    const transitionId = randomUUID();
+    const operation = "remove-active-native" as const;
+    this.#trace({ transitionId, operation, step: "transition", state: "started" });
     try {
-      await this.options.nativeAuthMode.preflightActiveAccountRemoval(
-        accountId,
-        replacementAccountId,
+      await this.#step(transitionId, operation, "native-preflight", () =>
+        this.options.nativeAuthMode.preflightActiveAccountRemoval(accountId, replacementAccountId),
       );
     } catch (error) {
       const preflight = failure(error, "preflight", "operation-failed");
-      return { outcome: null, errorCode: preflight.code, failurePhase: preflight.phase };
+      this.#reportFailure(transitionId, operation, preflight);
+      return this.#finish(
+        transitionId,
+        operation,
+        { outcome: null, errorCode: preflight.code, failurePhase: preflight.phase },
+        preflight.error,
+      );
     }
 
     const workflowFailure: { current: TransitionFailureError | null } = { current: null };
-    const outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
-      try {
-        await this.options.nativeAuthMode.removeActiveAccountWhileStopped(
-          accountId,
-          replacementAccountId,
-        );
-      } catch (error) {
-        const credentialFailure = failure(error, "credential", "operation-failed");
-        workflowFailure.current = credentialFailure;
-        throw credentialFailure;
-      }
-    });
+    const outcome = await this.#step(transitionId, operation, "restart-codex", () =>
+      this.options.desktopRestarter.restartWithCodexStopped(async () => {
+        try {
+          await this.#step(transitionId, operation, "native-account-remove", () =>
+            this.options.nativeAuthMode.removeActiveAccountWhileStopped(
+              accountId,
+              replacementAccountId,
+              { transitionId, operation },
+            ),
+          );
+        } catch (error) {
+          const credentialFailure = failure(error, "credential", "operation-failed");
+          workflowFailure.current = credentialFailure;
+          throw credentialFailure;
+        }
+      }),
+    );
 
-    return {
+    if (workflowFailure.current !== null) {
+      this.#reportFailure(transitionId, operation, workflowFailure.current);
+    }
+    const result = {
       outcome,
       errorCode:
         workflowFailure.current === null && restartSucceeded(outcome)
@@ -156,102 +289,147 @@ export class IntegrationModeTransitionCoordinator {
           : (workflowFailure.current?.code ?? "operation-failed"),
       failurePhase: workflowFailure.current?.phase ?? null,
     };
+    return this.#finish(transitionId, operation, result, workflowFailure.current?.error);
   }
 
   public async activateNativeAccount(accountId: string): Promise<IntegrationModeTransitionResult> {
+    const transitionId = randomUUID();
+    const operation = "activate-native" as const;
+    this.#trace({ transitionId, operation, step: "transition", state: "started" });
     let previousMode: Awaited<ReturnType<NativeAuthModeManager["status"]>>;
     try {
-      [, previousMode] = await Promise.all([
-        this.options.nativeAuthMode.preflightAccount(accountId),
-        this.options.nativeAuthMode.status(),
-      ]);
+      previousMode = await this.#step(transitionId, operation, "native-preflight", async () => {
+        const [, status] = await Promise.all([
+          this.options.nativeAuthMode.preflightAccount(accountId),
+          this.options.nativeAuthMode.status(),
+        ]);
+        return status;
+      });
     } catch (error) {
       const preflight = failure(error, "preflight", "operation-failed");
-      return { outcome: null, errorCode: preflight.code, failurePhase: preflight.phase };
+      this.#reportFailure(transitionId, operation, preflight);
+      return this.#finish(
+        transitionId,
+        operation,
+        { outcome: null, errorCode: preflight.code, failurePhase: preflight.phase },
+        preflight.error,
+      );
     }
 
     const leavingAutomaticMode = previousMode.mode === "automatic-router";
     let integration: Awaited<ReturnType<CodexIntegrationService["inspect"]>>;
     let history: Awaited<ReturnType<CodexSessionRetagService["status"]>> | null;
     try {
-      [integration, history] = await Promise.all([
+      integration = await this.#step(transitionId, operation, "integration-preflight", () =>
         this.options.service.inspect(),
-        leavingAutomaticMode ? this.options.sessionRetag.status() : Promise.resolve(null),
-      ]);
+      );
+      history = leavingAutomaticMode
+        ? await this.#step(transitionId, operation, "history-preflight", () =>
+            this.options.sessionRetag.status(),
+          )
+        : null;
     } catch (error) {
       const preflight = failure(error, "preflight", "operation-failed");
-      return { outcome: null, errorCode: preflight.code, failurePhase: preflight.phase };
+      this.#reportFailure(transitionId, operation, preflight);
+      return this.#finish(
+        transitionId,
+        operation,
+        { outcome: null, errorCode: preflight.code, failurePhase: preflight.phase },
+        preflight.error,
+      );
     }
     if (history?.repairRequired === true) {
-      return {
+      return this.#finish(transitionId, operation, {
         outcome: null,
         errorCode: "history-repair-required",
         failurePhase: "history",
-      };
+      });
     }
     const connection = this.options.router.connection();
     if (integration.managed && connection === null) {
-      return { outcome: null, errorCode: "router-unavailable", failurePhase: "preflight" };
+      return this.#finish(transitionId, operation, {
+        outcome: null,
+        errorCode: "router-unavailable",
+        failurePhase: "preflight",
+      });
     }
 
     const workflowFailure: { current: TransitionFailureError | null } = { current: null };
     let historyChanged = false;
     let bindingDisconnected = false;
-    const outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
-      try {
-        if (
-          leavingAutomaticMode &&
-          history !== null &&
-          history.reverse.jsonlRecordsMatched + history.reverse.sqliteRowsMatched > 0
-        ) {
-          try {
-            const result = await this.options.sessionRetag.reverse({
-              confirmed: true,
-              codexClosed: true,
-            });
-            historyChanged = result.changed;
-          } catch (error) {
-            throw failure(error, "history", "history-operation-failed");
-          }
-        }
-        if (integration.managed || integration.bound) {
-          try {
-            await this.options.service.disconnect();
-            bindingDisconnected = true;
-          } catch (error) {
-            throw failure(error, "binding", "integration-disconnect-failed");
-          }
-        }
+    const outcome = await this.#step(transitionId, operation, "restart-codex", () =>
+      this.options.desktopRestarter.restartWithCodexStopped(async () => {
         try {
-          await this.options.nativeAuthMode.activateAccountWhileStopped(accountId);
-        } catch (error) {
-          throw failure(error, "credential", "operation-failed");
-        }
-      } catch (caught) {
-        const primary =
-          caught instanceof TransitionFailureError
-            ? caught
-            : failure(caught, "preflight", "operation-failed");
-        workflowFailure.current = primary;
-        if (subsystemRecoveryRequired(primary)) {
-          throw primary;
-        }
-        try {
-          if (bindingDisconnected && connection !== null) {
-            await this.options.service.connect({ consent: true, connection });
+          if (
+            leavingAutomaticMode &&
+            history !== null &&
+            history.reverse.jsonlRecordsMatched + history.reverse.sqliteRowsMatched > 0
+          ) {
+            try {
+              const result = await this.#step(transitionId, operation, "history-reverse", () =>
+                this.options.sessionRetag.reverse({
+                  confirmed: true,
+                  codexClosed: true,
+                }),
+              );
+              historyChanged = result.changed;
+            } catch (error) {
+              throw failure(error, "history", "history-operation-failed");
+            }
           }
-          if (historyChanged) {
-            await this.options.sessionRetag.apply({ confirmed: true, codexClosed: true });
+          if (integration.managed || integration.bound) {
+            try {
+              await this.#step(transitionId, operation, "binding-disconnect", () =>
+                this.options.service.disconnect(),
+              );
+              bindingDisconnected = true;
+            } catch (error) {
+              throw failure(error, "binding", "integration-disconnect-failed");
+            }
           }
-        } catch (error) {
-          const compensated = compensationFailure(primary, error);
-          workflowFailure.current = compensated;
-          throw compensated;
+          try {
+            await this.#step(transitionId, operation, "native-account-activate", () =>
+              this.options.nativeAuthMode.activateAccountWhileStopped(accountId, {
+                transitionId,
+                operation,
+              }),
+            );
+          } catch (error) {
+            throw failure(error, "credential", "operation-failed");
+          }
+        } catch (caught) {
+          const primary =
+            caught instanceof TransitionFailureError
+              ? caught
+              : failure(caught, "preflight", "operation-failed");
+          workflowFailure.current = primary;
+          if (subsystemRecoveryRequired(primary)) {
+            throw primary;
+          }
+          try {
+            if (bindingDisconnected && connection !== null) {
+              await this.#step(transitionId, operation, "compensation-binding-connect", () =>
+                this.options.service.connect({ consent: true, connection }),
+              );
+            }
+            if (historyChanged) {
+              await this.#step(transitionId, operation, "compensation-history-apply", () =>
+                this.options.sessionRetag.apply({ confirmed: true, codexClosed: true }),
+              );
+            }
+          } catch (error) {
+            const compensated = compensationFailure(primary, error);
+            workflowFailure.current = compensated;
+            throw compensated;
+          }
         }
-      }
-    });
+      }),
+    );
 
-    return {
+    if (workflowFailure.current !== null) {
+      this.#reportFailure(transitionId, operation, workflowFailure.current);
+    }
+    const result = {
       outcome,
       errorCode:
         workflowFailure.current === null && restartSucceeded(outcome)
@@ -259,97 +437,147 @@ export class IntegrationModeTransitionCoordinator {
           : (workflowFailure.current?.code ?? "operation-failed"),
       failurePhase: workflowFailure.current?.phase ?? null,
     };
+    return this.#finish(transitionId, operation, result, workflowFailure.current?.error);
   }
 
   public async activateAutomaticIntegration(): Promise<IntegrationModeTransitionResult> {
+    const transitionId = randomUUID();
+    const operation = "activate-automatic" as const;
+    this.#trace({ transitionId, operation, step: "transition", state: "started" });
     const connection = this.options.router.connection();
     if (connection === null) {
-      return { outcome: null, errorCode: "router-unavailable", failurePhase: "preflight" };
+      return this.#finish(transitionId, operation, {
+        outcome: null,
+        errorCode: "router-unavailable",
+        failurePhase: "preflight",
+      });
     }
     let previousMode: Awaited<ReturnType<NativeAuthModeManager["status"]>>;
     try {
-      previousMode = await this.options.nativeAuthMode.status();
+      previousMode = await this.#step(transitionId, operation, "native-preflight", async () => {
+        const status = await this.options.nativeAuthMode.status();
+        await this.options.nativeAuthMode.preflightAutomaticRestore({ transitionId, operation });
+        return status;
+      });
     } catch (error) {
       const preflight = failure(error, "preflight", "operation-failed");
-      return { outcome: null, errorCode: preflight.code, failurePhase: preflight.phase };
+      this.#reportFailure(transitionId, operation, preflight);
+      return this.#finish(
+        transitionId,
+        operation,
+        { outcome: null, errorCode: preflight.code, failurePhase: preflight.phase },
+        preflight.error,
+      );
     }
     const leavingNativeMode = previousMode.mode === "native-manual";
     let history: Awaited<ReturnType<CodexSessionRetagService["status"]>> | null;
     try {
-      history = leavingNativeMode ? await this.options.sessionRetag.status() : null;
+      history = leavingNativeMode
+        ? await this.#step(transitionId, operation, "history-preflight", () =>
+            this.options.sessionRetag.status(),
+          )
+        : null;
     } catch (error) {
       const preflight = failure(error, "preflight", "operation-failed");
-      return { outcome: null, errorCode: preflight.code, failurePhase: preflight.phase };
+      this.#reportFailure(transitionId, operation, preflight);
+      return this.#finish(
+        transitionId,
+        operation,
+        { outcome: null, errorCode: preflight.code, failurePhase: preflight.phase },
+        preflight.error,
+      );
     }
     if (history?.repairRequired === true) {
-      return {
+      return this.#finish(transitionId, operation, {
         outcome: null,
         errorCode: "history-repair-required",
         failurePhase: "history",
-      };
+      });
     }
 
     const workflowFailure: { current: TransitionFailureError | null } = { current: null };
     let nativeRestored = false;
     let bindingConnected = false;
-    const outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
-      try {
+    const outcome = await this.#step(transitionId, operation, "restart-codex", () =>
+      this.options.desktopRestarter.restartWithCodexStopped(async () => {
         try {
-          await this.options.nativeAuthMode.restoreAutomaticWhileStopped();
-          nativeRestored = true;
-        } catch (error) {
-          throw failure(error, "credential", "operation-failed");
-        }
-        try {
-          await this.options.service.connect({ consent: true, connection });
-          bindingConnected = true;
-        } catch (error) {
-          throw failure(error, "binding", "integration-connect-failed");
-        }
-        if (
-          leavingNativeMode &&
-          history !== null &&
-          history.forward.jsonlRecordsMatched + history.forward.sqliteRowsMatched > 0
-        ) {
           try {
-            await this.options.sessionRetag.apply({ confirmed: true, codexClosed: true });
-          } catch (error) {
-            throw failure(error, "history", "history-operation-failed");
-          }
-        }
-      } catch (caught) {
-        const primary =
-          caught instanceof TransitionFailureError
-            ? caught
-            : failure(caught, "preflight", "operation-failed");
-        workflowFailure.current = primary;
-        if (
-          primary.error instanceof NativeAuthModeError &&
-          primary.error.code === "recovery-required"
-        ) {
-          throw primary;
-        }
-        try {
-          if (bindingConnected) await this.options.service.disconnect();
-          if (
-            nativeRestored &&
-            previousMode.mode === "native-manual" &&
-            previousMode.activeAccountId !== null
-          ) {
-            await this.options.nativeAuthMode.activateAccountWhileStopped(
-              previousMode.activeAccountId,
+            await this.#step(transitionId, operation, "native-automatic-restore", () =>
+              this.options.nativeAuthMode.restoreAutomaticWhileStopped({ transitionId, operation }),
             );
+            nativeRestored = true;
+          } catch (error) {
+            throw failure(error, "credential", "operation-failed");
           }
-        } catch (error) {
-          const compensated = compensationFailure(primary, error);
-          workflowFailure.current = compensated;
-          throw compensated;
+          try {
+            await this.#step(transitionId, operation, "binding-connect", () =>
+              this.options.service.connect({ consent: true, connection }),
+            );
+            bindingConnected = true;
+          } catch (error) {
+            throw failure(error, "binding", "integration-connect-failed");
+          }
+          if (
+            leavingNativeMode &&
+            history !== null &&
+            history.forward.jsonlRecordsMatched + history.forward.sqliteRowsMatched > 0
+          ) {
+            try {
+              await this.#step(transitionId, operation, "history-apply", () =>
+                this.options.sessionRetag.apply({ confirmed: true, codexClosed: true }),
+              );
+            } catch (error) {
+              throw failure(error, "history", "history-operation-failed");
+            }
+          }
+        } catch (caught) {
+          const primary =
+            caught instanceof TransitionFailureError
+              ? caught
+              : failure(caught, "preflight", "operation-failed");
+          workflowFailure.current = primary;
+          if (
+            primary.error instanceof NativeAuthModeError &&
+            primary.error.code === "recovery-required"
+          ) {
+            throw primary;
+          }
+          try {
+            if (bindingConnected) {
+              await this.#step(transitionId, operation, "compensation-binding-disconnect", () =>
+                this.options.service.disconnect(),
+              );
+            }
+            if (
+              nativeRestored &&
+              previousMode.mode === "native-manual" &&
+              previousMode.activeAccountId !== null
+            ) {
+              await this.#step(
+                transitionId,
+                operation,
+                "compensation-native-account-activate",
+                () =>
+                  this.options.nativeAuthMode.activateAccountWhileStopped(
+                    previousMode.activeAccountId!,
+                    { transitionId, operation },
+                  ),
+              );
+            }
+          } catch (error) {
+            const compensated = compensationFailure(primary, error);
+            workflowFailure.current = compensated;
+            throw compensated;
+          }
+          if (subsystemRecoveryRequired(primary)) throw primary;
         }
-        if (subsystemRecoveryRequired(primary)) throw primary;
-      }
-    });
+      }),
+    );
 
-    return {
+    if (workflowFailure.current !== null) {
+      this.#reportFailure(transitionId, operation, workflowFailure.current);
+    }
+    const result = {
       outcome,
       errorCode:
         workflowFailure.current === null && restartSucceeded(outcome)
@@ -357,5 +585,6 @@ export class IntegrationModeTransitionCoordinator {
           : (workflowFailure.current?.code ?? "operation-failed"),
       failurePhase: workflowFailure.current?.phase ?? null,
     };
+    return this.#finish(transitionId, operation, result, workflowFailure.current?.error);
   }
 }

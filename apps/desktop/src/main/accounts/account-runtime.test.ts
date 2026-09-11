@@ -1,6 +1,7 @@
 import {
   accountId,
   type AccountId,
+  type AccountQuotaSnapshot,
   type AccountRepository,
   type AutomaticRoutingPolicy,
   type AutomaticRoutingPolicyRepository,
@@ -9,7 +10,14 @@ import {
   type ManualPinRepository,
   type QuotaSnapshotRepository,
 } from "@codex-switcher/core";
-import type { RoutingEventSink } from "@codex-switcher/router";
+import {
+  createAccountAwareResponsesHandler,
+  SessionAffinitySelector,
+  SessionAffinityStore,
+  type AccountUpstreamPort,
+  type ResponsesProxyRequest,
+  type RoutingEventSink,
+} from "@codex-switcher/router";
 import { describe, expect, it, vi } from "vitest";
 
 import { createQuotaRefreshProbe, DesktopRouterAccountSelector } from "./account-runtime.js";
@@ -81,6 +89,7 @@ describe("account runtime protocol features", () => {
       },
     };
     const append = vi.fn<RoutingEventSink["append"]>().mockResolvedValue(undefined);
+    const recordQuotaFailure = vi.fn().mockResolvedValue(undefined);
     const clock: Clock = { now: () => new Date("2026-07-23T00:00:00.000Z") };
     const selector = new DesktopRouterAccountSelector(
       repository,
@@ -89,6 +98,8 @@ describe("account runtime protocol features", () => {
       automaticPolicy,
       { append },
       clock,
+      undefined,
+      recordQuotaFailure,
     );
     const signal = new AbortController().signal;
 
@@ -101,9 +112,20 @@ describe("account runtime protocol features", () => {
       reason: "rate-limit",
       cooldownMs: 60_000,
     });
+    selector.recordQuotaFailure({
+      requestId: "request-a",
+      accountId: ACCOUNT_A,
+      model: "gpt-5",
+      kind: "rate-limit",
+      cooldownMs: 60_000,
+    });
     await expect(
       selector.select({ requestId: "request-b", model: "gpt-5", signal }),
     ).resolves.toMatchObject({ accountId: ACCOUNT_B });
+    selector.recordQuotaAvailable(ACCOUNT_A);
+    await expect(
+      selector.select({ requestId: "request-c", model: "gpt-5", signal }),
+    ).resolves.toMatchObject({ accountId: ACCOUNT_A });
     await selector.recordAccepted({
       requestId: "00000000-0000-4000-8000-000000000743",
       accountId: ACCOUNT_B,
@@ -111,6 +133,7 @@ describe("account runtime protocol features", () => {
     });
 
     expect(policy.activeAccountId).toBe(ACCOUNT_B);
+    expect(recordQuotaFailure).toHaveBeenCalledOnce();
     expect(append).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: "active-account-changed",
@@ -120,7 +143,170 @@ describe("account runtime protocol features", () => {
     );
   });
 
-  it("filters by paid pool and confirmed model access before applying the strategy", async () => {
+  it("keeps a running session stable, selects newly reset capacity for new work, and fails over before output", async () => {
+    let policy: AutomaticRoutingPolicy = {
+      strategy: "quota-aware",
+      activeAccountId: null,
+      roundRobinCursorAccountId: null,
+      retryTransientErrors: true,
+      retryCapacityErrors: true,
+      maxRetryAttempts: 2,
+      updatedAt: "2026-07-23T00:00:00.000Z",
+    };
+    const records = new Map<AccountId, ManagedAccount>([
+      [ACCOUNT_A, managedAccount(ACCOUNT_A)],
+      [ACCOUNT_B, managedAccount(ACCOUNT_B)],
+    ]);
+    const repository: AccountRepository = {
+      list: () => Promise.resolve([...records.values()].map((entity) => ({ entity, revision: 0 }))),
+      findById: (id) => {
+        const entity = records.get(id);
+        return Promise.resolve(entity === undefined ? null : { entity, revision: 0 });
+      },
+      findByNormalizedEmail: () => Promise.resolve(null),
+      create: () => Promise.reject(new Error("not used")),
+      update: () => Promise.reject(new Error("not used")),
+      remove: () => Promise.reject(new Error("not used")),
+    };
+    const snapshots = new Map<AccountId, AccountQuotaSnapshot>();
+    const setQuota = (id: AccountId, remainingPercent: number, capturedAt: string): void => {
+      snapshots.set(id, {
+        accountId: id,
+        modelFamily: "gpt-5",
+        windows: [
+          {
+            kind: "short",
+            remainingPercent,
+            usedPercent: 100 - remainingPercent,
+            resetsAt: "2026-07-23T04:00:00.000Z",
+            observedAt: capturedAt,
+            source: "upstream",
+            confidence: "exact",
+          },
+          {
+            kind: "weekly",
+            remainingPercent,
+            usedPercent: 100 - remainingPercent,
+            resetsAt: "2026-07-30T00:00:00.000Z",
+            observedAt: capturedAt,
+            source: "upstream",
+            confidence: "exact",
+          },
+        ],
+        capturedAt,
+        staleAfter: "2026-07-23T01:00:00.000Z",
+      });
+    };
+    setQuota(ACCOUNT_A, 20, "2026-07-22T23:58:00.000Z");
+    setQuota(ACCOUNT_B, 5, "2026-07-22T23:58:00.000Z");
+
+    const quotaFailures = vi.fn().mockResolvedValue(undefined);
+    const automaticSelector = new DesktopRouterAccountSelector(
+      repository,
+      {
+        getGlobalManualPin: () => Promise.resolve(null),
+        setGlobalManualPin: () => Promise.resolve(),
+      },
+      {
+        latestForAccount: (id) => Promise.resolve(snapshots.get(id) ?? null),
+        save: () => Promise.resolve(),
+      },
+      {
+        get: () => Promise.resolve(policy),
+        save: (next) => {
+          policy = next;
+          return Promise.resolve();
+        },
+      },
+      { append: () => Promise.resolve() },
+      { now: () => new Date("2026-07-23T00:00:00.000Z") },
+      undefined,
+      quotaFailures,
+    );
+    const selector = new SessionAffinitySelector({
+      store: new SessionAffinityStore({
+        now: () => new Date("2026-07-23T00:00:00.000Z").getTime(),
+      }),
+      eligibleAccounts: {
+        resolveEligible: (id, input) => automaticSelector.select({ ...input, oneRunAccountId: id }),
+      },
+      fallback: automaticSelector,
+    });
+    const sentAccounts: AccountId[] = [];
+    let upstreamAttempt = 0;
+    const upstream: AccountUpstreamPort = {
+      send: (input) => {
+        sentAccounts.push(input.accountId);
+        upstreamAttempt += 1;
+        if (upstreamAttempt === 4) {
+          return Promise.resolve({
+            status: 429,
+            headers: { "retry-after": "1" },
+            body: "limited",
+          });
+        }
+        return Promise.resolve({
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+          body: "data: ok\n\n",
+        });
+      },
+    };
+    const handler = createAccountAwareResponsesHandler({
+      selector,
+      credentials: {
+        get: (id) =>
+          Promise.resolve({
+            accessToken: `access-${id}`,
+            providerAccountId: `provider-${id}`,
+          }),
+      },
+      upstream,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 2,
+        }),
+      retryDelay: () => Promise.resolve(),
+      now: () => new Date("2026-07-23T00:00:00.000Z"),
+    });
+    const request = (requestId: string, sessionKey: string): ResponsesProxyRequest => ({
+      requestId,
+      sessionKey,
+      body: { model: "gpt-5", input: "continue" },
+      headers: { accept: "text/event-stream", "content-type": "application/json" },
+      signal: new AbortController().signal,
+    });
+
+    await expect(
+      handler(request("00000000-0000-4000-8000-000000000751", "running")),
+    ).resolves.toMatchObject({ status: 200 });
+    setQuota(ACCOUNT_B, 100, "2026-07-22T23:59:00.000Z");
+    await expect(
+      handler(request("00000000-0000-4000-8000-000000000752", "running")),
+    ).resolves.toMatchObject({ status: 200 });
+    await expect(
+      handler(request("00000000-0000-4000-8000-000000000753", "new-work")),
+    ).resolves.toMatchObject({ status: 200 });
+
+    setQuota(ACCOUNT_A, 60, "2026-07-22T23:59:30.000Z");
+    setQuota(ACCOUNT_B, 50, "2026-07-22T23:59:30.000Z");
+    await expect(
+      handler(request("00000000-0000-4000-8000-000000000754", "failover")),
+    ).resolves.toMatchObject({ status: 200 });
+
+    expect(sentAccounts).toEqual([ACCOUNT_A, ACCOUNT_A, ACCOUNT_B, ACCOUNT_A, ACCOUNT_B]);
+    expect(quotaFailures).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accountId: ACCOUNT_A,
+        model: "gpt-5",
+        kind: "rate-limit",
+      }),
+    );
+  });
+
+  it("includes an imported paid credential in the automatic compatible pool", async () => {
     const policy: AutomaticRoutingPolicy = {
       strategy: "active-first",
       activeAccountId: ACCOUNT_A,
@@ -133,7 +319,13 @@ describe("account runtime protocol features", () => {
       maxRetryAttempts: 6,
       updatedAt: "2026-07-23T00:00:00.000Z",
     };
-    const records = [managedAccount(ACCOUNT_A, "free"), managedAccount(ACCOUNT_B, "plus")];
+    const records = [
+      managedAccount(ACCOUNT_A, "free"),
+      {
+        ...managedAccount(ACCOUNT_B, "plus"),
+        credentialSource: "codex-auth-file" as const,
+      },
+    ];
     const repository: AccountRepository = {
       list: () => Promise.resolve(records.map((entity) => ({ entity, revision: 0 }))),
       findById: () => Promise.resolve(null),
@@ -213,5 +405,8 @@ describe("account runtime protocol features", () => {
         signal: new AbortController().signal,
       }),
     ).resolves.toBeNull();
+    expect(selector.takeUnavailableReason("request-unknown-model")).toBe(
+      "model-compatibility-empty",
+    );
   });
 });

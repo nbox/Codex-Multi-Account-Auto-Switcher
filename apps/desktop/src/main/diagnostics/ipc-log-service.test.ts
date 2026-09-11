@@ -34,7 +34,8 @@ describe("IpcLogService", () => {
     });
     expect(response).toMatchObject({ entries: [{ eventCode: "APP_FAILURE" }] });
     expect(JSON.stringify(response)).not.toContain("access-token-secret");
-    expect(JSON.stringify(response)).not.toContain("details");
+    expect(JSON.stringify(response)).toContain("details");
+    expect(JSON.stringify(response)).toContain('"accessToken":"[REDACTED]"');
     expect(() =>
       endpoint.handlers.get(ipcChannels.searchLogs)?.({ apiVersion: 1, query: "", limit: 0 }),
     ).toThrow();

@@ -59,6 +59,7 @@ export interface DesktopApplicationDependencies {
   readonly developmentTrace: LifecycleService;
   readonly integrationActions: IntegrationActions;
   readonly accountRuntime: LifecycleService;
+  readonly quotaPoolOverlay: LifecycleService;
 }
 
 export function createDesktopApplication(
@@ -110,6 +111,7 @@ export function createDesktopApplication(
     dependencies.developmentTrace,
     dependencies.router,
     dependencies.accountRuntime,
+    dependencies.quotaPoolOverlay,
     dependencies.resetNotifications,
     dependencies.accountSwitchNotifications,
     notificationService,

@@ -49,6 +49,13 @@ describe("LoopbackProxyServer", () => {
     });
 
     await expect(fetch(`${origin}/health`)).resolves.toMatchObject({ status: 200 });
+    expect((await fetch(`${origin}/v1/health`)).status).toBe(401);
+    const authenticatedHealth = await fetch(`${origin}/v1/health`, { headers: authHeaders() });
+    expect(authenticatedHealth.status).toBe(200);
+    await expect(authenticatedHealth.json()).resolves.toEqual({
+      status: "ok",
+      service: "codex-switcher-router",
+    });
     const unauthenticated = await fetch(`${origin}/v1/models`);
     expect(unauthenticated.status).toBe(401);
     await expect(unauthenticated.json()).resolves.toEqual({
@@ -95,6 +102,15 @@ describe("LoopbackProxyServer", () => {
     });
     const nativeAuthorization = "Bearer native-codex-session-token";
     const body = JSON.stringify({ model: "model-a" });
+
+    const health = await fetch(`${origin}/v1/health`, {
+      headers: { [clientTokenHeader]: TOKEN },
+    });
+    expect(health.status).toBe(200);
+    await expect(health.json()).resolves.toEqual({
+      status: "ok",
+      service: "codex-switcher-router",
+    });
 
     const missingCapability = await fetch(`${origin}/v1/responses`, {
       method: "POST",

@@ -239,6 +239,12 @@ export function DiagnosticsPanel({
                   </time>
                 </div>
                 <p>{entry.message}</p>
+                {entry.details === undefined ? null : (
+                  <details className="diagnostic-log-details">
+                    <summary>{t("renderer:diagnostics.logDetails")}</summary>
+                    <pre>{JSON.stringify(entry.details, null, 2)}</pre>
+                  </details>
+                )}
               </li>
             ))}
           </ol>

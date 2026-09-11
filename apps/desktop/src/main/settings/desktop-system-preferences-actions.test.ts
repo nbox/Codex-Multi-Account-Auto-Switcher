@@ -102,4 +102,32 @@ describe("DesktopSystemPreferencesActions", () => {
     expect(actions.get().compatibility.selectedMode).toBe("compatibility");
     expect(actions.get().compatibility.restartRequired).toBe(false);
   });
+
+  it("exposes and updates the bounded detailed-logging preference", async () => {
+    let status = { enabled: false, expiresAt: null as string | null };
+    const setEnabled = vi.fn((enabled: boolean) => {
+      status = {
+        enabled,
+        expiresAt: enabled ? "2026-09-09T09:00:00.000Z" : null,
+      };
+      return Promise.resolve(status);
+    });
+    const actions = new DesktopSystemPreferencesActions(
+      {
+        isPackaged: false,
+        platform: "darwin",
+        get: () => ({ openAtLogin: false }),
+        set: vi.fn(),
+      },
+      undefined,
+      undefined,
+      { status: () => status, setEnabled },
+    );
+
+    expect(actions.get().detailedLogging).toEqual({ enabled: false, expiresAt: null });
+    await expect(actions.setDetailedLogging(true)).resolves.toMatchObject({
+      detailedLogging: { enabled: true, expiresAt: "2026-09-09T09:00:00.000Z" },
+    });
+    expect(setEnabled).toHaveBeenCalledWith(true);
+  });
 });

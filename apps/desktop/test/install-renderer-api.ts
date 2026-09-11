@@ -61,6 +61,7 @@ const defaultApi: RendererApi = {
   setAutomaticRoutingStrategy: unavailable,
   setAutomaticRoutingPreferences: unavailable,
   setCompatibilityMode: unavailable,
+  setDetailedLogging: unavailable,
   setGlobalPin: unavailable,
   setLanguagePreference: unavailable,
   setLaunchAtLogin: unavailable,

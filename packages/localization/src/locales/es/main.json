@@ -22,6 +22,13 @@
       "error": "Error"
     }
   },
+  "quotaPool": {
+    "pool": "Grupo",
+    "short": "5 h",
+    "weekly": "1 sem.",
+    "tooltip": "Grupo automático: {{ready}} de {{total}} cuentas listas; cuota actual en {{fresh}}.",
+    "pinnedTooltip": "Cuenta de enrutamiento fijada; cuota actual en {{fresh}} de {{total}} cuentas."
+  },
   "notifications": {
     "accountSwitchedTitle": "Cuenta cambiada",
     "accountSwitchedBody": "Codex cambió de cuenta de forma segura entre solicitudes.",

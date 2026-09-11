@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import type {
   AccountDto,
+  IntegrationModeMutationResponse,
   IntegrationModeStatusResponse,
   IntegrationMutationResponse,
   IntegrationStatusResponse,
@@ -50,6 +51,26 @@ function actionError(
   }
 }
 
+function modeActionError(
+  errorCode: IntegrationModeMutationResponse["errorCode"],
+  translate: (key: TranslationKey) => string,
+): string {
+  switch (errorCode) {
+    case "router-unavailable":
+      return translate("renderer:integration.error.router-unavailable");
+    case "history-operation-failed":
+      return translate("renderer:integration.error.history-operation-failed");
+    case "history-repair-required":
+      return translate("renderer:integration.historyRepairRequired");
+    case "integration-repair-required":
+      return translate("renderer:integration.error.repair-required");
+    case null:
+      return "";
+    default:
+      return translate("renderer:integration.mode.operationFailed");
+  }
+}
+
 interface IntegrationRecoveryFailure {
   readonly message: string;
   readonly supportCode: string;
@@ -58,6 +79,13 @@ interface IntegrationRecoveryFailure {
 const RECOVERY_FAILURE_STORAGE_KEY = "codex-switcher:last-integration-failure";
 const MANUAL_HISTORY_REVERSE_COMMAND = "codex-routerctl history-reverse --yes";
 const MANUAL_DISCONNECT_COMMAND = "codex-routerctl disconnect";
+
+function requestedModeFromHash(): IntegrationModeStatusResponse["mode"] | null {
+  const query = window.location.hash.split("?", 2)[1];
+  if (query === undefined) return null;
+  const requested = new URLSearchParams(query).get("mode");
+  return requested === "automatic-router" || requested === "native-manual" ? requested : null;
+}
 
 function storedRecoveryFailure(
   translate: (key: TranslationKey) => string,
@@ -80,6 +108,28 @@ function boundedSupportCode(parts: readonly (string | null | undefined)[]): stri
     .filter((part): part is string => part !== null && part !== undefined && part.length > 0)
     .join(":")
     .slice(0, 255);
+}
+
+function ModeTransitionErrorNotice({
+  message,
+  failure,
+}: {
+  readonly message: string | null;
+  readonly failure: IntegrationRecoveryFailure | null;
+}) {
+  const { t } = useAppLocalization();
+  if (message === null) return null;
+  return (
+    <div className="notice notice--error integration-mode-error" role="alert">
+      <span>{message}</span>
+      {failure === null ? null : (
+        <small>
+          {t("renderer:integration.recoverySupportCode")}: <code>{failure.supportCode}</code>
+        </small>
+      )}
+      <a href="#/diagnostics">{t("renderer:integration.recoveryDiagnostics")}</a>
+    </div>
+  );
 }
 
 function statusTone(code: IntegrationStatusResponse["code"]): "ready" | "warning" | "idle" {
@@ -534,7 +584,9 @@ export function IntegrationScreen() {
   const [mode, setMode] = useState<IntegrationModeStatusResponse | null>(null);
   const [accounts, setAccounts] = useState<readonly AccountDto[]>([]);
   const [routing, setRouting] = useState<RoutingStatusResponse | null>(null);
-  const [draftMode, setDraftMode] = useState<IntegrationModeStatusResponse["mode"] | null>(null);
+  const [draftMode, setDraftMode] = useState<IntegrationModeStatusResponse["mode"] | null>(
+    requestedModeFromHash,
+  );
 
   const rememberRecoveryFailure = (
     message: string,
@@ -832,7 +884,7 @@ export function IntegrationScreen() {
         setStatus(await window.codexSwitcher.getIntegrationStatus());
         void refreshHistory();
       } else {
-        const failureMessage = t("renderer:integration.mode.operationFailed");
+        const failureMessage = modeActionError(result.errorCode, t);
         setError(failureMessage);
         rememberRecoveryFailure(failureMessage, [
           "mode-transition",
@@ -923,6 +975,15 @@ export function IntegrationScreen() {
         <p className="section-kicker">{t("renderer:integration.mode.kicker")}</p>
         <h2 id="integration-mode-title">{t("renderer:integration.mode.title")}</h2>
         <p>{t(`renderer:integration.mode.description.${selectedMode}`)}</p>
+        <span className="integration-mode__current">
+          {t("renderer:integration.mode.current", {
+            mode: t(
+              mode.mode === "automatic-router"
+                ? "renderer:integration.mode.automatic"
+                : "renderer:integration.mode.native",
+            ),
+          })}
+        </span>
       </div>
       <div
         aria-label={t("renderer:integration.mode.title")}
@@ -980,11 +1041,7 @@ export function IntegrationScreen() {
     return (
       <section className="integration-panel">
         {modeChooser}
-        {error === null ? null : (
-          <div className="notice notice--error" role="alert">
-            {error}
-          </div>
-        )}
+        <ModeTransitionErrorNotice failure={recoveryFailure} message={error} />
         <section
           aria-labelledby="integration-mode-tab-automatic automatic-mode-confirmation-title"
           className="integration-mode-transition"
@@ -1085,7 +1142,12 @@ export function IntegrationScreen() {
     return (
       <section className="integration-panel">
         {modeChooser}
-        {error === null ? null : <div className="notice notice--error">{error}</div>}
+        <ModeTransitionErrorNotice failure={recoveryFailure} message={error} />
+        {leavingAutomaticMode ? (
+          <div className="notice notice--warning" role="note">
+            {t("renderer:integration.mode.nativeSelectionPending")}
+          </div>
+        ) : null}
         {message === null ? null : <div className="notice notice--success">{message}</div>}
         {unmanagedNativeAccount === null ? null : (
           <NativeAccountImportBanner

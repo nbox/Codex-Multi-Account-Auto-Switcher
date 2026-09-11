@@ -20,9 +20,18 @@ import type {
 
 const MAX_PREWARM_BYTES = 4 * 1024 * 1024;
 const MAX_PREWARM_EVENTS = 128;
+const DEFAULT_PREWARM_MAX_ATTEMPTS = 20;
+const MAX_PREWARM_MAX_ATTEMPTS = 50;
+const DEFAULT_PREWARM_MAX_ATTEMPTS_PER_ACCOUNT = 3;
+const MAX_PREWARM_MAX_ATTEMPTS_PER_ACCOUNT = 5;
+const PREWARM_RECOVERY_TIMEOUT_MS = 90_000;
+const PREWARM_RETRY_BACKOFF_MS = [500, 1_000, 2_000, 5_000, 5_000] as const;
 const CLIENT_METADATA_HEADERS = new Set([
   "x-codex-parent-thread-id",
   "x-codex-turn-metadata",
+  // Preserve the opaque sticky-routing token during native prewarm as well;
+  // dropping it here would bind the following turn to a different session.
+  "x-codex-turn-state",
   "x-codex-window-id",
   "x-openai-subagent",
 ]);
@@ -81,6 +90,41 @@ function isRetryableBeforeVisible(error: unknown): boolean {
     error.code === "upstream_unavailable" ||
     error.code === "upstream_websocket_error"
   );
+}
+
+function boundedRetrySetting(value: number | undefined, fallback: number, maximum: number): number {
+  return Number.isSafeInteger(value) && value !== undefined
+    ? Math.max(1, Math.min(maximum, value))
+    : fallback;
+}
+
+function prewarmRetryDelay(retryNumber: number, random: () => number): number {
+  const index = Math.max(0, Math.min(PREWARM_RETRY_BACKOFF_MS.length - 1, retryNumber - 1));
+  const backoff = PREWARM_RETRY_BACKOFF_MS[index] ?? 5_000;
+  const sample = random();
+  const normalizedSample = Number.isFinite(sample) ? Math.max(0, Math.min(1, sample)) : 0.5;
+  return Math.round(backoff * (0.9 + normalizedSample * 0.2));
+}
+
+function abortablePrewarmDelay(milliseconds: number, signal: AbortSignal): Promise<void> {
+  if (milliseconds <= 0 || signal.aborted) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const complete = () => {
+      signal.removeEventListener("abort", abort);
+      resolve();
+    };
+    const timer = setTimeout(complete, milliseconds);
+    const abort = () => {
+      clearTimeout(timer);
+      reject(
+        signal.reason instanceof Error
+          ? signal.reason
+          : new DOMException("Request aborted", "AbortError"),
+      );
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    timer.unref?.();
+  });
 }
 
 function prewarmCircuitFailure(error: unknown): CircuitFailureReason | null {
@@ -438,6 +482,14 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
   readonly events?: RoutingEventSink;
   readonly protocolTrace?: RouterProtocolTraceSink;
   readonly now?: () => Date;
+  readonly retryPolicy?: () => Promise<{
+    readonly retryTransientErrors?: boolean;
+    readonly retryCapacityErrors?: boolean;
+    readonly maxAttempts: number;
+    readonly maxAttemptsPerAccount?: number;
+  }>;
+  readonly retryDelay?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
+  readonly retryJitter?: () => number;
 }): NativeWebSocketPrewarmHandler {
   const now = options.now ?? (() => new Date());
   return async (downstream, payload, requestId) => {
@@ -519,29 +571,62 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
       }
     }
 
-    const attempted: AccountId[] = [];
+    const configuredRetryPolicy = await options.retryPolicy?.().catch(() => undefined);
+    const retryTransientErrors = configuredRetryPolicy?.retryTransientErrors ?? true;
     const maxAttempts =
-      requiredAccountId === undefined && downstream.oneRunAccountId === undefined ? 2 : 1;
+      requiredAccountId === undefined && downstream.oneRunAccountId === undefined
+        ? boundedRetrySetting(
+            configuredRetryPolicy?.maxAttempts,
+            DEFAULT_PREWARM_MAX_ATTEMPTS,
+            MAX_PREWARM_MAX_ATTEMPTS,
+          )
+        : 1;
+    const maxAttemptsPerAccount =
+      requiredAccountId === undefined && downstream.oneRunAccountId === undefined
+        ? boundedRetrySetting(
+            configuredRetryPolicy?.maxAttemptsPerAccount,
+            DEFAULT_PREWARM_MAX_ATTEMPTS_PER_ACCOUNT,
+            MAX_PREWARM_MAX_ATTEMPTS_PER_ACCOUNT,
+          )
+        : 1;
+    const recoveryDeadline = now().getTime() + PREWARM_RECOVERY_TIMEOUT_MS;
+    const recoveryExpired = () => now().getTime() >= recoveryDeadline;
+    const excludedAccountIds = new Set<AccountId>();
+    const accountAttemptCounts = new Map<AccountId, number>();
+    let retrySelection: SelectedAccount | null = null;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      if (recoveryExpired()) {
+        trace("terminal", { attempt, failureCode: "recovery-timeout" });
+        record("request-failed", "recovery-timeout");
+        await closeWithFailure(downstream, "retry_timeout");
+        return;
+      }
       let selected: SelectedAccount | null = null;
-      try {
-        selected = await options.selector.select({
-          requestId,
-          model: prewarm.model,
-          ...(prewarm.sessionKey === undefined ? {} : { sessionKey: prewarm.sessionKey }),
-          ...(downstream.oneRunAccountId === undefined
-            ? {}
-            : { oneRunAccountId: downstream.oneRunAccountId }),
-          ...(requiredAccountId === undefined ? {} : { requiredAccountId }),
-          ...(attempted.length === 0 ? {} : { excludeAccountIds: attempted }),
-          signal: downstream.signal,
-        });
-      } catch {
-        selected = null;
+      if (retrySelection !== null) {
+        selected = retrySelection;
+        retrySelection = null;
+      } else {
+        try {
+          selected = await options.selector.select({
+            requestId,
+            model: prewarm.model,
+            ...(prewarm.sessionKey === undefined ? {} : { sessionKey: prewarm.sessionKey }),
+            ...(downstream.oneRunAccountId === undefined
+              ? {}
+              : { oneRunAccountId: downstream.oneRunAccountId }),
+            ...(requiredAccountId === undefined ? {} : { requiredAccountId }),
+            ...(excludedAccountIds.size === 0
+              ? {}
+              : { excludeAccountIds: [...excludedAccountIds] }),
+            signal: downstream.signal,
+          });
+        } catch {
+          selected = null;
+        }
       }
       if (
         selected === null ||
-        attempted.includes(selected.accountId) ||
+        excludedAccountIds.has(selected.accountId) ||
         (requiredAccountId !== undefined && selected.accountId !== requiredAccountId)
       ) {
         trace("terminal", {
@@ -552,9 +637,14 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
         await closeWithFailure(downstream, "no_account_available");
         return;
       }
-      attempted.push(selected.accountId);
+      const accountAttempt = (accountAttemptCounts.get(selected.accountId) ?? 0) + 1;
+      accountAttemptCounts.set(selected.accountId, accountAttempt);
+      retrySelection = null;
       trace("account-selection", {
         attempt,
+        accountAttempt,
+        maxAttempts,
+        maxAttemptsPerAccount,
         fallback: attempt > 1,
       });
       record(
@@ -570,6 +660,7 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
         credential = null;
       }
       if (credential === null || credential.accessToken.length === 0) {
+        excludedAccountIds.add(selected.accountId);
         if (attempt < maxAttempts) continue;
         trace("terminal", { attempt, failureCode: "reauth-required" });
         record("request-failed", "reauth-required", selected.accountId);
@@ -696,22 +787,60 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
           record("request-cancelled", "request-cancelled", selected.accountId);
           return;
         }
-        recordSelectionFailure(
-          options.selector,
-          requestId,
-          selected.accountId,
-          prewarmCircuitFailure(error),
-        );
-        if (!eventForwarded && attempt < maxAttempts && isRetryableBeforeVisible(error)) {
+        if (
+          retryTransientErrors &&
+          !eventForwarded &&
+          attempt < maxAttempts &&
+          isRetryableBeforeVisible(error)
+        ) {
+          const canRetryCurrentAccount = accountAttempt < maxAttemptsPerAccount;
+          if (canRetryCurrentAccount) retrySelection = selected;
+          else {
+            recordSelectionFailure(
+              options.selector,
+              requestId,
+              selected.accountId,
+              prewarmCircuitFailure(error),
+            );
+            excludedAccountIds.add(selected.accountId);
+          }
+          const retryNumber = canRetryCurrentAccount ? accountAttempt : attempt;
+          const delayMs = prewarmRetryDelay(retryNumber, options.retryJitter ?? Math.random);
           trace("fallback", {
             attempt,
+            accountAttempt,
+            maxAttempts,
+            maxAttemptsPerAccount,
+            retryDelayMs: delayMs,
+            retryReason: canRetryCurrentAccount
+              ? "pre-visible-transient-failure"
+              : "account-attempt-budget-exhausted",
             fallback: true,
             failureCode: error instanceof PrewarmFailure ? error.code : "upstream-unavailable",
           });
+          const remainingMs = Math.max(0, recoveryDeadline - now().getTime());
+          if (remainingMs <= 0) {
+            trace("terminal", { attempt, failureCode: "recovery-timeout" });
+            record("request-failed", "recovery-timeout", selected.accountId);
+            await closeWithFailure(downstream, "retry_timeout");
+            return;
+          }
+          await (options.retryDelay ?? abortablePrewarmDelay)(
+            Math.min(delayMs, remainingMs),
+            downstream.signal,
+          ).catch(() => undefined);
+          if (downstream.signal.aborted) {
+            trace("terminal", { attempt, failureCode: "request-cancelled" });
+            record("request-cancelled", "request-cancelled", selected.accountId);
+            return;
+          }
           continue;
         }
         const recoverResponseId = sequence.responseId;
         const canRecoverCreatedOnly =
+          retryTransientErrors &&
+          attempt < maxAttempts &&
+          !recoveryExpired() &&
           sequence.createdOnly &&
           recoverResponseId !== undefined &&
           isVerifiedPrewarmMetadata(prepared.metadataHeaders) &&
@@ -783,6 +912,12 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
             return;
           }
         }
+        recordSelectionFailure(
+          options.selector,
+          requestId,
+          selected.accountId,
+          prewarmCircuitFailure(error),
+        );
         const code = error instanceof PrewarmFailure ? error.code : "upstream_unavailable";
         trace("terminal", {
           attempt,

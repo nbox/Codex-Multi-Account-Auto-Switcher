@@ -29,6 +29,11 @@ export interface LocalizationPreferenceAccess {
   setPreference(preference: LocalePreference): Promise<SystemPreferencesResponse["locale"]>;
 }
 
+export interface DetailedLoggingPreferenceAccess {
+  status(): SystemPreferencesResponse["detailedLogging"];
+  setEnabled(enabled: boolean): Promise<SystemPreferencesResponse["detailedLogging"]>;
+}
+
 export class DesktopSystemPreferencesActions {
   readonly #activeMode: ProtocolCompatibilityMode;
   readonly #compatibilityStore: CompatibilityModeStore | undefined;
@@ -38,6 +43,7 @@ export class DesktopSystemPreferencesActions {
     private readonly access: LoginItemSettingsAccess,
     compatibility?: CompatibilityModeOptions,
     private readonly localization?: LocalizationPreferenceAccess,
+    private readonly detailedLogging?: DetailedLoggingPreferenceAccess,
   ) {
     this.#activeMode = compatibility?.activeMode ?? "standard";
     this.#selectedMode = compatibility?.selectedMode ?? this.#activeMode;
@@ -59,6 +65,10 @@ export class DesktopSystemPreferencesActions {
         selectedMode: this.#selectedMode,
         restartRequired: this.#selectedMode !== this.#activeMode,
         activeFeatures: protocolFeaturesForMode(this.#activeMode),
+      },
+      detailedLogging: this.detailedLogging?.status() ?? {
+        enabled: false,
+        expiresAt: null,
       },
       locale: this.localization?.snapshot ?? {
         preference: "system",
@@ -90,6 +100,14 @@ export class DesktopSystemPreferencesActions {
     }
     await this.#compatibilityStore.writeMode(mode);
     this.#selectedMode = mode;
+    return this.get();
+  }
+
+  public async setDetailedLogging(enabled: boolean): Promise<SystemPreferencesResponse> {
+    if (this.detailedLogging === undefined) {
+      throw new Error("Detailed-logging persistence is unavailable");
+    }
+    await this.detailedLogging.setEnabled(enabled);
     return this.get();
   }
 

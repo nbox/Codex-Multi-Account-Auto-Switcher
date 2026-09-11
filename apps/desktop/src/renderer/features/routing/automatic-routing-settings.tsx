@@ -48,6 +48,7 @@ export function AutomaticRoutingSettings({
       retryTransientErrors: routing.retryTransientErrors,
       retryCapacityErrors: routing.retryCapacityErrors,
       maxRetryAttempts: routing.maxRetryAttempts,
+      maxRetryAttemptsPerAccount: routing.maxRetryAttemptsPerAccount ?? 3,
       ...patch,
     });
 
@@ -192,7 +193,22 @@ export function AutomaticRoutingSettings({
             }
             value={routing.maxRetryAttempts}
           >
-            {[2, 3, 4, 5, 6].map((count) => (
+            {[1, 2, 3, 4, 5, 10, 15, 20, 30, 40, 50].map((count) => (
+              <option key={count} value={count}>
+                {count}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="routing-attempt-limit">
+          <span>{t("renderer:integration.routing.maxAttemptsPerAccount")}</span>
+          <select
+            onChange={(event) =>
+              preferences({ maxRetryAttemptsPerAccount: Number(event.currentTarget.value) })
+            }
+            value={routing.maxRetryAttemptsPerAccount ?? 3}
+          >
+            {[1, 2, 3, 4, 5].map((count) => (
               <option key={count} value={count}>
                 {count}
               </option>

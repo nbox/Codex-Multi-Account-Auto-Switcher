@@ -4,6 +4,21 @@ Development runs record a compact, secret-redacted trace for manual smoke testin
 releases do not record UI actions or renderer performance. They retain only the existing local
 operational and error log needed for recovery; no diagnostic data is uploaded.
 
+## Detailed logging for a failed transition
+
+The **Detailed logging** switch in Settings is separate from the **Diagnostics section** switch.
+It is off by default and enables extra integration-transition tracing for 24 hours. The trace
+records a correlation `transitionId`, step start/completion/failure, safe error names/messages and
+durations for preflight, background-work pause, `auth.json` read/decrypt/write, binding changes,
+history migration, compensation, and Codex restart. The expiry is persisted in the local
+application data directory and is checked by the main process, so it also applies after a restart.
+
+Enable it immediately before reproducing a failure, then open **Diagnostics** and export the
+redacted bundle or copy the matching log entries. Disable it after the session; it expires
+automatically after 24 hours. Export and preview remain redacted even while detailed logging is
+enabled: access/refresh/ID tokens, authorization headers, cookies, passwords, OAuth codes,
+credentials, message bodies, and other secret material are never recorded or exported.
+
 ## Trace contents
 
 The development trace records:
@@ -23,6 +38,8 @@ The development trace records:
   counts, storage class, and a bounded reason code;
 - periodic aggregate React Profiler samples with commit counts and durations;
 - existing process, renderer, integration, startup, and shutdown errors.
+- when detailed logging is enabled, correlated integration-transition step events with durations
+  and sanitized error chains; the `transitionId` links these events to the terminal failure.
 
 Prompts, model responses, request bodies, headers, tokens, credentials, email addresses, account
 identifiers, chat identifiers, and upstream response identifiers are not part of the trace.
@@ -67,11 +84,13 @@ pre-release vault still uses the former identity, quit Switcher from the tray an
 npm run dev:keychain:migrate
 ```
 
-The command verifies the vault key check under the old identity, passes the master key only through
-private child-process pipes, rewraps only that key under the permanent identity, writes the vault
-atomically, and verifies it again. It does not print credentials, modify account records, or delete
-either Keychain item. The operation is idempotent and restores the original vault if final
-verification fails. Do not use Keychain Access to copy passwords between the two entries.
+The command verifies both encrypted artifacts used by development builds: the credential-vault
+master key and, when native manual mode has been used, the saved native `auth.json` baseline. It
+passes decrypted material only through private child-process pipes, rewraps it under the permanent
+identity, writes each document atomically, and verifies every changed envelope again. It does not
+print credentials, modify account records, or delete either Keychain item. The operation is
+idempotent and restores the original files if final verification fails. Do not use Keychain Access
+to copy passwords between the two entries.
 
 Quit an existing development instance from the tray before rebuilding. If the router is already
 healthy, the launcher reports that Switcher is running and does not replace that process.

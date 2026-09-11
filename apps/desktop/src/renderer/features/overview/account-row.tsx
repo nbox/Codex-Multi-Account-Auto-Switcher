@@ -273,6 +273,7 @@ type AccountActionIconName =
   | "refresh"
   | "remove"
   | "reset"
+  | "rotate"
   | "switch";
 
 function AccountActionIcon({ name }: { readonly name: AccountActionIconName }) {
@@ -286,6 +287,7 @@ function AccountActionIcon({ name }: { readonly name: AccountActionIconName }) {
     remove: "M4 7h16m-10 4v6m4-6v6M9 7l1-3h4l1 3m-9 0 1 14h10l1-14",
     reset:
       "M12 3v4m0 10v4m9-9h-4M7 12H3m15.36-6.36-2.83 2.83M8.47 15.53l-2.83 2.83m12.72 0-2.83-2.83M8.47 8.47 5.64 5.64",
+    rotate: "M20 7h-7m7 0-3-3m3 3-3 3M4 17h7m-7 0 3 3m-3-3 3-3",
     switch: "M7 7h12l-3-3m1 13H5l3 3",
   };
   return (
@@ -402,6 +404,12 @@ export function OverviewAccountRow({
   const automaticallyActive =
     automaticMode && routing?.globalPinAccountId === null && routing.activeAccountId === account.id;
   const rowActive = nativeActive || globallyPinned || automaticallyActive;
+  const importedCredential = isImportedCredentialAccount(account);
+  const credentialSourceLabel = !importedCredential
+    ? undefined
+    : account.credentialSource === "codex-auth-file"
+      ? t("renderer:accounts.imported.sourceCodex")
+      : t("renderer:accounts.imported.sourceSub2Api");
   const resetCreditCount = account.quota?.resetCredits?.availableCount ?? 0;
   const resetAvailable = resetCreditCount > 0;
   const blockingIssue = hasBlockingAccountIssue(account);
@@ -575,6 +583,9 @@ export function OverviewAccountRow({
         <span className="overview-account-row__added-inline" title={createdAtFull}>
           {t("renderer:accounts.table.addedOn", { date: createdAtShort })}
         </span>
+        {credentialSourceLabel === undefined ? null : (
+          <span className="overview-account-row__credential-source">{credentialSourceLabel}</span>
+        )}
       </div>
     </div>
   );
@@ -586,64 +597,12 @@ export function OverviewAccountRow({
     }
   };
 
-  if (isImportedCredentialAccount(account)) {
-    const sourceLabel =
-      account.credentialSource === "codex-auth-file"
-        ? t("renderer:accounts.imported.sourceCodex")
-        : t("renderer:accounts.imported.sourceSub2Api");
-    return (
-      <li
-        className={`overview-account-row overview-account-row--imported${rowActive ? " overview-account-row--active" : ""}`}
-        data-account-id={account.id}
-      >
-        {identity}
-        <div className="overview-account-row__imported-meta">
-          <span className={`account-status account-status--${account.status}`}>
-            {t(`renderer:accounts.status.${account.status}`)}
-          </span>
-          <small>{sourceLabel}</small>
-          {account.issue === undefined ? null : (
-            <code>{t("renderer:accounts.issueCode", { code: technicalCode })}</code>
-          )}
-        </div>
-        <div className="overview-account-row__actions">
-          <AccountIconButton
-            disabled={actionBusy || busy || onRotateTokens === undefined}
-            icon="refresh"
-            label={
-              pending === `rotate:${account.id}`
-                ? t("renderer:accounts.tokenRotationInProgress")
-                : t("renderer:accounts.rotateTokens")
-            }
-            onClick={() => onRotateTokens?.()}
-            pending={pending === `rotate:${account.id}`}
-          />
-          {canReauthenticate(account) ? (
-            <AccountIconButton
-              disabled={actionBusy || busy}
-              icon="reauthenticate"
-              label={t("common:actions.reauthenticate")}
-              onClick={onReauthenticate}
-              pending={pending === `authorization:${account.id}`}
-            />
-          ) : null}
-          <AccountIconButton
-            danger
-            disabled={actionBusy || busy}
-            icon="remove"
-            label={t("common:actions.remove")}
-            onClick={removeAccount}
-            pending={pending === `remove:${account.id}`}
-          />
-        </div>
-      </li>
-    );
-  }
-
   if (blockingIssue) {
     return (
       <li
-        className="overview-account-row overview-account-row--problem"
+        className={`overview-account-row overview-account-row--problem${
+          importedCredential ? " overview-account-row--credential-import" : ""
+        }`}
         data-account-id={account.id}
       >
         {identity}
@@ -660,6 +619,19 @@ export function OverviewAccountRow({
           </div>
         </div>
         <div className="overview-account-row__actions">
+          {importedCredential ? (
+            <AccountIconButton
+              disabled={actionBusy || busy || onRotateTokens === undefined}
+              icon="rotate"
+              label={
+                pending === `rotate:${account.id}`
+                  ? t("renderer:accounts.tokenRotationInProgress")
+                  : t("renderer:accounts.rotateTokens")
+              }
+              onClick={() => onRotateTokens?.()}
+              pending={pending === `rotate:${account.id}`}
+            />
+          ) : null}
           <AccountIconButton
             disabled={actionBusy || busy || !account.enabled}
             icon="check"
@@ -718,7 +690,9 @@ export function OverviewAccountRow({
 
   return (
     <li
-      className={`overview-account-row${rowActive ? " overview-account-row--active" : ""}`}
+      className={`overview-account-row${
+        importedCredential ? " overview-account-row--credential-import" : ""
+      }${rowActive ? " overview-account-row--active" : ""}`}
       data-account-id={account.id}
       title={rowActive ? t("renderer:integration.mode.inUse") : undefined}
     >
@@ -902,6 +876,19 @@ export function OverviewAccountRow({
               }}
               pending={pending === `reset:${account.id}`}
               reset
+            />
+          ) : null}
+          {importedCredential ? (
+            <AccountIconButton
+              disabled={actionBusy || busy || onRotateTokens === undefined}
+              icon="rotate"
+              label={
+                pending === `rotate:${account.id}`
+                  ? t("renderer:accounts.tokenRotationInProgress")
+                  : t("renderer:accounts.rotateTokens")
+              }
+              onClick={() => onRotateTokens?.()}
+              pending={pending === `rotate:${account.id}`}
             />
           ) : null}
           <AccountIconButton

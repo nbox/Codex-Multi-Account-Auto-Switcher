@@ -35,7 +35,8 @@ describe("routing policy and token usage repositories", () => {
       activeAccountId: null,
       accountPoolMode: "compatible",
       requireModelCompatibility: true,
-      maxRetryAttempts: 6,
+      maxRetryAttempts: 20,
+      maxRetryAttemptsPerAccount: 3,
     });
     await repository.save({
       strategy: "round-robin",
@@ -47,6 +48,7 @@ describe("routing policy and token usage repositories", () => {
       retryTransientErrors: true,
       retryCapacityErrors: true,
       maxRetryAttempts: 5,
+      maxRetryAttemptsPerAccount: 2,
       updatedAt: TIMESTAMP,
     });
     await expect(repository.get()).resolves.toEqual({
@@ -59,6 +61,7 @@ describe("routing policy and token usage repositories", () => {
       retryTransientErrors: true,
       retryCapacityErrors: true,
       maxRetryAttempts: 5,
+      maxRetryAttemptsPerAccount: 2,
       updatedAt: TIMESTAMP,
     });
   });

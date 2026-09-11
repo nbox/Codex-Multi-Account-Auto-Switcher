@@ -87,6 +87,26 @@ describe("RoutedQuotaObserver", () => {
     expect(snapshots.saved).toHaveLength(3);
   });
 
+  it("does not treat opaque turn-state changes as quota changes", async () => {
+    const snapshots = new MemorySnapshots();
+    const observer = new RoutedQuotaObserver(snapshots);
+
+    await expect(
+      observer.observe({
+        ...observation(),
+        headers: { ...observation().headers, "x-codex-turn-state": "state-1" },
+      }),
+    ).resolves.toBe(true);
+    await expect(
+      observer.observe({
+        ...observation("2026-07-28T00:01:00.000Z"),
+        headers: { ...observation().headers, "x-codex-turn-state": "state-2" },
+      }),
+    ).resolves.toBe(false);
+
+    expect(snapshots.saved).toHaveLength(1);
+  });
+
   it("ignores non-quota, failed and older observations", async () => {
     const snapshots = new MemorySnapshots();
     snapshots.latest = {

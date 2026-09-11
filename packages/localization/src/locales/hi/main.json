@@ -22,6 +22,13 @@
       "error": "त्रुटि"
     }
   },
+  "quotaPool": {
+    "pool": "पूल",
+    "short": "5 घं.",
+    "weekly": "1 सप्ताह",
+    "tooltip": "ऑटो पूल: {{total}} में से {{ready}} खाते तैयार; {{fresh}} के कोटा डेटा ताज़ा हैं।",
+    "pinnedTooltip": "रूटिंग खाता पिन है; {{total}} में से {{fresh}} के कोटा डेटा ताज़ा हैं।"
+  },
   "notifications": {
     "accountSwitchedTitle": "खाता बदला गया",
     "accountSwitchedBody": "Codex ने अनुरोधों के बीच सुरक्षित रूप से खाता बदला।",

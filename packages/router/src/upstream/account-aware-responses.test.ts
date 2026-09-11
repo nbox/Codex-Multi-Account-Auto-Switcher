@@ -196,6 +196,7 @@ describe("account-aware response handler", () => {
     const noAccount = await handler(request());
     expect(noAccount.status).toBe(503);
     expect(noAccount.body).toContain("no_account_available");
+    expect(noAccount.headers?.["retry-after"]).toBe("1");
     state.credentialsMock.mockResolvedValueOnce(null);
     const reauth = await handler(request());
     expect(reauth.status).toBe(401);
@@ -336,7 +337,8 @@ describe("account-aware response handler", () => {
   it("retries one pre-visible rate limit on a different automatic account", async () => {
     const state = ports();
     const recordFailure = vi.fn();
-    state.selector = { select: state.selectorMock, recordFailure };
+    const recordQuotaFailure = vi.fn();
+    state.selector = { select: state.selectorMock, recordFailure, recordQuotaFailure };
     state.selectorMock.mockImplementation((input) =>
       Promise.resolve(
         input.excludeAccountIds?.includes(ACCOUNT_ID) === true
@@ -386,6 +388,13 @@ describe("account-aware response handler", () => {
       reason: "rate-limit",
       cooldownMs: 1_000,
     });
+    expect(recordQuotaFailure).toHaveBeenCalledWith({
+      requestId: REQUEST_ID,
+      accountId: ACCOUNT_ID,
+      model: "gpt-5.6-sol",
+      kind: "rate-limit",
+      cooldownMs: 1_000,
+    });
     expect(state.selectorMock).toHaveBeenLastCalledWith(
       expect.objectContaining({ excludeAccountIds: [ACCOUNT_ID] }),
     );
@@ -419,7 +428,9 @@ describe("account-aware response handler", () => {
         headers: { "content-type": "text/event-stream" },
         body: "data: recovered\n\n",
       });
-    const retryDelay = vi.fn().mockResolvedValue(undefined);
+    const retryDelay = vi
+      .fn<(milliseconds: number, signal: AbortSignal) => Promise<void>>()
+      .mockResolvedValue(undefined);
     const handler = createAccountAwareResponsesHandler({
       ...state,
       retryPolicy: () =>
@@ -437,7 +448,7 @@ describe("account-aware response handler", () => {
     });
     expect(state.upstreamMock).toHaveBeenCalledTimes(2);
     expect(state.selectorMock).toHaveBeenCalledOnce();
-    expect(retryDelay).toHaveBeenCalledWith(8_000, expect.any(AbortSignal));
+    expect(retryDelay).toHaveBeenCalledWith(5_000, expect.any(AbortSignal));
   });
 
   it("detects capacity inside a live SSE prefix and retries before forwarding it", async () => {
@@ -484,6 +495,169 @@ describe("account-aware response handler", () => {
       body: "data: recovered\n\n",
     });
     expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses the per-account budget for transient failures before selecting the next account", async () => {
+    const state = ports();
+    const selections: AccountId[] = [];
+    state.selectorMock.mockImplementation((input) => {
+      const account = input.excludeAccountIds?.includes(ACCOUNT_ID) ? ACCOUNT_ID_B : ACCOUNT_ID;
+      selections.push(account);
+      return Promise.resolve({ accountId: account, providerAccountId: PROVIDER_ACCOUNT_ID });
+    });
+    state.upstreamMock
+      .mockRejectedValueOnce(new TypeError("temporary network failure"))
+      .mockRejectedValueOnce(new TypeError("temporary network failure"))
+      .mockRejectedValueOnce(new TypeError("temporary network failure"))
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: "data: recovered\n\n",
+      });
+    const retryDelay = vi.fn().mockResolvedValue(undefined);
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 20,
+          maxAttemptsPerAccount: 3,
+        }),
+      retryDelay,
+      retryJitter: () => 0.5,
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({
+      status: 200,
+      body: "data: recovered\n\n",
+    });
+    expect(selections).toEqual([ACCOUNT_ID, ACCOUNT_ID_B]);
+    expect(state.upstreamMock.mock.calls.map(([input]) => input.accountId)).toEqual([
+      ACCOUNT_ID,
+      ACCOUNT_ID,
+      ACCOUNT_ID,
+      ACCOUNT_ID_B,
+    ]);
+    expect(state.upstreamMock).toHaveBeenCalledTimes(4);
+    expect(retryDelay).toHaveBeenNthCalledWith(1, 500, expect.any(AbortSignal));
+    expect(retryDelay).toHaveBeenNthCalledWith(2, 1_000, expect.any(AbortSignal));
+    expect(retryDelay).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops recovery when the shared 90 second deadline expires", async () => {
+    const state = ports();
+    let time = Date.parse("2026-09-10T00:00:00.000Z");
+    state.upstreamMock.mockRejectedValue(new TypeError("temporary network failure"));
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 20,
+          maxAttemptsPerAccount: 3,
+        }),
+      retryDelay: () => {
+        time += 90_000;
+        return Promise.resolve();
+      },
+      retryJitter: () => 0.5,
+      now: () => new Date(time),
+    });
+
+    const response = await handler(request());
+    expect(response.status).toBe(504);
+    expect(typeof response.body).toBe("string");
+    if (typeof response.body !== "string") throw new TypeError("Expected a JSON error body");
+    expect(response.body).toContain("retry_timeout");
+    expect(state.upstreamMock).toHaveBeenCalledOnce();
+  });
+
+  it("stops and records cancellation during retry backoff", async () => {
+    const state = ports();
+    const controller = new AbortController();
+    const events: RoutingEvent[] = [];
+    state.upstreamMock.mockRejectedValueOnce(new TypeError("temporary network failure"));
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      events: { append: (event) => void events.push(event) },
+      retryDelay: () => {
+        controller.abort();
+        return Promise.resolve();
+      },
+      retryJitter: () => 0.5,
+    });
+
+    await expect(handler(request({ signal: controller.signal }))).resolves.toMatchObject({
+      status: 499,
+    });
+    expect(events.at(-1)).toMatchObject({
+      kind: "request-cancelled",
+      reasonCode: "request-cancelled",
+    });
+    expect(state.upstreamMock).toHaveBeenCalledOnce();
+  });
+
+  it("starts each successful request with a fresh retry budget", async () => {
+    const state = ports();
+    const recovered = {
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+      body: "data: recovered\n\n",
+    } as const;
+    state.upstreamMock
+      .mockRejectedValueOnce(new TypeError("temporary network failure"))
+      .mockResolvedValueOnce(recovered)
+      .mockRejectedValueOnce(new TypeError("temporary network failure"))
+      .mockResolvedValueOnce(recovered);
+    const retryDelay = vi
+      .fn<(milliseconds: number, signal: AbortSignal) => Promise<void>>()
+      .mockResolvedValue(undefined);
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      retryDelay,
+      retryJitter: () => 0.5,
+    });
+
+    await expect(
+      handler(request({ requestId: "00000000-0000-4000-8000-000000000096" })),
+    ).resolves.toMatchObject({
+      status: 200,
+    });
+    await expect(
+      handler(request({ requestId: "00000000-0000-4000-8000-000000000097" })),
+    ).resolves.toMatchObject({
+      status: 200,
+    });
+    expect(retryDelay.mock.calls.map(([delay]) => delay)).toEqual([500, 500]);
+  });
+
+  it("stops after the total request attempt budget", async () => {
+    const state = ports();
+    const traces: RouterProtocolTraceEvent[] = [];
+    state.upstreamMock.mockRejectedValue(new TypeError("temporary network failure"));
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 2,
+          maxAttemptsPerAccount: 3,
+        }),
+      retryDelay: () => Promise.resolve(),
+      retryJitter: () => 0.5,
+      protocolTrace: (event) => traces.push(event),
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({ status: 502 });
+    expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+    expect(traces.at(-1)).toMatchObject({
+      phase: "terminal",
+      attempt: 2,
+      failureCode: "attempt-budget-exhausted",
+    });
   });
 
   it("never replays a capacity failure after output has crossed the visible barrier", async () => {
@@ -588,6 +762,45 @@ describe("account-aware response handler", () => {
     ).resolves.toMatchObject({ status: 429 });
     expect(state.selectorMock).toHaveBeenCalledOnce();
     expect(state.upstreamMock).toHaveBeenCalledOnce();
+  });
+
+  it("excludes an unauthorized account after refresh and selects an alternate", async () => {
+    const state = ports();
+    state.selectorMock.mockImplementation((input) =>
+      Promise.resolve(
+        input.excludeAccountIds?.includes(ACCOUNT_ID) === true
+          ? { accountId: ACCOUNT_ID_B, providerAccountId: "provider-account-2" }
+          : { accountId: ACCOUNT_ID, providerAccountId: PROVIDER_ACCOUNT_ID },
+      ),
+    );
+    state.credentialsMock.mockImplementation((selectedAccountId) =>
+      Promise.resolve({
+        accessToken: selectedAccountId === ACCOUNT_ID ? ACCESS_TOKEN : "alternate-access",
+        providerAccountId:
+          selectedAccountId === ACCOUNT_ID ? PROVIDER_ACCOUNT_ID : "provider-account-2",
+      }),
+    );
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 401,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ error: { code: "invalid_token" } }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: "data: recovered\n\n",
+      });
+    const handler = createAccountAwareResponsesHandler(state);
+
+    await expect(handler(request())).resolves.toMatchObject({ status: 200 });
+    expect(state.selectorMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ excludeAccountIds: [ACCOUNT_ID] }),
+    );
+    expect(state.upstreamMock.mock.calls.map(([input]) => input.accountId)).toEqual([
+      ACCOUNT_ID,
+      ACCOUNT_ID_B,
+    ]);
   });
 
   it("replays a complete client transcript once on the same owner when its anchor is stale", async () => {
@@ -696,6 +909,101 @@ describe("account-aware response handler", () => {
   });
 
   it.each([
+    ["root detail", { detail: "Invalid `previous_response_id`." }],
+    ["nested response detail", { response: { detail: "Invalid `previous_response_id`." } }],
+  ])("fresh-replays a stale anchor reported as %s", async (_label, failureBody) => {
+    const state = ports();
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 400,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(failureBody),
+      })
+      .mockResolvedValueOnce({ status: 200, headers: {}, body: "recovered" });
+    const traces: RouterProtocolTraceEvent[] = [];
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      responseAnchors: {
+        resolveOwner: () => Promise.resolve(ACCOUNT_ID),
+        recordOwner: () => Promise.resolve(),
+      },
+      protocolTrace: (event) => traces.push(event),
+    });
+    const completeInput = [
+      { role: "user", content: "first" },
+      { role: "assistant", content: "answer" },
+      { role: "user", content: "continue" },
+    ];
+
+    await expect(
+      handler(
+        request({
+          body: {
+            model: "gpt-5.6-sol",
+            input: completeInput,
+            previous_response_id: "resp_detail_stale",
+          },
+        }),
+      ),
+    ).resolves.toMatchObject({ status: 200 });
+
+    expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+    expect(state.upstreamMock.mock.calls[1]?.[0].body).toEqual({
+      model: "gpt-5.6-sol",
+      input: completeInput,
+    });
+    expect(traces).toContainEqual(
+      expect.objectContaining({
+        phase: "replay",
+        failureCode: "safe-fresh-replay",
+      }),
+    );
+    expect(JSON.stringify(traces)).not.toContain("resp_detail_stale");
+  });
+
+  it("delegates a second stale-anchor failure to Codex after exactly one fresh replay", async () => {
+    const state = ports();
+    state.upstreamMock.mockResolvedValue({
+      status: 400,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ detail: "Invalid `previous_response_id`." }),
+    });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      responseAnchors: {
+        resolveOwner: () => Promise.resolve(ACCOUNT_ID),
+        recordOwner: () => Promise.resolve(),
+      },
+    });
+
+    const response = await handler(
+      request({
+        body: {
+          model: "gpt-5.6-sol",
+          input: [
+            { role: "user", content: "first" },
+            { role: "assistant", content: "answer" },
+            { role: "user", content: "continue" },
+          ],
+          previous_response_id: "resp_repeated_stale",
+        },
+      }),
+    );
+
+    expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+    expect(response).toMatchObject({ status: 400 });
+    expect(typeof response.body).toBe("string");
+    if (typeof response.body !== "string") throw new Error("Expected a JSON error response");
+    expect(JSON.parse(response.body)).toEqual({
+      error: {
+        code: "previous_response_not_found",
+        message: "Request could not be completed",
+      },
+    });
+    expect(response.body).not.toContain("resp_repeated_stale");
+  });
+
+  it.each([
     ["wrong parameter", "model", "Previous response with id 'resp_stale' not found."],
     ["unrelated message", "previous_response_id", "Input was not found."],
     ["embedded phrase", "previous_response_id", "Error: previous response not found; retry."],
@@ -777,12 +1085,60 @@ describe("account-aware response handler", () => {
       expect.objectContaining({
         eventType: "failure:sse-error",
         upstreamErrorCode: "compact_request_invalid",
+        upstreamFailureShape: "root-error-object.type-string:error-code-string.message-string",
         upstreamStatus: 400,
       }),
     );
     expect(events.at(-1)?.reasonCode).toBe("upstream-400-compact_request_invalid");
     expect(JSON.stringify({ events, traces })).not.toContain(secretMessage);
     expect(JSON.stringify({ events, traces })).not.toContain("resp_owned");
+  });
+
+  it("keeps pool diagnostics typed without exposing account identifiers", async () => {
+    const state = ports();
+    state.selector = {
+      select: vi.fn().mockResolvedValue(null),
+      takeUnavailableReason: () => "pool-exhausted.quota-exhausted-2",
+    };
+    const traces: RouterProtocolTraceEvent[] = [];
+    const events: RoutingEvent[] = [];
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      events: { append: (event) => void events.push(event) },
+      protocolTrace: (event) => traces.push(event),
+    });
+
+    const response = await handler(request());
+
+    expect(response.headers?.["retry-after"]).toBe("1");
+    expect(traces.at(-1)?.failureCode).toBe(
+      "no-account-available:pool-exhausted.quota-exhausted-2",
+    );
+    expect(events.at(-1)?.reasonCode).toBe("no-account-available:pool-exhausted.quota-exhausted-2");
+    expect(JSON.stringify({ events, traces })).not.toContain(ACCOUNT_ID);
+  });
+
+  it("paces repeated empty-pool checks and clears the delay after recovery", async () => {
+    const state = ports();
+    state.selectorMock
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue({ accountId: ACCOUNT_ID, providerAccountId: PROVIDER_ACCOUNT_ID });
+    const retryDelay = vi.fn().mockResolvedValue(undefined);
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      now: () => new Date("2026-07-22T12:00:00.000Z"),
+      retryDelay,
+    });
+
+    await handler(request());
+    await handler(request());
+    await handler(request());
+    await handler(request());
+
+    expect(retryDelay).toHaveBeenNthCalledWith(1, 500, expect.any(AbortSignal));
+    expect(retryDelay).toHaveBeenNthCalledWith(2, 1_000, expect.any(AbortSignal));
+    expect(retryDelay).toHaveBeenCalledTimes(2);
   });
 
   it("classifies an SSE error without inventing an upstream code", async () => {

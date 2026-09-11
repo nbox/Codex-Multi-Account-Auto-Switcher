@@ -18,7 +18,10 @@ const STRATEGIES = new Set<AutomaticRoutingStrategy>([
   "round-robin",
 ]);
 const POOL_MODES = new Set<AutomaticAccountPoolMode>(["compatible", "paid", "free", "custom"]);
-const MAX_RETRY_ATTEMPTS = 6;
+const MAX_RETRY_ATTEMPTS = 50;
+const DEFAULT_RETRY_ATTEMPTS = 20;
+const MAX_RETRY_ATTEMPTS_PER_ACCOUNT = 5;
+const DEFAULT_RETRY_ATTEMPTS_PER_ACCOUNT = 3;
 
 function decodeAccountIds(value: unknown): readonly ReturnType<typeof accountId>[] {
   if (typeof value !== "string") throw new TypeError("Custom account IDs are invalid");
@@ -53,6 +56,7 @@ function decode(row: Record<string, unknown> | undefined): AutomaticRoutingPolic
   const retryTransient = row["retry_transient_errors"];
   const retryCapacity = row["retry_capacity_errors"];
   const maxRetryAttempts = row["max_retry_attempts"];
+  const maxRetryAttemptsPerAccount = row["max_retry_attempts_per_account"];
   if (
     typeof strategy !== "string" ||
     !STRATEGIES.has(strategy as AutomaticRoutingStrategy) ||
@@ -68,6 +72,10 @@ function decode(row: Record<string, unknown> | undefined): AutomaticRoutingPolic
     !Number.isSafeInteger(maxRetryAttempts) ||
     maxRetryAttempts < 1 ||
     maxRetryAttempts > MAX_RETRY_ATTEMPTS ||
+    typeof maxRetryAttemptsPerAccount !== "number" ||
+    !Number.isSafeInteger(maxRetryAttemptsPerAccount) ||
+    maxRetryAttemptsPerAccount < 1 ||
+    maxRetryAttemptsPerAccount > MAX_RETRY_ATTEMPTS_PER_ACCOUNT ||
     !canonicalTimestamp(updatedAt)
   ) {
     throw new TypeError("Automatic routing policy is invalid");
@@ -82,6 +90,7 @@ function decode(row: Record<string, unknown> | undefined): AutomaticRoutingPolic
     retryTransientErrors: retryTransient === 1,
     retryCapacityErrors: retryCapacity === 1,
     maxRetryAttempts,
+    maxRetryAttemptsPerAccount,
     updatedAt,
   };
 }
@@ -89,7 +98,9 @@ function decode(row: Record<string, unknown> | undefined): AutomaticRoutingPolic
 function validate(policy: AutomaticRoutingPolicy): Required<AutomaticRoutingPolicy> {
   const poolMode = policy.accountPoolMode ?? "compatible";
   const customAccountIds = [...new Set((policy.customAccountIds ?? []).map(accountId))];
-  const maxRetryAttempts = policy.maxRetryAttempts ?? MAX_RETRY_ATTEMPTS;
+  const maxRetryAttempts = policy.maxRetryAttempts ?? DEFAULT_RETRY_ATTEMPTS;
+  const maxRetryAttemptsPerAccount =
+    policy.maxRetryAttemptsPerAccount ?? DEFAULT_RETRY_ATTEMPTS_PER_ACCOUNT;
   if (
     !STRATEGIES.has(policy.strategy) ||
     !canonicalTimestamp(policy.updatedAt) ||
@@ -97,7 +108,10 @@ function validate(policy: AutomaticRoutingPolicy): Required<AutomaticRoutingPoli
     customAccountIds.length > 1_024 ||
     !Number.isSafeInteger(maxRetryAttempts) ||
     maxRetryAttempts < 1 ||
-    maxRetryAttempts > MAX_RETRY_ATTEMPTS
+    maxRetryAttempts > MAX_RETRY_ATTEMPTS ||
+    !Number.isSafeInteger(maxRetryAttemptsPerAccount) ||
+    maxRetryAttemptsPerAccount < 1 ||
+    maxRetryAttemptsPerAccount > MAX_RETRY_ATTEMPTS_PER_ACCOUNT
   ) {
     throw new DomainError("INVALID_DOMAIN_VALUE", "Automatic routing policy is invalid");
   }
@@ -114,6 +128,7 @@ function validate(policy: AutomaticRoutingPolicy): Required<AutomaticRoutingPoli
     retryTransientErrors: policy.retryTransientErrors ?? true,
     retryCapacityErrors: policy.retryCapacityErrors ?? true,
     maxRetryAttempts,
+    maxRetryAttemptsPerAccount,
     updatedAt: policy.updatedAt,
   };
 }
@@ -137,7 +152,8 @@ export class SqliteAutomaticRoutingPolicyRepository implements AutomaticRoutingP
               `SELECT strategy, active_account_id, round_robin_cursor_account_id,
                       account_pool_mode, custom_account_ids_json,
                       require_model_compatibility, retry_transient_errors,
-                      retry_capacity_errors, max_retry_attempts, updated_at
+                      retry_capacity_errors, max_retry_attempts,
+                      max_retry_attempts_per_account, updated_at
                  FROM automatic_routing_policy WHERE singleton_id = 1`,
             )
             .get(),
@@ -160,7 +176,7 @@ export class SqliteAutomaticRoutingPolicyRepository implements AutomaticRoutingP
                   round_robin_cursor_account_id = ?, account_pool_mode = ?,
                   custom_account_ids_json = ?, require_model_compatibility = ?,
                   retry_transient_errors = ?, retry_capacity_errors = ?,
-                  max_retry_attempts = ?, updated_at = ?
+                  max_retry_attempts = ?, max_retry_attempts_per_account = ?, updated_at = ?
             WHERE singleton_id = 1`,
         )
         .run(
@@ -173,6 +189,7 @@ export class SqliteAutomaticRoutingPolicyRepository implements AutomaticRoutingP
           value.retryTransientErrors ? 1 : 0,
           value.retryCapacityErrors ? 1 : 0,
           value.maxRetryAttempts,
+          value.maxRetryAttemptsPerAccount,
           value.updatedAt,
         );
     });

@@ -111,6 +111,7 @@ function requestPayload(): string {
         request_kind: "prewarm",
         turn_id: "turn-1",
       }),
+      "x-codex-turn-state": "opaque-prewarm-turn-state",
       authorization: "must-not-cross",
       unknown_secret: "must-not-cross",
       ws_request_header_x_openai_internal_codex_responses_lite: true,
@@ -181,12 +182,14 @@ describe("createAccountAwareWebSocketPrewarmHandler", () => {
     expect(connectionRequest?.headers["originator"]).toBe("codex_app");
     expect(connectionRequest?.headers["x-openai-client-os"]).toBe("macos");
     expect(connectionRequest?.headers["x-openai-internal-codex-responses-lite"]).toBe("true");
+    expect(connectionRequest?.headers["x-codex-turn-state"]).toBe("opaque-prewarm-turn-state");
     const sentPayload = JSON.parse(upstreamConnection.sent[0] ?? "{}") as {
       readonly generate?: unknown;
       readonly client_metadata?: Readonly<Record<string, string>>;
     };
     expect(sentPayload.generate).toBe(false);
     expect(sentPayload.client_metadata?.["x-codex-turn-metadata"]).toContain(String(FIRST_ACCOUNT));
+    expect(sentPayload.client_metadata?.["x-codex-turn-state"]).toBe("opaque-prewarm-turn-state");
     expect(recordOwner).toHaveBeenCalledWith({
       responseId: "resp_prewarm",
       accountId: FIRST_ACCOUNT,
@@ -407,6 +410,9 @@ describe("createAccountAwareWebSocketPrewarmHandler", () => {
           }),
       },
       upstream: { connect },
+      // Keep this focused test on cross-account failover. Production uses
+      // the larger bounded per-account budget (default 3).
+      retryPolicy: () => Promise.resolve({ maxAttempts: 2, maxAttemptsPerAccount: 1 }),
     });
 
     await handler(state.value, requestPayload(), "11111111-1111-4111-8111-111111111114");
@@ -415,6 +421,68 @@ describe("createAccountAwareWebSocketPrewarmHandler", () => {
     expect(connect.mock.calls[1]?.[0].accountId).toBe(SECOND_ACCOUNT);
     expect(state.sent).toHaveLength(2);
     expect(state.closed).toEqual([]);
+  });
+
+  it("stops pre-visible recovery when the shared deadline expires", async () => {
+    const state = downstream();
+    const selected = selector();
+    let time = Date.parse("2026-09-10T00:00:00.000Z");
+    const connect = vi
+      .fn<AccountWebSocketUpstreamPort["connect"]>()
+      .mockRejectedValue(new Error("temporarily unavailable"));
+    const handler = createAccountAwareWebSocketPrewarmHandler({
+      selector: selected.value,
+      credentials: {
+        get: () =>
+          Promise.resolve({ accessToken: "ephemeral-token", providerAccountId: "provider-1" }),
+      },
+      upstream: { connect },
+      retryPolicy: () => Promise.resolve({ maxAttempts: 20, maxAttemptsPerAccount: 3 }),
+      retryDelay: () => {
+        time += 90_000;
+        return Promise.resolve();
+      },
+      retryJitter: () => 0.5,
+      now: () => new Date(time),
+    });
+
+    await handler(state.value, requestPayload(), "11111111-1111-4111-8111-111111111120");
+
+    expect(connect).toHaveBeenCalledOnce();
+    expect(state.sent).toContain(
+      JSON.stringify({
+        type: "error",
+        error: { code: "retry_timeout", message: "Request could not be completed" },
+      }),
+    );
+    expect(state.closed).toEqual([{ code: 1011, reason: "upstream failure" }]);
+  });
+
+  it("does not retry prewarm transport failures when transient recovery is disabled", async () => {
+    const state = downstream();
+    const selected = selector();
+    const connect = vi
+      .fn<AccountWebSocketUpstreamPort["connect"]>()
+      .mockRejectedValue(new Error("temporarily unavailable"));
+    const handler = createAccountAwareWebSocketPrewarmHandler({
+      selector: selected.value,
+      credentials: {
+        get: () =>
+          Promise.resolve({ accessToken: "ephemeral-token", providerAccountId: "provider-1" }),
+      },
+      upstream: { connect },
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: false,
+          maxAttempts: 20,
+          maxAttemptsPerAccount: 3,
+        }),
+    });
+
+    await handler(state.value, requestPayload(), "11111111-1111-4111-8111-111111111121");
+
+    expect(connect).toHaveBeenCalledOnce();
+    expect(state.closed).toEqual([{ code: 1011, reason: "upstream failure" }]);
   });
 
   it("replays one verified created-only prewarm on the same account without duplicating created", async () => {

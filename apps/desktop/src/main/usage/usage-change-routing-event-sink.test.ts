@@ -30,6 +30,10 @@ describe("UsageChangeRoutingEventSink", () => {
     expect(order).toEqual(["persisted", "notified"]);
     order.length = 0;
 
+    await sink.append(event("active-account-changed"));
+    expect(order).toEqual(["persisted", "notified"]);
+    order.length = 0;
+
     await sink.append(event("request-completed"));
     expect(order).toEqual(["persisted", "notified"]);
   });

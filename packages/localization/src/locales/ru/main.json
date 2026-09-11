@@ -22,6 +22,13 @@
       "error": "Ошибка"
     }
   },
+  "quotaPool": {
+    "pool": "Пул",
+    "short": "5ч",
+    "weekly": "1н",
+    "tooltip": "Автопул: готовы {{ready}} из {{total}} аккаунтов; свежие лимиты у {{fresh}}.",
+    "pinnedTooltip": "Закреплённый аккаунт маршрутизации; свежие лимиты у {{fresh}} из {{total}}."
+  },
   "notifications": {
     "accountSwitchedTitle": "Аккаунт переключён",
     "accountSwitchedBody": "Codex безопасно переключил аккаунт между запросами.",

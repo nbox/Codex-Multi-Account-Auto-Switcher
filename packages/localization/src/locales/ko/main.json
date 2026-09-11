@@ -22,6 +22,13 @@
       "error": "오류"
     }
   },
+  "quotaPool": {
+    "pool": "풀",
+    "short": "5시간",
+    "weekly": "1주",
+    "tooltip": "자동 풀: 계정 {{total}}개 중 {{ready}}개 사용 가능, {{fresh}}개의 할당량이 최신입니다.",
+    "pinnedTooltip": "라우팅 계정 고정됨. 계정 {{total}}개 중 {{fresh}}개의 할당량이 최신입니다."
+  },
   "notifications": {
     "accountSwitchedTitle": "계정 전환됨",
     "accountSwitchedBody": "Codex가 요청 사이의 안전한 시점에 계정을 전환했습니다.",

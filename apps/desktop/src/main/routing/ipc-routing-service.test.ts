@@ -11,7 +11,8 @@ const AUTOMATIC_POLICY_STATUS = {
   requireModelCompatibility: true,
   retryTransientErrors: true,
   retryCapacityErrors: true,
-  maxRetryAttempts: 6,
+  maxRetryAttempts: 20,
+  maxRetryAttemptsPerAccount: 3,
 };
 
 class TestEndpoint implements IpcEndpoint {
@@ -102,7 +103,8 @@ describe("IpcRoutingService", () => {
         requireModelCompatibility: true,
         retryTransientErrors: true,
         retryCapacityErrors: true,
-        maxRetryAttempts: 6,
+        maxRetryAttempts: 20,
+        maxRetryAttemptsPerAccount: 3,
       }),
     ).resolves.toMatchObject({ mode: "automatic" });
     await expect(
@@ -112,6 +114,9 @@ describe("IpcRoutingService", () => {
       }),
     ).rejects.toThrow();
     expect(setGlobalPin).toHaveBeenCalledWith(ACCOUNT_ID);
+    expect(setAutomaticPreferences).toHaveBeenCalledWith(
+      expect.objectContaining({ maxRetryAttempts: 20, maxRetryAttemptsPerAccount: 3 }),
+    );
 
     service.stop();
     expect(endpoint.handlers.size).toBe(0);

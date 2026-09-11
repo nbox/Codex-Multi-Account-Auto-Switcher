@@ -91,6 +91,7 @@ describe("FetchAccountUpstream", () => {
             "set-cookie": "must-not-cross-boundary",
             "x-codex-primary-used-percent": "42",
             "x-codex-credits-balance": "3",
+            "x-codex-turn-state": "opaque-turn-state",
             "x-unrelated": "private",
           },
           status: 200,
@@ -108,6 +109,7 @@ describe("FetchAccountUpstream", () => {
       "content-type": "text/event-stream",
       "x-codex-primary-used-percent": "42",
       "x-codex-credits-balance": "3",
+      "x-codex-turn-state": "opaque-turn-state",
     });
     expect(response.headers).not.toHaveProperty("authorization");
     expect(response.headers).not.toHaveProperty("set-cookie");

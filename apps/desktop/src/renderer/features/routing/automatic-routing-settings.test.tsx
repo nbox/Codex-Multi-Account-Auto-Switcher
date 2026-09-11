@@ -25,7 +25,8 @@ describe("AutomaticRoutingSettings", () => {
           requireModelCompatibility: true,
           retryTransientErrors: true,
           retryCapacityErrors: true,
-          maxRetryAttempts: 6,
+          maxRetryAttempts: 20,
+          maxRetryAttemptsPerAccount: 3,
         }}
       />,
     );
@@ -34,6 +35,8 @@ describe("AutomaticRoutingSettings", () => {
     expect(markup).toContain("Connect Codex before this setting can route requests");
     expect(markup).toContain("Use until unavailable");
     expect(markup).toContain("Recommended");
+    expect(markup).toContain("Maximum attempts per request");
+    expect(markup).toContain("Maximum attempts per account");
     expect(markup).toMatch(/<fieldset[^>]*disabled=""/u);
   });
 
@@ -57,7 +60,8 @@ describe("AutomaticRoutingSettings", () => {
           requireModelCompatibility: true,
           retryTransientErrors: true,
           retryCapacityErrors: true,
-          maxRetryAttempts: 6,
+          maxRetryAttempts: 20,
+          maxRetryAttemptsPerAccount: 3,
         }}
       />,
     );

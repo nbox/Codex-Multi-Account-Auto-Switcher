@@ -35,10 +35,12 @@ describe("IpcSystemPreferencesService", () => {
       formatLocale: "en-US",
       supported: [...localeMetadata],
     };
+    const detailedLogging = { enabled: false, expiresAt: null };
     const setLaunchAtLogin = vi.fn().mockReturnValue({
       apiVersion: IPC_API_VERSION,
       launchAtLogin: { supported: true, enabled: true },
       compatibility: standardCompatibility,
+      detailedLogging,
       locale: englishLocale,
     });
     const setCompatibilityMode = vi.fn().mockResolvedValue({
@@ -49,12 +51,14 @@ describe("IpcSystemPreferencesService", () => {
         selectedMode: "compatibility",
         restartRequired: true,
       },
+      detailedLogging,
       locale: englishLocale,
     });
     const setLanguagePreference = vi.fn().mockResolvedValue({
       apiVersion: IPC_API_VERSION,
       launchAtLogin: { supported: true, enabled: false },
       compatibility: standardCompatibility,
+      detailedLogging,
       locale: {
         ...englishLocale,
         preference: "fr",
@@ -62,15 +66,24 @@ describe("IpcSystemPreferencesService", () => {
         formatLocale: "fr",
       },
     });
+    const setDetailedLogging = vi.fn().mockResolvedValue({
+      apiVersion: IPC_API_VERSION,
+      launchAtLogin: { supported: true, enabled: false },
+      compatibility: standardCompatibility,
+      detailedLogging: { enabled: true, expiresAt: "2026-09-09T09:00:00.000Z" },
+      locale: englishLocale,
+    });
     const actions: SystemPreferencesActions = {
       get: vi.fn().mockReturnValue({
         apiVersion: IPC_API_VERSION,
         launchAtLogin: { supported: true, enabled: false },
         compatibility: standardCompatibility,
+        detailedLogging,
         locale: englishLocale,
       }),
       setLaunchAtLogin,
       setCompatibilityMode,
+      setDetailedLogging,
       setLanguagePreference,
     };
     const service = new IpcSystemPreferencesService(endpoint, actions);
@@ -80,6 +93,7 @@ describe("IpcSystemPreferencesService", () => {
       apiVersion: 1,
       launchAtLogin: { supported: true, enabled: false },
       compatibility: standardCompatibility,
+      detailedLogging,
       locale: englishLocale,
     });
     expect(
@@ -91,9 +105,19 @@ describe("IpcSystemPreferencesService", () => {
       apiVersion: 1,
       launchAtLogin: { supported: true, enabled: true },
       compatibility: standardCompatibility,
+      detailedLogging,
       locale: englishLocale,
     });
     expect(setLaunchAtLogin).toHaveBeenCalledWith(true);
+    await expect(
+      endpoint.handlers.get(ipcChannels.setDetailedLogging)?.({
+        apiVersion: 1,
+        enabled: true,
+      }),
+    ).resolves.toMatchObject({
+      detailedLogging: { enabled: true, expiresAt: "2026-09-09T09:00:00.000Z" },
+    });
+    expect(setDetailedLogging).toHaveBeenCalledWith(true);
     expect(() =>
       endpoint.handlers.get(ipcChannels.setLaunchAtLogin)?.({ apiVersion: 1 }),
     ).toThrow();

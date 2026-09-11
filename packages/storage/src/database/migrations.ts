@@ -324,4 +324,74 @@ export const metadataMigrations: readonly SchemaMigration[] = [
       `);
     },
   },
+  {
+    version: 12,
+    name: "bounded-retry-budgets",
+    up(database) {
+      database.exec(`
+        ALTER TABLE automatic_routing_policy RENAME TO automatic_routing_policy_legacy;
+        CREATE TABLE automatic_routing_policy (
+          singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+          strategy TEXT NOT NULL CHECK (strategy IN ('active-first', 'quota-aware', 'round-robin')),
+          active_account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+          round_robin_cursor_account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+          updated_at TEXT NOT NULL,
+          account_pool_mode TEXT NOT NULL DEFAULT 'compatible'
+            CHECK (account_pool_mode IN ('compatible', 'paid', 'free', 'custom')),
+          custom_account_ids_json TEXT NOT NULL DEFAULT '[]',
+          require_model_compatibility INTEGER NOT NULL DEFAULT 1 CHECK (require_model_compatibility IN (0, 1)),
+          retry_transient_errors INTEGER NOT NULL DEFAULT 1 CHECK (retry_transient_errors IN (0, 1)),
+          retry_capacity_errors INTEGER NOT NULL DEFAULT 1 CHECK (retry_capacity_errors IN (0, 1)),
+          max_retry_attempts INTEGER NOT NULL DEFAULT 20 CHECK (max_retry_attempts BETWEEN 1 AND 50),
+          max_retry_attempts_per_account INTEGER NOT NULL DEFAULT 3
+            CHECK (max_retry_attempts_per_account BETWEEN 1 AND 5)
+        ) STRICT;
+        INSERT INTO automatic_routing_policy
+          (singleton_id, strategy, active_account_id, round_robin_cursor_account_id, updated_at,
+           account_pool_mode, custom_account_ids_json, require_model_compatibility,
+           retry_transient_errors, retry_capacity_errors, max_retry_attempts,
+           max_retry_attempts_per_account)
+        SELECT singleton_id, strategy, active_account_id, round_robin_cursor_account_id, updated_at,
+               account_pool_mode, custom_account_ids_json, require_model_compatibility,
+               retry_transient_errors, retry_capacity_errors,
+               CASE
+                 WHEN max_retry_attempts = 6 THEN 20
+                 WHEN max_retry_attempts BETWEEN 1 AND 5 THEN max_retry_attempts
+                 ELSE 20
+               END,
+               3
+          FROM automatic_routing_policy_legacy;
+        DROP TABLE automatic_routing_policy_legacy;
+      `);
+    },
+    down(database) {
+      database.exec(`
+        ALTER TABLE automatic_routing_policy RENAME TO automatic_routing_policy_bounded;
+        CREATE TABLE automatic_routing_policy (
+          singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+          strategy TEXT NOT NULL CHECK (strategy IN ('active-first', 'quota-aware', 'round-robin')),
+          active_account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+          round_robin_cursor_account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+          updated_at TEXT NOT NULL,
+          account_pool_mode TEXT NOT NULL DEFAULT 'compatible'
+            CHECK (account_pool_mode IN ('compatible', 'paid', 'free', 'custom')),
+          custom_account_ids_json TEXT NOT NULL DEFAULT '[]',
+          require_model_compatibility INTEGER NOT NULL DEFAULT 1 CHECK (require_model_compatibility IN (0, 1)),
+          retry_transient_errors INTEGER NOT NULL DEFAULT 1 CHECK (retry_transient_errors IN (0, 1)),
+          retry_capacity_errors INTEGER NOT NULL DEFAULT 1 CHECK (retry_capacity_errors IN (0, 1)),
+          max_retry_attempts INTEGER NOT NULL DEFAULT 6 CHECK (max_retry_attempts BETWEEN 1 AND 6)
+        ) STRICT;
+        INSERT INTO automatic_routing_policy
+          (singleton_id, strategy, active_account_id, round_robin_cursor_account_id, updated_at,
+           account_pool_mode, custom_account_ids_json, require_model_compatibility,
+           retry_transient_errors, retry_capacity_errors, max_retry_attempts)
+        SELECT singleton_id, strategy, active_account_id, round_robin_cursor_account_id, updated_at,
+               account_pool_mode, custom_account_ids_json, require_model_compatibility,
+               retry_transient_errors, retry_capacity_errors,
+               CASE WHEN max_retry_attempts BETWEEN 1 AND 6 THEN max_retry_attempts ELSE 6 END
+          FROM automatic_routing_policy_bounded;
+        DROP TABLE automatic_routing_policy_bounded;
+      `);
+    },
+  },
 ];

@@ -1,6 +1,7 @@
 import {
   ipcChannels,
   setCompatibilityModeRequestSchema,
+  setDetailedLoggingRequestSchema,
   setLanguagePreferenceRequestSchema,
   setLaunchAtLoginRequestSchema,
   systemPreferencesRequestSchema,
@@ -15,6 +16,7 @@ export interface SystemPreferencesActions {
   get(): SystemPreferencesResponse;
   setLaunchAtLogin(enabled: boolean): SystemPreferencesResponse;
   setCompatibilityMode(mode: "standard" | "compatibility"): Promise<SystemPreferencesResponse>;
+  setDetailedLogging(enabled: boolean): Promise<SystemPreferencesResponse>;
   setLanguagePreference(
     preference:
       "system" | "en" | "ru" | "zh-Hans" | "es" | "de" | "fr" | "pt-BR" | "hi" | "ja" | "ko",
@@ -44,6 +46,12 @@ export class IpcSystemPreferencesService implements LifecycleService {
         await this.actions.setCompatibilityMode(parsed.mode),
       );
     });
+    this.endpoint.register(ipcChannels.setDetailedLogging, async (request) => {
+      const parsed = setDetailedLoggingRequestSchema.parse(request);
+      return systemPreferencesResponseSchema.parse(
+        await this.actions.setDetailedLogging(parsed.enabled),
+      );
+    });
     this.endpoint.register(ipcChannels.setLanguagePreference, async (request) => {
       const parsed = setLanguagePreferenceRequestSchema.parse(request);
       return systemPreferencesResponseSchema.parse(
@@ -56,6 +64,7 @@ export class IpcSystemPreferencesService implements LifecycleService {
     this.endpoint.unregister(ipcChannels.getSystemPreferences);
     this.endpoint.unregister(ipcChannels.setLaunchAtLogin);
     this.endpoint.unregister(ipcChannels.setCompatibilityMode);
+    this.endpoint.unregister(ipcChannels.setDetailedLogging);
     this.endpoint.unregister(ipcChannels.setLanguagePreference);
   }
 }

@@ -77,6 +77,7 @@ interface ProtocolEventAggregate {
 interface UpstreamResponseAggregate {
   readonly status: number | undefined;
   readonly errorCode: string | undefined;
+  readonly failureShape: string | undefined;
   count: number;
 }
 
@@ -313,13 +314,19 @@ export class DevelopmentTrace implements IpcInvocationObserver {
           ? undefined
           : boundedProtocolLabel(event.upstreamErrorCode);
       const upstreamKey = `${event.upstreamStatus ?? "none"}:${upstreamErrorCode ?? "none"}`;
-      const aggregate = pending.upstream.get(upstreamKey) ?? {
+      const failureShape =
+        event.upstreamFailureShape === undefined
+          ? undefined
+          : boundedProtocolLabel(event.upstreamFailureShape);
+      const upstreamKeyWithShape = `${upstreamKey}:${failureShape ?? "none"}`;
+      const aggregate = pending.upstream.get(upstreamKeyWithShape) ?? {
         status: event.upstreamStatus,
         errorCode: upstreamErrorCode,
+        failureShape,
         count: 0,
       };
       aggregate.count += 1;
-      pending.upstream.set(upstreamKey, aggregate);
+      pending.upstream.set(upstreamKeyWithShape, aggregate);
     }
     if (event.eventType !== undefined) {
       const eventType = boundedProtocolLabel(event.eventType);

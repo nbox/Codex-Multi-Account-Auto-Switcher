@@ -28,12 +28,20 @@ export interface RouterProtocolTraceEvent {
   readonly requestKind: RouterTraceRequestKind;
   readonly phase: RouterTracePhase;
   readonly attempt?: number;
+  /** Attempt ordinal within the selected account. */
+  readonly accountAttempt?: number;
+  readonly maxAttemptsPerAccount?: number;
+  readonly maxAttempts?: number;
+  readonly retryDelayMs?: number;
+  readonly retryReason?: string;
   readonly fallback?: boolean;
   readonly replay?: boolean;
   readonly eventType?: string;
   readonly sequenceNumber?: number;
   readonly upstreamStatus?: number;
   readonly upstreamErrorCode?: string;
+  /** Names and value kinds only; never upstream values or messages. */
+  readonly upstreamFailureShape?: string;
   readonly failureCode?: string;
 }
 

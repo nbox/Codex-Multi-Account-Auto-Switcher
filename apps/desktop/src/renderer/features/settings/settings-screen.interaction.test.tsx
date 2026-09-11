@@ -19,6 +19,7 @@ describe("SettingsPanel interactions", () => {
     const onQuietModeChange = vi.fn();
     const onDiagnosticsVisibilityChange = vi.fn();
     const onUsageHistoryBudgetChange = vi.fn();
+    const onDetailedLoggingChange = vi.fn();
     render(
       <SettingsPanel
         compatibility={{
@@ -29,6 +30,7 @@ describe("SettingsPanel interactions", () => {
         }}
         onCompatibilityModeChange={onCompatibilityModeChange}
         onDiagnosticsVisibilityChange={onDiagnosticsVisibilityChange}
+        onDetailedLoggingChange={onDetailedLoggingChange}
         onLanguagePreferenceChange={onLanguagePreferenceChange}
         onQuietModeChange={onQuietModeChange}
         onUsageHistoryBudgetChange={onUsageHistoryBudgetChange}
@@ -57,11 +59,13 @@ describe("SettingsPanel interactions", () => {
     );
     await user.click(screen.getByRole("checkbox", { name: "Enabled" }));
     await user.click(screen.getByRole("checkbox", { name: "Disabled" }));
+    await user.click(screen.getByRole("checkbox", { name: "Detailed logging" }));
 
     expect(onLanguagePreferenceChange).toHaveBeenCalledWith("de");
     expect(onCompatibilityModeChange).toHaveBeenCalledWith("compatibility");
     expect(onUsageHistoryBudgetChange).toHaveBeenCalledWith(250 * 1024 * 1024);
     expect(onQuietModeChange).toHaveBeenCalledWith(true);
     expect(onDiagnosticsVisibilityChange).toHaveBeenCalledWith(true);
+    expect(onDetailedLoggingChange).toHaveBeenCalledWith(true);
   });
 });

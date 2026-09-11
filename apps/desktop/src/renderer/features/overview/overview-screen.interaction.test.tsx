@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -35,6 +35,154 @@ describe("OverviewScreen interactions", () => {
     cleanup();
     window.localStorage.clear();
     vi.restoreAllMocks();
+  });
+
+  it("orders account actions from primary acquisition to bulk refresh", async () => {
+    installRendererApi({
+      getIntegrationMode: vi.fn().mockResolvedValue(nativeMode(null)),
+      getIntegrationStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        bound: false,
+        cli: "found",
+        code: "not-connected",
+        configExists: false,
+        managed: false,
+        restartRequired: false,
+        router: "not-checked",
+      }),
+      getRoutingStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        activeAccountId: null,
+        automaticStrategy: "active-first",
+        globalPinAccountId: null,
+        mode: "automatic",
+      }),
+      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: [] }),
+    });
+
+    const { container } = render(<OverviewScreen />);
+    await screen.findByText("Authorized accounts");
+
+    expect(
+      Array.from(container.querySelectorAll(".accounts-toolbar__actions > button"), (button) =>
+        button.textContent?.trim(),
+      ),
+    ).toEqual(["Add account", "Import credential file", "Refresh all limits"]);
+  });
+
+  it("offers explicit automatic recovery and native transition when integration is offline", async () => {
+    const account: AccountDto = {
+      createdAt: "2026-08-01T00:00:00.000Z",
+      email: "owner@example.com",
+      enabled: true,
+      id: FLOW_ID,
+      status: "ready",
+      updatedAt: "2026-08-01T00:00:00.000Z",
+    };
+    installRendererApi({
+      getAppStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        appVersion: "0.1.0",
+        closeToTray: true,
+        platform: "darwin",
+        router: { errorCode: null, host: "127.0.0.1", port: 1456, state: "running" },
+      }),
+      getIntegrationMode: vi.fn().mockResolvedValue({
+        activeAccountId: null,
+        apiVersion: 1,
+        available: true,
+        errorCode: null,
+        mode: "automatic-router",
+      }),
+      getIntegrationStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        bound: false,
+        cli: "found",
+        code: "not-connected",
+        configExists: false,
+        managed: false,
+        restartRequired: false,
+        router: "not-checked",
+      }),
+      getRoutingStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        activeAccountId: FLOW_ID,
+        automaticStrategy: "active-first",
+        globalPinAccountId: null,
+        mode: "automatic",
+      }),
+      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: [account] }),
+    });
+
+    render(<OverviewScreen />);
+
+    expect(
+      (await screen.findByRole("link", { name: "Resume automatic selection" })).getAttribute(
+        "href",
+      ),
+    ).toBe("#/integration?mode=automatic-router");
+    expect(screen.getByRole("link", { name: "Switch to native manual" }).getAttribute("href")).toBe(
+      "#/integration?mode=native-manual",
+    );
+  });
+
+  it("restarts Codex from the overview while automatic switching is active", async () => {
+    const account: AccountDto = {
+      createdAt: "2026-08-01T00:00:00.000Z",
+      email: "owner@example.com",
+      enabled: true,
+      id: FLOW_ID,
+      status: "ready",
+      updatedAt: "2026-08-01T00:00:00.000Z",
+    };
+    const restartCodex = vi.fn<RendererApi["restartCodex"]>().mockResolvedValue({
+      apiVersion: 1,
+      historyOutcome: "not-requested",
+      outcome: "restarted",
+    });
+    installRendererApi({
+      getAppStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        appVersion: "0.1.0",
+        closeToTray: true,
+        platform: "darwin",
+        router: { errorCode: null, host: "127.0.0.1", port: 1456, state: "running" },
+      }),
+      getIntegrationMode: vi.fn().mockResolvedValue({
+        activeAccountId: null,
+        apiVersion: 1,
+        available: true,
+        errorCode: null,
+        mode: "automatic-router",
+      }),
+      getIntegrationStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        bound: true,
+        cli: "found",
+        code: "connected-and-healthy",
+        configExists: true,
+        managed: true,
+        restartRequired: false,
+        router: "healthy",
+      }),
+      getRoutingStatus: vi.fn().mockResolvedValue({
+        activeAccountId: FLOW_ID,
+        apiVersion: 1,
+        automaticStrategy: "active-first",
+        globalPinAccountId: null,
+        mode: "automatic",
+      }),
+      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: [account] }),
+      restartCodex,
+    });
+
+    const user = userEvent.setup();
+    render(<OverviewScreen />);
+    const button = await screen.findByRole("button", { name: "Restart Codex" });
+    await user.click(button);
+
+    await waitFor(() => expect(restartCodex).toHaveBeenCalledWith(false));
+    expect(await screen.findByText("Codex restarted successfully.")).toBeTruthy();
   });
 
   it("sorts compact account rows by the persisted creation-date preference", async () => {
@@ -177,6 +325,97 @@ describe("OverviewScreen interactions", () => {
 
     await waitFor(() => expect(refreshQuota).toHaveBeenCalledWith(FLOW_ID, "window-focus"));
     await waitFor(() => expect(screen.getByText("32%")).toBeTruthy());
+  });
+
+  it("reconciles the highlighted automatic account after routed usage changes", async () => {
+    const exhausted: AccountDto = {
+      createdAt: "2026-08-01T00:00:00.000Z",
+      displayName: "Exhausted account",
+      email: "exhausted@example.com",
+      enabled: true,
+      id: FLOW_ID,
+      status: "quota-exhausted",
+      updatedAt: "2026-08-01T00:00:00.000Z",
+    };
+    const fallback: AccountDto = {
+      ...exhausted,
+      displayName: "Working fallback",
+      email: "fallback@example.com",
+      id: REPLACEMENT_ID,
+      status: "ready",
+    };
+    let usageListener: (() => void) | undefined;
+    let activeAccountId = FLOW_ID;
+    const getRoutingStatus = vi.fn<RendererApi["getRoutingStatus"]>(() =>
+      Promise.resolve({
+        accountPoolMode: "compatible",
+        activeAccountId,
+        apiVersion: 1,
+        automaticStrategy: "active-first",
+        customAccountIds: [],
+        globalPinAccountId: null,
+        maxRetryAttempts: 6,
+        mode: "automatic",
+        requireModelCompatibility: true,
+        retryCapacityErrors: true,
+        retryTransientErrors: true,
+      }),
+    );
+    const unsubscribe = vi.fn();
+    installRendererApi({
+      getAppStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        appVersion: "0.1.0",
+        closeToTray: true,
+        platform: "darwin",
+        router: { errorCode: null, host: "127.0.0.1", port: 1456, state: "running" },
+      }),
+      getIntegrationMode: vi.fn().mockResolvedValue({
+        activeAccountId: null,
+        apiVersion: 1,
+        available: true,
+        errorCode: null,
+        mode: "automatic-router",
+      }),
+      getIntegrationStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        bound: true,
+        cli: "found",
+        code: "connected-and-healthy",
+        configExists: true,
+        managed: true,
+        restartRequired: false,
+        router: "healthy",
+      }),
+      getRoutingStatus,
+      listAccounts: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        accounts: [exhausted, fallback],
+      }),
+      onUsageChanged: vi.fn<RendererApi["onUsageChanged"]>((listener) => {
+        usageListener = listener;
+        return unsubscribe;
+      }),
+    });
+
+    const { container, unmount } = render(<OverviewScreen />);
+    await screen.findByText(/Last selected account: Exhausted account\./u);
+    expect(container.querySelector(`[data-account-id="${FLOW_ID}"]`)?.className).toContain(
+      "overview-account-row--active",
+    );
+
+    activeAccountId = REPLACEMENT_ID;
+    if (usageListener === undefined) throw new Error("Usage listener was not registered");
+    act(() => usageListener?.());
+
+    await screen.findByText(/Last selected account: Working fallback\./u);
+    expect(container.querySelector(`[data-account-id="${REPLACEMENT_ID}"]`)?.className).toContain(
+      "overview-account-row--active",
+    );
+    expect(getRoutingStatus.mock.calls.length).toBeGreaterThanOrEqual(2);
+
+    unmount();
+    expect(unsubscribe).toHaveBeenCalledOnce();
   });
 
   it("refreshes the account quota after a confirmed reset completes", async () => {

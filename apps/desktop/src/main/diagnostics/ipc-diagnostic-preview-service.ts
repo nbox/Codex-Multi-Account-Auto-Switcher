@@ -244,7 +244,13 @@ export class DesktopDiagnosticPreviewActions implements DiagnosticPreviewActions
       },
       recentErrors: this.options.logs
         .search({ query: "", limit: 50 })
-        .filter(({ level }) => level === "warn" || level === "error")
+        .filter(
+          ({ level, eventCode }) =>
+            level === "warn" ||
+            level === "error" ||
+            eventCode === "INTEGRATION_MODE_TRANSITION_STEP" ||
+            eventCode === "NATIVE_AUTH_MODE_STEP",
+        )
         .map(({ timestamp, eventCode, message, details }) => ({
           occurredAt: timestamp,
           code: eventCode,

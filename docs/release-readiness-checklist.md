@@ -177,6 +177,10 @@ Use separate disposable chats for strategy tests.
 3. Start a new chat.
 4. The eligible account with the greatest verified balance should accept it.
 5. Existing chats must not change owner.
+6. When accounts expose independent 5-hour and weekly percentages, selection must use the most
+   restrictive known window; equal balances prefer the freshest observation and nearest reset.
+7. After a natural quota/rate-limit rejection, verify that the rejected account is cooled down,
+   a fresh probe is queued, and a successful probe returns it to the eligible pool.
 
 ### Distribute evenly
 

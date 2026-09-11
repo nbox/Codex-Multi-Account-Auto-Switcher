@@ -262,6 +262,24 @@ describe("DesktopAccountActions", () => {
           }),
         ),
     });
+    state.quotaRefreshMock.mockImplementation(() => {
+      state.quotaSnapshots.snapshot = {
+        accountId: ID,
+        capturedAt: "2026-07-22T00:05:00.000Z",
+        staleAfter: "2026-07-22T01:05:00.000Z",
+        windows: [
+          {
+            confidence: "exact",
+            kind: "weekly",
+            observedAt: "2026-07-22T00:05:00.000Z",
+            remainingPercent: 34,
+            source: "upstream",
+            usedPercent: 66,
+          },
+        ],
+      };
+      return Promise.resolve(quotaResult("refreshed"));
+    });
 
     const response = await state.actions.importCredentialFile();
 
@@ -269,6 +287,10 @@ describe("DesktopAccountActions", () => {
     expect(state.enrollmentImportMock).toHaveBeenCalledWith(
       expect.objectContaining({ credentialSource: "codex-auth-file" }),
     );
+    expect(state.quotaRefreshMock).toHaveBeenCalledWith(ID, undefined, "account-change");
+    await expect(state.actions.list()).resolves.toMatchObject({
+      accounts: [{ quota: { assessment: "fresh", windows: [{ remainingPercent: 34 }] } }],
+    });
     expect(JSON.stringify(response)).not.toContain("imported-refresh-secret");
   });
 

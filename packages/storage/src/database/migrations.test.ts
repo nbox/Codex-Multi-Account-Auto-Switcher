@@ -40,7 +40,7 @@ describe("metadata migrations", () => {
   it("creates the complete current secret-free schema", async () => {
     const database = await open();
 
-    expect(database.schemaVersion).toBe(11);
+    expect(database.schemaVersion).toBe(12);
     expect(tableNames(database)).toEqual([
       "account_model_capabilities",
       "accounts",
@@ -122,7 +122,27 @@ describe("metadata migrations", () => {
         name: "model-aware-automatic-routing",
         applied_at: "2026-07-21T00:00:00.000Z",
       },
+      {
+        version: 12,
+        name: "bounded-retry-budgets",
+        applied_at: "2026-07-21T00:00:00.000Z",
+      },
     ]);
+  });
+
+  it("migrates the legacy retry default to bounded request and account budgets", async () => {
+    const database = await open({ targetVersion: 11 });
+    expect(database.schemaVersion).toBe(11);
+
+    database.migrateTo(12);
+
+    expect(
+      getConnection(database)
+        .prepare(
+          "SELECT max_retry_attempts, max_retry_attempts_per_account FROM automatic_routing_policy WHERE singleton_id = 1",
+        )
+        .get(),
+    ).toEqual({ max_retry_attempts: 20, max_retry_attempts_per_account: 3 });
   });
 
   it("enforces foreign-key integrity for metadata writes", async () => {

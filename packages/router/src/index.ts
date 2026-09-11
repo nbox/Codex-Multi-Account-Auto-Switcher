@@ -54,6 +54,7 @@ export {
   type AccountResponseMetadataSink,
   type AccountSelectionAcceptance,
   type AccountSelectionFailure,
+  type AccountSelectionQuotaFailure,
   type AccountSelectionPort,
   type AccountUpstreamPort,
   type AccountUpstreamRequest,

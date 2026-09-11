@@ -4,7 +4,9 @@ import {
   CURRENT_SAFE_STORAGE_APPLICATION_NAME,
   LEGACY_DEVELOPMENT_SAFE_STORAGE_APPLICATION_NAME,
   parseMigrationVaultDocument,
+  parseNativeAuthModeDocument,
   prepareKeychainMigration,
+  prepareNativeAuthBackupMigration,
   type MigrationHelperInvocation,
 } from "../scripts/migrate-macos-development-keychain.mjs";
 
@@ -28,6 +30,16 @@ const document = {
       authTag: "unchanged",
     },
   },
+};
+
+const nativeAuthDocument = {
+  schemaVersion: 1 as const,
+  mode: "native-manual" as const,
+  activeAccountId: "00000000-0000-4000-8000-000000000071",
+  originalAuthCiphertext: Buffer.from("legacy-native-auth").toString("base64"),
+  installedAuthSha256: "a".repeat(64),
+  operation: null,
+  updatedAt: "2026-09-09T00:00:00.000Z",
 };
 
 describe("macOS development Keychain migration", () => {
@@ -69,6 +81,58 @@ describe("macOS development Keychain migration", () => {
     );
     await expect(prepareKeychainMigration(document, invoke)).rejects.toThrow(
       "invalid protected key",
+    );
+  });
+
+  it("accepts an existing native auth backup encrypted by the permanent identity", async () => {
+    const invoke = vi.fn<MigrationHelperInvocation>(() => Promise.resolve({ state: "ready" }));
+
+    await expect(prepareNativeAuthBackupMigration(nativeAuthDocument, invoke)).resolves.toEqual({
+      state: "already-migrated",
+    });
+    expect(invoke).toHaveBeenCalledWith(
+      "probe-native-auth",
+      CURRENT_SAFE_STORAGE_APPLICATION_NAME,
+      { ciphertext: nativeAuthDocument.originalAuthCiphertext },
+    );
+  });
+
+  it("rewraps the independent native auth backup through the legacy identity", async () => {
+    const replacement = Buffer.from("current-native-auth").toString("base64");
+    const invoke = vi.fn<MigrationHelperInvocation>((mode, applicationName) => {
+      if (mode === "probe-native-auth") return Promise.reject(new Error("current mismatch"));
+      expect(mode).toBe("rewrap-native-auth");
+      expect(applicationName).toBe(LEGACY_DEVELOPMENT_SAFE_STORAGE_APPLICATION_NAME);
+      return Promise.resolve({ state: "wrapped", ciphertext: replacement });
+    });
+
+    await expect(prepareNativeAuthBackupMigration(nativeAuthDocument, invoke)).resolves.toEqual({
+      state: "migration-required",
+      document: { ...nativeAuthDocument, originalAuthCiphertext: replacement },
+    });
+  });
+
+  it("skips native auth migration when there is no encrypted backup", async () => {
+    const invoke = vi.fn<MigrationHelperInvocation>();
+
+    await expect(
+      prepareNativeAuthBackupMigration(
+        { ...nativeAuthDocument, originalAuthCiphertext: null },
+        invoke,
+      ),
+    ).resolves.toEqual({ state: "not-required" });
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed native auth mode state and helper output", async () => {
+    expect(() => parseNativeAuthModeDocument("{}")).toThrow("unsupported structure");
+    const invoke = vi.fn<MigrationHelperInvocation>((mode) =>
+      mode === "probe-native-auth"
+        ? Promise.reject(new Error("mismatch"))
+        : Promise.resolve({ ciphertext: "not base64" }),
+    );
+    await expect(prepareNativeAuthBackupMigration(nativeAuthDocument, invoke)).rejects.toThrow(
+      "invalid native auth ciphertext",
     );
   });
 });

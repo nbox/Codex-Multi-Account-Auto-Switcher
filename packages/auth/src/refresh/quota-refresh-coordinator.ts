@@ -35,7 +35,8 @@ export type QuotaRefreshTrigger =
   | "native-import"
   | "quota-reset"
   | "tray-open"
-  | "window-focus";
+  | "window-focus"
+  | "upstream-failure";
 
 export class QuotaRefreshProbeError extends Error {
   public constructor(
@@ -317,6 +318,26 @@ export class QuotaRefreshCoordinator {
     return accounts
       .filter((account) => account.entity.enabled)
       .map((account) => this.refresh(account.entity.id, signal, trigger));
+  }
+
+  /**
+   * Immediately feeds a provider-confirmed quota outcome into persisted
+   * account health and schedules a fresh probe. The probe remains authoritative
+   * for the eventual state because a plain 429 can also be transient server
+   * throttling rather than exhausted quota.
+   */
+  public recordUpstreamFailure(input: {
+    readonly accountId: AccountId;
+    readonly kind: "rate-limit" | "quota-exhausted";
+  }): void {
+    if (this.#disposed) return;
+    void (async () => {
+      const target = input.kind === "quota-exhausted" ? "quota-exhausted" : "cooldown";
+      // A background reconciliation may update the same row concurrently.
+      // Regardless of that optimistic-write outcome, still enqueue the probe.
+      await this.#updateStatus(input.accountId, target).catch(() => undefined);
+      await this.refresh(input.accountId, undefined, "upstream-failure").catch(() => undefined);
+    })().catch(() => undefined);
   }
 
   public start(intervalMs = DEFAULT_INTERVAL_MS): void {

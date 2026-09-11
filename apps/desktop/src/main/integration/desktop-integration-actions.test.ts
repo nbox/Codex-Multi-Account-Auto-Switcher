@@ -97,6 +97,7 @@ describe("DesktopIntegrationActions", () => {
       importCurrentAccount: vi.fn(),
       preflightAccount: vi.fn(),
       preflightActiveAccountRemoval: vi.fn().mockResolvedValue(undefined),
+      preflightAutomaticRestore: vi.fn().mockResolvedValue(undefined),
       activateAccountWhileStopped: vi.fn(),
       removeActiveAccountWhileStopped: vi.fn(() => {
         order.push("credential-relinquished");
@@ -326,6 +327,56 @@ describe("DesktopIntegrationActions", () => {
       historyOutcome: "not-requested",
     });
     expect(restart).toHaveBeenCalledOnce();
+  });
+
+  it("reapplies the managed binding before restarting Codex in automatic mode", async () => {
+    const desktopRestarter = restarter();
+    const service = {
+      inspect: vi.fn(),
+      verify: vi.fn(),
+      connect: vi.fn().mockResolvedValue({
+        changed: false,
+        status: { ...status, code: "connected-and-healthy", router: "healthy" },
+      }),
+      disconnect: vi.fn(),
+      repair: vi.fn(),
+    };
+    const actions = new DesktopIntegrationActions({
+      service,
+      discover: () => ({ status: "not-found", searchedPaths: [] }),
+      router: {
+        connection: () => ({ baseUrl: "http://127.0.0.1:1456/v1", bearerToken: "secret" }),
+      },
+      desktopRestarter,
+      sessionRetag: sessionRetag(),
+      nativeAuthMode: {
+        status: vi.fn().mockResolvedValue({
+          mode: "automatic-router" as const,
+          activeAccountId: null,
+          observedAccount: null,
+          available: true,
+          errorCode: null,
+        }),
+        importCurrentAccount: vi.fn(),
+        preflightAccount: vi.fn(),
+        preflightActiveAccountRemoval: vi.fn(),
+        activateAccountWhileStopped: vi.fn(),
+        removeActiveAccountWhileStopped: vi.fn(),
+        preflightAutomaticRestore: vi.fn(),
+        restoreAutomaticWhileStopped: vi.fn(),
+      },
+    });
+
+    await expect(actions.restartCodex(false)).resolves.toEqual({
+      apiVersion: 1,
+      outcome: "restarted",
+      historyOutcome: "not-requested",
+    });
+    expect(service.connect).toHaveBeenCalledWith({
+      consent: true,
+      connection: { baseUrl: "http://127.0.0.1:1456/v1", bearerToken: "secret" },
+    });
+    expect(desktopRestarter.restart).not.toHaveBeenCalled();
   });
 
   it("migrates chat metadata only inside the confirmed stopped-Codex window", async () => {

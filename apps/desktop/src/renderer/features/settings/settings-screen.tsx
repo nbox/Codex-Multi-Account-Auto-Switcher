@@ -20,6 +20,7 @@ export type SettingsPendingAction =
   | "language"
   | "launch-at-login"
   | "compatibility"
+  | "detailed-logging"
   | "quiet-mode"
   | "usage-history-budget"
   | "check-upgrade"
@@ -30,6 +31,7 @@ export interface SettingsPanelProps {
   readonly quietMode?: boolean;
   readonly diagnosticsVisible?: boolean;
   readonly diagnosticsVisibilityForced?: boolean;
+  readonly detailedLogging?: SystemPreferencesResponse["detailedLogging"];
   readonly launchAtLogin?: SystemPreferencesResponse["launchAtLogin"];
   readonly compatibility?: SystemPreferencesResponse["compatibility"];
   readonly manualUpgrade?: ManualUpgradeStatusResponse | null;
@@ -39,6 +41,7 @@ export interface SettingsPanelProps {
   readonly error?: string | null;
   readonly onQuietModeChange?: (enabled: boolean) => void;
   readonly onDiagnosticsVisibilityChange?: (visible: boolean) => void;
+  readonly onDetailedLoggingChange?: (enabled: boolean) => void;
   readonly onLaunchAtLoginChange?: (enabled: boolean) => void;
   readonly onCompatibilityModeChange?: (mode: "standard" | "compatibility") => void;
   readonly onCheckManualUpgrade?: () => void;
@@ -52,6 +55,7 @@ export function SettingsPanel({
   quietMode = false,
   diagnosticsVisible = false,
   diagnosticsVisibilityForced = false,
+  detailedLogging = { enabled: false, expiresAt: null },
   launchAtLogin = { supported: false, enabled: false },
   compatibility = {
     activeMode: "standard",
@@ -66,6 +70,7 @@ export function SettingsPanel({
   error = null,
   onQuietModeChange,
   onDiagnosticsVisibilityChange,
+  onDetailedLoggingChange,
   onLaunchAtLoginChange,
   onCompatibilityModeChange,
   onCheckManualUpgrade,
@@ -267,6 +272,32 @@ export function SettingsPanel({
         </article>
         <article className="settings-row">
           <div>
+            <strong>{t("renderer:settings.detailedLoggingTitle")}</strong>
+            <span>{t("renderer:settings.detailedLoggingDescription")}</span>
+          </div>
+          <label aria-busy={pendingAction === "detailed-logging"} className="settings-toggle">
+            <input
+              aria-label={t("renderer:settings.detailedLoggingTitle")}
+              checked={detailedLogging.enabled}
+              disabled={busy || onDetailedLoggingChange === undefined}
+              onChange={(event) => onDetailedLoggingChange?.(event.target.checked)}
+              type="checkbox"
+            />
+            {pendingAction === "detailed-logging" ? <ActivityIndicator /> : null}
+            <span>
+              {detailedLogging.enabled && detailedLogging.expiresAt !== null
+                ? t("renderer:settings.detailedLoggingUntil", {
+                    date: new Intl.DateTimeFormat(locale.formatLocale, {
+                      dateStyle: "short",
+                      timeStyle: "short",
+                    }).format(new Date(detailedLogging.expiresAt)),
+                  })
+                : t("common:status.disabled")}
+            </span>
+          </label>
+        </article>
+        <article className="settings-row">
+          <div>
             <strong>{t("renderer:settings.closeTitle")}</strong>
             <span>{t("renderer:settings.closeDescription")}</span>
           </div>
@@ -363,6 +394,9 @@ export function SettingsScreen() {
     restartRequired: false,
     activeFeatures: { quotaProbes: true, webSocketResponses: true },
   });
+  const [detailedLogging, setDetailedLogging] = useState<
+    SystemPreferencesResponse["detailedLogging"]
+  >({ enabled: false, expiresAt: null });
   const [manualUpgrade, setManualUpgrade] = useState<ManualUpgradeStatusResponse | null>(null);
   const [usageHistory, setUsageHistory] = useState<UsageHistoryStorage | null>(null);
   const [diagnosticsVisible, setDiagnosticsVisible] = useState(readDiagnosticsVisibility);
@@ -396,6 +430,7 @@ export function SettingsScreen() {
         if (active) {
           setLaunchAtLogin(response.launchAtLogin);
           setCompatibility(response.compatibility);
+          setDetailedLogging(response.detailedLogging);
         }
       })
       .catch(() => {
@@ -465,6 +500,16 @@ export function SettingsScreen() {
       .finally(() => setPendingAction(null));
   };
 
+  const updateDetailedLogging = (enabled: boolean) => {
+    setPendingAction("detailed-logging");
+    setError(null);
+    void window.codexSwitcher
+      .setDetailedLogging(enabled)
+      .then((response) => setDetailedLogging(response.detailedLogging))
+      .catch(() => setError(t("renderer:settings.updateDetailedLoggingError")))
+      .finally(() => setPendingAction(null));
+  };
+
   const checkManualUpgrade = () => {
     setPendingAction("check-upgrade");
     setError(null);
@@ -499,6 +544,7 @@ export function SettingsScreen() {
       error={error}
       diagnosticsVisibilityForced={DIAGNOSTICS_VISIBILITY_FORCED}
       diagnosticsVisible={diagnosticsVisible}
+      detailedLogging={detailedLogging}
       compatibility={compatibility}
       launchAtLogin={launchAtLogin}
       loading={loading}
@@ -508,6 +554,7 @@ export function SettingsScreen() {
         writeDiagnosticsVisibility(visible);
         setDiagnosticsVisible(visible);
       }}
+      onDetailedLoggingChange={updateDetailedLogging}
       onCompatibilityModeChange={updateCompatibilityMode}
       onLaunchAtLoginChange={updateLaunchAtLogin}
       onLanguagePreferenceChange={(preference) => {

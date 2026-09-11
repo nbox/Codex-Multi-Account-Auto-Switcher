@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { effectiveQuotaRemainingPercent } from "@codex-switcher/core";
 import type {
@@ -94,6 +94,7 @@ export function OverviewScreen({
   );
   const [routing, setRouting] = useState<RoutingStatusResponse | null>(null);
   const [accountSort, setAccountSort] = useState<OverviewAccountSort>(storedAccountSort);
+  const routingReadRevision = useRef(0);
 
   const loadAccounts = useCallback(async () => {
     const response = await window.codexSwitcher.listAccounts();
@@ -113,6 +114,7 @@ export function OverviewScreen({
       .finally(() => {
         if (active) setLoading(false);
       });
+    const routingRevision = ++routingReadRevision.current;
     void Promise.all([
       window.codexSwitcher.getAppStatus(),
       window.codexSwitcher.getIntegrationMode(),
@@ -124,7 +126,7 @@ export function OverviewScreen({
         setAppStatus(statusResponse);
         setIntegrationMode(modeResponse);
         setIntegrationStatus(integrationResponse);
-        setRouting(routingResponse);
+        if (routingRevision === routingReadRevision.current) setRouting(routingResponse);
       })
       .catch(() => undefined)
       .finally(() => {
@@ -145,11 +147,16 @@ export function OverviewScreen({
       try {
         // Reading native mode first synchronizes a token rotated by Codex back
         // into the encrypted vault before a quota probe uses it.
-        const modeResponse = await window.codexSwitcher.getIntegrationMode();
-        const accountResponse = await window.codexSwitcher.listAccounts();
+        const routingRevision = ++routingReadRevision.current;
+        const [modeResponse, accountResponse, routingResponse] = await Promise.all([
+          window.codexSwitcher.getIntegrationMode(),
+          window.codexSwitcher.listAccounts(),
+          window.codexSwitcher.getRoutingStatus(),
+        ]);
         if (!active) return;
         setIntegrationMode(modeResponse);
         setAccounts(accountResponse.accounts);
+        if (routingRevision === routingReadRevision.current) setRouting(routingResponse);
 
         const now = Date.now();
         const staleAccounts = accountResponse.accounts.filter((account) => {
@@ -185,6 +192,45 @@ export function OverviewScreen({
     return () => {
       active = false;
       window.removeEventListener("focus", onFocus);
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const refreshRoutingReadModel = async () => {
+      const routingRevision = ++routingReadRevision.current;
+      try {
+        // A routed quota observation is published immediately before the
+        // selector commits its accepted account. Debouncing keeps both reads
+        // on the same post-commit snapshot and coalesces streaming updates.
+        const [accountResponse, routingResponse] = await Promise.all([
+          window.codexSwitcher.listAccounts(),
+          window.codexSwitcher.getRoutingStatus(),
+        ]);
+        if (!active || routingRevision !== routingReadRevision.current) return;
+        setAccounts(accountResponse.accounts);
+        setRouting(routingResponse);
+      } catch {
+        // The existing read model remains valid until the next invalidation or focus refresh.
+      }
+    };
+
+    const scheduleRefresh = () => {
+      if (!active || refreshTimer !== null) return;
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        void refreshRoutingReadModel();
+      }, 100);
+    };
+
+    const unsubscribeUsage = window.codexSwitcher.onUsageChanged(scheduleRefresh);
+    return () => {
+      active = false;
+      routingReadRevision.current += 1;
+      unsubscribeUsage();
+      if (refreshTimer !== null) clearTimeout(refreshTimer);
     };
   }, []);
 
@@ -350,6 +396,48 @@ export function OverviewScreen({
     }
   };
 
+  const restartAutomaticCodex = () =>
+    void run(
+      "restart-automatic-codex",
+      async () => {
+        const result = await window.codexSwitcher.restartCodex(false);
+        const [statusResponse, modeResponse, integrationResponse] = await Promise.all([
+          window.codexSwitcher.getAppStatus(),
+          window.codexSwitcher.getIntegrationMode(),
+          window.codexSwitcher.getIntegrationStatus(),
+        ]);
+        setAppStatus(statusResponse);
+        setIntegrationMode(modeResponse);
+        setIntegrationStatus(integrationResponse);
+        if (result.outcome === "restarted" || result.outcome === "started") {
+          return {
+            message: t("renderer:integration.restartSucceeded"),
+            success: true,
+          };
+        }
+        const message =
+          result.outcome === "switcher-dependent"
+            ? t("renderer:integration.restartDependent")
+            : result.outcome === "not-found" ||
+                result.outcome === "ambiguous" ||
+                result.outcome === "unsupported"
+              ? t("renderer:integration.restartUnavailable")
+              : result.outcome === "busy"
+                ? t("renderer:integration.restartBusy")
+                : result.outcome === "quit-failed" || result.outcome === "quit-timeout"
+                  ? t("renderer:integration.restartQuitFailed")
+                  : result.outcome === "codex-cli-running"
+                    ? t("renderer:integration.restartCliRunning")
+                    : result.outcome === "stopped-action-failed"
+                      ? t("renderer:integration.restartStoppedActionFailed")
+                      : result.outcome === "launch-failed" || result.outcome === "launch-timeout"
+                        ? t("renderer:integration.restartLaunchFailed")
+                        : t("renderer:integration.restartCheckFailed");
+        return { message, success: false };
+      },
+      false,
+    );
+
   const busy = pending !== null || authorization !== null;
   const enabledCount = accounts.filter((account) => account.enabled).length;
   const attentionAccounts = sortOverviewAccounts(
@@ -459,6 +547,37 @@ export function OverviewScreen({
     ["reset", t("renderer:accounts.table.column.reset")],
     ["added", t("renderer:accounts.table.column.added")],
   ] as const;
+  const accountTableHead = (
+    <div className="overview-account-table__head">
+      {sortableColumns.map(([column, label]) => {
+        const active = activeSortColumn === column;
+        return (
+          <div
+            aria-sort={
+              active ? (activeSortDirection === "asc" ? "ascending" : "descending") : "none"
+            }
+            key={column}
+            role="columnheader"
+          >
+            <button
+              aria-label={t("renderer:accounts.table.sortBy", { column: label })}
+              className={`account-table-sort${active ? " account-table-sort--active" : ""}`}
+              onClick={() => updateAccountSort(column)}
+              type="button"
+            >
+              <span>{label}</span>
+              <span aria-hidden="true" className="account-table-sort__indicator">
+                {active ? (activeSortDirection === "asc" ? "↑" : "↓") : "↕"}
+              </span>
+            </button>
+          </div>
+        );
+      })}
+      <span className="overview-account-table__actions-heading">
+        {t("renderer:accounts.table.column.actions")}
+      </span>
+    </div>
+  );
   const renderAccountRow = (account: AccountDto) => (
     <OverviewAccountRow
       now={now}
@@ -655,6 +774,28 @@ export function OverviewScreen({
               </div>
               <div className="accounts-toolbar__actions">
                 <button
+                  aria-busy={pending === "authorization:start"}
+                  className="button button--primary"
+                  disabled={busy}
+                  onClick={() => void beginAuthorization()}
+                  type="button"
+                >
+                  {pending === "authorization:start" ? <ActivityIndicator /> : null}
+                  {pending === "authorization:start"
+                    ? t("renderer:accounts.startingAuthorization")
+                    : t("common:actions.addAccount")}
+                </button>
+                <button
+                  aria-busy={pending === "credential-import"}
+                  className="button"
+                  disabled={busy}
+                  onClick={() => void importCredentialFile()}
+                  type="button"
+                >
+                  {pending === "credential-import" ? <ActivityIndicator /> : null}
+                  {t("renderer:accounts.credentialImportButton")}
+                </button>
+                <button
                   aria-busy={pending === "quota:all"}
                   className="button"
                   disabled={busy || !hasEnabledAccounts}
@@ -685,28 +826,6 @@ export function OverviewScreen({
                   {pending === "quota:all"
                     ? t("renderer:accounts.refreshingAllQuotas")
                     : t("renderer:accounts.refreshAllQuotas")}
-                </button>
-                <button
-                  aria-busy={pending === "authorization:start"}
-                  className="button button--primary"
-                  disabled={busy}
-                  onClick={() => void beginAuthorization()}
-                  type="button"
-                >
-                  {pending === "authorization:start" ? <ActivityIndicator /> : null}
-                  {pending === "authorization:start"
-                    ? t("renderer:accounts.startingAuthorization")
-                    : t("common:actions.addAccount")}
-                </button>
-                <button
-                  aria-busy={pending === "credential-import"}
-                  className="button"
-                  disabled={busy}
-                  onClick={() => void importCredentialFile()}
-                  type="button"
-                >
-                  {pending === "credential-import" ? <ActivityIndicator /> : null}
-                  {t("renderer:accounts.credentialImportButton")}
                 </button>
               </div>
             </div>
@@ -811,37 +930,75 @@ export function OverviewScreen({
                               t("renderer:accounts.routing.awaitingFirstRequest"),
                           })}
                   </p>
+                  {automaticConnected ? (
+                    <small className="accounts-routing-state__profile-hint">
+                      {t("renderer:accounts.routing.nativeProfileHint")}
+                    </small>
+                  ) : null}
                 </div>
-                {!automaticConnected ? (
-                  <a className="button button--primary" href="#/integration">
-                    {t("renderer:accounts.routing.openIntegration")}
-                  </a>
-                ) : routing.globalPinAccountId !== null ? (
-                  <button
-                    aria-busy={pending === "routing:clear"}
-                    className="button button--primary"
-                    disabled={busy}
-                    onClick={() =>
-                      void run("routing:clear", async () => {
-                        setRouting(await window.codexSwitcher.clearGlobalPin());
-                        return {
-                          message: t("renderer:accounts.routing.automaticRestored"),
-                          success: true,
-                        };
-                      })
-                    }
-                    type="button"
-                  >
-                    {pending === "routing:clear" ? <ActivityIndicator /> : null}
-                    {pending === "routing:clear"
-                      ? t("renderer:accounts.routing.restoringAutomatic")
-                      : t("renderer:accounts.routing.restoreAutomatic")}
-                  </button>
-                ) : (
-                  <a className="button" href="#/integration">
-                    {t("renderer:accounts.routing.configureStrategy")}
-                  </a>
-                )}
+                {automaticMode ? (
+                  <div className="accounts-routing-state__actions">
+                    <button
+                      aria-busy={pending === "restart-automatic-codex"}
+                      className="button button--primary"
+                      disabled={busy || appStatus?.router.state !== "running"}
+                      onClick={restartAutomaticCodex}
+                      type="button"
+                    >
+                      {pending === "restart-automatic-codex" ? <ActivityIndicator /> : null}
+                      {pending === "restart-automatic-codex"
+                        ? t("renderer:integration.restartingCodex")
+                        : t("renderer:integration.restartCodex")}
+                    </button>
+                    {!automaticConnected ? (
+                      <>
+                        <a className="button" href="#/integration?mode=automatic-router">
+                          {t("renderer:accounts.routing.restoreAutomatic")}
+                        </a>
+                        <a className="button" href="#/integration?mode=native-manual">
+                          {t("renderer:accounts.routing.openNativeManual")}
+                        </a>
+                      </>
+                    ) : routing.globalPinAccountId !== null ? (
+                      <button
+                        aria-busy={pending === "routing:clear"}
+                        className="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void run("routing:clear", async () => {
+                            setRouting(await window.codexSwitcher.clearGlobalPin());
+                            return {
+                              message: t("renderer:accounts.routing.automaticRestored"),
+                              success: true,
+                            };
+                          })
+                        }
+                        type="button"
+                      >
+                        {pending === "routing:clear" ? <ActivityIndicator /> : null}
+                        {pending === "routing:clear"
+                          ? t("renderer:accounts.routing.restoringAutomatic")
+                          : t("renderer:accounts.routing.restoreAutomatic")}
+                      </button>
+                    ) : (
+                      <a className="button" href="#/integration">
+                        {t("renderer:accounts.routing.configureStrategy")}
+                      </a>
+                    )}
+                  </div>
+                ) : !automaticConnected ? (
+                  <div className="accounts-routing-state__actions">
+                    <a
+                      className="button button--primary"
+                      href="#/integration?mode=automatic-router"
+                    >
+                      {t("renderer:accounts.routing.restoreAutomatic")}
+                    </a>
+                    <a className="button" href="#/integration?mode=native-manual">
+                      {t("renderer:accounts.routing.openNativeManual")}
+                    </a>
+                  </div>
+                ) : null}
               </section>
             )}
 
@@ -896,6 +1053,7 @@ export function OverviewScreen({
                       </div>
                       <span>{importedAccounts.length}</span>
                     </div>
+                    {accountTableHead}
                     <ul className="account-list account-list--imported">
                       {importedAccounts.map(renderAccountRow)}
                     </ul>
@@ -903,39 +1061,7 @@ export function OverviewScreen({
                 )}
                 {availableAccounts.length === 0 ? null : (
                   <div aria-label={t("renderer:accounts.title")} className="overview-account-table">
-                    <div className="overview-account-table__head">
-                      {sortableColumns.map(([column, label]) => {
-                        const active = activeSortColumn === column;
-                        return (
-                          <div
-                            aria-sort={
-                              active
-                                ? activeSortDirection === "asc"
-                                  ? "ascending"
-                                  : "descending"
-                                : "none"
-                            }
-                            key={column}
-                            role="columnheader"
-                          >
-                            <button
-                              aria-label={t("renderer:accounts.table.sortBy", { column: label })}
-                              className={`account-table-sort${active ? " account-table-sort--active" : ""}`}
-                              onClick={() => updateAccountSort(column)}
-                              type="button"
-                            >
-                              <span>{label}</span>
-                              <span aria-hidden="true" className="account-table-sort__indicator">
-                                {active ? (activeSortDirection === "asc" ? "↑" : "↓") : "↕"}
-                              </span>
-                            </button>
-                          </div>
-                        );
-                      })}
-                      <span className="overview-account-table__actions-heading">
-                        {t("renderer:accounts.table.column.actions")}
-                      </span>
-                    </div>
+                    {accountTableHead}
                     <ul className="account-list">{availableAccounts.map(renderAccountRow)}</ul>
                   </div>
                 )}

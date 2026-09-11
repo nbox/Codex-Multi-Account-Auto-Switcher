@@ -85,16 +85,33 @@ and recovery.
 - **Use until unavailable** is the default automatic strategy. It keeps one eligible account until
   verified exhaustion or a safe pre-visible failover moves work to a replacement.
 - **Highest verified balance** selects the eligible account with the greatest verified remaining
-  quota; **Distribute evenly** rotates new sessions.
+  quota. When several independent windows are present, the most restrictive known percentage is
+  used; equal balances prefer the freshest observation and then the nearest reset. **Distribute
+  evenly** rotates new sessions.
 - Automatic routing can use all compatible accounts, only known paid accounts, only known free
   accounts, or an explicit account set. Unknown plan values are excluded from paid/free pools.
+- In automatic mode, Codex can show a separate **Pool** row beneath its own native quota. The
+  5-hour and weekly values are summed account-equivalents for the active routing pool (for example,
+  `250%` means two and a half full-account quotas), with the account count shown alongside them.
+  Missing 5-hour windows are not treated as zero. Activating automatic mode starts Codex with an
+  ephemeral loopback-only UI endpoint; if automatic mode was already active after an upgrade, use
+  **Integration → Restart Codex** once. This display never replaces the signed-in account name or
+  its native quota, and failure of the display does not affect routing.
 - Model access is discovered from each account's live Codex catalog and cached as secret-free local
   metadata. With the default compatibility guard, a request is never assigned to an account unless
   that account has confirmed access to the exact requested model.
 - An accepted session stays on its account. If an unanchored request fails with a retryable
   quota, network, timeout, server, model-capacity, or model-availability error before any output,
-  the router uses the configured finite attempt budget. Capacity is retried briefly on the same
-  account before a compatible alternate is considered. The requested model is never changed.
+  the router uses two finite budgets: **Maximum attempts per request** across the whole pool and
+  **Maximum attempts per account** before moving on. Defaults are `20` and `3`, with hard maxima
+  of `50` and `5`; the recovery window is capped at 90 seconds. Temporary network, timeout, 5xx,
+  and capacity failures use a bounded `0.5s → 1s → 2s → 5s` backoff with jitter on the current
+  account. Authentication, confirmed quota, and unsupported-model failures skip that account
+  immediately. A successful response discards the request-local counters. The requested model is
+  never changed.
+- A provider-confirmed quota or rate-limit failure immediately marks the account unavailable in
+  local health state and queues a fresh quota probe. The probe can restore the account when the
+  provider confirms that capacity is available again.
 - **Use only this account** on a Dashboard card locks new chats to that account. If it is
   unavailable, the request fails instead of silently switching identities.
 - Account ownership is preserved for account-bound continuations, after output becomes visible,
@@ -162,6 +179,11 @@ Direct macOS installations include the same command at:
 
 See [Uninstall and recovery](docs/uninstall-and-recovery.md) for repair, data-preserving uninstall,
 and platform-specific paths.
+
+For a reproducible integration failure, enable **Settings → Detailed logging** immediately before
+retrying. It adds a 24-hour, correlation-id-based transition trace while keeping all credentials,
+tokens, authorization headers, cookies, and OAuth material redacted. See
+[Development diagnostics](docs/development-diagnostics.md) for the exact workflow.
 
 ## Documentation
 

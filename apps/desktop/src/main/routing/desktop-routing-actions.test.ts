@@ -95,7 +95,8 @@ describe("DesktopRoutingActions", () => {
       requireModelCompatibility: true,
       retryTransientErrors: true,
       retryCapacityErrors: true,
-      maxRetryAttempts: 6,
+      maxRetryAttempts: 20,
+      maxRetryAttemptsPerAccount: 3,
     });
     await expect(actions.setGlobalPin(ID)).resolves.toMatchObject({
       mode: "manual",
@@ -145,7 +146,8 @@ describe("DesktopRoutingActions", () => {
       requireModelCompatibility: true,
       retryTransientErrors: true,
       retryCapacityErrors: true,
-      maxRetryAttempts: 6,
+      maxRetryAttempts: 20,
+      maxRetryAttemptsPerAccount: 3,
       updatedAt: "2026-07-22T00:05:00.000Z",
     });
     expect(pins.pin).toBe(ID);

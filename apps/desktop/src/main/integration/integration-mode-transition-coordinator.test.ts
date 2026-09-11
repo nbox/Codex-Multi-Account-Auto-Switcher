@@ -12,6 +12,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { CodexDesktopRestarter } from "./codex-desktop-restarter.js";
 import {
   IntegrationModeTransitionCoordinator,
+  type IntegrationModeTransitionFailureDiagnostic,
+  type IntegrationModeTransitionStepDiagnostic,
   type IntegrationModeTransitionResult,
 } from "./integration-mode-transition-coordinator.js";
 import {
@@ -57,7 +59,10 @@ const historyStatus: CodexSessionRetagStatus = {
 function harness(
   options: {
     readonly activationError?: Error;
+    readonly automaticPreflightError?: Error;
     readonly historyApplyError?: Error;
+    readonly onFailure?: (failure: IntegrationModeTransitionFailureDiagnostic) => void;
+    readonly onStep?: (event: IntegrationModeTransitionStepDiagnostic) => void;
     readonly reconnectError?: Error;
     readonly previousMode?: NativeAuthModeStatus;
   } = {},
@@ -102,6 +107,11 @@ function harness(
     ),
     preflightAccount: vi.fn().mockResolvedValue(undefined),
     preflightActiveAccountRemoval: vi.fn().mockResolvedValue(undefined),
+    preflightAutomaticRestore: vi.fn(() =>
+      options.automaticPreflightError === undefined
+        ? Promise.resolve()
+        : Promise.reject(options.automaticPreflightError),
+    ),
     activateAccountWhileStopped: vi.fn(() => {
       order.push("native-activate");
       return options.activationError === undefined
@@ -123,6 +133,7 @@ function harness(
     | "status"
     | "preflightAccount"
     | "preflightActiveAccountRemoval"
+    | "preflightAutomaticRestore"
     | "activateAccountWhileStopped"
     | "removeActiveAccountWhileStopped"
     | "restoreAutomaticWhileStopped"
@@ -148,6 +159,8 @@ function harness(
     desktopRestarter,
     sessionRetag,
     nativeAuthMode,
+    ...(options.onFailure === undefined ? {} : { onFailure: options.onFailure }),
+    ...(options.onStep === undefined ? {} : { onStep: options.onStep }),
   });
   return { coordinator, order, service, sessionRetag, nativeAuthMode, desktopRestarter };
 }
@@ -292,6 +305,71 @@ describe("IntegrationModeTransitionCoordinator", () => {
       failurePhase: "preflight",
     });
     expect(state.desktopRestarter.restartWithCodexStopped).not.toHaveBeenCalled();
+  });
+
+  it("validates the automatic credential restore before stopping Codex and reports the cause", async () => {
+    const onFailure = vi.fn<(failure: IntegrationModeTransitionFailureDiagnostic) => void>();
+    const error = new NativeAuthModeError(
+      "recovery-required",
+      "encrypted native credential backup cannot be decrypted",
+    );
+    const state = harness({ automaticPreflightError: error, onFailure });
+
+    await expect(state.coordinator.activateAutomaticIntegration()).resolves.toEqual({
+      outcome: null,
+      errorCode: "recovery-required",
+      failurePhase: "preflight",
+    });
+    expect(state.desktopRestarter.restartWithCodexStopped).not.toHaveBeenCalled();
+    expect(onFailure).toHaveBeenCalledTimes(1);
+    const failure = onFailure.mock.calls[0]?.[0];
+    expect(failure).toMatchObject({
+      operation: "activate-automatic",
+      phase: "preflight",
+      code: "recovery-required",
+      error,
+    });
+    expect(typeof failure?.transitionId).toBe("string");
+  });
+
+  it("reports the original credential exception after safe compensation", async () => {
+    const onFailure = vi.fn<(failure: IntegrationModeTransitionFailureDiagnostic) => void>();
+    const error = new NativeAuthModeError("operation-failed", "injected credential failure");
+    const state = harness({ activationError: error, onFailure });
+
+    await state.coordinator.activateNativeAccount(ACCOUNT);
+
+    expect(onFailure).toHaveBeenCalledTimes(1);
+    const failure = onFailure.mock.calls[0]?.[0];
+    expect(failure).toMatchObject({
+      operation: "activate-native",
+      phase: "credential",
+      code: "operation-failed",
+      error,
+    });
+    expect(typeof failure?.transitionId).toBe("string");
+  });
+
+  it("emits correlated transition steps with durations", async () => {
+    const onStep = vi.fn<(event: IntegrationModeTransitionStepDiagnostic) => void>();
+    const state = harness({ onStep });
+
+    expectSuccess(await state.coordinator.activateNativeAccount(ACCOUNT));
+
+    const started = onStep.mock.calls.find(
+      ([event]) => event.step === "native-account-activate" && event.state === "started",
+    )?.[0];
+    const completed = onStep.mock.calls.find(
+      ([event]) => event.step === "native-account-activate" && event.state === "completed",
+    )?.[0];
+    expect(started?.transitionId).toEqual(completed?.transitionId);
+    expect(started?.operation).toBe("activate-native");
+    expect(completed?.durationMs).toEqual(expect.any(Number));
+    expect(onStep.mock.calls.at(-1)?.[0]).toMatchObject({
+      step: "transition",
+      state: "completed",
+      operation: "activate-native",
+    });
   });
 
   it("does not retag history when switching between native accounts", async () => {

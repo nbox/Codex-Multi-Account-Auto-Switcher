@@ -13,11 +13,13 @@ export const CURRENT_SAFE_STORAGE_APPLICATION_NAME = "Codex Switcher";
 export const LEGACY_DEVELOPMENT_SAFE_STORAGE_APPLICATION_NAME = "codex-multi-account-auto-switcher";
 
 const MAX_VAULT_BYTES = 16 * 1024 * 1024;
-const MAX_HELPER_OUTPUT_BYTES = 128 * 1024;
+const MAX_NATIVE_AUTH_MODE_BYTES = 2 * 1024 * 1024;
+const MAX_NATIVE_AUTH_CIPHERTEXT_BYTES = 1024 * 1024 + 64 * 1024;
+const MAX_HELPER_OUTPUT_BYTES = 2 * 1024 * 1024;
 
 export class DevelopmentKeychainMigrationError extends Error {
-  constructor(code, message) {
-    super(message);
+  constructor(code, message, options = {}) {
+    super(message, options);
     this.name = "DevelopmentKeychainMigrationError";
     this.code = code;
   }
@@ -100,6 +102,74 @@ export async function prepareKeychainMigration(document, invokeHelper) {
   };
 }
 
+export function parseNativeAuthModeDocument(raw) {
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new DevelopmentKeychainMigrationError(
+      "INVALID_NATIVE_AUTH_MODE",
+      "The native auth mode state is not valid JSON; no data was changed.",
+    );
+  }
+  if (
+    !isRecord(parsed) ||
+    parsed.schemaVersion !== 1 ||
+    (parsed.mode !== "automatic-router" && parsed.mode !== "native-manual") ||
+    (parsed.activeAccountId !== null && typeof parsed.activeAccountId !== "string") ||
+    (parsed.originalAuthCiphertext !== null &&
+      !isCanonicalBase64(parsed.originalAuthCiphertext, MAX_NATIVE_AUTH_CIPHERTEXT_BYTES)) ||
+    (parsed.installedAuthSha256 !== null &&
+      (typeof parsed.installedAuthSha256 !== "string" ||
+        !/^[a-f0-9]{64}$/u.test(parsed.installedAuthSha256))) ||
+    (parsed.operation !== null &&
+      parsed.operation !== "installing" &&
+      parsed.operation !== "restoring" &&
+      parsed.operation !== "removing-active") ||
+    typeof parsed.updatedAt !== "string"
+  ) {
+    throw new DevelopmentKeychainMigrationError(
+      "INVALID_NATIVE_AUTH_MODE",
+      "The native auth mode state has an unsupported structure; no data was changed.",
+    );
+  }
+  return parsed;
+}
+
+function nativeAuthHelperInput(document) {
+  return { ciphertext: document.originalAuthCiphertext };
+}
+
+export async function prepareNativeAuthBackupMigration(document, invokeHelper) {
+  if (document.originalAuthCiphertext === null) return { state: "not-required" };
+  try {
+    await invokeHelper(
+      "probe-native-auth",
+      CURRENT_SAFE_STORAGE_APPLICATION_NAME,
+      nativeAuthHelperInput(document),
+    );
+    return { state: "already-migrated" };
+  } catch {
+    // The current identity cannot authenticate the native baseline. Try the legacy identity.
+  }
+
+  const wrapped = await invokeHelper(
+    "rewrap-native-auth",
+    LEGACY_DEVELOPMENT_SAFE_STORAGE_APPLICATION_NAME,
+    nativeAuthHelperInput(document),
+  );
+  if (!isCanonicalBase64(wrapped.ciphertext, MAX_NATIVE_AUTH_CIPHERTEXT_BYTES)) {
+    throw new DevelopmentKeychainMigrationError(
+      "INVALID_HELPER_RESULT",
+      "The migration helper returned an invalid native auth ciphertext; no data was changed.",
+    );
+  }
+  return {
+    state: "migration-required",
+    document: { ...document, originalAuthCiphertext: wrapped.ciphertext },
+  };
+}
+
 function sameFileIdentity(left, right) {
   return (
     left.dev === right.dev &&
@@ -109,21 +179,21 @@ function sameFileIdentity(left, right) {
   );
 }
 
-async function writeVaultAtomically(vaultPath, payload, expectedStat) {
-  const currentStat = await lstat(vaultPath);
+async function writeDocumentAtomically(targetPath, payload, expectedStat, label) {
+  const currentStat = await lstat(targetPath);
   if (
     !currentStat.isFile() ||
     currentStat.isSymbolicLink() ||
     !sameFileIdentity(currentStat, expectedStat)
   ) {
     throw new DevelopmentKeychainMigrationError(
-      "VAULT_CHANGED",
-      "The credential vault changed while migration was running; no overwrite was attempted.",
+      "MIGRATION_SOURCE_CHANGED",
+      `The ${label} changed while migration was running; no overwrite was attempted.`,
     );
   }
   const temporaryPath = path.join(
-    path.dirname(vaultPath),
-    `.${path.basename(vaultPath)}.${String(process.pid)}.${randomUUID()}.tmp`,
+    path.dirname(targetPath),
+    `.${path.basename(targetPath)}.${String(process.pid)}.${randomUUID()}.tmp`,
   );
   let handle;
   try {
@@ -137,14 +207,14 @@ async function writeVaultAtomically(vaultPath, payload, expectedStat) {
     await handle.close();
     handle = undefined;
     await chmod(temporaryPath, 0o600);
-    const beforeRename = await lstat(vaultPath);
+    const beforeRename = await lstat(targetPath);
     if (!sameFileIdentity(beforeRename, expectedStat)) {
       throw new DevelopmentKeychainMigrationError(
-        "VAULT_CHANGED",
-        "The credential vault changed while migration was running; no overwrite was attempted.",
+        "MIGRATION_SOURCE_CHANGED",
+        `The ${label} changed while migration was running; no overwrite was attempted.`,
       );
     }
-    await rename(temporaryPath, vaultPath);
+    await rename(temporaryPath, targetPath);
   } finally {
     await handle?.close().catch(() => undefined);
     await rm(temporaryPath, { force: true }).catch(() => undefined);
@@ -270,6 +340,35 @@ async function routerIsRunning() {
   }
 }
 
+async function readMigrationDocument(filePath, maximumBytes, label, parser, required) {
+  let fileStat;
+  try {
+    fileStat = await lstat(filePath);
+  } catch (error) {
+    if (!required && error?.code === "ENOENT") return null;
+    throw error;
+  }
+  if (
+    !fileStat.isFile() ||
+    fileStat.isSymbolicLink() ||
+    fileStat.size <= 0 ||
+    fileStat.size > maximumBytes
+  ) {
+    throw new DevelopmentKeychainMigrationError(
+      "INVALID_MIGRATION_SOURCE",
+      `The ${label} is not a supported regular file; no data was changed.`,
+    );
+  }
+  const raw = await readFile(filePath, "utf8");
+  if (Buffer.byteLength(raw, "utf8") > maximumBytes) {
+    throw new DevelopmentKeychainMigrationError(
+      "INVALID_MIGRATION_SOURCE",
+      `The ${label} exceeds the supported size; no data was changed.`,
+    );
+  }
+  return { path: filePath, stat: fileStat, raw, document: parser(raw), label };
+}
+
 async function migrateLocalDevelopmentVault() {
   if (process.platform !== "darwin") {
     throw new DevelopmentKeychainMigrationError(
@@ -300,63 +399,103 @@ async function migrateLocalDevelopmentVault() {
     );
   }
   const helperDirectory = path.join(import.meta.dirname, "keychain-vault-migration");
-  const vaultPath = path.join(
+  const dataDirectory = path.join(
     os.homedir(),
     "Library",
     "Application Support",
     "Codex Multi-Account Auto-Switcher",
-    "credentials.vault.json",
   );
-  const originalStat = await lstat(vaultPath);
-  if (
-    !originalStat.isFile() ||
-    originalStat.isSymbolicLink() ||
-    originalStat.size <= 0 ||
-    originalStat.size > MAX_VAULT_BYTES
-  ) {
-    throw new DevelopmentKeychainMigrationError(
-      "INVALID_VAULT_PATH",
-      "The credential vault is not a supported regular file; no data was changed.",
-    );
-  }
-  const originalRaw = await readFile(vaultPath, "utf8");
-  if (Buffer.byteLength(originalRaw, "utf8") > MAX_VAULT_BYTES) {
-    throw new DevelopmentKeychainMigrationError(
-      "INVALID_VAULT_PATH",
-      "The credential vault exceeds the supported size; no data was changed.",
-    );
-  }
-  const originalDocument = parseMigrationVaultDocument(originalRaw);
+  const vaultSource = await readMigrationDocument(
+    path.join(dataDirectory, "credentials.vault.json"),
+    MAX_VAULT_BYTES,
+    "credential vault",
+    parseMigrationVaultDocument,
+    true,
+  );
+  const nativeAuthSource = await readMigrationDocument(
+    path.join(dataDirectory, "native-auth-mode.json"),
+    MAX_NATIVE_AUTH_MODE_BYTES,
+    "native auth mode state",
+    parseNativeAuthModeDocument,
+    false,
+  );
   const invokeHelper = (mode, applicationName, input) =>
     runElectronHelper(electronExecutable, helperDirectory, mode, applicationName, input);
-  const prepared = await prepareKeychainMigration(originalDocument, invokeHelper);
-  if (prepared.state === "already-migrated") {
-    process.stdout.write("The local credential vault already uses Codex Switcher Safe Storage.\n");
+  const preparedVault = await prepareKeychainMigration(vaultSource.document, invokeHelper);
+  const preparedNativeAuth =
+    nativeAuthSource === null
+      ? { state: "not-required" }
+      : await prepareNativeAuthBackupMigration(nativeAuthSource.document, invokeHelper);
+  const migrations = [];
+  if (preparedVault.state === "migration-required") {
+    migrations.push({
+      ...vaultSource,
+      migratedDocument: preparedVault.document,
+      helperMode: "probe",
+      helperInput: helperInput(preparedVault.document),
+    });
+  }
+  if (nativeAuthSource !== null && preparedNativeAuth.state === "migration-required") {
+    migrations.push({
+      ...nativeAuthSource,
+      migratedDocument: preparedNativeAuth.document,
+      helperMode: "probe-native-auth",
+      helperInput: nativeAuthHelperInput(preparedNativeAuth.document),
+    });
+  }
+  if (migrations.length === 0) {
+    process.stdout.write(
+      "The local credential vault and native auth backup already use Codex Switcher Safe Storage.\n",
+    );
     return;
   }
-  const migratedPayload = `${JSON.stringify(prepared.document)}\n`;
-  await writeVaultAtomically(vaultPath, migratedPayload, originalStat);
-  const migratedStat = await lstat(vaultPath);
+  const written = [];
   try {
-    await invokeHelper(
-      "probe",
-      CURRENT_SAFE_STORAGE_APPLICATION_NAME,
-      helperInput(prepared.document),
-    );
-  } catch {
-    await writeVaultAtomically(vaultPath, originalRaw, migratedStat);
-    await invokeHelper(
-      "probe",
-      LEGACY_DEVELOPMENT_SAFE_STORAGE_APPLICATION_NAME,
-      helperInput(originalDocument),
-    );
+    for (const migration of migrations) {
+      await writeDocumentAtomically(
+        migration.path,
+        `${JSON.stringify(migration.migratedDocument)}\n`,
+        migration.stat,
+        migration.label,
+      );
+      written.push({ ...migration, migratedStat: await lstat(migration.path) });
+    }
+    for (const migration of migrations) {
+      await invokeHelper(
+        migration.helperMode,
+        CURRENT_SAFE_STORAGE_APPLICATION_NAME,
+        migration.helperInput,
+      );
+    }
+  } catch (migrationError) {
+    const rollbackErrors = [];
+    for (const migration of written.reverse()) {
+      try {
+        await writeDocumentAtomically(
+          migration.path,
+          migration.raw,
+          migration.migratedStat,
+          migration.label,
+        );
+      } catch (rollbackError) {
+        rollbackErrors.push(rollbackError);
+      }
+    }
+    if (rollbackErrors.length > 0) {
+      throw new AggregateError(
+        [migrationError, ...rollbackErrors],
+        "Keychain migration failed and one or more original files could not be restored.",
+        { cause: migrationError },
+      );
+    }
     throw new DevelopmentKeychainMigrationError(
       "POST_MIGRATION_VERIFY_FAILED",
-      "The new Keychain identity could not reopen the vault. The original vault was restored.",
+      "The new Keychain identity could not reopen every migrated secret. The original files were restored.",
+      { cause: migrationError },
     );
   }
   process.stdout.write(
-    "The local credential vault now uses Codex Switcher Safe Storage. The old Keychain item was left unchanged for manual cleanup after verification.\n",
+    "The local credential vault and native auth backup now use Codex Switcher Safe Storage. The old Keychain item was left unchanged for manual cleanup after verification.\n",
   );
 }
 

@@ -19,7 +19,10 @@ const ACCOUNT_A = accountId("00000000-0000-4000-8000-000000000071");
 const ACCOUNT_B = accountId("00000000-0000-4000-8000-000000000072");
 const tempDirectories: string[] = [];
 
-function account(id: AccountId): ManagedAccount {
+function account(
+  id: AccountId,
+  credentialSource?: ManagedAccount["credentialSource"],
+): ManagedAccount {
   return {
     id,
     email: `${id}@example.com`,
@@ -29,13 +32,14 @@ function account(id: AccountId): ManagedAccount {
     manuallyPinned: false,
     createdAt: "2026-07-26T00:00:00.000Z",
     updatedAt: "2026-07-26T00:00:00.000Z",
+    ...(credentialSource === undefined ? {} : { credentialSource }),
   };
 }
 
-function accounts(): AccountRepository {
+function accounts(credentialSource?: ManagedAccount["credentialSource"]): AccountRepository {
   const records = new Map<AccountId, ManagedAccount>([
-    [ACCOUNT_A, account(ACCOUNT_A)],
-    [ACCOUNT_B, account(ACCOUNT_B)],
+    [ACCOUNT_A, account(ACCOUNT_A, credentialSource)],
+    [ACCOUNT_B, account(ACCOUNT_B, credentialSource)],
   ]);
   return {
     list: () => Promise.resolve([...records.values()].map((entity) => ({ entity, revision: 0 }))),
@@ -332,6 +336,270 @@ describe("NativeAuthModeManager", () => {
     });
     expect(background.pause).toHaveBeenCalledTimes(3);
     expect(background.resume).toHaveBeenCalledOnce();
+    expect(background.resumeQuota).toHaveBeenCalledTimes(2);
+  });
+
+  it("refreshes a managed original credential before restoring automatic mode", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-fresh-restore-"));
+    tempDirectories.push(root);
+    const dataDirectory = path.join(root, "data");
+    const codexHome = path.join(root, ".codex");
+    await fs.mkdir(codexHome, { recursive: true });
+    await fs.writeFile(path.join(codexHome, "auth.json"), auth("provider-b", "old"), {
+      mode: 0o600,
+    });
+    const values = new Map<AccountId, OAuthCredentialSecret>([
+      [ACCOUNT_A, credential("provider-a", "a")],
+      [ACCOUNT_B, credential("provider-b", "old")],
+    ]);
+    const vault: CredentialVault = {
+      has: (id) => values.has(id),
+      get: (id) => Promise.resolve(values.get(id) ?? null),
+      put: (id, value) => {
+        values.set(id, value);
+        return Promise.resolve();
+      },
+      remove: (id) => Promise.resolve(values.delete(id)),
+      close: () => Promise.resolve(),
+    };
+    const ensureFreshCredential = vi.fn((id: AccountId): Promise<boolean> => {
+      if (id === ACCOUNT_B) values.set(ACCOUNT_B, credential("provider-b", "fresh"));
+      return Promise.resolve(true);
+    });
+    const manager = await NativeAuthModeManager.open({
+      dataDirectory,
+      codexHome,
+      accounts: accounts(),
+      vault,
+      ensureFreshCredential,
+      background: {
+        pause: vi.fn().mockResolvedValue(undefined),
+        resume: vi.fn(),
+        resumeQuota: vi.fn(),
+      },
+      secureStorage,
+      platform: "darwin",
+    });
+
+    await manager.activateAccountWhileStopped(ACCOUNT_A);
+    await manager.restoreAutomaticWhileStopped();
+
+    expect(ensureFreshCredential).toHaveBeenCalledWith(ACCOUNT_B);
+    expect(JSON.parse(await fs.readFile(path.join(codexHome, "auth.json"), "utf8"))).toMatchObject({
+      tokens: {
+        account_id: "provider-b",
+        refresh_token: "refresh-fresh",
+      },
+    });
+  });
+
+  it("recovers an unreadable backup from the verified active native credential", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-preflight-"));
+    tempDirectories.push(root);
+    const dataDirectory = path.join(root, "data");
+    const codexHome = path.join(root, ".codex");
+    const original = auth("native-original", "original");
+    await fs.mkdir(codexHome, { recursive: true });
+    await fs.writeFile(path.join(codexHome, "auth.json"), original, { mode: 0o600 });
+    const vault: CredentialVault = {
+      has: () => true,
+      get: (id) =>
+        Promise.resolve(
+          id === ACCOUNT_A ? credential("provider-a", "a") : credential("provider-b", "b"),
+        ),
+      put: () => Promise.resolve(),
+      remove: () => Promise.resolve(false),
+      close: () => Promise.resolve(),
+    };
+    let decryptable = true;
+    const testSecureStorage: NativeAuthSecureStorage = {
+      ...secureStorage,
+      decryptString: (value) => {
+        if (!decryptable) throw new Error("injected keychain rejection");
+        return value.toString("utf8");
+      },
+    };
+    const background = {
+      pause: vi.fn().mockResolvedValue(undefined),
+      resume: vi.fn(),
+      resumeQuota: vi.fn(),
+    };
+    const onDiagnosticStep = vi.fn();
+    const manager = await NativeAuthModeManager.open({
+      dataDirectory,
+      codexHome,
+      accounts: accounts(),
+      vault,
+      background,
+      secureStorage: testSecureStorage,
+      platform: "darwin",
+      onDiagnosticStep,
+    });
+    await manager.activateAccountWhileStopped(ACCOUNT_A);
+    decryptable = false;
+
+    const diagnostic = {
+      transitionId: "00000000-0000-4000-8000-000000000079",
+      operation: "activate-automatic" as const,
+    };
+    await expect(manager.preflightAutomaticRestore(diagnostic)).resolves.toBeUndefined();
+    await expect(manager.restoreAutomaticWhileStopped(diagnostic)).resolves.toBeUndefined();
+
+    expect(background.pause).toHaveBeenCalledTimes(2);
+    await expect(
+      fs.readFile(path.join(codexHome, "auth.json"), "utf8").then((raw): unknown => {
+        const parsed: unknown = JSON.parse(raw);
+        return parsed;
+      }),
+    ).resolves.toMatchObject({
+      auth_mode: "chatgpt",
+      tokens: {
+        access_token: "access.a.token",
+        refresh_token: "refresh-a",
+        id_token: "id-a",
+        account_id: "provider-a",
+      },
+    });
+    await expect(manager.status()).resolves.toMatchObject({
+      mode: "automatic-router",
+      activeAccountId: null,
+      errorCode: null,
+    });
+    expect(onDiagnosticStep).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ...diagnostic,
+        step: "recover-backup-from-active-auth",
+        state: "completed",
+      }),
+    );
+  });
+
+  it("does not replace an unreadable backup when native auth belongs to another account", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-preflight-drift-"));
+    tempDirectories.push(root);
+    const dataDirectory = path.join(root, "data");
+    const codexHome = path.join(root, ".codex");
+    await fs.mkdir(codexHome, { recursive: true });
+    await fs.writeFile(path.join(codexHome, "auth.json"), auth("native-original", "original"), {
+      mode: 0o600,
+    });
+    const vault: CredentialVault = {
+      has: () => true,
+      get: (id) =>
+        Promise.resolve(
+          id === ACCOUNT_A ? credential("provider-a", "a") : credential("provider-b", "b"),
+        ),
+      put: () => Promise.resolve(),
+      remove: () => Promise.resolve(false),
+      close: () => Promise.resolve(),
+    };
+    let decryptable = true;
+    const manager = await NativeAuthModeManager.open({
+      dataDirectory,
+      codexHome,
+      accounts: accounts(),
+      vault,
+      background: {
+        pause: vi.fn().mockResolvedValue(undefined),
+        resume: vi.fn(),
+        resumeQuota: vi.fn(),
+      },
+      secureStorage: {
+        ...secureStorage,
+        decryptString: (value) => {
+          if (!decryptable) throw new Error("injected keychain rejection");
+          return value.toString("utf8");
+        },
+      },
+      platform: "darwin",
+    });
+    await manager.activateAccountWhileStopped(ACCOUNT_A);
+    await fs.writeFile(path.join(codexHome, "auth.json"), auth("provider-b", "native-login"), {
+      mode: 0o600,
+    });
+    decryptable = false;
+
+    await expect(manager.preflightAutomaticRestore()).rejects.toMatchObject({
+      code: "recovery-required",
+      message: "Original native credential backup is unreadable and current auth cannot replace it",
+    });
+    await expect(manager.status()).resolves.toMatchObject({
+      mode: "native-manual",
+      activeAccountId: ACCOUNT_B,
+    });
+  });
+
+  it("classifies a bounded background pause failure", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-pause-timeout-"));
+    tempDirectories.push(root);
+    const dataDirectory = path.join(root, "data");
+    const codexHome = path.join(root, ".codex");
+    const original = auth("native-original", "original");
+    await fs.mkdir(codexHome, { recursive: true });
+    await fs.writeFile(path.join(codexHome, "auth.json"), original, { mode: 0o600 });
+    const vault: CredentialVault = {
+      has: () => true,
+      get: () => Promise.resolve(credential("provider-a", "a")),
+      put: () => Promise.resolve(),
+      remove: () => Promise.resolve(false),
+      close: () => Promise.resolve(),
+    };
+    const manager = await NativeAuthModeManager.open({
+      dataDirectory,
+      codexHome,
+      accounts: accounts(),
+      vault,
+      background: {
+        pause: vi.fn().mockRejectedValue(new Error("Account background work did not stop in time")),
+        resume: vi.fn(),
+        resumeQuota: vi.fn(),
+      },
+      secureStorage,
+      platform: "darwin",
+    });
+
+    await expect(manager.activateAccountWhileStopped(ACCOUNT_A)).rejects.toMatchObject({
+      code: "background-work-timeout",
+    });
+    await expect(fs.readFile(path.join(codexHome, "auth.json"), "utf8")).resolves.toBe(original);
+  });
+
+  it("resumes native quota work when the current auth cannot be read during restore", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-restore-read-"));
+    tempDirectories.push(root);
+    const dataDirectory = path.join(root, "data");
+    const codexHome = path.join(root, ".codex");
+    await fs.mkdir(codexHome, { recursive: true });
+    await fs.writeFile(path.join(codexHome, "auth.json"), auth("native-original", "original"), {
+      mode: 0o600,
+    });
+    const vault: CredentialVault = {
+      has: () => true,
+      get: () => Promise.resolve(credential("provider-a", "a")),
+      put: () => Promise.resolve(),
+      remove: () => Promise.resolve(false),
+      close: () => Promise.resolve(),
+    };
+    const background = {
+      pause: vi.fn().mockResolvedValue(undefined),
+      resume: vi.fn(),
+      resumeQuota: vi.fn(),
+    };
+    const manager = await NativeAuthModeManager.open({
+      dataDirectory,
+      codexHome,
+      accounts: accounts(),
+      vault,
+      background,
+      secureStorage,
+      platform: "darwin",
+    });
+    await manager.activateAccountWhileStopped(ACCOUNT_A);
+    await fs.unlink(path.join(codexHome, "auth.json"));
+
+    await expect(manager.restoreAutomaticWhileStopped()).rejects.toMatchObject({
+      code: "native-auth-missing",
+    });
     expect(background.resumeQuota).toHaveBeenCalledTimes(2);
   });
 
@@ -728,7 +996,7 @@ describe("NativeAuthModeManager", () => {
     },
   );
 
-  it("supports an explicit Windows file credential store", async () => {
+  it("activates an imported auth.json account with an explicit Windows file credential store", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-windows-file-store-"));
     tempDirectories.push(root);
     const dataDirectory = path.join(root, "data");
@@ -751,7 +1019,7 @@ describe("NativeAuthModeManager", () => {
     const manager = await NativeAuthModeManager.open({
       dataDirectory,
       codexHome,
-      accounts: accounts(),
+      accounts: accounts("codex-auth-file"),
       vault,
       background: {
         pause: () => Promise.resolve(),

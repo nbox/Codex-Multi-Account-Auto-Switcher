@@ -135,6 +135,7 @@ describe("createWebSocketHttpBridge", () => {
         client_metadata: {
           "x-codex-parent-thread-id": "thread-1",
           "x-codex-turn-metadata": '{"turn_id":"turn-1"}',
+          "x-codex-turn-state": "opaque-turn-state",
           ws_request_header_x_openai_internal_codex_responses_lite: true,
           authorization: "must-not-cross",
           unknown_secret: "must-not-cross",
@@ -154,6 +155,7 @@ describe("createWebSocketHttpBridge", () => {
           version: "1.2.3",
           "x-codex-parent-thread-id": "thread-1",
           "x-codex-turn-metadata": '{"turn_id":"turn-1"}',
+          "x-codex-turn-state": "opaque-turn-state",
           "x-openai-client-os": "macos",
           "x-openai-internal-codex-responses-lite": "true",
         },
@@ -291,6 +293,102 @@ describe("createWebSocketHttpBridge", () => {
       }),
     ]);
     expect(state.sent[0]).not.toContain("sensitive upstream detail");
+  });
+
+  it("preserves the native retry signal for a stale response anchor", async () => {
+    const state = connection();
+    const bridge = createWebSocketHttpBridge({
+      responses: () =>
+        Promise.resolve({
+          status: 400,
+          body: JSON.stringify({ detail: "Invalid `previous_response_id`." }),
+        }),
+    });
+
+    await bridge(state.value, JSON.stringify({ type: "response.create", model: "gpt-test" }));
+
+    expect(state.sent).toEqual([
+      JSON.stringify({
+        type: "error",
+        error: {
+          code: "previous_response_not_found",
+          message: "Request could not be completed",
+        },
+      }),
+    ]);
+    expect(state.sent[0]).not.toContain("previous_response_id");
+  });
+
+  it("normalizes a detail-only stale-anchor failure through the complete bridge", async () => {
+    const state = connection(new AbortController(), undefined);
+    const upstream = vi.fn<AccountUpstreamPort["send"]>().mockResolvedValue({
+      status: 400,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ detail: "Invalid `previous_response_id`." }),
+    });
+    const responses = createAccountAwareResponsesHandler({
+      selector: {
+        select: () =>
+          Promise.resolve({ accountId: ONE_RUN_ACCOUNT, providerAccountId: "provider-1" }),
+      },
+      credentials: {
+        get: () =>
+          Promise.resolve({
+            accessToken: "ephemeral-test-token",
+            providerAccountId: "provider-1",
+          }),
+      },
+      upstream: { send: upstream },
+      responseAnchors: {
+        resolveOwner: () => Promise.resolve(ONE_RUN_ACCOUNT),
+        recordOwner: () => Promise.resolve(),
+      },
+    });
+    const bridge = createWebSocketHttpBridge({ responses });
+
+    await bridge(
+      state.value,
+      JSON.stringify({
+        type: "response.create",
+        model: "gpt-test",
+        input: "continue",
+        previous_response_id: "resp_stale_private",
+      }),
+    );
+
+    expect(upstream).toHaveBeenCalledOnce();
+    expect(state.sent).toEqual([
+      JSON.stringify({
+        type: "error",
+        error: {
+          code: "previous_response_not_found",
+          message: "Request could not be completed",
+        },
+      }),
+    ]);
+    expect(state.sent[0]).not.toContain("resp_stale_private");
+  });
+
+  it("converts an HTTP turn-state response header into native WebSocket metadata", async () => {
+    const state = connection();
+    const bridge = createWebSocketHttpBridge({
+      responses: () =>
+        Promise.resolve({
+          status: 200,
+          headers: { "x-codex-turn-state": "opaque-response-turn-state" },
+          body: 'data: {"type":"response.completed"}\n\n',
+        }),
+    });
+
+    await bridge(state.value, JSON.stringify({ type: "response.create", model: "gpt-test" }));
+
+    expect(state.sent.map((payload) => JSON.parse(payload) as unknown)).toEqual([
+      {
+        type: "response.metadata",
+        headers: { "x-codex-turn-state": "opaque-response-turn-state" },
+      },
+      { type: "response.completed" },
+    ]);
   });
 
   it("settles cancellation even when a hostile upstream read never resolves", async () => {

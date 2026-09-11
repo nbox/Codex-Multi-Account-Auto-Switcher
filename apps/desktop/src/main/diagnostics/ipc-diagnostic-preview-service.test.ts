@@ -90,6 +90,16 @@ describe("IpcDiagnosticPreviewService", () => {
         resultCode: "history-operation-failed:stopped-action-failed:backup:insufficient-storage",
       },
     );
+    new RedactedLogger(logs, () => "2026-07-23T10:03:00.000Z").debug(
+      "INTEGRATION_MODE_TRANSITION_STEP",
+      "Integration mode transition step changed state",
+      {
+        transitionId: "transition-1",
+        step: "native-account-activate",
+        state: "failed",
+        error: new Error("injected transition failure"),
+      },
+    );
     const endpoint = new Endpoint();
     const service = new IpcDiagnosticPreviewService(
       endpoint,
@@ -140,6 +150,8 @@ describe("IpcDiagnosticPreviewService", () => {
       '"lastIntegrationMutationCode": "history-operation-failed:stopped-action-failed:backup:insufficient-storage"',
     );
     expect(response.json).toContain('"requestKind": "compact-anchored-continuation"');
+    expect(response.json).toContain('"code": "INTEGRATION_MODE_TRANSITION_STEP"');
+    expect(response.json).toContain('"transitionId": "transition-1"');
     expect(response.json).not.toContain("must-not-be-exported");
     service.stop();
     expect(endpoint.handlers.size).toBe(0);

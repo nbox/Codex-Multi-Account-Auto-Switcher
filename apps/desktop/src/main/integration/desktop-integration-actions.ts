@@ -27,6 +27,10 @@ import type {
 } from "./codex-desktop-restarter.js";
 import { NativeAuthModeError, type NativeAuthModeManager } from "./native-auth-mode.js";
 import { IntegrationModeTransitionCoordinator } from "./integration-mode-transition-coordinator.js";
+import type {
+  IntegrationModeTransitionFailureDiagnostic,
+  IntegrationModeTransitionStepDiagnostic,
+} from "./integration-mode-transition-coordinator.js";
 
 export interface DesktopIntegrationActionsOptions {
   readonly service: Pick<
@@ -54,11 +58,14 @@ export interface DesktopIntegrationActionsOptions {
     | "importCurrentAccount"
     | "preflightAccount"
     | "preflightActiveAccountRemoval"
+    | "preflightAutomaticRestore"
     | "activateAccountWhileStopped"
     | "removeActiveAccountWhileStopped"
     | "restoreAutomaticWhileStopped"
   >;
   readonly removeAccount?: (accountId: string) => Promise<RemoveAccountResponse>;
+  readonly onModeTransitionFailure?: (failure: IntegrationModeTransitionFailureDiagnostic) => void;
+  readonly onModeTransitionStep?: (event: IntegrationModeTransitionStepDiagnostic) => void;
 }
 
 function cliStatus(result: CodexCliDiscoveryResult): IntegrationStatusResponse["cli"] {
@@ -153,6 +160,12 @@ export class DesktopIntegrationActions implements IntegrationActions {
             desktopRestarter: options.desktopRestarter,
             sessionRetag: options.sessionRetag,
             nativeAuthMode: options.nativeAuthMode,
+            ...(options.onModeTransitionFailure === undefined
+              ? {}
+              : { onFailure: options.onModeTransitionFailure }),
+            ...(options.onModeTransitionStep === undefined
+              ? {}
+              : { onStep: options.onModeTransitionStep }),
           });
   }
 
@@ -610,8 +623,29 @@ export class DesktopIntegrationActions implements IntegrationActions {
     let historyOutcome: RestartCodexResponse["historyOutcome"] = "not-requested";
     let historyError: unknown;
     try {
-      outcome = migrateChats
-        ? await this.options.desktopRestarter.restartWithCodexStopped(async () => {
+      const mode = await this.options.nativeAuthMode?.status();
+      const automaticMode = mode?.mode === "automatic-router";
+      if (!migrateChats && !automaticMode) {
+        outcome = await this.options.desktopRestarter.restart();
+      } else {
+        outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
+          if (automaticMode) {
+            const connection = this.options.router.connection();
+            if (connection === null) {
+              throw new CodexIntegrationError(
+                "router-unavailable",
+                "The automatic router is not available for the Codex restart",
+              );
+            }
+            const result = await this.options.service.connect({ consent: true, connection });
+            if (result.status.code !== "connected-and-healthy") {
+              throw new CodexIntegrationError(
+                "router-unavailable",
+                "The automatic router did not become healthy before the Codex restart",
+              );
+            }
+          }
+          if (migrateChats) {
             try {
               const result = await this.options.sessionRetag.apply({
                 confirmed: true,
@@ -622,8 +656,9 @@ export class DesktopIntegrationActions implements IntegrationActions {
               historyError = error;
               throw error;
             }
-          })
-        : await this.options.desktopRestarter.restart();
+          }
+        });
+      }
     } catch {
       outcome = "process-check-failed";
     }

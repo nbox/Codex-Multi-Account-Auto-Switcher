@@ -39,7 +39,7 @@ export interface CodexDesktopProcessRuntime {
   listProcessParents?(): Promise<readonly ProcessParent[]>;
   isCurrentProcessDescendantOf(processIds: readonly number[]): Promise<boolean>;
   requestGracefulQuit(processIds: readonly number[]): Promise<boolean>;
-  launch(targetPath: string): Promise<void>;
+  launch(targetPath: string, arguments_?: readonly string[]): Promise<void>;
 }
 
 export interface CodexDesktopRestarterOptions {
@@ -53,6 +53,7 @@ export interface CodexDesktopRestarterOptions {
   readonly quitTimeoutMs?: number;
   readonly launchTimeoutMs?: number;
   readonly settleDelayMs?: number;
+  readonly launchArguments?: () => readonly string[] | Promise<readonly string[]>;
   readonly onDiagnosticError?: (
     error: unknown,
     phase:
@@ -349,9 +350,11 @@ export class CodexDesktopRestarter {
     target: CodexDesktopTarget,
   ): Promise<"launch-failed" | "launch-timeout" | "process-check-failed" | null> {
     try {
-      await this.#options.runtime.launch(
-        this.#options.platform === "win32" ? target.executablePath : target.applicationPath,
-      );
+      const targetPath =
+        this.#options.platform === "win32" ? target.executablePath : target.applicationPath;
+      const arguments_ = (await this.#options.launchArguments?.()) ?? [];
+      if (arguments_.length === 0) await this.#options.runtime.launch(targetPath);
+      else await this.#options.runtime.launch(targetPath, arguments_);
     } catch (error) {
       this.#report(error, "launch");
       return "launch-failed";
@@ -556,14 +559,17 @@ export class NodeCodexDesktopProcessRuntime implements CodexDesktopProcessRuntim
     return false;
   }
 
-  public async launch(targetPath: string): Promise<void> {
+  public async launch(targetPath: string, arguments_: readonly string[] = []): Promise<void> {
     if (this.platform === "darwin") {
-      await execute("/usr/bin/open", [targetPath]);
+      await execute(
+        "/usr/bin/open",
+        arguments_.length === 0 ? [targetPath] : [targetPath, "--args", ...arguments_],
+      );
       return;
     }
     if (this.platform === "win32") {
       await new Promise<void>((resolve, reject) => {
-        const child = spawn(targetPath, [], {
+        const child = spawn(targetPath, [...arguments_], {
           detached: true,
           stdio: "ignore",
           windowsHide: false,

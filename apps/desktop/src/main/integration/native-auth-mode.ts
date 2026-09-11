@@ -25,6 +25,7 @@ export type NativeAuthModeErrorCode =
   | "credential-store-unsupported"
   | "native-auth-missing"
   | "native-auth-drift"
+  | "background-work-timeout"
   | "secure-storage-unavailable"
   | "recovery-required"
   | "operation-failed";
@@ -70,6 +71,33 @@ export interface NativeAuthSecureStorage {
   isEncryptionAvailable(): boolean;
   encryptString(value: string): Buffer;
   decryptString(value: Buffer): string;
+}
+
+export interface NativeAuthModeDiagnosticContext {
+  readonly transitionId: string;
+  readonly operation: "activate-automatic" | "activate-native" | "remove-active-native";
+}
+
+export type NativeAuthModeDiagnosticStep =
+  | "decrypt-backup-preflight"
+  | "recover-backup-from-active-auth"
+  | "prepare-account"
+  | "pause-background-work"
+  | "read-auth-file"
+  | "synchronize-current-credential"
+  | "encrypt-baseline"
+  | "write-transition-journal"
+  | "install-auth-file"
+  | "remove-auth-file"
+  | "commit-mode-state"
+  | "compensate-auth-file"
+  | "compensate-mode-state";
+
+export interface NativeAuthModeStepDiagnostic extends NativeAuthModeDiagnosticContext {
+  readonly step: NativeAuthModeDiagnosticStep;
+  readonly state: "started" | "completed" | "failed";
+  readonly durationMs?: number;
+  readonly error?: unknown;
 }
 
 export class NativeAuthModeError extends Error {
@@ -271,6 +299,7 @@ export class NativeAuthModeManager {
       readonly now: () => Date;
       readonly writeFile: typeof atomicWriteFile;
       readonly removeFile: (target: string) => Promise<void>;
+      readonly onDiagnosticStep?: (event: NativeAuthModeStepDiagnostic) => void;
     },
     state: NativeAuthModeState,
   ) {
@@ -292,6 +321,7 @@ export class NativeAuthModeManager {
     readonly now?: () => Date;
     readonly writeFile?: typeof atomicWriteFile;
     readonly removeFile?: (target: string) => Promise<void>;
+    readonly onDiagnosticStep?: (event: NativeAuthModeStepDiagnostic) => void;
   }): Promise<NativeAuthModeManager> {
     const now = options.now ?? (() => new Date());
     const statePath = path.join(options.dataDirectory, "native-auth-mode.json");
@@ -326,6 +356,9 @@ export class NativeAuthModeManager {
         now,
         writeFile: options.writeFile ?? atomicWriteFile,
         removeFile: options.removeFile ?? fs.unlink,
+        ...(options.onDiagnosticStep === undefined
+          ? {}
+          : { onDiagnosticStep: options.onDiagnosticStep }),
       },
       state,
     );
@@ -333,6 +366,72 @@ export class NativeAuthModeManager {
 
   public isNativeManual(): boolean {
     return this.#state.mode === "native-manual" || this.#state.operation !== null;
+  }
+
+  #traceDiagnostic(event: NativeAuthModeStepDiagnostic): void {
+    try {
+      this.options.onDiagnosticStep?.(event);
+    } catch {
+      // Diagnostics must never alter credential mutation or recovery behavior.
+    }
+  }
+
+  async #diagnosticStep<T>(
+    context: NativeAuthModeDiagnosticContext | undefined,
+    step: NativeAuthModeDiagnosticStep,
+    action: () => Promise<T> | T,
+  ): Promise<T> {
+    if (context === undefined) return action();
+    const startedAt = Date.now();
+    this.#traceDiagnostic({ ...context, step, state: "started" });
+    try {
+      const result = await action();
+      this.#traceDiagnostic({
+        ...context,
+        step,
+        state: "completed",
+        durationMs: Math.max(0, Date.now() - startedAt),
+      });
+      return result;
+    } catch (error) {
+      this.#traceDiagnostic({
+        ...context,
+        step,
+        state: "failed",
+        durationMs: Math.max(0, Date.now() - startedAt),
+        error,
+      });
+      throw error;
+    }
+  }
+
+  #diagnosticStepSync<T>(
+    context: NativeAuthModeDiagnosticContext | undefined,
+    step: NativeAuthModeDiagnosticStep,
+    action: () => T,
+  ): T {
+    if (context === undefined) return action();
+    const startedAt = Date.now();
+    this.#traceDiagnostic({ ...context, step, state: "started" });
+    try {
+      const result = action();
+      this.#traceDiagnostic({
+        ...context,
+        step,
+        state: "completed",
+        durationMs: Math.max(0, Date.now() - startedAt),
+      });
+      return result;
+    } catch (error) {
+      this.#traceDiagnostic({
+        ...context,
+        step,
+        state: "failed",
+        durationMs: Math.max(0, Date.now() - startedAt),
+        error,
+      });
+      throw error;
+    }
   }
 
   public status(): Promise<NativeAuthModeStatus> {
@@ -520,17 +619,27 @@ export class NativeAuthModeManager {
     return result;
   }
 
-  public async activateAccountWhileStopped(rawAccountId: string): Promise<void> {
-    const prepared = await this.#prepareAccount(rawAccountId);
+  public async activateAccountWhileStopped(
+    rawAccountId: string,
+    diagnostic?: NativeAuthModeDiagnosticContext,
+  ): Promise<void> {
+    const prepared = await this.#diagnosticStep(diagnostic, "prepare-account", () =>
+      this.#prepareAccount(rawAccountId),
+    );
     const beforeState = this.#state;
     let beforeAuth: string | null = null;
-    await this.options.background.pause();
+    await this.#diagnosticStep(diagnostic, "pause-background-work", () => this.#pauseBackground());
     try {
-      beforeAuth = await this.#readAuthForReplacement();
+      beforeAuth = await this.#diagnosticStep(diagnostic, "read-auth-file", () =>
+        this.#readAuthForReplacement(),
+      );
       let originalAuthCiphertext = this.#state.originalAuthCiphertext;
       if (this.#state.mode === "native-manual") {
-        if (beforeAuth !== null) await this.#synchronizeCurrentCredential();
-        else if (this.#state.activeAccountId !== null) {
+        if (beforeAuth !== null) {
+          await this.#diagnosticStep(diagnostic, "synchronize-current-credential", () =>
+            this.#synchronizeCurrentCredential(),
+          );
+        } else if (this.#state.activeAccountId !== null) {
           throw new NativeAuthModeError("native-auth-missing", "Native auth file is missing");
         }
       } else {
@@ -538,46 +647,58 @@ export class NativeAuthModeManager {
           throw new NativeAuthModeError("native-auth-missing", "Native auth file is missing");
         }
         parseNativeCredential(beforeAuth);
-        originalAuthCiphertext = this.options.secureStorage
-          .encryptString(beforeAuth)
-          .toString("base64");
+        originalAuthCiphertext = this.#diagnosticStepSync(diagnostic, "encrypt-baseline", () =>
+          this.options.secureStorage.encryptString(beforeAuth!).toString("base64"),
+        );
       }
       if (originalAuthCiphertext === null) {
-        originalAuthCiphertext = this.options.secureStorage
-          .encryptString(prepared.nextAuth)
-          .toString("base64");
+        originalAuthCiphertext = this.#diagnosticStepSync(diagnostic, "encrypt-baseline", () =>
+          this.options.secureStorage.encryptString(prepared.nextAuth).toString("base64"),
+        );
       }
-      await this.#writeState({
-        ...this.#state,
-        originalAuthCiphertext,
-        operation: "installing",
-        updatedAt: this.options.now().toISOString(),
-      });
-      await this.options.writeFile(this.options.authPath, prepared.nextAuth, {
-        platform: this.options.platform,
-      });
-      await this.#writeState({
-        schemaVersion: STATE_SCHEMA_VERSION,
-        mode: "native-manual",
-        activeAccountId: prepared.id,
-        originalAuthCiphertext,
-        installedAuthSha256: sha256(prepared.nextAuth),
-        operation: null,
-        updatedAt: this.options.now().toISOString(),
-      });
+      await this.#diagnosticStep(diagnostic, "write-transition-journal", () =>
+        this.#writeState({
+          ...this.#state,
+          originalAuthCiphertext,
+          operation: "installing",
+          updatedAt: this.options.now().toISOString(),
+        }),
+      );
+      await this.#diagnosticStep(diagnostic, "install-auth-file", () =>
+        this.options.writeFile(this.options.authPath, prepared.nextAuth, {
+          platform: this.options.platform,
+        }),
+      );
+      await this.#diagnosticStep(diagnostic, "commit-mode-state", () =>
+        this.#writeState({
+          schemaVersion: STATE_SCHEMA_VERSION,
+          mode: "native-manual",
+          activeAccountId: prepared.id,
+          originalAuthCiphertext,
+          installedAuthSha256: sha256(prepared.nextAuth),
+          operation: null,
+          updatedAt: this.options.now().toISOString(),
+        }),
+      );
     } catch (error) {
       if (this.#state.operation !== null) {
         try {
           if (beforeAuth === null) {
-            await this.options.removeFile(this.options.authPath).catch((removeError: unknown) => {
-              if ((removeError as NodeJS.ErrnoException).code !== "ENOENT") throw removeError;
-            });
+            await this.#diagnosticStep(diagnostic, "compensate-auth-file", () =>
+              this.options.removeFile(this.options.authPath).catch((removeError: unknown) => {
+                if ((removeError as NodeJS.ErrnoException).code !== "ENOENT") throw removeError;
+              }),
+            );
           } else {
-            await this.options.writeFile(this.options.authPath, beforeAuth, {
-              platform: this.options.platform,
-            });
+            await this.#diagnosticStep(diagnostic, "compensate-auth-file", () =>
+              this.options.writeFile(this.options.authPath, beforeAuth!, {
+                platform: this.options.platform,
+              }),
+            );
           }
-          await this.#writeState(beforeState);
+          await this.#diagnosticStep(diagnostic, "compensate-mode-state", () =>
+            this.#writeState(beforeState),
+          );
         } catch (compensationError) {
           throw new NativeAuthModeError("recovery-required", "Native auth compensation failed", {
             cause: new AggregateError(
@@ -634,6 +755,7 @@ export class NativeAuthModeManager {
   public async removeActiveAccountWhileStopped(
     rawAccountId: string,
     rawReplacementAccountId: string | null,
+    diagnostic?: NativeAuthModeDiagnosticContext,
   ): Promise<void> {
     const id = accountId(rawAccountId);
     const replacement =
@@ -649,9 +771,11 @@ export class NativeAuthModeManager {
 
     const beforeState = this.#state;
     let beforeAuth: string | null = null;
-    await this.options.background.pause();
+    await this.#diagnosticStep(diagnostic, "pause-background-work", () => this.#pauseBackground());
     try {
-      const observed = await this.#observeCurrentCredential();
+      const observed = await this.#diagnosticStep(diagnostic, "read-auth-file", () =>
+        this.#observeCurrentCredential(),
+      );
       if (observed.accountId !== id) {
         throw new NativeAuthModeError(
           "native-auth-drift",
@@ -659,47 +783,66 @@ export class NativeAuthModeManager {
         );
       }
       beforeAuth = observed.raw;
-      await this.#synchronizeObservedCredential(observed);
-      await this.#writeState({
-        ...this.#state,
-        operation: "removing-active",
-        updatedAt: this.options.now().toISOString(),
-      });
+      await this.#diagnosticStep(diagnostic, "synchronize-current-credential", () =>
+        this.#synchronizeObservedCredential(observed),
+      );
+      await this.#diagnosticStep(diagnostic, "write-transition-journal", () =>
+        this.#writeState({
+          ...this.#state,
+          operation: "removing-active",
+          updatedAt: this.options.now().toISOString(),
+        }),
+      );
 
       if (replacement === null) {
-        await this.options.removeFile(this.options.authPath);
-        await this.#writeState({
-          schemaVersion: STATE_SCHEMA_VERSION,
-          mode: "native-manual",
-          activeAccountId: null,
-          originalAuthCiphertext: null,
-          installedAuthSha256: null,
-          operation: null,
-          updatedAt: this.options.now().toISOString(),
-        });
+        await this.#diagnosticStep(diagnostic, "remove-auth-file", () =>
+          this.options.removeFile(this.options.authPath),
+        );
+        await this.#diagnosticStep(diagnostic, "commit-mode-state", () =>
+          this.#writeState({
+            schemaVersion: STATE_SCHEMA_VERSION,
+            mode: "native-manual",
+            activeAccountId: null,
+            originalAuthCiphertext: null,
+            installedAuthSha256: null,
+            operation: null,
+            updatedAt: this.options.now().toISOString(),
+          }),
+        );
       } else {
-        await this.options.writeFile(this.options.authPath, replacement.nextAuth, {
-          platform: this.options.platform,
-        });
-        await this.#writeState({
-          schemaVersion: STATE_SCHEMA_VERSION,
-          mode: "native-manual",
-          activeAccountId: replacement.id,
-          originalAuthCiphertext: this.options.secureStorage
-            .encryptString(replacement.nextAuth)
-            .toString("base64"),
-          installedAuthSha256: sha256(replacement.nextAuth),
-          operation: null,
-          updatedAt: this.options.now().toISOString(),
-        });
+        await this.#diagnosticStep(diagnostic, "install-auth-file", () =>
+          this.options.writeFile(this.options.authPath, replacement.nextAuth, {
+            platform: this.options.platform,
+          }),
+        );
+        const originalAuthCiphertext = this.#diagnosticStepSync(
+          diagnostic,
+          "encrypt-baseline",
+          () => this.options.secureStorage.encryptString(replacement.nextAuth).toString("base64"),
+        );
+        await this.#diagnosticStep(diagnostic, "commit-mode-state", () =>
+          this.#writeState({
+            schemaVersion: STATE_SCHEMA_VERSION,
+            mode: "native-manual",
+            activeAccountId: replacement.id,
+            originalAuthCiphertext,
+            installedAuthSha256: sha256(replacement.nextAuth),
+            operation: null,
+            updatedAt: this.options.now().toISOString(),
+          }),
+        );
       }
     } catch (error) {
       if (beforeAuth !== null && this.#state.operation !== null) {
         try {
-          await this.options.writeFile(this.options.authPath, beforeAuth, {
-            platform: this.options.platform,
-          });
-          await this.#writeState(beforeState);
+          await this.#diagnosticStep(diagnostic, "compensate-auth-file", () =>
+            this.options.writeFile(this.options.authPath, beforeAuth!, {
+              platform: this.options.platform,
+            }),
+          );
+          await this.#diagnosticStep(diagnostic, "compensate-mode-state", () =>
+            this.#writeState(beforeState),
+          );
         } catch (compensationError) {
           throw new NativeAuthModeError(
             "recovery-required",
@@ -738,7 +881,7 @@ export class NativeAuthModeManager {
     const prepared = await this.#prepareStoredCredential(id);
     const beforeState = this.#state;
     let beforeAuth: string | null = null;
-    await this.options.background.pause();
+    await this.#pauseBackground();
     try {
       beforeAuth = await this.#readAuthForReplacement();
       if (beforeAuth !== null) {
@@ -874,43 +1017,70 @@ export class NativeAuthModeManager {
     };
   }
 
-  public async restoreAutomaticWhileStopped(): Promise<void> {
+  public async restoreAutomaticWhileStopped(
+    diagnostic?: NativeAuthModeDiagnosticContext,
+  ): Promise<void> {
     if (this.#state.mode === "automatic-router" && this.#state.operation === null) {
       this.options.background.resume();
       return;
     }
-    const encrypted = this.#state.originalAuthCiphertext;
-    if (encrypted === null || !this.options.secureStorage.isEncryptionAvailable()) {
-      throw new NativeAuthModeError(
-        "recovery-required",
-        "Original native credential backup is unavailable",
+    let original: string;
+    try {
+      original = this.#diagnosticStepSync(diagnostic, "decrypt-backup-preflight", () =>
+        this.#readOriginalCredentialBackup(),
+      );
+    } catch (backupError) {
+      original = await this.#diagnosticStep(diagnostic, "recover-backup-from-active-auth", () =>
+        this.#recoverOriginalCredentialBackup(backupError),
       );
     }
     const beforeState = this.#state;
-    await this.options.background.pause();
-    const beforeAuth = await this.#readAuth();
+    await this.#diagnosticStep(diagnostic, "pause-background-work", () => this.#pauseBackground());
+    let beforeAuth: string | undefined;
     try {
+      beforeAuth = await this.#diagnosticStep(diagnostic, "read-auth-file", () => this.#readAuth());
       if (this.#state.mode === "native-manual" && this.#state.operation === null) {
-        await this.#synchronizeCurrentCredential();
+        // The backup belongs to the credential that was active before native
+        // mode.  If it is also the currently installed account, syncing the
+        // current auth.json first could overwrite a newer vault credential
+        // with an older local refresh-token bundle.  Resolve the backup from
+        // the vault before any synchronization and only sync a different
+        // currently active native account.
+        const current = await this.#observeCurrentCredential();
+        const originalCredential = parseNativeCredential(original);
+        if (current.credential.providerAccountId !== originalCredential.providerAccountId) {
+          await this.#diagnosticStep(diagnostic, "synchronize-current-credential", () =>
+            this.#synchronizeObservedCredential(current),
+          );
+        }
+        original = await this.#resolveFreshOriginalCredential(original);
       }
-      await this.#writeState({
-        ...this.#state,
-        operation: "restoring",
-        updatedAt: this.options.now().toISOString(),
-      });
-      const original = this.options.secureStorage.decryptString(Buffer.from(encrypted, "base64"));
-      parseNativeCredential(original);
-      await this.options.writeFile(this.options.authPath, original, {
-        platform: this.options.platform,
-      });
-      await this.#writeState(initialState(this.options.now));
+      await this.#diagnosticStep(diagnostic, "write-transition-journal", () =>
+        this.#writeState({
+          ...this.#state,
+          operation: "restoring",
+          updatedAt: this.options.now().toISOString(),
+        }),
+      );
+      await this.#diagnosticStep(diagnostic, "install-auth-file", () =>
+        this.options.writeFile(this.options.authPath, original, {
+          platform: this.options.platform,
+        }),
+      );
+      await this.#diagnosticStep(diagnostic, "commit-mode-state", () =>
+        this.#writeState(initialState(this.options.now)),
+      );
     } catch (error) {
-      if (this.#state.operation !== null) {
+      if (this.#state.operation !== null && beforeAuth !== undefined) {
         try {
-          await this.options.writeFile(this.options.authPath, beforeAuth, {
-            platform: this.options.platform,
-          });
-          await this.#writeState(beforeState);
+          await this.#diagnosticStep(diagnostic, "compensate-auth-file", () =>
+            this.options.writeFile(this.options.authPath, beforeAuth!, {
+              platform: this.options.platform,
+            }),
+          );
+          await this.#diagnosticStep(diagnostic, "compensate-mode-state", () =>
+            this.#writeState(beforeState),
+          );
         } catch (compensationError) {
           throw new NativeAuthModeError(
             "recovery-required",
@@ -932,6 +1102,187 @@ export class NativeAuthModeManager {
       throw error;
     } finally {
       this.#resumeBackgroundAfterMutation();
+    }
+  }
+
+  /**
+   * Returns the newest credential for the account that owned auth.json before
+   * native mode was activated.  The encrypted backup is deliberately only a
+   * recovery identity/last-known value; restoring it verbatim can resurrect a
+   * refresh token that was rotated while Codex was using another account.
+   */
+  async #resolveFreshOriginalCredential(original: string): Promise<string> {
+    const observed = parseNativeCredential(original);
+    const matches: AccountId[] = [];
+    for (const { entity } of await this.options.accounts.list()) {
+      const stored = await this.options.vault.get(entity.id);
+      if (stored?.accountId === observed.providerAccountId) matches.push(entity.id);
+    }
+    if (matches.length > 1) {
+      throw new NativeAuthModeError(
+        "native-auth-drift",
+        "Multiple local accounts match the original native Codex identity",
+      );
+    }
+    const matched = matches[0];
+    if (matched === undefined || this.options.ensureFreshCredential === undefined) {
+      return original;
+    }
+    if (!(await this.options.ensureFreshCredential(matched))) {
+      throw new NativeAuthModeError(
+        "credential-incomplete",
+        "The original native Codex credential could not be refreshed",
+      );
+    }
+    const fresh = await this.options.vault.get(matched);
+    if (fresh === null || fresh.accountId !== observed.providerAccountId) {
+      throw new NativeAuthModeError(
+        "credential-incomplete",
+        "The refreshed original native Codex credential is unavailable",
+      );
+    }
+    return nativeAuthDocument(fresh);
+  }
+
+  /**
+   * Verifies the encrypted native baseline before Codex is stopped. The same
+   * validation is repeated during the mutation, but this preflight keeps an
+   * unreadable backup from causing an avoidable restart.
+   */
+  public async preflightAutomaticRestore(
+    diagnostic?: NativeAuthModeDiagnosticContext,
+  ): Promise<void> {
+    if (this.#state.mode === "automatic-router" && this.#state.operation === null) return;
+    if (this.#state.operation !== null) {
+      throw new NativeAuthModeError("recovery-required", "Native mode recovery is required");
+    }
+    try {
+      this.#diagnosticStepSync(diagnostic, "decrypt-backup-preflight", () =>
+        this.#readOriginalCredentialBackup(),
+      );
+    } catch (backupError) {
+      await this.#diagnosticStep(diagnostic, "recover-backup-from-active-auth", () =>
+        this.#verifiedActiveAuthForBackupRecovery(backupError),
+      );
+    }
+  }
+
+  async #verifiedActiveAuthForBackupRecovery(
+    backupError: unknown,
+  ): Promise<ObservedNativeCredential> {
+    if (
+      this.#state.mode !== "native-manual" ||
+      this.#state.operation !== null ||
+      this.#state.activeAccountId === null ||
+      !this.options.secureStorage.isEncryptionAvailable()
+    ) {
+      throw backupError;
+    }
+    try {
+      const observed = await this.#observeCurrentCredential();
+      const expectedAccountId = accountId(this.#state.activeAccountId);
+      if (observed.accountId !== expectedAccountId) {
+        throw new NativeAuthModeError(
+          "native-auth-drift",
+          "Current native auth does not match the active managed account",
+        );
+      }
+      return observed;
+    } catch (recoveryError) {
+      throw new NativeAuthModeError(
+        "recovery-required",
+        "Original native credential backup is unreadable and current auth cannot replace it",
+        {
+          cause: new AggregateError(
+            [
+              backupError instanceof Error
+                ? backupError
+                : new Error("Original native credential backup is unreadable"),
+              recoveryError instanceof Error
+                ? recoveryError
+                : new Error("Current native credential could not be verified"),
+            ],
+            "Native credential backup recovery failed",
+          ),
+        },
+      );
+    }
+  }
+
+  async #recoverOriginalCredentialBackup(backupError: unknown): Promise<string> {
+    const observed = await this.#verifiedActiveAuthForBackupRecovery(backupError);
+    try {
+      const originalAuthCiphertext = this.options.secureStorage
+        .encryptString(observed.raw)
+        .toString("base64");
+      await this.#writeState({
+        ...this.#state,
+        originalAuthCiphertext,
+        installedAuthSha256: observed.digest,
+        updatedAt: this.options.now().toISOString(),
+      });
+      return observed.raw;
+    } catch (recoveryError) {
+      throw new NativeAuthModeError(
+        "recovery-required",
+        "Current native auth could not be stored as the new recovery baseline",
+        {
+          cause: new AggregateError(
+            [
+              backupError instanceof Error
+                ? backupError
+                : new Error("Original native credential backup is unreadable"),
+              recoveryError instanceof Error
+                ? recoveryError
+                : new Error("Replacement native credential backup could not be persisted"),
+            ],
+            "Native credential backup replacement failed",
+          ),
+        },
+      );
+    }
+  }
+
+  #readOriginalCredentialBackup(): string {
+    const encrypted = this.#state.originalAuthCiphertext;
+    if (encrypted === null) {
+      throw new NativeAuthModeError(
+        "recovery-required",
+        "Original native credential backup is unavailable",
+      );
+    }
+    if (!this.options.secureStorage.isEncryptionAvailable()) {
+      throw new NativeAuthModeError(
+        "secure-storage-unavailable",
+        "OS-backed encryption is unavailable",
+      );
+    }
+    try {
+      const original = this.options.secureStorage.decryptString(Buffer.from(encrypted, "base64"));
+      parseNativeCredential(original);
+      return original;
+    } catch (error) {
+      throw new NativeAuthModeError(
+        "recovery-required",
+        "Original native credential backup cannot be decrypted or validated",
+        { cause: error },
+      );
+    }
+  }
+
+  async #pauseBackground(): Promise<void> {
+    try {
+      await this.options.background.pause();
+    } catch (error) {
+      const timedOut =
+        error instanceof Error && error.message === "Account background work did not stop in time";
+      throw new NativeAuthModeError(
+        timedOut ? "background-work-timeout" : "operation-failed",
+        timedOut
+          ? "Account background work did not stop before the integration transition"
+          : "Account background work could not be paused",
+        { cause: error },
+      );
     }
   }
 

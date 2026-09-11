@@ -211,6 +211,13 @@ export function SidebarRouterStatus() {
         </small>
         {activeAccount === null ? null : (
           <span className="sidebar-active-account" title={activeAccount.label}>
+            <span className="sidebar-active-account__label">
+              {t(
+                integrationMode === "automatic-router"
+                  ? "renderer:app.activeAccountLastSelected"
+                  : "renderer:app.activeAccountNative",
+              )}
+            </span>
             <span className="sidebar-active-account__name">{activeAccount.label}</span>
             <span className="sidebar-active-account__quota">
               <strong>

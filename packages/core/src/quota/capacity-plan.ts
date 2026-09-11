@@ -5,6 +5,7 @@ import {
   type QuotaWindow,
 } from "../domain/quota.js";
 import { applySecondaryQuotaConstraint } from "./secondary-constraint.js";
+import { effectiveQuotaRemainingPercent } from "./effective-remaining.js";
 
 export type QuotaWindowPresentationState = "available" | "contradictory" | "exhausted" | "unknown";
 
@@ -128,7 +129,15 @@ export function planQuotaCapacity(snapshot: AccountQuotaSnapshot): QuotaCapacity
     };
   }
   let effectiveAbsolute = primary.absolute ?? null;
-  let effectiveRemainingPercent = primary.remainingPercent ?? null;
+  // Every window is an independent constraint.  The upstream Codex headers
+  // commonly expose percentages without absolute capacities, so the
+  // conservative effective value must include the most restrictive known
+  // percentage before applying any absolute secondary constraint below.
+  let effectiveRemainingPercent = effectiveQuotaRemainingPercent(snapshot.windows);
+  // Keep the primary percentage separate for absolute-window scaling. The
+  // conservative minimum above may come from a different percentage-only
+  // window and must not be used to rescale an unrelated absolute metric.
+  let primaryRemainingPercent = primary.remainingPercent ?? null;
   let constrainedByWindowIndex: number | null = null;
   for (const [index, candidate] of snapshot.windows.entries()) {
     if (index === resolvedPrimaryIndex) continue;
@@ -138,15 +147,22 @@ export function planQuotaCapacity(snapshot: AccountQuotaSnapshot): QuotaCapacity
         : {
             ...primary,
             absolute: effectiveAbsolute,
-            ...(effectiveRemainingPercent === null
+            ...(primaryRemainingPercent === null
               ? {}
-              : { remainingPercent: effectiveRemainingPercent }),
+              : { remainingPercent: primaryRemainingPercent }),
           },
       candidate,
     );
     if (!result.applied || result.effective === null) continue;
     effectiveAbsolute = result.effective;
-    effectiveRemainingPercent = result.effectiveRemainingPercent ?? effectiveRemainingPercent;
+    const constrainedPercent = result.effectiveRemainingPercent;
+    if (constrainedPercent !== undefined) {
+      primaryRemainingPercent = constrainedPercent;
+      effectiveRemainingPercent =
+        effectiveRemainingPercent === null
+          ? constrainedPercent
+          : Math.min(effectiveRemainingPercent, constrainedPercent);
+    }
     constrainedByWindowIndex = index;
   }
   return {

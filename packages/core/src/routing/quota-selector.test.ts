@@ -62,6 +62,87 @@ describe("selectQuotaAwareAccount", () => {
     });
   });
 
+  it("ranks percentage-only accounts by the most restrictive independent window", () => {
+    const multiWindow = (
+      account: AccountId,
+      short: number,
+      weekly: number,
+    ): AccountQuotaSnapshot => ({
+      accountId: account,
+      windows: [
+        {
+          kind: "short",
+          remainingPercent: short,
+          usedPercent: 100 - short,
+          observedAt: "2026-07-22T11:59:00.000Z",
+          source: "response-headers",
+          confidence: "estimated",
+        },
+        {
+          kind: "weekly",
+          remainingPercent: weekly,
+          usedPercent: 100 - weekly,
+          observedAt: "2026-07-22T11:59:00.000Z",
+          source: "response-headers",
+          confidence: "estimated",
+        },
+      ],
+      capturedAt: "2026-07-22T11:59:00.000Z",
+      staleAfter: "2026-07-22T13:00:00.000Z",
+    });
+
+    expect(
+      selectQuotaAwareAccount(
+        [
+          candidate(ACCOUNT_A, multiWindow(ACCOUNT_A, 100, 1)),
+          candidate(ACCOUNT_B, multiWindow(ACCOUNT_B, 50, 50)),
+        ],
+        NOW,
+      ),
+    ).toMatchObject({ kind: "selected", accountId: ACCOUNT_B, remainingPercent: 50 });
+  });
+
+  it("prefers a fresher equal-balance snapshot, then the nearest reset", () => {
+    const snapshotWithDates = (
+      account: AccountId,
+      capturedAt: string,
+      resetsAt: string,
+    ): AccountQuotaSnapshot => ({
+      ...snapshot(account, 100),
+      capturedAt,
+      windows: [{ ...snapshot(account, 100).windows[0]!, resetsAt }],
+    });
+    const selected = selectQuotaAwareAccount(
+      [
+        candidate(
+          ACCOUNT_A,
+          snapshotWithDates(ACCOUNT_A, "2026-07-22T11:59:00.000Z", "2026-07-29T00:00:00.000Z"),
+        ),
+        candidate(
+          ACCOUNT_B,
+          snapshotWithDates(ACCOUNT_B, "2026-07-22T12:00:00.000Z", "2026-07-30T00:00:00.000Z"),
+        ),
+      ],
+      NOW,
+    );
+    expect(selected).toMatchObject({ kind: "selected", accountId: ACCOUNT_B });
+
+    const sameCapture = selectQuotaAwareAccount(
+      [
+        candidate(
+          ACCOUNT_A,
+          snapshotWithDates(ACCOUNT_A, "2026-07-22T12:00:00.000Z", "2026-07-30T00:00:00.000Z"),
+        ),
+        candidate(
+          ACCOUNT_B,
+          snapshotWithDates(ACCOUNT_B, "2026-07-22T12:00:00.000Z", "2026-07-29T00:00:00.000Z"),
+        ),
+      ],
+      NOW,
+    );
+    expect(sameCapture).toMatchObject({ kind: "selected", accountId: ACCOUNT_B });
+  });
+
   it("allows a refreshing account but skips stale, unknown and exhausted snapshots", () => {
     const result = selectQuotaAwareAccount(
       [
@@ -116,7 +197,7 @@ describe("selectQuotaAwareAccount", () => {
         [candidate(ACCOUNT_A, absolute), candidate(ACCOUNT_B, snapshot(ACCOUNT_B, 90))],
         NOW,
       ),
-    ).toMatchObject({ kind: "selected", accountId: ACCOUNT_B });
+    ).toMatchObject({ kind: "selected", accountId: ACCOUNT_A });
   });
 
   it("rejects duplicate or unbounded candidate sets", () => {

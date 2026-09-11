@@ -49,6 +49,7 @@ import {
   type ResponseAnchorOwnershipPort,
   type RoutingEventSink,
   type SelectedAccount,
+  type AccountSelectionQuotaFailure,
 } from "@codex-switcher/router";
 import { resolveApplicationDataDirectory } from "@codex-switcher/platform-node";
 import {
@@ -90,6 +91,7 @@ import type { AccountSwitchNotificationSource } from "../notifications/account-s
 import {
   NativeAuthModeManager,
   type AccountBackgroundWorkControl,
+  type NativeAuthModeStepDiagnostic,
 } from "../integration/native-auth-mode.js";
 import { NativeAuthorizedCredentialCoordinator } from "../integration/native-authorized-credential-coordinator.js";
 import type { CodexDesktopRestarter } from "../integration/codex-desktop-restarter.js";
@@ -102,6 +104,11 @@ import {
   type AccountModelAccessPort,
 } from "./account-model-catalog.js";
 import { AccountInsightsCoordinator } from "./account-insights-coordinator.js";
+import {
+  AutomaticPoolModelContext,
+  RepositoryAutomaticPoolQuotaProjectionSource,
+  type AutomaticPoolQuotaProjectionSource,
+} from "./automatic-pool-quota.js";
 
 class RequiredCredentialVaultAdapter implements OAuthCredentialVaultPort {
   public constructor(private readonly vault: CredentialVault) {}
@@ -270,6 +277,7 @@ export interface AccountRuntime {
   readonly resetNotificationSource: ResetNotificationSource;
   readonly accountSwitchNotificationSource: AccountSwitchNotificationSource;
   readonly nativeAuthMode: NativeAuthModeManager;
+  readonly automaticPoolQuota: AutomaticPoolQuotaProjectionSource;
   readonly routerPorts: {
     readonly selector: AccountSelectionPort;
     readonly credentials: AccountCredentialPort;
@@ -282,6 +290,7 @@ export interface AccountRuntime {
       readonly retryTransientErrors: boolean;
       readonly retryCapacityErrors: boolean;
       readonly maxAttempts: number;
+      readonly maxAttemptsPerAccount: number;
     }>;
   };
   readonly dataDirectory: string;
@@ -295,6 +304,7 @@ export interface AccountRuntime {
 export class DesktopRouterAccountSelector implements AccountSelectionPort {
   readonly #circuits = new Map<AccountId, AccountCircuitBreaker>();
   readonly #acceptanceMutex: AsyncMutex = createAsyncMutex();
+  readonly #unavailableReasons = new Map<string, string>();
 
   public constructor(
     private readonly repository: AccountRepository,
@@ -304,11 +314,17 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
     private readonly events: RoutingEventSink,
     private readonly clock: Clock,
     private readonly modelAccess?: AccountModelAccessPort,
+    private readonly onQuotaFailure?: (
+      failure: AccountSelectionQuotaFailure,
+    ) => void | Promise<void>,
+    private readonly onModelObserved?: (model: string) => void,
   ) {}
 
   public async select(
     input: Parameters<AccountSelectionPort["select"]>[0],
   ): Promise<SelectedAccount | null> {
+    this.#unavailableReasons.delete(input.requestId);
+    this.onModelObserved?.(input.model);
     const excluded = new Set(input.excludeAccountIds ?? []);
     const records = (await this.repository.list()).filter(({ entity }) => !excluded.has(entity.id));
     const candidates = records.map(({ entity }) => ({
@@ -329,12 +345,17 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
             },
           }),
     });
-    if (manual.kind === "unavailable") return null;
+    if (manual.kind === "unavailable") {
+      return this.#unavailable(input.requestId, `manual-${manual.reason}`);
+    }
     if (manual.kind === "selected") {
       if ((await this.#modelState(manual.accountId, input.model, input.signal)) === "unsupported") {
-        return null;
+        return this.#unavailable(input.requestId, "manual-model-unsupported");
       }
-      return this.#trySelect(manual.accountId);
+      return (
+        this.#trySelect(manual.accountId) ??
+        this.#unavailable(input.requestId, "manual-circuit-open")
+      );
     }
 
     const policy = await this.automaticPolicy.get();
@@ -347,6 +368,12 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
       }
       return true;
     });
+    if (poolRecords.length === 0) {
+      return this.#unavailable(
+        input.requestId,
+        records.length === 0 ? "accounts-empty-or-excluded" : "configured-pool-empty",
+      );
+    }
     const accessStates = new Map<AccountId, ModelAccessState>(
       await Promise.all(
         poolRecords.map(
@@ -363,6 +390,19 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
         (requireCompatibility ? state === "supported" : state !== "unsupported")
       );
     });
+    if (eligibleRecords.length === 0) {
+      const circuitEligible = poolRecords.filter(
+        ({ entity }) => this.#circuit(entity.id).getSnapshot().state !== "open",
+      );
+      return this.#unavailable(
+        input.requestId,
+        circuitEligible.length === 0
+          ? "all-circuits-open"
+          : requireCompatibility
+            ? "model-compatibility-empty"
+            : "no-eligible-account",
+      );
+    }
     while (eligibleRecords.length > 0) {
       const eligibleCandidates = eligibleRecords.map(({ entity }) => ({
         id: entity.id,
@@ -390,12 +430,43 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
           policy.activeAccountId ?? undefined,
         );
       }
-      if (automatic.kind === "unavailable") return null;
+      if (automatic.kind === "unavailable") {
+        return this.#unavailable(
+          input.requestId,
+          `pool-exhausted.${this.#skipSummary(automatic.skipped)}`,
+        );
+      }
       const selected = this.#trySelect(automatic.accountId);
       if (selected !== null) return selected;
       eligibleRecords = eligibleRecords.filter(({ entity }) => entity.id !== automatic.accountId);
     }
+    return this.#unavailable(input.requestId, "all-circuits-open");
+  }
+
+  public takeUnavailableReason(requestIdValue: string): string | undefined {
+    const reason = this.#unavailableReasons.get(requestIdValue);
+    this.#unavailableReasons.delete(requestIdValue);
+    return reason;
+  }
+
+  #unavailable(requestIdValue: string, reason: string): null {
+    if (this.#unavailableReasons.size >= 1_024) {
+      const oldest = this.#unavailableReasons.keys().next().value;
+      if (oldest !== undefined) this.#unavailableReasons.delete(oldest);
+    }
+    this.#unavailableReasons.set(requestIdValue, reason.slice(0, 72));
     return null;
+  }
+
+  #skipSummary(skipped: readonly { readonly reason: string }[]): string {
+    const counts = new Map<string, number>();
+    for (const { reason } of skipped) counts.set(reason, (counts.get(reason) ?? 0) + 1);
+    if (counts.size === 0) return "unspecified";
+    return [...counts]
+      .sort(([left], [right]) => left.localeCompare(right, "en"))
+      .map(([reason, count]) => `${reason}-${String(count)}`)
+      .join(".")
+      .slice(0, 56);
   }
 
   async #modelState(
@@ -458,6 +529,20 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
     );
   }
 
+  public recordQuotaFailure(failure: AccountSelectionQuotaFailure): void {
+    try {
+      const result = this.onQuotaFailure?.(failure);
+      void Promise.resolve(result).catch(() => undefined);
+    } catch {
+      // Persisted health feedback must never replace the upstream outcome.
+    }
+  }
+
+  /** Closes stale routing feedback after an authoritative quota probe is ready. */
+  public recordQuotaAvailable(accountIdValue: AccountId): void {
+    this.#circuit(accountIdValue).reset();
+  }
+
   #circuit(id: AccountId): AccountCircuitBreaker {
     const existing = this.#circuits.get(id);
     if (existing !== undefined) return existing;
@@ -510,6 +595,9 @@ export async function createAccountRuntime(
     readonly desktopRestarter: Pick<CodexDesktopRestarter, "restartWithCodexStopped">;
     readonly onAuthorizationSessionError?: (error: unknown, code: string) => void;
     readonly onQuotaRefresh?: (observation: QuotaRefreshObservation) => void;
+    readonly onNativeAuthModeStep?: (event: NativeAuthModeStepDiagnostic) => void;
+    /** Notifies the renderer as soon as a live automatic route is committed. */
+    readonly onActiveAccountChanged?: () => void;
   },
   credentialImportOptions?: {
     readonly selectFile: () => Promise<string | null>;
@@ -559,6 +647,13 @@ export async function createAccountRuntime(
     append: async (event) => {
       await routingHistory.appendEvent(event);
       usageHistory.observePersistedEvent(event);
+      if (event.kind === "active-account-changed") {
+        try {
+          nativeCredentialOptions?.onActiveAccountChanged?.();
+        } catch {
+          // UI invalidation must never replace a successfully persisted event.
+        }
+      }
     },
   };
   const vault = new RequiredCredentialVaultAdapter(vaultResult.vault);
@@ -579,6 +674,7 @@ export async function createAccountRuntime(
     clock,
   });
   const nativeAuthModeRef: { current?: NativeAuthModeManager } = {};
+  const automaticSelectorRef: { current?: DesktopRouterAccountSelector } = {};
   const quotaRefresh = new QuotaRefreshCoordinator({
     repository,
     quotaSnapshots,
@@ -588,9 +684,21 @@ export async function createAccountRuntime(
     beforeAutomaticCycle: async () => {
       if (nativeAuthModeRef.current?.isNativeManual()) await nativeAuthModeRef.current.status();
     },
-    ...(nativeCredentialOptions?.onQuotaRefresh === undefined
-      ? {}
-      : { onOutcome: nativeCredentialOptions.onQuotaRefresh }),
+    onOutcome: (observation) => {
+      nativeCredentialOptions?.onQuotaRefresh?.(observation);
+      if (observation.outcome.status !== "refreshed" || observation.outcome.rateLimited) return;
+      // The coordinator has persisted the result before publishing the
+      // observation. Only a verified ready state may close the route circuit;
+      // an HTTP 200 carrying exhausted quota stays excluded.
+      void repository
+        .findById(observation.accountId)
+        .then((record) => {
+          if (record?.entity.status === "ready") {
+            automaticSelectorRef.current?.recordQuotaAvailable(observation.accountId);
+          }
+        })
+        .catch(() => undefined);
+    },
   });
   const background = new AccountBackgroundWorkController(
     repository,
@@ -623,6 +731,9 @@ export async function createAccountRuntime(
     metadata,
     ensureFreshCredential: (id) =>
       routerCredentials.get(id, { trigger: "native-switch" }).then((value) => value !== null),
+    ...(nativeCredentialOptions?.onNativeAuthModeStep === undefined
+      ? {}
+      : { onDiagnosticStep: nativeCredentialOptions.onNativeAuthModeStep }),
   });
   nativeAuthModeRef.current = nativeAuthMode;
   const nativeAuthorizedCredentials =
@@ -679,6 +790,7 @@ export async function createAccountRuntime(
     automaticPolicy,
     clock,
   });
+  const automaticPoolModel = new AutomaticPoolModelContext();
   const automaticSelector = new DesktopRouterAccountSelector(
     repository,
     repository,
@@ -687,7 +799,10 @@ export async function createAccountRuntime(
     routingEvents,
     clock,
     modelCatalog,
+    features.quotaProbes ? (failure) => quotaRefresh.recordUpstreamFailure(failure) : undefined,
+    (model) => automaticPoolModel.observe(model),
   );
+  automaticSelectorRef.current = automaticSelector;
   const sessionSelector = new SessionAffinitySelector({
     store: new SessionAffinityStore(),
     eligibleAccounts: {
@@ -707,6 +822,15 @@ export async function createAccountRuntime(
     resetNotificationSource: new MetadataResetNotificationSource(repository, quotaSnapshots),
     accountSwitchNotificationSource: new RoutingHistoryAccountSwitchSource(routingHistory),
     nativeAuthMode,
+    automaticPoolQuota: new RepositoryAutomaticPoolQuotaProjectionSource({
+      accounts: repository,
+      manualPins: repository,
+      quotaSnapshots,
+      automaticPolicy,
+      clock,
+      modelContext: automaticPoolModel,
+      modelAccess: modelCatalog,
+    }),
     routerPorts: {
       selector: sessionSelector,
       credentials: routerCredentials,
@@ -719,7 +843,8 @@ export async function createAccountRuntime(
         return {
           retryTransientErrors: policy.retryTransientErrors ?? true,
           retryCapacityErrors: policy.retryCapacityErrors ?? true,
-          maxAttempts: policy.maxRetryAttempts ?? 6,
+          maxAttempts: policy.maxRetryAttempts ?? 20,
+          maxAttemptsPerAccount: policy.maxRetryAttemptsPerAccount ?? 3,
         };
       },
       responseAnchors: new DesktopResponseAnchorOwnership(runtimeSessions, clock),

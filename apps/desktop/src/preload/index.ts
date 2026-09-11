@@ -95,6 +95,7 @@ import {
   setNotificationQuietModeRequestSchema,
   setLaunchAtLoginRequestSchema,
   setCompatibilityModeRequestSchema,
+  setDetailedLoggingRequestSchema,
   setLanguagePreferenceRequestSchema,
   systemPreferencesRequestSchema,
   systemPreferencesResponseSchema,
@@ -547,6 +548,14 @@ const rendererApi: RendererApi = Object.freeze({
       mode,
     });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.setCompatibilityMode, request);
+    return systemPreferencesResponseSchema.parse(response);
+  },
+  async setDetailedLogging(enabled: boolean) {
+    const request = setDetailedLoggingRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      enabled,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.setDetailedLogging, request);
     return systemPreferencesResponseSchema.parse(response);
   },
   async setLanguagePreference(

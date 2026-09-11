@@ -30,10 +30,12 @@ import {
   removeAccountRequestSchema,
   removeActiveNativeAccountRequestSchema,
   routingStatusResponseSchema,
+  setAutomaticRoutingPreferencesRequestSchema,
   setGlobalPinRequestSchema,
   testAccountResponseSchema,
   setNotificationQuietModeRequestSchema,
   setCompatibilityModeRequestSchema,
+  setDetailedLoggingRequestSchema,
   setLanguagePreferenceRequestSchema,
   setLaunchAtLoginRequestSchema,
   storageInventoryResponseSchema,
@@ -295,7 +297,8 @@ describe("shared IPC contract", () => {
       requireModelCompatibility: true,
       retryTransientErrors: true,
       retryCapacityErrors: true,
-      maxRetryAttempts: 6,
+      maxRetryAttempts: 20,
+      maxRetryAttemptsPerAccount: 3,
     };
     expect(
       routingStatusResponseSchema.parse({
@@ -317,6 +320,26 @@ describe("shared IPC contract", () => {
     expect(
       setGlobalPinRequestSchema.parse({ apiVersion: IPC_API_VERSION, accountId }).accountId,
     ).toBe(accountId);
+    expect(
+      setAutomaticRoutingPreferencesRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        ...automaticPreferences,
+      }),
+    ).toMatchObject({ maxRetryAttempts: 20, maxRetryAttemptsPerAccount: 3 });
+    expect(() =>
+      setAutomaticRoutingPreferencesRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        ...automaticPreferences,
+        maxRetryAttempts: 51,
+      }),
+    ).toThrow();
+    expect(() =>
+      setAutomaticRoutingPreferencesRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        ...automaticPreferences,
+        maxRetryAttemptsPerAccount: 6,
+      }),
+    ).toThrow();
     expect(() =>
       routingStatusResponseSchema.parse({
         apiVersion: IPC_API_VERSION,
@@ -684,12 +707,14 @@ describe("shared IPC contract", () => {
         apiVersion: IPC_API_VERSION,
         launchAtLogin: { supported: true, enabled: false },
         compatibility,
+        detailedLogging: { enabled: true, expiresAt: "2026-09-09T09:00:00.000Z" },
         locale,
       }),
     ).toEqual({
       apiVersion: 1,
       launchAtLogin: { supported: true, enabled: false },
       compatibility,
+      detailedLogging: { enabled: true, expiresAt: "2026-09-09T09:00:00.000Z" },
       locale,
     });
     expect(
@@ -704,6 +729,12 @@ describe("shared IPC contract", () => {
         mode: "compatibility",
       }).mode,
     ).toBe("compatibility");
+    expect(
+      setDetailedLoggingRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        enabled: true,
+      }).enabled,
+    ).toBe(true);
     expect(
       setLanguagePreferenceRequestSchema.parse({
         apiVersion: IPC_API_VERSION,
@@ -727,6 +758,8 @@ describe("shared IPC contract", () => {
         apiVersion: IPC_API_VERSION,
         launchAtLogin: { supported: true, enabled: true, executablePath: "/secret" },
         compatibility,
+        detailedLogging: { enabled: false, expiresAt: null },
+        locale,
       }),
     ).toThrow();
   });

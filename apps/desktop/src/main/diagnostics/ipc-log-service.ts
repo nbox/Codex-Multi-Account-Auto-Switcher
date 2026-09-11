@@ -5,6 +5,7 @@ import {
   searchLogsResponseSchema,
   type SearchLogsResponse,
 } from "@codex-switcher/shared-ipc";
+import { sanitizeLogValue } from "@codex-switcher/diagnostics";
 
 import type { IpcEndpoint } from "../bootstrap/ipc-endpoint.js";
 import type { LifecycleService } from "../bootstrap/service-lifecycle.js";
@@ -22,11 +23,12 @@ export class DesktopLogActions implements LogActions {
       apiVersion: IPC_API_VERSION,
       entries: this.store
         .search(input)
-        .map(({ timestamp, level, eventCode, message, repeatCount }) => ({
+        .map(({ timestamp, level, eventCode, message, details, repeatCount }) => ({
           timestamp,
           level,
           eventCode,
           message,
+          ...(details === undefined ? {} : { details: sanitizeLogValue(details) }),
           ...(repeatCount === undefined ? {} : { repeatCount }),
         })),
     };

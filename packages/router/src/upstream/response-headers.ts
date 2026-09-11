@@ -3,6 +3,9 @@ const SAFE_RESPONSE_HEADERS = new Set([
   "content-type",
   "retry-after",
   "x-request-id",
+  // Required by Codex for continuation state.  This value is opaque turn
+  // metadata; credentials and arbitrary upstream headers remain filtered.
+  "x-codex-turn-state",
 ]);
 
 const CODEX_QUOTA_HEADER =

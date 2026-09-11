@@ -54,6 +54,22 @@ interface ScoredCandidate {
   readonly scoreKind: "percent" | "absolute";
 }
 
+function timestamp(value: string | undefined): number | null {
+  if (value === undefined) return null;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function earliestResetAt(candidate: AutomaticQuotaCandidate): number | null {
+  let earliest: number | null = null;
+  for (const window of candidate.snapshot?.windows ?? []) {
+    const resetAt = timestamp(window.resetsAt);
+    if (resetAt === null) continue;
+    earliest = earliest === null ? resetAt : Math.min(earliest, resetAt);
+  }
+  return earliest;
+}
+
 function accountSkipReason(
   candidate: ManualSelectionCandidate,
 ): AutomaticSelectionSkipReason | null {
@@ -118,26 +134,46 @@ function scoreCandidate(candidate: AutomaticQuotaCandidate): ScoredCandidate | n
 function isBetter(left: ScoredCandidate, right: ScoredCandidate): boolean {
   // Percentages are comparable across accounts. Absolute values are compared
   // only when both candidates expose the same unit and comparability key.
-  if (left.scoreKind === "percent" && right.scoreKind === "absolute") return true;
-  if (left.scoreKind === "absolute" && right.scoreKind === "percent") return false;
+  if (left.scoreKind !== right.scoreKind) {
+    // A percentage/absolute mismatch cannot be compared safely. Preserve input
+    // order instead of inventing precision across incompatible units.
+    return false;
+  }
   if (left.scoreKind === "percent" && right.scoreKind === "percent") {
-    return left.score > right.score;
+    if (left.score !== right.score) return left.score > right.score;
   }
   if (left.scoreKind === "absolute" && right.scoreKind === "absolute") {
     const leftAbsolute = left.remainingAbsolute;
     const rightAbsolute = right.remainingAbsolute;
-    if (
+    const comparable =
       leftAbsolute !== null &&
       rightAbsolute !== null &&
       leftAbsolute.unit === rightAbsolute.unit &&
-      leftAbsolute.comparabilityKey === rightAbsolute.comparabilityKey
-    ) {
-      return left.score > right.score;
-    }
+      leftAbsolute.comparabilityKey === rightAbsolute.comparabilityKey;
+    // Freshness cannot make incompatible absolute units comparable. Keep the
+    // caller's stable account order when their capacities have different
+    // units or provider-defined comparability keys.
+    if (!comparable) return false;
+    if (left.score !== right.score) return left.score > right.score;
   }
-  // A percentage/absolute mismatch cannot be compared safely. Preserve input
-  // order so the policy remains deterministic and does not invent precision.
-  return false;
+
+  // Ties prefer the freshest verified observation. This makes a newly reset
+  // account win deterministically without moving an already accepted session.
+  const leftCapturedAt = timestamp(left.candidate.snapshot?.capturedAt);
+  const rightCapturedAt = timestamp(right.candidate.snapshot?.capturedAt);
+  if (leftCapturedAt !== null && rightCapturedAt !== null && leftCapturedAt !== rightCapturedAt) {
+    return leftCapturedAt > rightCapturedAt;
+  }
+
+  // If observations were captured together, prefer the account whose next
+  // reset arrives sooner so expiring capacity is not stranded.
+  const leftResetAt = earliestResetAt(left.candidate);
+  const rightResetAt = earliestResetAt(right.candidate);
+  if (leftResetAt !== null && rightResetAt !== null && leftResetAt !== rightResetAt) {
+    return leftResetAt < rightResetAt;
+  }
+
+  return left.candidate.account.id.localeCompare(right.candidate.account.id, "en") < 0;
 }
 
 /**

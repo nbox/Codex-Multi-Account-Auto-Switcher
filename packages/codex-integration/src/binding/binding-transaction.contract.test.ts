@@ -14,6 +14,7 @@ import {
   parseCodexBindingState,
   resolveCodexBindingPaths,
   type CodexBindingPaths,
+  type CodexRouterVerificationDiagnostic,
   type CodexRouterVerifier,
 } from "./binding-transaction.js";
 import { CodexBackupRotation, type CodexBackupRotationStore } from "./backup-rotation.js";
@@ -75,6 +76,11 @@ function service(
   });
 }
 
+function fetchInputUrl(input: Parameters<typeof fetch>[0]): string {
+  if (typeof input === "string") return input;
+  return input instanceof URL ? input.href : input.url;
+}
+
 async function exists(target: string): Promise<boolean> {
   try {
     await stat(target);
@@ -95,17 +101,83 @@ afterEach(async () => {
 
 describe("CodexIntegrationService transaction contract", () => {
   it("verifies the router through the dedicated capability header only", async () => {
+    const diagnostics: CodexRouterVerificationDiagnostic[] = [];
     const request = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ object: "list", data: [] }), {
+      new Response(JSON.stringify({ status: "ok", service: "codex-switcher-router" }), {
         headers: { "content-type": "application/json" },
         status: 200,
       }),
     );
     try {
-      await expect(new HttpCodexRouterVerifier().verify(CONNECTION)).resolves.toBe(true);
+      await expect(
+        new HttpCodexRouterVerifier({
+          onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
+        }).verify(CONNECTION),
+      ).resolves.toBe(true);
+      const requestInput = request.mock.calls[0]?.[0];
+      expect(requestInput === undefined ? undefined : fetchInputUrl(requestInput)).toBe(
+        `${CONNECTION.baseUrl}/health`,
+      );
       const headers = new Headers(request.mock.calls[0]?.[1]?.headers);
       expect(headers.get("x-codex-switcher-client-token")).toBe(CONNECTION.bearerToken);
       expect(headers.has("authorization")).toBe(false);
+      expect(diagnostics).toHaveLength(1);
+      expect(diagnostics[0]).toMatchObject({
+        outcome: "success",
+        reason: "verified",
+        httpStatus: 200,
+      });
+      expect(diagnostics[0]?.receivedResponseBytes).toBeTypeOf("number");
+    } finally {
+      request.mockRestore();
+    }
+  });
+
+  it("does not couple router verification to the size of the model catalog", async () => {
+    const largeCatalog = JSON.stringify({
+      object: "list",
+      data: [{ id: "model-a", metadata: "x".repeat(96 * 1_024) }],
+    });
+    const request = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = fetchInputUrl(input);
+      if (url.endsWith("/health")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ status: "ok", service: "codex-switcher-router" }), {
+            status: 200,
+          }),
+        );
+      }
+      return Promise.resolve(new Response(largeCatalog, { status: 200 }));
+    });
+    try {
+      await expect(new HttpCodexRouterVerifier().verify(CONNECTION)).resolves.toBe(true);
+      expect(request).toHaveBeenCalledTimes(1);
+      const requestInput = request.mock.calls[0]?.[0];
+      expect(requestInput === undefined ? undefined : fetchInputUrl(requestInput)).toBe(
+        `${CONNECTION.baseUrl}/health`,
+      );
+    } finally {
+      request.mockRestore();
+    }
+  });
+
+  it("rejects an oversized authenticated health response with a precise diagnostic", async () => {
+    const diagnostics: CodexRouterVerificationDiagnostic[] = [];
+    const request = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("x".repeat(4 * 1_024 + 1), { status: 200 }));
+    try {
+      await expect(
+        new HttpCodexRouterVerifier({
+          onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
+        }).verify(CONNECTION),
+      ).resolves.toBe(false);
+      expect(diagnostics).toHaveLength(1);
+      expect(diagnostics[0]).toMatchObject({
+        outcome: "failure",
+        reason: "response-too-large",
+        httpStatus: 200,
+      });
     } finally {
       request.mockRestore();
     }

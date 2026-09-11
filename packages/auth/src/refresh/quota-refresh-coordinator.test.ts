@@ -318,6 +318,36 @@ describe("QuotaRefreshCoordinator", () => {
     await state.coordinator.dispose();
   });
 
+  it("records an upstream quota failure, probes immediately, and restores ready state", async () => {
+    const onOutcome = vi.fn<(observation: QuotaRefreshObservation) => void>();
+    let finishProbe: ((result: ProbeResult) => void) | undefined;
+    const probeMock = vi.fn<QuotaRefreshProbe["probe"]>(
+      () =>
+        new Promise<ProbeResult>((resolve) => {
+          finishProbe = resolve;
+        }),
+    );
+    const state = service([account(IDS[0])], { probe: probeMock }, { onOutcome });
+
+    state.coordinator.recordUpstreamFailure({
+      accountId: IDS[0],
+      kind: "quota-exhausted",
+    });
+
+    await vi.waitFor(() => expect(probeMock).toHaveBeenCalledOnce());
+    expect(state.repository.records.get(IDS[0])?.entity.status).toBe("quota-exhausted");
+    finishProbe?.({ snapshot: snapshot(IDS[0]), httpStatus: 200 });
+    await vi.waitFor(() =>
+      expect(state.repository.records.get(IDS[0])?.entity.status).toBe("ready"),
+    );
+    expect(state.repository.records.get(IDS[0])?.entity.status).toBe("ready");
+    const observation = onOutcome.mock.calls[0]?.[0];
+    expect(observation?.accountId).toBe(IDS[0]);
+    expect(observation?.trigger).toBe("upstream-failure");
+    expect(observation?.outcome.status).toBe("refreshed");
+    await state.coordinator.dispose();
+  });
+
   it("single-flights accounts and enforces concurrency and queue bounds", async () => {
     const releases: Array<() => void> = [];
     let active = 0;

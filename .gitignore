@@ -14,3 +14,12 @@ playwright-report/
 .env
 .env.*
 !.env.example
+
+# Local credentials and signing material. Never commit these files.
+auth.json
+**/auth.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.mobileprovision

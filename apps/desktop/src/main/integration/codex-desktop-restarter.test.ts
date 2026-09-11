@@ -124,6 +124,31 @@ describe("Codex desktop restart", () => {
     expect(launch).toHaveBeenCalledOnce();
   });
 
+  it("passes bounded UI integration arguments only through the launch boundary", async () => {
+    const { launch } = setup([[], [72]]);
+    const launchArguments = [
+      "--remote-debugging-address=127.0.0.1",
+      "--remote-debugging-port=49321",
+    ];
+    const configured = new CodexDesktopRestarter({
+      discover: () => DISCOVERY,
+      platform: "darwin",
+      runtime: {
+        listProcessIds: vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([72]),
+        isCurrentProcessDescendantOf: vi.fn().mockResolvedValue(false),
+        requestGracefulQuit: vi.fn().mockResolvedValue(true),
+        launch,
+      },
+      isFile: (candidate) => candidate === MAC_EXECUTABLE,
+      delay: () => Promise.resolve(),
+      pollIntervalMs: 10,
+      launchArguments: () => launchArguments,
+    });
+
+    await expect(configured.restart()).resolves.toBe("started");
+    expect(launch).toHaveBeenCalledWith("/Applications/ChatGPT.app", launchArguments);
+  });
+
   it("restarts a Windows installation by launching its executable, not its directory", async () => {
     const listProcessIds = vi
       .fn()

@@ -148,4 +148,25 @@ describe("SessionAffinitySelector", () => {
     expect(recordFailure).toHaveBeenCalledOnce();
     expect(store.getPreferredAccountId("session-a")).toBe(ACCOUNT_A);
   });
+
+  it("forwards typed quota feedback without mutating affinity directly", async () => {
+    const store = new SessionAffinityStore();
+    store.remember("session-a", ACCOUNT_A);
+    const recordQuotaFailure = vi.fn().mockResolvedValue(undefined);
+    const selector = new SessionAffinitySelector({
+      store,
+      fallback: { select: vi.fn().mockResolvedValue(null), recordQuotaFailure },
+      eligibleAccounts: { resolveEligible: vi.fn().mockResolvedValue(null) },
+    });
+
+    await selector.recordQuotaFailure({
+      requestId: "request-a",
+      accountId: ACCOUNT_A,
+      model: "gpt-5.6-sol",
+      kind: "quota-exhausted",
+    });
+
+    expect(recordQuotaFailure).toHaveBeenCalledOnce();
+    expect(store.getPreferredAccountId("session-a")).toBe(ACCOUNT_A);
+  });
 });

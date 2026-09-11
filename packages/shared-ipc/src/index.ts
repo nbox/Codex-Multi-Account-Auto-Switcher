@@ -57,6 +57,7 @@ export const ipcChannels = {
   getSystemPreferences: "codex-switcher:system-preferences:get",
   setLaunchAtLogin: "codex-switcher:system-preferences:launch-at-login:set",
   setCompatibilityMode: "codex-switcher:system-preferences:compatibility-mode:set",
+  setDetailedLogging: "codex-switcher:system-preferences:detailed-logging:set",
   setLanguagePreference: "codex-switcher:system-preferences:language:set",
   getManualUpgradeStatus: "codex-switcher:manual-upgrade:status:get",
   checkManualUpgrade: "codex-switcher:manual-upgrade:check",
@@ -491,7 +492,8 @@ export const routingStatusResponseSchema = z
     requireModelCompatibility: z.boolean(),
     retryTransientErrors: z.boolean(),
     retryCapacityErrors: z.boolean(),
-    maxRetryAttempts: z.number().int().min(1).max(6),
+    maxRetryAttempts: z.number().int().min(1).max(50),
+    maxRetryAttemptsPerAccount: z.number().int().min(1).max(5).optional(),
   })
   .strict();
 export const setGlobalPinRequestSchema = z
@@ -512,7 +514,8 @@ export const setAutomaticRoutingPreferencesRequestSchema = z
     requireModelCompatibility: z.boolean(),
     retryTransientErrors: z.boolean(),
     retryCapacityErrors: z.boolean(),
-    maxRetryAttempts: z.number().int().min(1).max(6),
+    maxRetryAttempts: z.number().int().min(1).max(50),
+    maxRetryAttemptsPerAccount: z.number().int().min(1).max(5).optional(),
   })
   .strict();
 
@@ -949,6 +952,7 @@ const integrationModeErrorCodeSchema = z
     "credential-store-unsupported",
     "native-auth-missing",
     "native-auth-drift",
+    "background-work-timeout",
     "secure-storage-unavailable",
     "recovery-required",
     "operation-failed",
@@ -1268,6 +1272,12 @@ export const systemPreferencesResponseSchema = z
           .strict(),
       })
       .strict(),
+    detailedLogging: z
+      .object({
+        enabled: z.boolean(),
+        expiresAt: timestampSchema.nullable(),
+      })
+      .strict(),
     locale: z
       .object({
         preference: localePreferenceSchema,
@@ -1293,6 +1303,9 @@ export const setLaunchAtLoginRequestSchema = z
   .strict();
 export const setCompatibilityModeRequestSchema = z
   .object({ apiVersion: z.literal(IPC_API_VERSION), mode: compatibilityModeSchema })
+  .strict();
+export const setDetailedLoggingRequestSchema = z
+  .object({ apiVersion: z.literal(IPC_API_VERSION), enabled: z.boolean() })
   .strict();
 export const setLanguagePreferenceRequestSchema = z
   .object({ apiVersion: z.literal(IPC_API_VERSION), preference: localePreferenceSchema })
@@ -1373,6 +1386,7 @@ export const searchLogsResponseSchema = z
             level: logLevelSchema,
             eventCode: z.string().min(1).max(128),
             message: z.string().min(1).max(1_024),
+            details: z.unknown().optional(),
             repeatCount: z.number().int().min(2).max(1_000_000).optional(),
           })
           .strict(),
@@ -1513,6 +1527,7 @@ export interface RendererApi {
   setCompatibilityMode(
     mode: z.infer<typeof compatibilityModeSchema>,
   ): Promise<SystemPreferencesResponse>;
+  setDetailedLogging(enabled: boolean): Promise<SystemPreferencesResponse>;
   setLanguagePreference(
     preference: z.infer<typeof localePreferenceSchema>,
   ): Promise<SystemPreferencesResponse>;

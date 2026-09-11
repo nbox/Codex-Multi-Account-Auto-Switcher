@@ -4,11 +4,14 @@ import {
   type AccountRepository,
   type AutomaticRoutingPolicyRepository,
   type AutomaticRoutingStrategy,
-  type AutomaticAccountPoolMode,
   type Clock,
   type ManualPinRepository,
 } from "@codex-switcher/core";
-import { IPC_API_VERSION, type RoutingStatusResponse } from "@codex-switcher/shared-ipc";
+import {
+  IPC_API_VERSION,
+  type AutomaticRoutingPreferences,
+  type RoutingStatusResponse,
+} from "@codex-switcher/shared-ipc";
 
 import type { RoutingActions } from "./ipc-routing-service.js";
 
@@ -35,7 +38,8 @@ export class DesktopRoutingActions implements RoutingActions {
           requireModelCompatibility: true,
           retryTransientErrors: true,
           retryCapacityErrors: true,
-          maxRetryAttempts: 6,
+          maxRetryAttempts: 20,
+          maxRetryAttemptsPerAccount: 3,
           updatedAt: "1970-01-01T00:00:00.000Z",
         }),
     ]);
@@ -50,7 +54,8 @@ export class DesktopRoutingActions implements RoutingActions {
       requireModelCompatibility: automaticPolicy.requireModelCompatibility ?? true,
       retryTransientErrors: automaticPolicy.retryTransientErrors ?? true,
       retryCapacityErrors: automaticPolicy.retryCapacityErrors ?? true,
-      maxRetryAttempts: automaticPolicy.maxRetryAttempts ?? 6,
+      maxRetryAttempts: automaticPolicy.maxRetryAttempts ?? 20,
+      maxRetryAttemptsPerAccount: automaticPolicy.maxRetryAttemptsPerAccount ?? 3,
     };
   }
 
@@ -82,7 +87,8 @@ export class DesktopRoutingActions implements RoutingActions {
       requireModelCompatibility: current.requireModelCompatibility ?? true,
       retryTransientErrors: current.retryTransientErrors ?? true,
       retryCapacityErrors: current.retryCapacityErrors ?? true,
-      maxRetryAttempts: current.maxRetryAttempts ?? 6,
+      maxRetryAttempts: current.maxRetryAttempts ?? 20,
+      maxRetryAttemptsPerAccount: current.maxRetryAttemptsPerAccount ?? 3,
       strategy,
       roundRobinCursorAccountId:
         strategy === "round-robin" ? current.roundRobinCursorAccountId : null,
@@ -91,14 +97,9 @@ export class DesktopRoutingActions implements RoutingActions {
     return this.status();
   }
 
-  public async setAutomaticPreferences(preferences: {
-    readonly accountPoolMode: AutomaticAccountPoolMode;
-    readonly customAccountIds: readonly string[];
-    readonly requireModelCompatibility: boolean;
-    readonly retryTransientErrors: boolean;
-    readonly retryCapacityErrors: boolean;
-    readonly maxRetryAttempts: number;
-  }): Promise<RoutingStatusResponse> {
+  public async setAutomaticPreferences(
+    preferences: AutomaticRoutingPreferences,
+  ): Promise<RoutingStatusResponse> {
     if (this.options.automaticPolicy === undefined) {
       throw new Error("Automatic routing policy repository is unavailable");
     }
@@ -118,6 +119,7 @@ export class DesktopRoutingActions implements RoutingActions {
       retryTransientErrors: preferences.retryTransientErrors,
       retryCapacityErrors: preferences.retryCapacityErrors,
       maxRetryAttempts: preferences.maxRetryAttempts,
+      maxRetryAttemptsPerAccount: preferences.maxRetryAttemptsPerAccount ?? 3,
       updatedAt: this.options.clock.now().toISOString(),
     });
     return this.status();

@@ -62,22 +62,51 @@ describe("OverviewAccountRow interactions", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders imported credentials as a compact row with a dedicated rotation action", async () => {
+  it("renders imported credentials with the full quota model and dedicated actions", async () => {
     const onRotateTokens = vi.fn();
+    const onUseNative = vi.fn();
     const user = userEvent.setup();
     render(
       <OverviewAccountRow
         {...props({
-          account: { ...ACCOUNT, credentialSource: "sub2api-oauth" },
+          account: {
+            ...ACCOUNT,
+            credentialSource: "sub2api-oauth",
+            quota: {
+              assessment: "fresh",
+              availability: "available",
+              capturedAt: "2026-09-03T00:00:00.000Z",
+              resetCredits: null,
+              staleAfter: "2026-09-03T01:00:00.000Z",
+              windows: [
+                {
+                  absolute: null,
+                  confidence: "exact",
+                  durationSeconds: 18_000,
+                  kind: "short",
+                  observedAt: "2026-09-03T00:00:00.000Z",
+                  remainingPercent: 62,
+                  resetsAt: "2026-09-03T04:00:00.000Z",
+                  source: "upstream",
+                  state: "available",
+                  usedPercent: 38,
+                },
+              ],
+            },
+          },
           onRotateTokens,
+          onUseNative,
         })}
       />,
     );
 
     expect(screen.getByText("Sub2API OAuth export")).toBeTruthy();
-    expect(screen.queryByText("Limit remaining")).toBeNull();
+    expect(screen.getByText("62%")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Use and restart Codex" })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Rotate OAuth tokens" }));
     expect(onRotateTokens).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole("button", { name: "Use and restart Codex" }));
+    expect(onUseNative).toHaveBeenCalledOnce();
   });
 
   it("keeps the current-mode action visible and moves infrequent actions behind More", async () => {

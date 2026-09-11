@@ -22,6 +22,13 @@
       "error": "错误"
     }
   },
+  "quotaPool": {
+    "pool": "账户池",
+    "short": "5小时",
+    "weekly": "1周",
+    "tooltip": "自动账户池：{{total}} 个账户中有 {{ready}} 个可用；{{fresh}} 个额度数据为最新。",
+    "pinnedTooltip": "已固定路由账户；{{total}} 个账户中有 {{fresh}} 个额度数据为最新。"
+  },
   "notifications": {
     "accountSwitchedTitle": "已切换账户",
     "accountSwitchedBody": "Codex 已在请求之间的安全节点切换账户。",

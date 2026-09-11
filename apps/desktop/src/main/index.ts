@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createDesktopApplication } from "./bootstrap/application.js";
-import { createAccountRuntime } from "./accounts/account-runtime.js";
+import { createAccountRuntime, type AccountRuntime } from "./accounts/account-runtime.js";
 import { createElectronIpcEndpoint } from "./bootstrap/ipc-endpoint.js";
 import { ShutdownCoordinator } from "./bootstrap/shutdown-coordinator.js";
 import {
@@ -28,6 +28,7 @@ import {
 } from "./diagnostics/development-trace.js";
 import { DesktopLogActions } from "./diagnostics/ipc-log-service.js";
 import { DesktopDiagnosticPreviewActions } from "./diagnostics/ipc-diagnostic-preview-service.js";
+import { DetailedLoggingController } from "./diagnostics/detailed-logging-controller.js";
 import { safeErrorMessage } from "./diagnostics/redaction.js";
 import { installDefaultDenyPermissionPolicy } from "./session-security.js";
 import { ElectronTrayService } from "./tray/electron-tray-service.js";
@@ -52,6 +53,8 @@ import {
   CodexDesktopRestarter,
   NodeCodexDesktopProcessRuntime,
 } from "./integration/codex-desktop-restarter.js";
+import { CodexCdpLaunchSession } from "./integration/codex-cdp-launch-session.js";
+import { CodexQuotaPoolOverlay } from "./integration/codex-quota-pool-overlay.js";
 import { DesktopRouterRuntime } from "./router/desktop-router-runtime.js";
 import { openLocalRouterIdentity } from "./router/local-router-identity.js";
 import {
@@ -230,6 +233,10 @@ async function startDesktopApplication(): Promise<void> {
     app.getPreferredSystemLanguages(),
     app.getSystemLocale(),
   );
+  const detailedLogging = new DetailedLoggingController(
+    path.join(applicationDataDirectory, "diagnostic-preferences.json"),
+    process.platform,
+  );
   if (process.platform === "darwin" && !app.isPackaged) {
     try {
       app.dock?.setIcon(path.resolve(currentDirectory, "../../build/icon.png"));
@@ -283,10 +290,25 @@ async function startDesktopApplication(): Promise<void> {
       platform: process.platform,
       environment: process.env,
     });
+  const notifyUsageChanged = () => {
+    const target = window?.webContents;
+    if (target === undefined || target.isDestroyed()) return;
+    target.send(ipcChannels.usageChanged, { apiVersion: IPC_API_VERSION });
+  };
+  const cdpLaunchSession = new CodexCdpLaunchSession(
+    path.join(applicationDataDirectory, "codex-ui", "cdp-session.json"),
+  );
+  await cdpLaunchSession.load();
+  const accountRuntimeForLaunch: { current?: AccountRuntime } = {};
   const desktopRestarter = new CodexDesktopRestarter({
     discover: discoverInstalledCodex,
     platform: process.platform,
     runtime: new NodeCodexDesktopProcessRuntime(process.platform),
+    launchArguments: () =>
+      cdpLaunchSession.argumentsForLaunch(
+        accountRuntimeForLaunch.current !== undefined &&
+          !accountRuntimeForLaunch.current.nativeAuthMode.isNativeManual(),
+      ),
     onDiagnosticError: (error, phase) => {
       logger.error(
         "CODEX_DESKTOP_RESTART_INTERNAL_ERROR",
@@ -337,6 +359,15 @@ async function startDesktopApplication(): Promise<void> {
           logger.info("QUOTA_REFRESH_COMPLETED", "Quota refresh completed", details);
         }
       },
+      onNativeAuthModeStep: (event) => {
+        if (!detailedLogging.isEnabled()) return;
+        logger.debug(
+          "NATIVE_AUTH_MODE_STEP",
+          "Native auth mode mutation step changed state",
+          event,
+        );
+      },
+      onActiveAccountChanged: notifyUsageChanged,
     },
     {
       selectFile: async () => {
@@ -356,6 +387,7 @@ async function startDesktopApplication(): Promise<void> {
       },
     },
   );
+  accountRuntimeForLaunch.current = accounts;
   const trayQuotaAttemptAt = new Map<string, number>();
   logSinks.add(
     new ConsecutiveCoalescingLogSink(
@@ -389,11 +421,6 @@ async function startDesktopApplication(): Promise<void> {
     filePath: path.join(accounts.dataDirectory, "router", "identity.json"),
     platform: process.platform,
   });
-  const notifyUsageChanged = () => {
-    const target = window?.webContents;
-    if (target === undefined || target.isDestroyed()) return;
-    target.send(ipcChannels.usageChanged, { apiVersion: IPC_API_VERSION });
-  };
   const usageEvents = new UsageChangeRoutingEventSink(
     accounts.routerPorts.events,
     notifyUsageChanged,
@@ -482,7 +509,25 @@ async function startDesktopApplication(): Promise<void> {
   const integration = new CodexIntegrationService({
     paths: bindingPaths,
     leaseManager: integrationLease,
-    routerVerifier: new HttpCodexRouterVerifier(),
+    routerVerifier: new HttpCodexRouterVerifier({
+      onDiagnostic: (diagnostic) => {
+        if (diagnostic.outcome === "failure") {
+          logger.warn(
+            "INTEGRATION_ROUTER_VERIFICATION_FAILED",
+            "Managed loopback router verification failed",
+            diagnostic,
+          );
+          return;
+        }
+        if (detailedLogging.isEnabled()) {
+          logger.debug(
+            "INTEGRATION_ROUTER_VERIFICATION_COMPLETED",
+            "Managed loopback router verification completed",
+            diagnostic,
+          );
+        }
+      },
+    }),
   });
   const sessionRetag = new CodexSessionRetagService({
     codexHome: codexHome.codexHome,
@@ -497,6 +542,54 @@ async function startDesktopApplication(): Promise<void> {
     nativeAuthMode: accounts.nativeAuthMode,
     desktopRestarter,
     removeAccount: (accountId) => accounts.actions.remove(accountId),
+    onModeTransitionFailure: ({ transitionId, operation, phase, code, error }) => {
+      logger.error(
+        "INTEGRATION_MODE_TRANSITION_FAILED",
+        "Integration mode transition failed and was stopped or compensated",
+        { transitionId, operation, phase, code, error },
+      );
+    },
+    onModeTransitionStep: (event) => {
+      if (!detailedLogging.isEnabled()) return;
+      logger.debug(
+        "INTEGRATION_MODE_TRANSITION_STEP",
+        "Integration mode transition step changed state",
+        event,
+      );
+    },
+  });
+  const quotaPoolOverlay = new CodexQuotaPoolOverlay({
+    source: accounts.automaticPoolQuota,
+    launchSession: cdpLaunchSession,
+    isAutomaticMode: () => !accounts.nativeAuthMode.isNativeManual(),
+    labels: (projection) => ({
+      pool: localization.t("main:quotaPool.pool"),
+      short: localization.t("main:quotaPool.short"),
+      weekly: localization.t("main:quotaPool.weekly"),
+      tooltip: localization.t(
+        projection.pinned ? "main:quotaPool.pinnedTooltip" : "main:quotaPool.tooltip",
+        {
+          total: projection.accountCount,
+          ready: projection.routableAccountCount,
+          fresh: projection.freshAccountCount,
+        },
+      ),
+    }),
+    onDiagnostic: (diagnostic) => {
+      if (diagnostic.outcome === "attached") {
+        logger.info(
+          "CODEX_QUOTA_POOL_OVERLAY_ATTACHED",
+          "The automatic account-pool quota projection was attached to Codex",
+          diagnostic,
+        );
+      } else if (detailedLogging.isEnabled()) {
+        logger.debug(
+          "CODEX_QUOTA_POOL_OVERLAY_UNAVAILABLE",
+          "The Codex quota-pool projection is temporarily unavailable",
+          diagnostic,
+        );
+      }
+    },
   });
   const storageCleaner = new CodexStorageCleanerService({
     codexHome: codexHome.codexHome,
@@ -539,6 +632,20 @@ async function startDesktopApplication(): Promise<void> {
         store: compatibilityModeStore,
       },
       localization,
+      {
+        status: () => detailedLogging.status(),
+        setEnabled: async (enabled) => {
+          const status = await detailedLogging.setEnabled(enabled);
+          logger.info(
+            "DETAILED_LOGGING_PREFERENCE_CHANGED",
+            enabled
+              ? "Detailed diagnostic logging was enabled for a bounded period"
+              : "Detailed diagnostic logging was disabled",
+            status,
+          );
+          return status;
+        },
+      },
     ),
     manualUpgradeActions: new ManualUpgradeActions({
       currentVersion: app.getVersion(),
@@ -579,6 +686,7 @@ async function startDesktopApplication(): Promise<void> {
     }),
     developmentTrace: new DevelopmentTraceService(ipcEndpoint, developmentTrace),
     integrationActions,
+    quotaPoolOverlay,
     router,
     appVersion: app.getVersion(),
     ipcEndpoint,

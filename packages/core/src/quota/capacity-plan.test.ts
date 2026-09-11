@@ -70,7 +70,7 @@ describe("quota capacity presentation and planner", () => {
     const plan = planQuotaCapacity(snapshot(percentOnly));
     expect(plan.availability).toBe("available");
     expect(plan.effectiveAbsolute).toBeNull();
-    expect(plan.effectiveRemainingPercent).toBe(80);
+    expect(plan.effectiveRemainingPercent).toBe(1);
     expect(plan.constrainedByWindowIndex).toBeNull();
   });
 

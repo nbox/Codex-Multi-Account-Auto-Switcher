@@ -19,6 +19,7 @@ function normalizedHeaders(
       .filter(
         ([name, value]) =>
           name.startsWith("x-codex-") &&
+          name !== "x-codex-turn-state" &&
           value.length > 0 &&
           Buffer.byteLength(value, "utf8") <= MAX_HEADER_VALUE_BYTES,
       ),

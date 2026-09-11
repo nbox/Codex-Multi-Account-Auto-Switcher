@@ -21,6 +21,7 @@ import {
 
 const STATE_VERSION = 1;
 const BACKUP_VERSION = 1;
+const ROUTER_VERIFICATION_RESPONSE_LIMIT_BYTES = 4 * 1_024;
 
 export interface CodexBindingPaths {
   readonly configPath: string;
@@ -85,6 +86,30 @@ export type CodexRouterConnection = CodexConfigBindingOptions;
 
 export interface CodexRouterVerifier {
   verify(connection: CodexRouterConnection, signal?: AbortSignal): Promise<boolean>;
+}
+
+export type CodexRouterVerificationReason =
+  | "verified"
+  | "invalid-connection"
+  | "invalid-url"
+  | "request-failed"
+  | "unexpected-status"
+  | "response-too-large"
+  | "invalid-response";
+
+export interface CodexRouterVerificationDiagnostic {
+  readonly outcome: "success" | "failure";
+  readonly reason: CodexRouterVerificationReason;
+  readonly endpoint?: string;
+  readonly httpStatus?: number;
+  readonly declaredResponseBytes?: number;
+  readonly receivedResponseBytes?: number;
+  readonly durationMs: number;
+  readonly error?: unknown;
+}
+
+export interface HttpCodexRouterVerifierOptions {
+  readonly onDiagnostic?: (diagnostic: CodexRouterVerificationDiagnostic) => void;
 }
 
 export interface CodexBindingFileSystem {
@@ -356,50 +381,151 @@ export function resolveCodexBindingPaths(input: ResolveCodexBindingPathsInput): 
   };
 }
 
+type BoundedResponseBody =
+  | { readonly status: "ok"; readonly raw: string; readonly byteLength: number }
+  | { readonly status: "too-large"; readonly byteLength: number };
+
+async function readBoundedResponseBody(
+  response: Response,
+  maximumBytes: number,
+): Promise<BoundedResponseBody> {
+  const declaredHeader = response.headers.get("content-length");
+  const declaredLength =
+    declaredHeader !== null && /^\d+$/u.test(declaredHeader) ? Number(declaredHeader) : undefined;
+  if (declaredLength !== undefined && declaredLength > maximumBytes) {
+    return { status: "too-large", byteLength: declaredLength };
+  }
+
+  if (response.body === null) return { status: "ok", raw: "", byteLength: 0 };
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let byteLength = 0;
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      byteLength += chunk.value.byteLength;
+      if (byteLength > maximumBytes) {
+        await reader.cancel();
+        return { status: "too-large", byteLength };
+      }
+      chunks.push(chunk.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const body = new Uint8Array(byteLength);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { status: "ok", raw: new TextDecoder().decode(body), byteLength };
+}
+
 export class HttpCodexRouterVerifier implements CodexRouterVerifier {
+  readonly #onDiagnostic: ((diagnostic: CodexRouterVerificationDiagnostic) => void) | undefined;
+
+  public constructor(options: HttpCodexRouterVerifierOptions = {}) {
+    this.#onDiagnostic = options.onDiagnostic;
+  }
+
   public async verify(connection: CodexRouterConnection, signal?: AbortSignal): Promise<boolean> {
+    const startedAt = performance.now();
+    const report = (diagnostic: Omit<CodexRouterVerificationDiagnostic, "durationMs">): boolean => {
+      try {
+        this.#onDiagnostic?.({ ...diagnostic, durationMs: performance.now() - startedAt });
+      } catch {
+        // Diagnostics must never change the outcome of a router verification.
+      }
+      return diagnostic.outcome === "success";
+    };
     if (
       !isLoopbackBaseUrl(connection.baseUrl) ||
       connection.bearerToken.length === 0 ||
       connection.bearerToken.length > 4_096
     ) {
-      return false;
+      return report({ outcome: "failure", reason: "invalid-connection" });
     }
-    let modelsUrl: URL;
+    let healthUrl: URL;
     try {
-      modelsUrl = new URL(`${connection.baseUrl.replace(/\/+$/u, "")}/models`);
+      healthUrl = new URL(`${connection.baseUrl.replace(/\/+$/u, "")}/health`);
     } catch {
-      return false;
+      return report({ outcome: "failure", reason: "invalid-url" });
     }
     if (
-      modelsUrl.protocol !== "http:" ||
-      (modelsUrl.hostname !== "127.0.0.1" &&
-        modelsUrl.hostname !== "[::1]" &&
-        modelsUrl.hostname !== "::1")
+      healthUrl.protocol !== "http:" ||
+      (healthUrl.hostname !== "127.0.0.1" &&
+        healthUrl.hostname !== "[::1]" &&
+        healthUrl.hostname !== "::1")
     ) {
-      return false;
+      return report({ outcome: "failure", reason: "invalid-url" });
     }
+    const endpoint = healthUrl.toString();
     try {
-      const response = await fetch(modelsUrl, {
+      const response = await fetch(healthUrl, {
         method: "GET",
         headers: { [CODEX_SWITCHER_CLIENT_TOKEN_HEADER]: connection.bearerToken },
         ...(signal === undefined ? {} : { signal }),
       });
-      if (!response.ok) return false;
-      const declaredLength = Number(response.headers.get("content-length") ?? "0");
-      if (Number.isFinite(declaredLength) && declaredLength > 64 * 1_024) return false;
-      const raw = await response.text();
-      if (raw.length > 64 * 1_024) return false;
-      const value = JSON.parse(raw) as unknown;
-      return (
+      const declaredHeader = response.headers.get("content-length");
+      const declaredResponseBytes =
+        declaredHeader !== null && /^\d+$/u.test(declaredHeader)
+          ? Number(declaredHeader)
+          : undefined;
+      if (!response.ok) {
+        return report({
+          outcome: "failure",
+          reason: "unexpected-status",
+          endpoint,
+          httpStatus: response.status,
+          ...(declaredResponseBytes === undefined ? {} : { declaredResponseBytes }),
+        });
+      }
+      const body = await readBoundedResponseBody(
+        response,
+        ROUTER_VERIFICATION_RESPONSE_LIMIT_BYTES,
+      );
+      if (body.status === "too-large") {
+        return report({
+          outcome: "failure",
+          reason: "response-too-large",
+          endpoint,
+          httpStatus: response.status,
+          ...(declaredResponseBytes === undefined ? {} : { declaredResponseBytes }),
+          receivedResponseBytes: body.byteLength,
+        });
+      }
+      let value: unknown;
+      try {
+        value = JSON.parse(body.raw) as unknown;
+      } catch {
+        return report({
+          outcome: "failure",
+          reason: "invalid-response",
+          endpoint,
+          httpStatus: response.status,
+          ...(declaredResponseBytes === undefined ? {} : { declaredResponseBytes }),
+          receivedResponseBytes: body.byteLength,
+        });
+      }
+      const verified =
         typeof value === "object" &&
         value !== null &&
         !Array.isArray(value) &&
-        (value as Record<string, unknown>)["object"] === "list" &&
-        Array.isArray((value as Record<string, unknown>)["data"])
-      );
-    } catch {
-      return false;
+        (value as Record<string, unknown>)["status"] === "ok" &&
+        (value as Record<string, unknown>)["service"] === "codex-switcher-router";
+      return report({
+        outcome: verified ? "success" : "failure",
+        reason: verified ? "verified" : "invalid-response",
+        endpoint,
+        httpStatus: response.status,
+        ...(declaredResponseBytes === undefined ? {} : { declaredResponseBytes }),
+        receivedResponseBytes: body.byteLength,
+      });
+    } catch (error) {
+      return report({ outcome: "failure", reason: "request-failed", endpoint, error });
     }
   }
 }

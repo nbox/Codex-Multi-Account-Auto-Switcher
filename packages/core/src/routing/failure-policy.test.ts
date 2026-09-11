@@ -80,7 +80,37 @@ describe("HTTP failure policy", () => {
     });
   });
 
-  it("fails closed for visible output, cancellation and non-retryable authentication", () => {
+  it("spends the configured per-account budget on transient failures before failover", () => {
+    const failure = classifyHttpFailure(503)!;
+    expect(
+      evaluateHttpFailover({
+        failure,
+        lifecycle: "upstream-pending",
+        replayBarriers: [],
+        attemptsUsed: 1,
+        maxAttempts: 20,
+        hasAlternateAccount: true,
+        sameAccountRetriesUsed: 0,
+        maxSameAccountRetries: 2,
+        retryTransientOnSameAccount: true,
+      }),
+    ).toMatchObject({ action: "retry-same-account", reason: "pre-visible-transient-failure" });
+    expect(
+      evaluateHttpFailover({
+        failure,
+        lifecycle: "upstream-pending",
+        replayBarriers: [],
+        attemptsUsed: 3,
+        maxAttempts: 20,
+        hasAlternateAccount: true,
+        sameAccountRetriesUsed: 2,
+        maxSameAccountRetries: 2,
+        retryTransientOnSameAccount: true,
+      }),
+    ).toMatchObject({ action: "retry-next-account" });
+  });
+
+  it("fails closed for visible output and cancellation", () => {
     expect(
       evaluateHttpFailover({
         failure: classifyTransportFailure("connection"),
@@ -101,19 +131,9 @@ describe("HTTP failure policy", () => {
         hasAlternateAccount: true,
       }),
     ).toMatchObject({ action: "stop", reason: "request-cancelled" });
-    expect(
-      evaluateHttpFailover({
-        failure: classifyHttpFailure(401)!,
-        lifecycle: "upstream-pending",
-        replayBarriers: [],
-        attemptsUsed: 1,
-        maxAttempts: 2,
-        hasAlternateAccount: true,
-      }),
-    ).toMatchObject({ action: "stop", reason: "failure-not-retryable" });
   });
 
-  it("allows authentication replay only with explicit independently verified proof", () => {
+  it("moves a pre-visible authentication failure to an alternate account", () => {
     expect(
       evaluateHttpFailover({
         failure: classifyHttpFailure(401)!,
@@ -122,7 +142,6 @@ describe("HTTP failure policy", () => {
         attemptsUsed: 1,
         maxAttempts: 2,
         hasAlternateAccount: true,
-        allowAuthenticationReplay: true,
       }),
     ).toMatchObject({ action: "retry-next-account" });
   });

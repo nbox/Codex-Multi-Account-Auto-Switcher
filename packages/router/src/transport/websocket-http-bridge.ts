@@ -45,6 +45,10 @@ interface ParsedCreate {
 const CLIENT_METADATA_HEADERS = new Set([
   "x-codex-parent-thread-id",
   "x-codex-turn-metadata",
+  // Codex uses this opaque state token to continue a turn on the same
+  // upstream session.  It is metadata, not a credential, and must survive
+  // the WebSocket → HTTP boundary just like the other turn fields.
+  "x-codex-turn-state",
   "x-codex-window-id",
   "x-openai-subagent",
 ]);
@@ -334,6 +338,28 @@ function errorPayload(code: string): string {
   });
 }
 
+function downstreamErrorCode(status: number, typedCode: string | null): string {
+  // Native Codex treats this exact code as a retryable signal and rebuilds a
+  // full request without its stale continuation anchor.
+  if (typedCode === "previous_response_not_found") return typedCode;
+  return `upstream_${String(status)}${typedCode === null ? "" : `_${typedCode}`}`;
+}
+
+function turnStateMetadataEvent(
+  headers: Readonly<Record<string, string>> | undefined,
+): Readonly<Record<string, unknown>> | null {
+  const entry = Object.entries(headers ?? {}).find(
+    ([name]) => name.toLowerCase() === "x-codex-turn-state",
+  );
+  const turnState = boundedHeaderValue(entry?.[1]);
+  return turnState === null
+    ? null
+    : {
+        type: "response.metadata",
+        headers: { "x-codex-turn-state": turnState },
+      };
+}
+
 async function sendTerminalError(
   connection: LoopbackWebSocketConnection,
   code: string,
@@ -362,6 +388,15 @@ function boundedErrorCode(body: ProxyBody | undefined): string | null {
       ? (root["error"] as Record<string, unknown>)
       : root;
   const value = error["code"];
+  const detail = [error["detail"], root["detail"]].find(
+    (candidate) => typeof candidate === "string",
+  );
+  if (
+    typeof detail === "string" &&
+    detail.trim().replaceAll(/\s+/gu, " ") === "Invalid `previous_response_id`."
+  ) {
+    return "previous_response_not_found";
+  }
   if (typeof value !== "string" || value.length === 0 || value.length > 128) return null;
   const normalized = value
     .toLowerCase()
@@ -521,11 +556,16 @@ async function forwardProxyResponse(
 ): Promise<void> {
   if (response.status < 200 || response.status >= 300 || response.body === undefined) {
     const typedCode = boundedErrorCode(response.body);
-    await sendTerminalError(
-      connection,
-      `upstream_${String(response.status)}${typedCode === null ? "" : `_${typedCode}`}`,
-    );
+    await sendTerminalError(connection, downstreamErrorCode(response.status, typedCode));
     return;
+  }
+  const metadataEvent = turnStateMetadataEvent(response.headers);
+  if (metadataEvent !== null) {
+    const payload = JSON.stringify(metadataEvent);
+    if (Buffer.byteLength(payload, "utf8") <= maxEventBytes) {
+      emitProtocolEvent(protocolTrace, requestId, metadataEvent);
+      await connection.sendText(payload);
+    }
   }
   await forwardSse(connection, response.body, maxEventBytes, requestId, protocolTrace);
 }

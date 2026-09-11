@@ -5,11 +5,20 @@ const { writeSync } = require("node:fs");
 const electron = require("electron");
 
 const MASTER_KEY_BYTES = 32;
-const MAX_INPUT_BYTES = 128 * 1024;
+const MAX_INPUT_BYTES = 4 * 1024 * 1024;
+const MAX_NATIVE_AUTH_BYTES = 1024 * 1024;
+const MAX_NATIVE_AUTH_CIPHERTEXT_BYTES = MAX_NATIVE_AUTH_BYTES + 64 * 1024;
 const MAX_PROTECTED_KEY_BYTES = 64 * 1024;
 const KEY_CHECK_AAD = Buffer.from("codex-switcher:vault:1:key-check", "utf8");
 const KEY_CHECK_PLAINTEXT = Buffer.from("codex-switcher-vault-key-check-v1", "utf8");
-const VALID_MODES = new Set(["probe", "rewrap", "wrap"]);
+const VALID_MODES = new Set([
+  "probe",
+  "rewrap",
+  "wrap",
+  "probe-native-auth",
+  "rewrap-native-auth",
+  "wrap-native-auth",
+]);
 
 class HelperFailure extends Error {
   constructor(code) {
@@ -147,6 +156,102 @@ function writeResult(result) {
   writeSync(process.stdout.fd, `${JSON.stringify(result)}\n`, "utf8");
 }
 
+function validateNativeAuth(raw) {
+  if (typeof raw !== "string" || Buffer.byteLength(raw, "utf8") > MAX_NATIVE_AUTH_BYTES) {
+    throw new HelperFailure("INVALID_MIGRATION_INPUT");
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new HelperFailure("INVALID_MIGRATION_INPUT");
+  }
+  const root =
+    typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? parsed : null;
+  const tokens = root?.tokens;
+  if (
+    root?.auth_mode !== "chatgpt" ||
+    typeof tokens !== "object" ||
+    tokens === null ||
+    Array.isArray(tokens) ||
+    typeof tokens.access_token !== "string" ||
+    tokens.access_token.length === 0 ||
+    typeof tokens.refresh_token !== "string" ||
+    tokens.refresh_token.length === 0 ||
+    typeof tokens.id_token !== "string" ||
+    tokens.id_token.length === 0 ||
+    typeof tokens.account_id !== "string" ||
+    tokens.account_id.length === 0
+  ) {
+    throw new HelperFailure("INVALID_MIGRATION_INPUT");
+  }
+  return raw;
+}
+
+function unwrapNativeAuth(safeStorage, input) {
+  const ciphertext = decodeCanonicalBase64(input.ciphertext, 1, MAX_NATIVE_AUTH_CIPHERTEXT_BYTES);
+  try {
+    let plaintext;
+    try {
+      plaintext = safeStorage.decryptString(ciphertext);
+    } catch {
+      throw new HelperFailure("KEYCHAIN_UNWRAP_FAILED");
+    }
+    return validateNativeAuth(plaintext);
+  } finally {
+    ciphertext.fill(0);
+  }
+}
+
+function wrapNativeAuth(safeStorage, input) {
+  const plaintext = validateNativeAuth(input.plaintext);
+  let ciphertext;
+  try {
+    try {
+      ciphertext = safeStorage.encryptString(plaintext);
+      if (safeStorage.decryptString(ciphertext) !== plaintext) {
+        throw new HelperFailure("TARGET_KEYCHAIN_VERIFY_FAILED");
+      }
+    } catch (error) {
+      if (error instanceof HelperFailure) throw error;
+      throw new HelperFailure("TARGET_KEYCHAIN_WRAP_FAILED");
+    }
+    writeResult({ state: "wrapped", ciphertext: ciphertext.toString("base64") });
+  } finally {
+    ciphertext?.fill(0);
+  }
+}
+
+function rewrapNativeAuth(safeStorage, input) {
+  const plaintext = unwrapNativeAuth(safeStorage, input);
+  const targetApplicationName = requireEnvironment(
+    "CODEX_SWITCHER_KEYCHAIN_MIGRATION_TARGET_APP_NAME",
+  );
+  const environment = {
+    ...process.env,
+    CODEX_SWITCHER_KEYCHAIN_MIGRATION_MODE: "wrap-native-auth",
+    CODEX_SWITCHER_KEYCHAIN_MIGRATION_APP_NAME: targetApplicationName,
+  };
+  delete environment.ELECTRON_RUN_AS_NODE;
+  const wrapped = spawnSync(process.execPath, [__dirname], {
+    env: environment,
+    input: JSON.stringify({ plaintext }),
+    encoding: "utf8",
+    maxBuffer: MAX_INPUT_BYTES,
+    timeout: 5 * 60 * 1000,
+  });
+  if (wrapped.error !== undefined || wrapped.status !== 0) {
+    throw new HelperFailure("TARGET_KEYCHAIN_WRAP_FAILED");
+  }
+  const result = parseInput(wrapped.stdout.trim());
+  const ciphertext = decodeCanonicalBase64(result.ciphertext, 1, MAX_NATIVE_AUTH_CIPHERTEXT_BYTES);
+  try {
+    writeResult({ state: "wrapped", ciphertext: result.ciphertext });
+  } finally {
+    ciphertext.fill(0);
+  }
+}
+
 function wrapMasterKey(safeStorage, input) {
   const masterKey = decodeCanonicalBase64(input.masterKey, MASTER_KEY_BYTES);
   try {
@@ -216,6 +321,19 @@ async function main() {
     throw new HelperFailure("KEYCHAIN_UNAVAILABLE");
   }
   const input = parseInput(await readStandardInput());
+  if (mode === "probe-native-auth") {
+    void unwrapNativeAuth(electron.safeStorage, input);
+    writeResult({ state: "ready" });
+    return;
+  }
+  if (mode === "wrap-native-auth") {
+    wrapNativeAuth(electron.safeStorage, input);
+    return;
+  }
+  if (mode === "rewrap-native-auth") {
+    rewrapNativeAuth(electron.safeStorage, input);
+    return;
+  }
   if (mode === "probe") {
     const plaintext = unwrapMasterKey(electron.safeStorage, input);
     writeResult({ state: "ready" });

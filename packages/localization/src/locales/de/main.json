@@ -22,6 +22,13 @@
       "error": "Fehler"
     }
   },
+  "quotaPool": {
+    "pool": "Kontenpool",
+    "short": "5 Std.",
+    "weekly": "1 W",
+    "tooltip": "Automatischer Kontenpool: {{ready}} von {{total}} Konten bereit; aktuelles Kontingent für {{fresh}}.",
+    "pinnedTooltip": "Fixiertes Routing-Konto; aktuelles Kontingent für {{fresh}} von {{total}} Konten."
+  },
   "notifications": {
     "accountSwitchedTitle": "Konto gewechselt",
     "accountSwitchedBody": "Codex hat das Konto sicher zwischen zwei Anfragen gewechselt.",

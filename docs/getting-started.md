@@ -41,25 +41,32 @@ Automatic mode keeps account-selection behavior on the same screen:
 - **Use until unavailable** (recommended) keeps the accepted active account until its limit is
   exhausted or the upstream rejects it, then safely moves a new request.
 - **Highest verified balance** chooses the eligible account with the highest verified remaining
-  capacity for each new chat.
+  capacity for each new chat. With independent 5-hour and weekly windows, the most restrictive
+  known percentage is used; ties prefer the freshest observation and nearest reset.
 - **Distribute evenly** assigns each new chat to the next eligible account.
 
 Disabled, re-authentication-required, cooling-down, and quota-exhausted accounts are excluded. A
-chat stays with the account that accepted it.
+chat stays with the account that accepted it. When the provider confirms a quota or rate-limit
+failure, the account is immediately marked unavailable locally and a fresh quota probe is queued.
+A later successful probe returns it to the eligible pool; this still does not migrate an already
+anchored chat.
 
 To force all new chats through one account, open **Dashboard** and choose **Use only this account**
 on the card where its current limits are visible. This is an explicit fail-hard lock: if the
 account becomes unavailable, Switcher does not silently use another account. Choose **Restore
 automatic selection** to remove the lock.
 
-Before an unanchored request produces output, Automatic can make one retry on another eligible
-account after a rate-limit, network, timeout, or server failure. A continuation carrying an
-account-owned `previous_response_id` is not moved: the other account does not own that server
-context. The response-to-account owner is retained as secret-free local metadata across Switcher
-restarts; if the owner cannot be proven, the continuation fails before any upstream request.
-Changing the global mode also does not move an active response. Once output is visible, a tool may
-have had a side effect, or recovery is ambiguous, the request is not replayed elsewhere; start a
-new session to let Automatic choose a replacement safely.
+Before an unanchored request produces output, Automatic applies separate finite recovery budgets:
+20 attempts across the request and 3 attempts on one account by default (configurable up to 50 and
+5). Temporary network, timeout, 5xx, and capacity failures retry the current account with bounded
+backoff; authentication, confirmed quota, and unsupported-model failures move directly to another
+eligible account. Recovery stops after 90 seconds even when either numeric budget remains. A
+continuation carrying an account-owned `previous_response_id` is not moved: the other account does
+not own that server context. The response-to-account owner is retained as secret-free local
+metadata across Switcher restarts; if the owner cannot be proven, the continuation fails before
+any upstream request. Changing the global mode also does not move an active response. Once output
+is visible, a tool may have had a side effect, or recovery is ambiguous, the request is not replayed
+elsewhere; start a new session to let Automatic choose a replacement safely.
 
 For a stale router-injected response anchor, the router can make one fresh replay only when it
 still has the complete request body and an exact bounded continuity proof, no output or tool

@@ -29,6 +29,8 @@ export interface AutomaticRoutingPolicy {
   readonly retryTransientErrors?: boolean;
   readonly retryCapacityErrors?: boolean;
   readonly maxRetryAttempts?: number;
+  /** Maximum number of upstream replay attempts allowed for one account. */
+  readonly maxRetryAttemptsPerAccount?: number;
   readonly updatedAt: string;
 }
 

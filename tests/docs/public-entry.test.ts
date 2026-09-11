@@ -7,6 +7,15 @@ const root = path.resolve(import.meta.dirname, "../..");
 const publicFiles = [
   "LICENSE",
   "README.md",
+  "README.ru.md",
+  "README.zh-Hans.md",
+  "README.es.md",
+  "README.de.md",
+  "README.fr.md",
+  "README.pt-BR.md",
+  "README.hi.md",
+  "README.ja.md",
+  "README.ko.md",
   "SECURITY.md",
   "PRIVACY.md",
   "CONTRIBUTING.md",
@@ -44,7 +53,7 @@ describe("public repository entry", () => {
       "### Homebrew",
       "## First use",
       "## Supported platforms",
-      "## Non-affiliation",
+      "## License and non-affiliation",
     ];
     let previous = -1;
     for (const marker of orderedMarkers) {
@@ -60,7 +69,7 @@ describe("public repository entry", () => {
     expect(readme).toMatch(/trusted publisher certificate or notarization/i);
     expect(readme).toMatch(/Gatekeeper/);
     expect(readme).toMatch(/SmartScreen/);
-    expect(readme).toMatch(/not affiliated with,\s+endorsed by,\s+or supported by\s+OpenAI/i);
+    expect(readme).toMatch(/not affiliated with,\s+endorsed by,\s+or\s+supported by\s+OpenAI/i);
   });
 
   it("NEW-14 documents the implemented privacy, security, update, and recovery boundaries", async () => {
@@ -81,5 +90,28 @@ describe("public repository entry", () => {
   it("excludes fixture identities and unrelated-project disclosures", async () => {
     const combined = Object.values(await contents()).join("\n");
     expect(combined).not.toMatch(/fixture-owner|fixture-repository|fixture-homebrew-tap/i);
+  });
+
+  it("keeps the README language switcher complete", async () => {
+    const readmes = [
+      "README.md",
+      "README.ru.md",
+      "README.zh-Hans.md",
+      "README.es.md",
+      "README.de.md",
+      "README.fr.md",
+      "README.pt-BR.md",
+      "README.hi.md",
+      "README.ja.md",
+      "README.ko.md",
+    ] as const;
+    const files = await contents();
+    for (const source of readmes) {
+      for (const target of readmes) {
+        expect(files[source]).toContain(`(${target})`);
+      }
+      expect(files[source]).toContain("brew install --cask codex-multi-account-auto-switcher");
+      expect(files[source]).toContain("docs/assets/screenshots/");
+    }
   });
 });

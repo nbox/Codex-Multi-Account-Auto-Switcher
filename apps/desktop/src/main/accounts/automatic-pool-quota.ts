@@ -133,10 +133,8 @@ function poolWindow(
   }
   if (values.length === 0) return null;
   return {
-    // Match the account-pool convention used by mature multi-account tools:
-    // 250% means two and a half account-equivalents remain. Account count and
-    // coverage are carried beside the value so this is never confused with a
-    // normalized single-account percentage.
+    // Pool percentages are additive: 250% means that the eligible accounts
+    // have two and a half full-account quotas left between them.
     remainingPercent: values.reduce((total, value) => total + value, 0),
     coveredAccountCount: values.length,
     nextPartialResetAt:

@@ -1,241 +1,238 @@
-# Codex Multi-Account Auto-Switcher
+[English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-Hans.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português (Brasil)](README.pt-BR.md) · [हिन्दी](README.hi.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
-Run Codex through a local desktop router that can use multiple ChatGPT/Codex accounts, show their
-quota state, and select an eligible account for each new session.
+<p align="center">
+  <img src="apps/desktop/build/icon.png" width="112" alt="Codex Multi-Account Auto-Switcher icon" />
+</p>
+
+<h1 align="center">Codex Multi-Account Auto-Switcher</h1>
+
+<p align="center">
+  A local desktop account manager and quota-aware router for OpenAI Codex.
+</p>
+
+<p align="center">
+  <a href="../../releases/latest"><img src="https://img.shields.io/badge/download-latest%20release-2563eb" alt="Latest release" /></a>
+  <img src="https://img.shields.io/badge/macOS-26%20Tahoe-111827" alt="macOS 26 Tahoe" />
+  <img src="https://img.shields.io/badge/Windows-11-0078d4" alt="Windows 11" />
+  <img src="https://img.shields.io/badge/local--only-no%20telemetry-16a34a" alt="Local only, no telemetry" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6b7280" alt="MIT license" /></a>
+</p>
+
+Codex Multi-Account Auto-Switcher is an open-source desktop app for people who use more than one
+ChatGPT account with OpenAI Codex. It brings account management, five-hour and weekly quota
+monitoring, model-aware automatic switching, safe failover, token usage views, `auth.json` import,
+and local Codex storage cleanup into one macOS and Windows interface.
 
 [Latest Release](../../releases/latest) · [Installation](docs/installation.md) ·
-[First use](docs/getting-started.md) · [Storage cleanup](docs/storage-cleanup.md) ·
-[Recovery](docs/uninstall-and-recovery.md)
+[Getting started](docs/getting-started.md) · [Recovery](docs/uninstall-and-recovery.md)
 
-> Release builds do not use a trusted publisher certificate or notarization. macOS bundles carry
-> only an ad-hoc integrity signature. Verify `SHA256SUMS.txt` before installing. Direct macOS
-> downloads may require Gatekeeper confirmation, and Windows may display SmartScreen.
+> This is an independent community project. It is not affiliated with, endorsed by, or supported
+> by OpenAI. Review the security and distribution notes before installing.
+
+## Screenshots
+
+The README has two reserved slots for screenshots from the final release build. Replace the
+descriptions below with images in `docs/assets/screenshots/` when the visual pass is complete.
+
+| Dashboard                                                                              | Automatic switching                                                                                |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Account names, plans, five-hour and weekly quotas, reset credits, and account actions. | Pool selection, model compatibility, retry budgets, router health, and the current routed account. |
+
+## Why this project
+
+Codex normally uses one native sign-in at a time. This app keeps several user-owned accounts in an
+encrypted local vault and adds a reversible integration layer around Codex. You can keep native
+manual switching, or let the local router choose a compatible account for each new session while
+keeping continuations on the account that accepted them.
+
+## Features
+
+- **Account management:** browser OAuth, explicit `auth.json` and Sub2API OAuth import, encrypted
+  local storage, re-authorization, account disable/enable, token refresh, and safe credential
+  rotation.
+- **Quota dashboard:** five-hour and weekly windows, reset countdowns, subscription plan and
+  remaining time, reset-credit counts, aggregated pool capacity, account health, and sorting by
+  account or subscription state.
+- **Two integration modes:** Automatic switching through the managed loopback router, or Native
+  manual switching that changes Codex's selected credential and restarts Codex safely.
+- **Automatic routing:** use until unavailable, highest verified balance, distribute evenly, paid-
+  only/free-only pools, selected-account allowlists, and confirmed model-access checks.
+- **Safe recovery:** bounded per-request and per-account retries, backoff, quota cooldowns, model
+  compatibility checks, session affinity, and a no-replay barrier after visible output or a tool
+  side effect.
+- **Usage:** upstream account activity for every saved account plus separate local router metrics
+  for requests, failovers, active-account changes, input, cached input, output, and reasoning
+  tokens.
+- **Codex versions:** a live list of current and previous official Codex releases where the
+  platform provides a history feed, with the installed version and download links.
+- **Storage cleanup:** inspect local Codex history, protect active chats, create verified recovery
+  snapshots, and remove selected subagent or archived sessions without editing Codex's database
+  directly.
+- **Diagnostics:** opt-in detailed transition logging, redacted diagnostic exports, router health,
+  a tray menu, local notifications, launch-at-login, manual update checks, and a bundled
+  `codex-routerctl` recovery command.
+- **Compatibility mode:** an HTTP-only fallback for Codex builds that have trouble with WebSocket
+  Responses or background quota probes.
+- **Compatibility mode:** an HTTP-only fallback for Codex builds that have trouble with WebSocket
+  Responses or background quota probes.
+- **Languages:** English, Russian, Simplified Chinese, Spanish, German, French, Brazilian
+  Portuguese, Hindi, Japanese, and Korean.
 
 ## Download and install
 
-Open the [Latest Release](../../releases/latest) and choose the artifact for your platform:
+Open [Latest Release](../../releases/latest), download the artifact for your platform, and verify
+`SHA256SUMS.txt` before opening it.
 
-| Platform               | Release asset                                                       |
+| Platform               | Artifact                                                            |
 | ---------------------- | ------------------------------------------------------------------- |
 | macOS on Apple Silicon | `codex-multi-account-auto-switcher-<version>-macos-arm64.dmg`       |
 | macOS on Intel         | `codex-multi-account-auto-switcher-<version>-macos-x64.dmg`         |
 | Windows 11 x64         | `codex-multi-account-auto-switcher-<version>-windows-x64-setup.exe` |
 
-Each release also contains `SHA256SUMS.txt`.
-
 ### Homebrew
 
-Use the tap command shown in the Latest Release, then install the Cask:
+The public tap will be linked from the release page. After adding that tap, install the Cask with:
 
 ```sh
 brew install --cask codex-multi-account-auto-switcher
 ```
 
-The Cask removes the download quarantine attribute only from the installed application. The
-application already carries the same untrusted ad-hoc integrity signature as the direct download.
-See [Installation](docs/installation.md) for direct-download instructions and checksum
-verification.
+To remove the application and its Homebrew data:
+
+```sh
+brew uninstall --cask --zap codex-multi-account-auto-switcher
+```
+
+Homebrew exposes the bundled `codex-routerctl` recovery command. The Cask removes the download
+quarantine attribute from the installed application; it does not create a trusted signature.
+
+### Signing and first launch
+
+Release builds do not use a trusted publisher certificate or notarization. macOS bundles carry
+only an ad-hoc integrity signature. Verify `SHA256SUMS.txt` first; direct macOS downloads may
+require Gatekeeper confirmation, and Windows may display SmartScreen. The complete platform steps
+are in [Installation](docs/installation.md).
 
 ## First use
 
 1. Start **Codex Multi-Account Auto-Switcher**.
-2. Open **Dashboard**, choose **Add account**, and finish authorization in your system browser.
-3. Repeat for every account you own.
-4. Open **Integration** and choose **Automatic switching** or **Native manual**. Automatic mode
-   also contains its account-selection behavior; the recommended default uses the current account
-   until it becomes unavailable.
-5. To force one account, use **Use only this account** on its **Dashboard** card next to its current
-   limits. Native-manual mode exposes **Use and restart Codex** in the same place.
-6. Start a new Codex session. Keep the application running; closing its window keeps it available
-   in the tray. Click the tray icon to open its menu. In native-manual mode, the menu can switch
-   accounts and restart Codex without first opening the Switcher window.
+2. Open **Dashboard → Add account** and finish authorization in your browser.
+3. Repeat for every account you own, or import an existing `auth.json` explicitly.
+4. Refresh quotas and check the account pool you want to use.
+5. Open **Integration** and choose **Automatic switching** or **Native manual**.
+6. Start Codex. Keep Switcher running in the tray while Codex is working.
 
-If you sign in directly inside Codex while native-manual mode is active, Switcher detects the
-account from Codex's current file credential. A known account is synchronized automatically; an
-unknown account can be imported explicitly without repeating browser authorization.
+For a single account, use **Use only this account** on the Dashboard. In Native manual mode,
+**Use and restart Codex** performs the credential change while Codex is stopped. Switching modes
+is reversible and preserves unrelated Codex settings.
 
-Connecting is reversible. The application preserves unrelated Codex TOML settings and never
-modifies the official Codex executable, system shortcuts, or launchers.
+## How automatic switching works
 
-The application UI follows the first supported system language on startup and can be changed
-without restarting it in **Settings → Language**. Version 1 includes English, Russian,
-Simplified Chinese, Spanish, German, French, Brazilian Portuguese, Hindi, Japanese, and Korean.
+- **Use until unavailable** keeps a healthy account for new work until the provider confirms a
+  limit or rate error.
+- **Highest verified balance** chooses the compatible account with the strongest verified capacity.
+  When five-hour and weekly windows differ, the lower known percentage wins.
+- **Distribute evenly** rotates new sessions across eligible accounts.
+- **Compatible accounts**, **Paid accounts only**, **Free accounts only**, and **Selected accounts**
+  define the pool. Unknown subscription plans are not guessed.
+- The selected model is never silently changed. With model confirmation enabled, an account must
+  advertise access to that exact model before it is selected.
+- A session remains attached to its accepted account. A continuation with an account-owned response
+  anchor is not moved to another account.
 
-## Codex storage cleaner
+Automatic recovery is finite. The defaults are 20 attempts per request, 3 attempts per account,
+and a 90-second recovery window; settings allow up to 50 and 5. Network, timeout, 5xx, and
+capacity errors use short backoff. Invalid credentials, confirmed quota exhaustion, and an
+unsupported model skip the account immediately. Once output or a tool event is visible, the
+request is not replayed on another account.
 
-Open **Storage** to measure local Codex history by workspace, active top-level chat, subagent chat,
-archive, and recovery snapshot. Long-running multi-agent work can retain repeated conversation
-context in spawned sessions and make local Codex storage grow substantially.
+## Quotas and usage
 
-The cleaner protects active top-level chats and can remove only subagents, only archived sessions,
-both categories, or individually selected disposable chats. Cleanup uses the installed Codex
-service instead of editing its state database directly. A verified recovery snapshot is created by
-default, can be placed on an external drive, and can later be restored or permanently deleted.
-Expert deletion without a snapshot requires an additional confirmation.
+The Dashboard shows the native account quota and, in Automatic mode, a separate **Pool** row. Pool
+percentages are additive account-equivalents: `200%` means two full-account quotas remain across
+the selected pool. Missing five-hour data is shown as unknown, not as zero.
 
-The inventory nests persisted subagent histories under their parent chat, uses Codex task metadata
-when available, shows exact managed-backup paths, and includes removable integration-configuration
-archives in the backup total. Active recovery state is never offered as disposable history.
+The Usage screen keeps two sources separate:
 
-See [Codex storage cleanup](docs/storage-cleanup.md) for disk-space behavior, privacy boundaries,
-and recovery.
+- **All accounts:** delayed account activity reported by Codex for every saved account. It is
+  available in both integration modes and can include native-manual activity, but upstream data
+  may arrive late and may not include token categories.
+- **Local router history:** exact retained request, failover, active-account, model, daily, input,
+  cached-input, output, and reasoning totals observed through Automatic switching. It never stores
+  prompts or responses. Native manual mode pauses only this detailed collection.
 
-## Routing behavior
+## Storage cleanup and recovery
 
-- **Use until unavailable** is the default automatic strategy. It keeps one eligible account until
-  verified exhaustion or a safe pre-visible failover moves work to a replacement.
-- **Highest verified balance** selects the eligible account with the greatest verified remaining
-  quota. When several independent windows are present, the most restrictive known percentage is
-  used; equal balances prefer the freshest observation and then the nearest reset. **Distribute
-  evenly** rotates new sessions.
-- Automatic routing can use all compatible accounts, only known paid accounts, only known free
-  accounts, or an explicit account set. Unknown plan values are excluded from paid/free pools.
-- In automatic mode, Codex can show a separate **Pool** row beneath its own native quota. The
-  5-hour and weekly values are summed account-equivalents for the active routing pool (for example,
-  `250%` means two and a half full-account quotas), with the account count shown alongside them.
-  Missing 5-hour windows are not treated as zero. Activating automatic mode starts Codex with an
-  ephemeral loopback-only UI endpoint; if automatic mode was already active after an upgrade, use
-  **Integration → Restart Codex** once. This display never replaces the signed-in account name or
-  its native quota, and failure of the display does not affect routing.
-- Model access is discovered from each account's live Codex catalog and cached as secret-free local
-  metadata. With the default compatibility guard, a request is never assigned to an account unless
-  that account has confirmed access to the exact requested model.
-- An accepted session stays on its account. If an unanchored request fails with a retryable
-  quota, network, timeout, server, model-capacity, or model-availability error before any output,
-  the router uses two finite budgets: **Maximum attempts per request** across the whole pool and
-  **Maximum attempts per account** before moving on. Defaults are `20` and `3`, with hard maxima
-  of `50` and `5`; the recovery window is capped at 90 seconds. Temporary network, timeout, 5xx,
-  and capacity failures use a bounded `0.5s → 1s → 2s → 5s` backoff with jitter on the current
-  account. Authentication, confirmed quota, and unsupported-model failures skip that account
-  immediately. A successful response discards the request-local counters. The requested model is
-  never changed.
-- A provider-confirmed quota or rate-limit failure immediately marks the account unavailable in
-  local health state and queues a fresh quota probe. The probe can restore the account when the
-  provider confirms that capacity is available again.
-- **Use only this account** on a Dashboard card locks new chats to that account. If it is
-  unavailable, the request fails instead of silently switching identities.
-- Account ownership is preserved for account-bound continuations, after output becomes visible,
-  or when a tool may have had a side effect. Ambiguous requests are not replayed on another
-  account. Response ownership is stored as secret-free local metadata so it survives a Switcher
-  restart; an unknown owner fails locally instead of guessing. Start a new session to let
-  Automatic choose a replacement.
-- A stale router-owned anchor can be replayed once as a fresh request only with the complete
-  original body, exact retained continuity proof, no output/tool/side-effect barrier, and no
-  account-scoped file reference. Client-owned anchors never move to another account.
-- **Compatibility mode** in Settings disables WebSocket Responses and background quota probes,
-  while retaining authenticated HTTP routing. Restart the application after changing the mode.
+The **Storage** page measures active chats, subagent sessions, archived history, integration
+backups, and recovery snapshots. Active top-level chats and unrecognized records are protected.
+Selected cleanup can create a verified local snapshot first; restoration and deletion remain
+explicit actions. If the UI cannot start, use `codex-routerctl doctor` and
+`codex-routerctl disconnect`. See [Uninstall and recovery](docs/uninstall-and-recovery.md).
 
-## Local data and privacy
+## Recovery
 
-Credentials are encrypted at rest with the operating system's secure storage and are used only in
-the desktop main process. In explicit native-manual mode, the original Codex file credential is
-also kept as an OS-encrypted rollback value while Codex owns the selected rotating credential.
-Importing a native Codex account is always explicit; the current file credential is copied into
-the same encrypted vault and is never exposed to renderer views or diagnostics.
-The router listens on loopback, renderer views never receive access or refresh tokens, prompts and
-responses are not stored in usage history, and telemetry/crash uploads are disabled. The Usage
-screen reads summary token activity reported by Codex for every saved account in both integration
-modes. Upstream figures can arrive late and do not provide input, output, cached, or reasoning
-breakdowns. Exact detailed token totals are stored only for responses observed through automatic
-routing. Local routing and token statistics share a configurable disk budget of 50, 100, 250, or
-500 MiB (100 MiB by default); the oldest completed request groups are removed first. Clearing these
-statistics does not remove accounts, credentials, quota state, chats, or upstream account activity.
-In native-manual mode, the Usage screen keeps account-wide activity available while clearly marking
-only detailed local collection as paused.
+Before uninstalling, open **Integration → Disconnect / restore native** and wait for **Not
+connected**. If the window cannot start, the bundled recovery command provides `status`, `doctor`,
+`disconnect`, and history assessment, preview, restore, and reverse operations. Homebrew installs
+expose `codex-routerctl` directly; direct macOS installs include it inside the application bundle.
 
-Read [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md) for the complete boundary.
+## Privacy and security
+
+- Credentials remain encrypted in operating-system secure storage and inside the main process.
+- The router and OAuth callback listen only on loopback and use a local capability value.
+- Renderer IPC, logs, and diagnostic exports exclude access tokens, refresh tokens, prompts, and
+  responses. Detailed logging is opt-in and time-limited.
+- There is no analytics service, telemetry endpoint, advertising SDK, cloud database, or automatic
+  crash upload.
+- Automatic failover never crosses an output or side-effect boundary.
+
+Read [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md) before using real accounts.
 
 ## Supported platforms
 
 - macOS 26 Tahoe: Apple Silicon and Intel
 - Windows 11: x64
-- A current Codex CLI release supported by the corresponding operating system
+- A current Codex release supported by the corresponding operating system
 
 Linux and Windows arm64 packages are not part of version 1. Compatibility with a specific Codex
-release is recorded in that application's release notes.
-
-## Recovery
-
-Use **Integration → Restore native configuration and chats** before uninstalling. If the window
-cannot start, Homebrew installations expose:
-
-```sh
-codex-routerctl status
-codex-routerctl doctor
-codex-routerctl history-status
-codex-routerctl history-assess
-codex-routerctl history-preview
-codex-routerctl history-reverse --yes
-codex-routerctl history-adopt --yes
-codex-routerctl history-restore --yes
-codex-routerctl disconnect
-```
-
-Direct macOS installations include the same command at:
-
-```text
-/Applications/Codex Multi-Account Auto-Switcher.app/Contents/Resources/codex-routerctl/codex-routerctl
-```
-
-See [Uninstall and recovery](docs/uninstall-and-recovery.md) for repair, data-preserving uninstall,
-and platform-specific paths.
-
-For a reproducible integration failure, enable **Settings → Detailed logging** immediately before
-retrying. It adds a 24-hour, correlation-id-based transition trace while keeping all credentials,
-tokens, authorization headers, cookies, and OAuth material redacted. See
-[Development diagnostics](docs/development-diagnostics.md) for the exact workflow.
+build is recorded in its release notes.
 
 ## Documentation
 
 - [Installation and checksum verification](docs/installation.md)
 - [Getting started and daily use](docs/getting-started.md)
 - [Manual updates and rollback](docs/updates.md)
-- [Release readiness checklist](docs/release-readiness-checklist.md)
+- [Codex storage cleanup](docs/storage-cleanup.md)
 - [Uninstall and recovery](docs/uninstall-and-recovery.md)
 - [Development diagnostics](docs/development-diagnostics.md)
-- [Codex storage cleanup](docs/storage-cleanup.md)
 - [Contributing](CONTRIBUTING.md)
 - [Changelog](CHANGELOG.md)
 
 ## Development
 
-Requirements: Git and Node.js `22.20.0` (including its bundled Corepack). On macOS or Linux with
-`nvm`, install and activate the pinned version once:
+Requirements: Git and Node.js `22.20.0` with its bundled Corepack. On macOS or Linux:
 
 ```sh
 nvm install
 nvm use
-```
-
-On Windows, install Node.js `22.20.0` directly and verify `node --version` before continuing. From
-the repository root, a fresh clone and every later development rebuild use the same command on
-both platforms:
-
-```sh
+npm run bootstrap
 npm run dev
 ```
 
-The command verifies the active Node.js installation, invokes its bundled Corepack, installs the
-exact pnpm dependencies from the frozen lockfile, builds the workspace, starts an independent
-development instance, and waits for the local router health check. A global pnpm installation and
-`corepack enable` are not required.
-
-For setup or build without launching the application:
+For verification:
 
 ```sh
-npm run bootstrap
+npm run format:check
+npm run lint
+npm run typecheck
+npm test
 npm run build
 ```
 
-Before rebuilding, quit any running development instance from the tray. `npm run dev` does not
-replace a healthy process that is already using the local router port.
+See [Contributing](CONTRIBUTING.md) for packaging, smoke tests, diagnostics, and release checks.
 
-The command returns after the local router is healthy. The detached development process remains
-running if Codex is closed or restarted; quit it from the tray. See
-[Contributing](CONTRIBUTING.md) and [Development diagnostics](docs/development-diagnostics.md) for
-the foreground mode, logs, tests, and recovery commands.
+## License and non-affiliation
 
-## Non-affiliation
-
-This is an independent community project. It is not affiliated with, endorsed by, or supported by
-OpenAI. Codex, ChatGPT, and OpenAI are trademarks of their respective owner.
+This project is released under the [MIT License](LICENSE). Codex, ChatGPT, and OpenAI are
+trademarks of their respective owner. This project is not affiliated with, endorsed by, or
+supported by OpenAI.

@@ -1,0 +1,181 @@
+[English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-Hans.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português (Brasil)](README.pt-BR.md) · [हिन्दी](README.hi.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
+
+<p align="center"><img src="apps/desktop/build/icon.png" width="112" alt="Codex Multi-Account Auto-Switcher 图标" /></p>
+<h1 align="center">Codex Multi-Account Auto-Switcher</h1>
+<p align="center">面向 OpenAI Codex 的本地桌面账户管理器和配额路由器。</p>
+
+<p align="center">
+  <a href="../../releases/latest"><img src="https://img.shields.io/badge/download-latest%20release-2563eb" alt="最新版本" /></a>
+  <img src="https://img.shields.io/badge/macOS-26%20Tahoe-111827" alt="macOS 26 Tahoe" />
+  <img src="https://img.shields.io/badge/Windows-11-0078d4" alt="Windows 11" />
+  <img src="https://img.shields.io/badge/local--only-no%20telemetry-16a34a" alt="仅本地运行" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6b7280" alt="MIT 许可证" /></a>
+</p>
+
+Codex Multi-Account Auto-Switcher 是一款开源桌面应用，适合使用多个 ChatGPT 账户运行 OpenAI
+Codex 的用户。它在 macOS 和 Windows 上集中提供账户管理、五小时和每周配额监控、模型感知的
+自动切换、安全故障转移、令牌使用统计、`auth.json` 导入以及 Codex 本地存储清理。
+
+[最新版本](../../releases/latest) · [安装](docs/installation.md) · [开始使用](docs/getting-started.md) · [恢复](docs/uninstall-and-recovery.md)
+
+> 这是独立的社区项目，与 OpenAI 无关联、未获 OpenAI 认可或支持。安装前请阅读安全和分发说明。
+
+## 截图
+
+README 为最终版本预留了两个截图位置。完成视觉检查后，请将下方说明替换为
+`docs/assets/screenshots/` 中的图片。
+
+| Dashboard                                              | 自动切换                                                   |
+| ------------------------------------------------------ | ---------------------------------------------------------- |
+| 账户名称、套餐、五小时和每周配额、重置额度及账户操作。 | 账户池、模型兼容性、重试预算、路由器状态和实际使用的账户。 |
+
+## 项目用途
+
+Codex 通常一次只使用一个原生登录。此应用将多个属于用户的账户加密保存在本地，并提供可逆的
+集成层。你可以继续手动切换，也可以让本地路由器为每个新会话选择兼容账户，同时让后续请求
+继续使用最初接受会话的账户。
+
+## 功能
+
+- **账户管理：** 浏览器 OAuth、明确的 `auth.json` 和 Sub2API OAuth 导入、本地加密存储、重新
+  授权、启用/停用、令牌刷新和安全的凭据轮换。
+- **配额面板：** 五小时和每周窗口、重置倒计时、套餐和剩余订阅时间、重置额度、账户池总量、
+  健康状态和排序。
+- **两种模式：** 通过受管理 loopback 路由器自动切换，或安全修改 Codex 凭据并重启的原生手动模式。
+- **自动路由：** 用到不可用、最高已验证余额、均匀分配、仅付费/仅 Free 账户、指定账户列表和模型访问确认。
+- **安全恢复：** 请求和账户级有限重试、退避、配额冷却、模型检查、会话粘性，以及输出或工具副作用后的禁止重放。
+- **使用统计：** 所有已保存账户的上游活动，以及路由器观察到的请求、故障转移、账户切换和 input、cached input、output、reasoning 令牌。
+- **Codex 版本：** 平台提供历史源时显示当前及以前的官方版本、已安装版本和下载链接。
+- **存储清理：** 检查 Codex 历史记录、保护活动聊天、创建已验证恢复快照并删除选定的子代理或归档会话。
+- **诊断：** 按需详细日志、脱敏诊断导出、路由器健康、托盘菜单、本地通知、登录时启动、手动更新检查和 `codex-routerctl` 恢复命令。
+- **兼容模式：** 为不适合使用 WebSocket Responses 或后台配额检查的 Codex 构建提供 HTTP-only fallback。
+- **界面语言：** English、Русский、简体中文、Español、Deutsch、Français、Português (Brasil)、हिन्दी、日本語和 한국어。
+
+## 下载与安装
+
+打开[最新版本](../../releases/latest)，下载对应平台的文件，并在运行前验证 `SHA256SUMS.txt`。
+
+| 平台                | 文件                                                                |
+| ------------------- | ------------------------------------------------------------------- |
+| macOS Apple Silicon | `codex-multi-account-auto-switcher-<version>-macos-arm64.dmg`       |
+| macOS Intel         | `codex-multi-account-auto-switcher-<version>-macos-x64.dmg`         |
+| Windows 11 x64      | `codex-multi-account-auto-switcher-<version>-windows-x64-setup.exe` |
+
+### Homebrew
+
+公共 tap 会在发布页面提供。添加 tap 后安装 Cask：
+
+```sh
+brew install --cask codex-multi-account-auto-switcher
+```
+
+卸载应用及 Homebrew 数据：
+
+```sh
+brew uninstall --cask --zap codex-multi-account-auto-switcher
+```
+
+Homebrew 会提供内置的 `codex-routerctl` 恢复命令。Cask 只会移除已安装应用的下载隔离属性，
+不会创建受信任的签名。
+
+### 签名和首次启动
+
+发布文件没有受信任的发布者证书，也未进行 notarization。macOS 文件只有 ad-hoc 完整性签名。
+请先验证 checksum；macOS 可能显示 Gatekeeper，Windows 可能显示 SmartScreen。完整步骤请参阅[安装指南](docs/installation.md)。
+
+## 首次使用
+
+1. 启动 **Codex Multi-Account Auto-Switcher**。
+2. 打开 **Dashboard → Add account**，在浏览器中完成授权。
+3. 添加你拥有的其他账户，或明确导入 `auth.json`。
+4. 刷新配额并选择要使用的账户池。
+5. 打开 **Integration**，选择 **Automatic switching** 或 **Native manual**。
+6. 启动 Codex，并让 Switcher 在托盘中运行。
+
+在 Dashboard 使用 **Use only this account** 可锁定一个账户。Native manual 模式中的
+**Use and restart Codex** 会在 Codex 停止时切换凭据。模式切换可逆，不会覆盖其他 Codex 设置。
+
+## 自动切换方式
+
+- **Use until unavailable** 在服务确认配额或速率错误前继续使用健康账户。
+- **Highest verified balance** 选择已验证容量最高的兼容账户；五小时和每周窗口不一致时使用较低的已知百分比。
+- **Distribute evenly** 将新会话轮流分配给可用账户。
+- **Compatible accounts**、**Paid accounts only**、**Free accounts only** 和 **Selected accounts** 定义账户池；未知套餐不会被猜测。
+- 选择的模型不会被静默更换。启用确认后，账户必须明确支持该模型才能被选择。
+- 会话绑定到接受它的账户；带有账户专属 anchor 的 continuation 不会迁移。
+
+恢复有明确上限：默认每个请求 20 次、每个账户 3 次、总计 90 秒，设置中最高可到 50 和 5。网络、timeout、5xx 和 capacity 使用短退避；无效凭据、确认的配额耗尽或不支持的模型会立即跳过账户。输出或工具事件可见后不会跨账户重放请求。
+
+## 配额与使用统计
+
+Dashboard 显示原生账户配额；Automatic 模式还显示单独的 **Pool** 行。池百分比按账户等价额度相加：`200%` 表示所选池中剩余两个完整账户额度。缺失的五小时数据显示为未知，不会显示为零。
+
+Usage 将两种数据分开：
+
+- **All accounts：** Codex 为每个已保存账户报告的延迟活动数据，在两种模式下都可用，也可能包含 native-manual 活动，但可能延迟且没有令牌类别。
+- **Local router history：** Automatic 模式观察到的精确请求、故障转移、账户切换、模型、日期以及 input、cached input、output、reasoning 数据。不会保存 prompts 或回复；Native manual 只暂停这部分详细采集。
+
+## 存储清理与恢复
+
+**Storage** 测量活动聊天、子代理会话、归档、集成备份和恢复快照。活动顶级聊天及无法识别的记录受到保护。清理前可以创建已验证快照；如果界面无法启动，请使用 `codex-routerctl doctor` 和 `codex-routerctl disconnect`。详情见[卸载与恢复](docs/uninstall-and-recovery.md)。
+
+## 恢复
+
+卸载前打开 **Integration → Disconnect / restore native**，并等待 **Not connected**。如果界面无法启动，内置 `codex-routerctl` 提供 `status`、`doctor`、`disconnect` 以及历史记录的检查、预览、恢复和回退命令。Homebrew 安装可直接使用该命令；macOS 直接安装的命令位于应用 bundle 中。
+
+## 隐私与安全
+
+- 凭据使用操作系统安全存储加密，并只在主进程中使用。
+- 路由器和 OAuth 回调仅监听 loopback，并使用本地 capability。
+- Renderer IPC、日志和诊断导出不包含令牌、prompts 或回复；详细日志按需启用并限时保存。
+- 没有分析服务、telemetry、广告 SDK、云数据库或自动崩溃上传。
+- 自动故障转移不会越过可见输出或副作用边界。
+
+使用真实账户前请阅读 [PRIVACY.md](PRIVACY.md) 和 [SECURITY.md](SECURITY.md)。
+
+## 支持的平台
+
+- macOS 26 Tahoe：Apple Silicon 和 Intel
+- Windows 11：x64
+- 操作系统支持的当前 Codex 版本
+
+Linux 和 Windows arm64 不属于版本 1。具体 Codex 构建的兼容性请查看其 release notes。
+
+## 文档
+
+- [安装和 checksum](docs/installation.md)
+- [开始使用](docs/getting-started.md)
+- [手动更新](docs/updates.md)
+- [Codex 存储清理](docs/storage-cleanup.md)
+- [卸载与恢复](docs/uninstall-and-recovery.md)
+- [开发诊断](docs/development-diagnostics.md)
+- [参与贡献](CONTRIBUTING.md)
+- [变更记录](CHANGELOG.md)
+
+## 开发
+
+需要 Git 和带有 Corepack 的 Node.js `22.20.0`：
+
+```sh
+nvm install
+nvm use
+npm run bootstrap
+npm run dev
+```
+
+验证命令：
+
+```sh
+npm run format:check
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+打包、smoke 测试和发布流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 许可证与非隶属声明
+
+本项目采用 [MIT 许可证](LICENSE)。Codex、ChatGPT 和 OpenAI 是其各自所有者的商标。本项目与
+OpenAI 无关联、未获 OpenAI 认可或支持。

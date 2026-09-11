@@ -134,9 +134,9 @@ function subsystemRecoveryRequired(primary: TransitionFailureError): boolean {
 }
 
 /**
- * Coordinates cross-component mode changes without inventing a second transaction system.
- * Each owning subsystem keeps its own journal; this workflow provides one stopped-Codex window,
- * prefix-safe ordering, and bounded in-process compensation.
+ * Coordinates mode changes while Codex is stopped. Each subsystem keeps its own recovery journal;
+ * this coordinator defines the operation order and rolls back completed steps when a later step
+ * fails.
  */
 export class IntegrationModeTransitionCoordinator {
   public constructor(

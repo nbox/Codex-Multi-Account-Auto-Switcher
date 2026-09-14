@@ -31,6 +31,7 @@ import {
   removeActiveNativeAccountRequestSchema,
   routingStatusResponseSchema,
   setAutomaticRoutingPreferencesRequestSchema,
+  setAccountRoutingPriorityRequestSchema,
   setGlobalPinRequestSchema,
   testAccountResponseSchema,
   setNotificationQuietModeRequestSchema,
@@ -321,6 +322,20 @@ describe("shared IPC contract", () => {
       setGlobalPinRequestSchema.parse({ apiVersion: IPC_API_VERSION, accountId }).accountId,
     ).toBe(accountId);
     expect(
+      setAccountRoutingPriorityRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        accountId,
+        routingPriority: 5,
+      }).routingPriority,
+    ).toBe(5);
+    expect(() =>
+      setAccountRoutingPriorityRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        accountId,
+        routingPriority: 6,
+      }),
+    ).toThrow();
+    expect(
       setAutomaticRoutingPreferencesRequestSchema.parse({
         apiVersion: IPC_API_VERSION,
         ...automaticPreferences,
@@ -330,14 +345,14 @@ describe("shared IPC contract", () => {
       setAutomaticRoutingPreferencesRequestSchema.parse({
         apiVersion: IPC_API_VERSION,
         ...automaticPreferences,
-        maxRetryAttempts: 51,
+        maxRetryAttempts: 201,
       }),
     ).toThrow();
     expect(() =>
       setAutomaticRoutingPreferencesRequestSchema.parse({
         apiVersion: IPC_API_VERSION,
         ...automaticPreferences,
-        maxRetryAttemptsPerAccount: 6,
+        maxRetryAttemptsPerAccount: 11,
       }),
     ).toThrow();
     expect(() =>

@@ -15,7 +15,13 @@ export type AutomaticRoutingStrategy = Extract<
   "quota-aware" | "round-robin" | "active-first"
 >;
 
-export const automaticAccountPoolModes = ["compatible", "paid", "free", "custom"] as const;
+export const automaticAccountPoolModes = [
+  "compatible",
+  "paid",
+  "free",
+  "free-first",
+  "custom",
+] as const;
 export type AutomaticAccountPoolMode = (typeof automaticAccountPoolModes)[number];
 
 export interface AutomaticRoutingPolicy {
@@ -31,6 +37,10 @@ export interface AutomaticRoutingPolicy {
   readonly maxRetryAttempts?: number;
   /** Maximum number of upstream replay attempts allowed for one account. */
   readonly maxRetryAttemptsPerAccount?: number;
+  /** Maximum wall-clock time spent on pre-visible recovery for one request. */
+  readonly recoveryTimeoutMs?: number;
+  /** Fixed delay between recovery attempts (provider Retry-After may increase it). */
+  readonly retryIntervalMs?: number;
   readonly updatedAt: string;
 }
 

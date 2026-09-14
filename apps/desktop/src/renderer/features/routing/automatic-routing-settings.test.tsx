@@ -37,6 +37,12 @@ describe("AutomaticRoutingSettings", () => {
     expect(markup).toContain("Recommended");
     expect(markup).toContain("Maximum attempts per request");
     expect(markup).toContain("Maximum attempts per account");
+    expect(markup).toContain("Recovery time limit");
+    expect(markup).toContain("Delay between retries");
+    expect(markup).toContain("Retries run only before visible output");
+    expect(markup).toContain('value="200"');
+    expect(markup).toContain('value="600000"');
+    expect(markup).toContain('value="15000"');
     expect(markup).toMatch(/<fieldset[^>]*disabled=""/u);
   });
 

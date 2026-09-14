@@ -37,6 +37,7 @@ const ACTION_CHANNELS = new Set<string>([
   ipcChannels.importNativeAccount,
   ipcChannels.activateNativeAccount,
   ipcChannels.activateAutomaticIntegration,
+  ipcChannels.recoverNativeIntegration,
   ipcChannels.setNotificationQuietMode,
   ipcChannels.setLaunchAtLogin,
   ipcChannels.setCompatibilityMode,

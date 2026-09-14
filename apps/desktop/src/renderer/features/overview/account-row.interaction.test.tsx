@@ -18,6 +18,7 @@ const ACCOUNT: AccountDto = {
   id: "11111111-1111-4111-8111-111111111111",
   mfaRequired: true,
   plan: "plus",
+  routingPriority: 3,
   status: "ready",
   subscriptionActiveUntil: "2026-09-13T10:53:35.000Z",
   subscriptionStartedAt: "2026-07-13T10:53:35.000Z",
@@ -42,6 +43,7 @@ function props(overrides: Partial<OverviewAccountRowProps> = {}): OverviewAccoun
     onCopyEmail: vi.fn(),
     onLoadInsights: vi.fn().mockRejectedValue(new Error("insights unavailable")),
     onPin: vi.fn(),
+    onPriority: vi.fn(),
     onReauthenticate: vi.fn(),
     onRefreshQuota: vi.fn(),
     onRemove: vi.fn(),
@@ -107,6 +109,19 @@ describe("OverviewAccountRow interactions", () => {
     expect(onRotateTokens).toHaveBeenCalledOnce();
     await user.click(screen.getByRole("button", { name: "Use and restart Codex" }));
     expect(onUseNative).toHaveBeenCalledOnce();
+  });
+
+  it("exposes the same routing-priority control in native mode", async () => {
+    const onPriority = vi.fn();
+    const user = userEvent.setup();
+    render(<OverviewAccountRow {...props({ onPriority })} />);
+
+    const priority = screen.getByRole("combobox", {
+      name: "Routing priority for owner@example.com",
+    });
+    expect((priority as HTMLSelectElement).value).toBe("3");
+    await user.selectOptions(priority, "5");
+    expect(onPriority).toHaveBeenCalledWith(5);
   });
 
   it("keeps the current-mode action visible and moves infrequent actions behind More", async () => {

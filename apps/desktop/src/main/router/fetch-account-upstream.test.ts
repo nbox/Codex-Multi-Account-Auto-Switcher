@@ -1,4 +1,9 @@
 import { accountId } from "@codex-switcher/core";
+import {
+  createAccountAwareResponsesHandler,
+  type AccountCredentialPort,
+  type AccountSelectionPort,
+} from "@codex-switcher/router";
 import { describe, expect, it, vi } from "vitest";
 
 import { FetchAccountUpstream } from "./fetch-account-upstream.js";
@@ -25,6 +30,26 @@ function hangingFetch(): typeof fetch {
         once: true,
       });
     });
+  });
+}
+
+function stalledResponse(signal: AbortSignal | null | undefined, onCancel: () => void): Response {
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const abort = () => {
+        onCancel();
+        controller.error(new DOMException("Aborted", "AbortError"));
+      };
+      if (signal?.aborted === true) abort();
+      else signal?.addEventListener("abort", abort, { once: true });
+    },
+    cancel() {
+      onCancel();
+    },
+  });
+  return new Response(stream, {
+    status: 200,
+    headers: { "content-type": "text/event-stream" },
   });
 }
 
@@ -79,6 +104,106 @@ describe("FetchAccountUpstream", () => {
     for await (const chunk of response.body as AsyncIterable<Uint8Array>) chunks.push(chunk);
 
     expect(new TextDecoder().decode(Buffer.concat(chunks))).toContain("response.completed");
+  });
+
+  it("cancels a concrete stalled response body before retrying the request", async () => {
+    let cancelled = false;
+    let calls = 0;
+    const request = vi.fn<typeof fetch>((_input, init) => {
+      calls += 1;
+      if (calls > 1) return Promise.resolve(new Response(null, { status: 200 }));
+      return Promise.resolve(
+        stalledResponse(init?.signal, () => {
+          cancelled = true;
+        }),
+      );
+    });
+    const upstream = new FetchAccountUpstream(request, "https://example.invalid", 1_000);
+    const selector: AccountSelectionPort = {
+      select: vi.fn().mockResolvedValue({
+        accountId: REQUEST.accountId,
+        providerAccountId: REQUEST.providerAccountId,
+      }),
+    };
+    const credentials: AccountCredentialPort = {
+      get: vi.fn().mockResolvedValue({
+        accessToken: REQUEST.accessToken,
+        providerAccountId: REQUEST.providerAccountId,
+      }),
+    };
+    const handler = createAccountAwareResponsesHandler({
+      selector,
+      credentials,
+      upstream,
+      previsibleInspectionTimeoutMs: 20,
+      retryDelay: () => Promise.resolve(),
+      retryJitter: () => 0.5,
+    });
+
+    await expect(
+      handler({
+        requestId: REQUEST.requestId,
+        body: REQUEST.body,
+        headers: { accept: "text/event-stream", "content-type": "application/json" },
+        signal: new AbortController().signal,
+      }),
+    ).resolves.toMatchObject({ status: 200, body: "" });
+
+    expect(cancelled).toBe(true);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns a structured timeout after every concrete response attempt stalls", async () => {
+    let cancelled = 0;
+    const request = vi.fn<typeof fetch>((_input, init) =>
+      Promise.resolve(
+        stalledResponse(init?.signal, () => {
+          cancelled += 1;
+        }),
+      ),
+    );
+    const upstream = new FetchAccountUpstream(request, "https://example.invalid", 1_000);
+    const selector: AccountSelectionPort = {
+      select: vi.fn().mockResolvedValue({
+        accountId: REQUEST.accountId,
+        providerAccountId: REQUEST.providerAccountId,
+      }),
+    };
+    const credentials: AccountCredentialPort = {
+      get: vi.fn().mockResolvedValue({
+        accessToken: REQUEST.accessToken,
+        providerAccountId: REQUEST.providerAccountId,
+      }),
+    };
+    const handler = createAccountAwareResponsesHandler({
+      selector,
+      credentials,
+      upstream,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 3,
+          maxAttemptsPerAccount: 3,
+        }),
+      previsibleInspectionTimeoutMs: 20,
+      retryDelay: () => Promise.resolve(),
+      retryJitter: () => 0.5,
+    });
+
+    const response = await handler({
+      requestId: REQUEST.requestId,
+      body: REQUEST.body,
+      headers: { accept: "text/event-stream", "content-type": "application/json" },
+      signal: new AbortController().signal,
+    });
+
+    expect(response.status).toBe(504);
+    expect(typeof response.body).toBe("string");
+    if (typeof response.body !== "string") throw new TypeError("Expected a JSON error body");
+    expect(JSON.parse(response.body)).toMatchObject({ error: { code: "retry_timeout" } });
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(cancelled).toBe(3);
   });
 
   it("returns exact quota headers while filtering credentials and unrelated metadata", async () => {

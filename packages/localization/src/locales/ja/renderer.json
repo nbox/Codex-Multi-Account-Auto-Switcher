@@ -126,6 +126,7 @@
     "credentialImportButton": "認証ファイルをインポート",
     "credentialImportSucceeded": "{{count}} 件のアカウントをインポートまたは更新しました。",
     "credentialImportPartial": "インポート完了。一部の {{failed}} 件に失敗しました。",
+    "credentialImportConflict": "インポートをキャンセルしました。{{count}} 件のアカウントには別のセッションが保存されています。",
     "credentialImportFailed": "対応する OAuth アカウントをインポートできませんでした。",
     "rotateTokens": "OAuth トークンを更新",
     "tokenRotationInProgress": "OAuth トークンを更新中…",
@@ -261,13 +262,26 @@
     "resetQuotaConfirm": "{{email}} で利用可能なリセットを1つ使いますか？アカウントの限られた操作です。",
     "quotaResetApplied": "制限をリセットしました。",
     "quotaResetUnavailable": "制限をリセットできませんでした。",
+    "priority": {
+      "label": "優先度",
+      "ariaLabel": "{{email}} のルーティング優先度",
+      "description": "自動ルーティングの新しいリクエストに適用されます。実行中のチャットは中断されず、明示的なアカウント固定が優先されます。",
+      "updated": "ルーティング優先度を更新しました。",
+      "level": {
+        "1": "バックグラウンド",
+        "2": "低",
+        "3": "標準",
+        "4": "高",
+        "5": "最優先"
+      }
+    },
     "routing": {
       "kicker": "Codex のアカウント選択",
       "disconnectedTitle": "自動切り替えは未接続です",
       "disconnectedDescription": "新しいチャットをアカウント間で振り分けるには、連携画面で自動モードを選び、Codex を接続してください。",
       "unknownAccount": "不明なアカウント",
-      "pinnedTitle": "{{account}} のみを使用",
-      "pinnedDescription": "新しいチャットは別のアカウントへ切り替わりません。このアカウントが利用できない場合、リクエストは失敗します。",
+      "pinnedTitle": "新しいチャットでは {{account}} のみを使用",
+      "pinnedDescription": "アカウント未割り当ての新しいチャットはこのアカウントを使用し、利用できない場合は失敗します。既存のチャットと実行中のリクエストは元のアカウントを維持します。",
       "automaticTitle": "アカウントの自動選択が動作中です",
       "automaticDescription": "{{strategy}}。最後に選択されたアカウント：{{account}}。",
       "nativeProfileHint": "Codex のプロフィールメニューにはネイティブログインが表示されるため、別のアカウントが表示される場合があります。",
@@ -277,7 +291,7 @@
       "restoringAutomatic": "自動選択に戻しています…",
       "restoreAutomatic": "自動選択に戻す",
       "configureStrategy": "選択方法を設定",
-      "onlyAccount": "固定中",
+      "onlyAccount": "新しいチャットのみ",
       "useOnlyAccount": "このアカウントだけを使用",
       "accountPinned": "アカウントを固定しました。",
       "pinning": "固定中…"
@@ -452,6 +466,7 @@
       "automatic": "自動切り替え",
       "native": "ネイティブ手動",
       "nativeHint": "アカウントを手動で選びます。切り替えるたびに Codex が再起動します。",
+      "windowsFileCredentialStoreRequired": "Windows のネイティブ手動モードでは、Codex が auth.json に認証情報を保存する必要があります。config.toml に cli_auth_credentials_store = \"file\" を追加し、Codex を再起動してから再試行してください。",
       "loadError": "連携モードは一時的に利用できません。",
       "changed": "連携モードを更新しました。",
       "chooseAccount": "ネイティブ Codex アカウントを選択",
@@ -478,7 +493,13 @@
       "importAccount": "Codex からインポート",
       "importing": "インポート中…",
       "importSucceeded": "現在の Codex アカウントをインポートしました。",
-      "importFailed": "現在の Codex アカウントをインポートできませんでした。ネイティブのサインインは変更されていません。"
+      "importFailed": "現在の Codex アカウントをインポートできませんでした。ネイティブのサインインは変更されていません。",
+      "recoveryRequiredTitle": "ネイティブ統合の復旧が必要です",
+      "recoveryRequiredDescription": "アカウントモードの変更が中断されていました。保存済みの Codex サインインが安全に復元されるまで、自動バインドは停止します。",
+      "recover": "復旧して Codex を再起動",
+      "recovering": "復旧中…",
+      "recoverySucceeded": "ネイティブサインインと自動統合を復元しました。",
+      "recoveryFailed": "ネイティブ統合を復旧できませんでした。モードを再変更する前に診断を開いてください。"
     },
     "routing": {
       "kicker": "自動モード",
@@ -493,7 +514,15 @@
         "compatible": "互換アカウント",
         "paid": "有料アカウントのみ",
         "free": "無料アカウントのみ",
+        "free-first": "無料を優先し、有料をフォールバック",
         "custom": "選択したアカウント"
+      },
+      "poolHint": {
+        "compatible": "要求されたモデルへのアクセスが確認された有効なアカウントを使用します。",
+        "paid": "有料契約が確認されたアカウントのみを使用します。",
+        "free": "既知の無料プランのみを使用し、有料アカウントは除外します。",
+        "free-first": "互換性のある無料アカウントを優先し、必要なら有料へ切り替えます。",
+        "custom": "下で選択したアカウントのみにルーティングします。"
       },
       "compatibilityTitle": "モデルアクセスの確認を必須にする",
       "compatibilityDescription": "アカウントの最新 Codex カタログに要求モデルがある場合だけ転送します。",
@@ -502,7 +531,10 @@
       "retryCapacity": "選択モデルが一時的に混雑している場合に再試行",
       "maxAttempts": "リクエストごとの最大試行回数",
       "maxAttemptsPerAccount": "アカウントごとの最大試行回数",
+      "recoveryTimeout": "復旧の時間制限",
+      "retryInterval": "再試行間隔",
       "noSilentModelFallback": "Switcher は確認なしに要求モデルを変更しません。",
+      "recoverySafetyNote": "再試行は応答が表示される前だけ行われます。選択した時間制限に達すると復旧を終了し、出力やツールの効果が表示された後は自動的に再送しません。",
       "managePin": "ダッシュボードで管理",
       "saving": "選択方法を保存中…",
       "strategyChanged": "自動選択の方法を保存しました。",

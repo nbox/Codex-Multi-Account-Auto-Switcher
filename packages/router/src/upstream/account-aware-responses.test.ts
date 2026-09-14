@@ -448,7 +448,7 @@ describe("account-aware response handler", () => {
     });
     expect(state.upstreamMock).toHaveBeenCalledTimes(2);
     expect(state.selectorMock).toHaveBeenCalledOnce();
-    expect(retryDelay).toHaveBeenCalledWith(5_000, expect.any(AbortSignal));
+    expect(retryDelay).toHaveBeenCalledWith(60_000, expect.any(AbortSignal));
   });
 
   it("detects capacity inside a live SSE prefix and retries before forwarding it", async () => {
@@ -497,6 +497,72 @@ describe("account-aware response handler", () => {
     expect(state.upstreamMock).toHaveBeenCalledTimes(2);
   });
 
+  it("records a streamed response that closes before a terminal event as failed", async () => {
+    const state = ports();
+    const events: RoutingEvent[] = [];
+    state.upstreamMock.mockResolvedValue({
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+      body: (async function* () {
+        await Promise.resolve();
+        yield 'data: {"type":"response.created","response":{"id":"resp_eof"}}\n\n';
+        yield 'data: {"type":"response.in_progress","response":{"id":"resp_eof"}}\n\n';
+      })(),
+    });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      events: { append: (event) => void events.push(event) },
+    });
+
+    const response = await handler(request());
+    for await (const chunk of response.body as AsyncIterable<Uint8Array | string>) void chunk;
+
+    expect(events.at(-1)).toMatchObject({
+      kind: "request-failed",
+      reasonCode: "stream-closed-before-terminal",
+    });
+  });
+
+  it("fails over when pre-visible stream inspection stalls after headers", async () => {
+    const state = ports();
+    let cancelled = false;
+    const stalledStream: AsyncIterable<Uint8Array | string> = {
+      [Symbol.asyncIterator]() {
+        return {
+          next: () => new Promise<IteratorResult<Uint8Array | string>>(() => undefined),
+          return: () => {
+            cancelled = true;
+            return Promise.resolve({ done: true, value: undefined });
+          },
+        };
+      },
+    };
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: stalledStream,
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: "data: recovered\n\n",
+      });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      previsibleInspectionTimeoutMs: 20,
+      retryDelay: () => Promise.resolve(),
+      retryJitter: () => 0.5,
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({
+      status: 200,
+      body: "data: recovered\n\n",
+    });
+    expect(cancelled).toBe(true);
+    expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+  });
+
   it("uses the per-account budget for transient failures before selecting the next account", async () => {
     const state = ports();
     const selections: AccountId[] = [];
@@ -523,6 +589,7 @@ describe("account-aware response handler", () => {
           retryCapacityErrors: true,
           maxAttempts: 20,
           maxAttemptsPerAccount: 3,
+          retryIntervalMs: 1_000,
         }),
       retryDelay,
       retryJitter: () => 0.5,
@@ -540,7 +607,7 @@ describe("account-aware response handler", () => {
       ACCOUNT_ID_B,
     ]);
     expect(state.upstreamMock).toHaveBeenCalledTimes(4);
-    expect(retryDelay).toHaveBeenNthCalledWith(1, 500, expect.any(AbortSignal));
+    expect(retryDelay).toHaveBeenNthCalledWith(1, 1_000, expect.any(AbortSignal));
     expect(retryDelay).toHaveBeenNthCalledWith(2, 1_000, expect.any(AbortSignal));
     expect(retryDelay).toHaveBeenCalledTimes(2);
   });
@@ -557,6 +624,7 @@ describe("account-aware response handler", () => {
           retryCapacityErrors: true,
           maxAttempts: 20,
           maxAttemptsPerAccount: 3,
+          recoveryTimeoutMs: 90_000,
         }),
       retryDelay: () => {
         time += 90_000;
@@ -571,6 +639,47 @@ describe("account-aware response handler", () => {
     expect(typeof response.body).toBe("string");
     if (typeof response.body !== "string") throw new TypeError("Expected a JSON error body");
     expect(response.body).toContain("retry_timeout");
+    expect(state.upstreamMock).toHaveBeenCalledOnce();
+  });
+
+  it("does not let periodic pre-visible pings extend the shared recovery deadline", async () => {
+    const state = ports();
+    let time = Date.parse("2026-09-10T00:00:00.000Z");
+    let reads = 0;
+    async function* pingStream() {
+      while (true) {
+        await Promise.resolve();
+        reads += 1;
+        time += 1_000;
+        yield `data: ${JSON.stringify({ type: "ping" })}\n\n`;
+      }
+    }
+    state.upstreamMock.mockResolvedValue({
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+      body: pingStream(),
+    });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 20,
+          maxAttemptsPerAccount: 3,
+          recoveryTimeoutMs: 90_000,
+        }),
+      previsibleInspectionTimeoutMs: 120_000,
+      retryDelay: () => Promise.resolve(),
+      retryJitter: () => 0.5,
+      now: () => new Date(time),
+    });
+
+    const response = await handler(request());
+
+    expect(response.status).toBe(504);
+    expect(response.body).toContain("retry_timeout");
+    expect(reads).toBe(90);
     expect(state.upstreamMock).toHaveBeenCalledOnce();
   });
 
@@ -630,7 +739,7 @@ describe("account-aware response handler", () => {
     ).resolves.toMatchObject({
       status: 200,
     });
-    expect(retryDelay.mock.calls.map(([delay]) => delay)).toEqual([500, 500]);
+    expect(retryDelay.mock.calls.map(([delay]) => delay)).toEqual([5_000, 5_000]);
   });
 
   it("stops after the total request attempt budget", async () => {

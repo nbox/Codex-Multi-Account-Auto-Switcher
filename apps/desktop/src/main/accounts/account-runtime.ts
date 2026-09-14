@@ -36,7 +36,12 @@ import {
   type Clock,
   type ManualPinRepository,
   type AccountRepository,
+  type ManagedAccount,
   classifyAccountPlan,
+  DEFAULT_MAX_RETRY_ATTEMPTS,
+  DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
+  DEFAULT_RECOVERY_TIMEOUT_MS,
+  DEFAULT_RETRY_INTERVAL_MS,
   type ModelAccessState,
   type QuotaSnapshotRepository,
   type TokenUsageRepository,
@@ -291,6 +296,8 @@ export interface AccountRuntime {
       readonly retryCapacityErrors: boolean;
       readonly maxAttempts: number;
       readonly maxAttemptsPerAccount: number;
+      readonly recoveryTimeoutMs?: number;
+      readonly retryIntervalMs?: number;
     }>;
   };
   readonly dataDirectory: string;
@@ -327,6 +334,9 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
     this.onModelObserved?.(input.model);
     const excluded = new Set(input.excludeAccountIds ?? []);
     const records = (await this.repository.list()).filter(({ entity }) => !excluded.has(entity.id));
+    const priorityByAccount = new Map(
+      records.map(({ entity }) => [entity.id, entity.routingPriority] as const),
+    );
     const candidates = records.map(({ entity }) => ({
       id: entity.id,
       enabled: entity.enabled,
@@ -353,7 +363,7 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
         return this.#unavailable(input.requestId, "manual-model-unsupported");
       }
       return (
-        this.#trySelect(manual.accountId) ??
+        this.#trySelect(manual.accountId, priorityByAccount.get(manual.accountId)) ??
         this.#unavailable(input.requestId, "manual-circuit-open")
       );
     }
@@ -404,17 +414,39 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
       );
     }
     while (eligibleRecords.length > 0) {
-      const eligibleCandidates = eligibleRecords.map(({ entity }) => ({
+      const stagedRecords =
+        poolMode === "free-first"
+          ? (() => {
+              const free = eligibleRecords.filter(
+                ({ entity }) => classifyAccountPlan(entity.plan) === "free",
+              );
+              return free.length > 0
+                ? free
+                : eligibleRecords.filter(
+                    ({ entity }) => classifyAccountPlan(entity.plan) === "paid",
+                  );
+            })()
+          : eligibleRecords;
+      if (stagedRecords.length === 0) {
+        return this.#unavailable(input.requestId, "free-first-pool-exhausted");
+      }
+      const eligibleCandidates = stagedRecords.map(({ entity }) => ({
         id: entity.id,
         enabled: entity.enabled,
         status: entity.status,
+        routingPriority: entity.routingPriority,
       }));
       let automatic:
         ReturnType<typeof selectQuotaAwareAccount> | ReturnType<typeof selectActiveFirstAccount>;
       if (policy.strategy === "quota-aware") {
         const quotaCandidates = await Promise.all(
-          eligibleRecords.map(async ({ entity }) => ({
-            account: { id: entity.id, enabled: entity.enabled, status: entity.status },
+          stagedRecords.map(async ({ entity }) => ({
+            account: {
+              id: entity.id,
+              enabled: entity.enabled,
+              status: entity.status,
+              routingPriority: entity.routingPriority,
+            },
             snapshot: await this.quotaSnapshots.latestForAccount(entity.id, input.model),
           })),
         );
@@ -431,12 +463,26 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
         );
       }
       if (automatic.kind === "unavailable") {
+        if (poolMode === "free-first") {
+          const freeIds = new Set(
+            eligibleRecords
+              .filter(({ entity }) => classifyAccountPlan(entity.plan) === "free")
+              .map(({ entity }) => entity.id),
+          );
+          if (freeIds.size > 0) {
+            eligibleRecords = eligibleRecords.filter(({ entity }) => !freeIds.has(entity.id));
+            continue;
+          }
+        }
         return this.#unavailable(
           input.requestId,
           `pool-exhausted.${this.#skipSummary(automatic.skipped)}`,
         );
       }
-      const selected = this.#trySelect(automatic.accountId);
+      const selected = this.#trySelect(
+        automatic.accountId,
+        priorityByAccount.get(automatic.accountId),
+      );
       if (selected !== null) return selected;
       eligibleRecords = eligibleRecords.filter(({ entity }) => entity.id !== automatic.accountId);
     }
@@ -551,9 +597,16 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
     return created;
   }
 
-  #trySelect(id: AccountId): SelectedAccount | null {
+  #trySelect(
+    id: AccountId,
+    routingPriority?: ManagedAccount["routingPriority"],
+  ): SelectedAccount | null {
     if (!this.#circuit(id).tryAcquire().allowed) return null;
-    return { accountId: id, providerAccountId: String(id) };
+    return {
+      accountId: id,
+      providerAccountId: String(id),
+      ...(routingPriority === undefined ? {} : { routingPriority }),
+    };
   }
 }
 
@@ -601,6 +654,7 @@ export async function createAccountRuntime(
   },
   credentialImportOptions?: {
     readonly selectFile: () => Promise<string | null>;
+    readonly confirmReplacement?: (conflictCount: number) => Promise<boolean>;
   },
 ): Promise<AccountRuntime> {
   const dataDirectory =
@@ -783,6 +837,9 @@ export async function createAccountRuntime(
     ...(credentialImportOptions === undefined
       ? {}
       : { selectCredentialFile: credentialImportOptions.selectFile }),
+    ...(credentialImportOptions?.confirmReplacement === undefined
+      ? {}
+      : { confirmCredentialReplacement: credentialImportOptions.confirmReplacement }),
   });
   const routingActions = new DesktopRoutingActions({
     accounts: repository,
@@ -843,8 +900,11 @@ export async function createAccountRuntime(
         return {
           retryTransientErrors: policy.retryTransientErrors ?? true,
           retryCapacityErrors: policy.retryCapacityErrors ?? true,
-          maxAttempts: policy.maxRetryAttempts ?? 20,
-          maxAttemptsPerAccount: policy.maxRetryAttemptsPerAccount ?? 3,
+          maxAttempts: policy.maxRetryAttempts ?? DEFAULT_MAX_RETRY_ATTEMPTS,
+          maxAttemptsPerAccount:
+            policy.maxRetryAttemptsPerAccount ?? DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
+          recoveryTimeoutMs: policy.recoveryTimeoutMs ?? DEFAULT_RECOVERY_TIMEOUT_MS,
+          retryIntervalMs: policy.retryIntervalMs ?? DEFAULT_RETRY_INTERVAL_MS,
         };
       },
       responseAnchors: new DesktopResponseAnchorOwnership(runtimeSessions, clock),

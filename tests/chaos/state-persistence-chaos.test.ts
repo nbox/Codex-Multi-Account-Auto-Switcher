@@ -50,6 +50,7 @@ function account(id: AccountId = ACCOUNT_ID): ManagedAccount {
     status: "ready",
     enabled: true,
     manuallyPinned: false,
+    routingPriority: 3,
     createdAt: NOW,
     updatedAt: NOW,
   };
@@ -130,15 +131,15 @@ class ChaosVault implements OAuthCredentialVaultPort {
     expiresAt: "2026-07-23T00:01:00.000Z",
     tokenVersion: 1,
   };
-  public failRollback = false;
+  public failWrites = false;
 
   public get(): Promise<OAuthStoredCredential> {
     return Promise.resolve(this.current);
   }
 
   public put(_id: AccountId, credential: OAuthStoredCredential): Promise<void> {
-    if (this.failRollback && credential.tokenVersion === 1) {
-      return Promise.reject(new Error("simulated rollback crash"));
+    if (this.failWrites) {
+      return Promise.reject(new Error("simulated vault crash"));
     }
     this.current = credential;
     return Promise.resolve();
@@ -258,7 +259,7 @@ describe("chaos: transactional state and persistence", () => {
     await expect(readFile(bindingPaths.statePath, "utf8")).resolves.toBe("{partial-state");
   });
 
-  it("restores the old token after a metadata crash and escalates a failed rollback", async () => {
+  it("keeps a rotated token after a metadata crash but not after a vault crash", async () => {
     const clock: Clock = { now: () => new Date(NOW) };
     const client: OAuthRefreshClient = {
       refresh: () =>
@@ -278,25 +279,26 @@ describe("chaos: transactional state and persistence", () => {
       clock,
       maxAttempts: 1,
     });
-    await expect(coordinator.refresh(ACCOUNT_ID)).rejects.toThrow("simulated metadata crash");
-    expect(vault.current).toMatchObject({ refreshToken: "old-refresh", tokenVersion: 1 });
+    await expect(coordinator.refresh(ACCOUNT_ID)).resolves.toMatchObject({ status: "refreshed" });
+    expect(vault.current).toMatchObject({ refreshToken: "new-refresh", tokenVersion: 2 });
     await coordinator.dispose();
 
-    const rollbackRepository = new ChaosRepository();
-    const rollbackVault = new ChaosVault();
-    rollbackVault.failRollback = true;
-    const rollbackCoordinator = new RefreshCoordinator({
-      repository: rollbackRepository,
-      vault: rollbackVault,
+    const failingVault = new ChaosVault();
+    failingVault.failWrites = true;
+    const healthyRepository = new ChaosRepository();
+    healthyRepository.failUpdates = false;
+    const failingCoordinator = new RefreshCoordinator({
+      repository: healthyRepository,
+      vault: failingVault,
       client,
       clock,
       maxAttempts: 1,
     });
-    await expect(rollbackCoordinator.refresh(ACCOUNT_ID)).rejects.toMatchObject({
-      code: "ROLLBACK_REQUIRED",
+    await expect(failingCoordinator.refresh(ACCOUNT_ID)).resolves.toMatchObject({
+      status: "failed",
     });
-    expect(rollbackVault.current).toMatchObject({ refreshToken: "new-refresh", tokenVersion: 2 });
-    await rollbackCoordinator.dispose();
+    expect(failingVault.current).toMatchObject({ refreshToken: "old-refresh", tokenVersion: 1 });
+    await failingCoordinator.dispose();
   });
 
   it("bounds Windows-style locked-file retries and succeeds only after the lock clears", async () => {

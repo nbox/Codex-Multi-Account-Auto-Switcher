@@ -128,6 +128,7 @@
     "credentialImportButton": "Anmeldedatei importieren",
     "credentialImportSucceeded": "{{count}} Konto/Konten importiert oder aktualisiert.",
     "credentialImportPartial": "Import abgeschlossen; {{failed}} Konto/Konten fehlgeschlagen.",
+    "credentialImportConflict": "Import abgebrochen: Für {{count}} Konto/Konten ist bereits eine andere Sitzung gespeichert.",
     "credentialImportFailed": "Keine unterstützten OAuth-Konten konnten importiert werden.",
     "rotateTokens": "OAuth-Token rotieren",
     "tokenRotationInProgress": "OAuth-Token werden rotiert…",
@@ -263,13 +264,26 @@
     "resetQuotaConfirm": "Eine verfügbare Zurücksetzung für {{email}} verwenden? Diese Kontoaktion ist begrenzt.",
     "quotaResetApplied": "Limits wurden zurückgesetzt.",
     "quotaResetUnavailable": "Limits konnten nicht zurückgesetzt werden.",
+    "priority": {
+      "label": "Priorität",
+      "ariaLabel": "Routing-Priorität für {{email}}",
+      "description": "Beeinflusst neue Anfragen im automatischen Routing. Laufende Chats werden nicht unterbrochen; eine explizite Kontosperre hat Vorrang.",
+      "updated": "Routing-Priorität aktualisiert.",
+      "level": {
+        "1": "Hintergrund",
+        "2": "Niedrig",
+        "3": "Standard",
+        "4": "Hoch",
+        "5": "Höchste"
+      }
+    },
     "routing": {
       "kicker": "Codex-Kontoauswahl",
       "disconnectedTitle": "Automatischer Wechsel ist nicht verbunden",
       "disconnectedDescription": "Automatischen Modus wählen und Codex unter Integration verbinden, um neue Chats auf Konten zu verteilen.",
       "unknownAccount": "Unbekanntes Konto",
-      "pinnedTitle": "Nur {{account}} wird verwendet",
-      "pinnedDescription": "Neue Chats wechseln nicht zu einem anderen Konto. Ist dieses Konto nicht verfügbar, schlägt die Anfrage fehl.",
+      "pinnedTitle": "Neue Chats verwenden nur {{account}}",
+      "pinnedDescription": "Neue nicht gebundene Chats verwenden dieses Konto und schlagen fehl, wenn es nicht verfügbar ist. Bestehende Chats und laufende Anfragen behalten ihr ursprüngliches Konto.",
       "automaticTitle": "Automatische Kontoauswahl ist aktiv",
       "automaticDescription": "{{strategy}}. Zuletzt ausgewähltes Konto: {{account}}.",
       "nativeProfileHint": "Das Codex-Profilmenü zeigt die native Anmeldung und kann daher ein anderes Konto anzeigen.",
@@ -279,7 +293,7 @@
       "restoringAutomatic": "Automatische Auswahl wird wiederhergestellt…",
       "restoreAutomatic": "Automatische Auswahl wiederherstellen",
       "configureStrategy": "Auswahl konfigurieren",
-      "onlyAccount": "Einziges Konto",
+      "onlyAccount": "Nur neue Chats",
       "useOnlyAccount": "Nur dieses Konto verwenden",
       "accountPinned": "Konto wurde festgelegt.",
       "pinning": "Wird festgelegt…"
@@ -458,6 +472,7 @@
       "automatic": "Automatischer Wechsel",
       "native": "Nativ manuell",
       "nativeHint": "Konto manuell wählen; Codex startet nach jedem Wechsel neu.",
+      "windowsFileCredentialStoreRequired": "Der native manuelle Modus unter Windows benötigt auth.json. Fügen Sie cli_auth_credentials_store = \"file\" in config.toml ein, starten Sie Codex neu und versuchen Sie es erneut.",
       "loadError": "Der Integrationsmodus ist vorübergehend nicht verfügbar.",
       "changed": "Integrationsmodus aktualisiert.",
       "chooseAccount": "Natives Codex-Konto wählen",
@@ -484,7 +499,13 @@
       "importAccount": "Aus Codex importieren",
       "importing": "Import wird ausgeführt…",
       "importSucceeded": "Das aktuelle Codex-Konto wurde importiert.",
-      "importFailed": "Das aktuelle Codex-Konto konnte nicht importiert werden. Die native Anmeldung wurde nicht geändert."
+      "importFailed": "Das aktuelle Codex-Konto konnte nicht importiert werden. Die native Anmeldung wurde nicht geändert.",
+      "recoveryRequiredTitle": "Die native Integration muss wiederhergestellt werden",
+      "recoveryRequiredDescription": "Ein unterbrochener Wechsel des Kontomodus wurde erkannt. Die automatische Bindung bleibt pausiert, bis die gespeicherte Codex-Anmeldung sicher wiederhergestellt wurde.",
+      "recover": "Codex wiederherstellen und neu starten",
+      "recovering": "Wiederherstellung…",
+      "recoverySucceeded": "Die native Anmeldung und die automatische Integration wurden wiederhergestellt.",
+      "recoveryFailed": "Die native Integration konnte nicht wiederhergestellt werden. Öffnen Sie die Diagnose, bevor Sie den Modus erneut wechseln."
     },
     "routing": {
       "kicker": "Automatischer Modus",
@@ -499,7 +520,15 @@
         "compatible": "Kompatible Konten",
         "paid": "Nur bezahlte Konten",
         "free": "Nur kostenlose Konten",
+        "free-first": "Kostenlose zuerst, kostenpflichtige als Fallback",
         "custom": "Ausgewählte Konten"
+      },
+      "poolHint": {
+        "compatible": "Jedes aktivierte Konto mit bestätigtem Zugriff auf das angeforderte Modell.",
+        "paid": "Nur bekannte kostenpflichtige Pläne wie Plus, Pro, Team oder Enterprise.",
+        "free": "Nur bekannte kostenlose Pläne; kostenpflichtige Konten werden ausgeschlossen.",
+        "free-first": "Zuerst ein kompatibles kostenloses Konto, danach bei Bedarf ein kostenpflichtiges.",
+        "custom": "Nur an die unten ausgewählten Konten weiterleiten."
       },
       "compatibilityTitle": "Bestätigten Modellzugriff verlangen",
       "compatibilityDescription": "Nur Konten verwenden, deren aktueller Codex-Katalog das angeforderte Modell enthält.",
@@ -508,7 +537,10 @@
       "retryCapacity": "Bei vorübergehend ausgelastetem Modell erneut versuchen",
       "maxAttempts": "Maximale Versuche pro Anfrage",
       "maxAttemptsPerAccount": "Maximale Versuche pro Konto",
+      "recoveryTimeout": "Zeitlimit für Wiederherstellung",
+      "retryInterval": "Wartezeit zwischen Versuchen",
       "noSilentModelFallback": "Switcher ändert das angeforderte Modell niemals ohne Bestätigung.",
+      "recoverySafetyNote": "Wiederholungen erfolgen nur vor sichtbarer Ausgabe. Die Wiederherstellung endet nach dem gewählten Zeitlimit; nach Ausgabe oder einem Tool-Effekt wird die Anfrage nicht automatisch erneut abgespielt.",
       "managePin": "In der Übersicht verwalten",
       "saving": "Auswahl wird gespeichert…",
       "strategyChanged": "Automatische Auswahl wurde gespeichert.",

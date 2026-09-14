@@ -17,6 +17,8 @@ export {
   accountIssueCodes,
   accountIssueSources,
   accountCredentialSources,
+  accountRoutingPriorities,
+  DEFAULT_ACCOUNT_ROUTING_PRIORITY,
   normalizeAccountEmail,
   withAccountAvailability,
   type AccountAvailability,
@@ -24,6 +26,7 @@ export {
   type AccountIssueCode,
   type AccountIssueSource,
   type AccountCredentialSource,
+  type AccountRoutingPriority,
   type ManagedAccount,
 } from "./domain/account.js";
 export {
@@ -132,6 +135,7 @@ export {
   type ManualPinScope,
   type ManualPinUnavailableReason,
   type ManualSelectionCandidate,
+  type PrioritizedSelectionCandidate,
 } from "./routing/selector.js";
 export {
   selectQuotaAwareAccount,
@@ -173,6 +177,22 @@ export {
   type HttpFailureKind,
   type HttpFailoverDecision,
 } from "./routing/failure-policy.js";
+export {
+  DEFAULT_MAX_RETRY_ATTEMPTS,
+  MAX_RETRY_ATTEMPTS,
+  DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
+  MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
+  DEFAULT_RECOVERY_TIMEOUT_MS,
+  MIN_RECOVERY_TIMEOUT_MS,
+  MAX_RECOVERY_TIMEOUT_MS,
+  DEFAULT_RETRY_INTERVAL_MS,
+  MIN_RETRY_INTERVAL_MS,
+  MAX_RETRY_INTERVAL_MS,
+  MAX_PROVIDER_RETRY_AFTER_MS,
+  boundedRetrySetting,
+  boundedRecoveryTimeout,
+  boundedRetryInterval,
+} from "./routing/retry-policy.js";
 export {
   evaluateReplaySafety,
   observeReplay,

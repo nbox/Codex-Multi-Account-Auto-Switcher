@@ -41,6 +41,7 @@ function account(
     status,
     enabled: true,
     manuallyPinned: false,
+    routingPriority: 3,
     createdAt: iso,
     updatedAt: iso,
   };
@@ -61,6 +62,7 @@ function credential(
 class FakeRepository implements AccountRepository {
   readonly records = new Map<string, VersionedEntity<ManagedAccount>>();
   failUpdates = false;
+  conflictingUpdates = 0;
   constructor(accounts: readonly ManagedAccount[]) {
     for (const entity of accounts) this.records.set(entity.id, { entity, revision: 1 });
   }
@@ -88,6 +90,14 @@ class FakeRepository implements AccountRepository {
     const current = this.records.get(entity.id);
     if (current === undefined || current.revision !== expectedRevision)
       return Promise.reject(new Error("revision conflict"));
+    if (this.conflictingUpdates > 0) {
+      this.conflictingUpdates -= 1;
+      this.records.set(entity.id, {
+        entity: { ...current.entity, status: "cooldown" },
+        revision: current.revision + 1,
+      });
+      return Promise.reject(new Error("revision conflict"));
+    }
     const result = { entity, revision: expectedRevision + 1 };
     this.records.set(entity.id, result);
     return Promise.resolve(result);
@@ -100,13 +110,10 @@ class FakeRepository implements AccountRepository {
 class FakeVault implements OAuthCredentialVaultPort {
   readonly records = new Map<string, OAuthStoredCredential>();
   writes: Array<{ id: string; credential: OAuthStoredCredential }> = [];
-  failRollback = false;
   get(id: (typeof IDS)[number]): Promise<OAuthStoredCredential | null> {
     return Promise.resolve(this.records.get(id) ?? null);
   }
   put(id: (typeof IDS)[number], value: OAuthStoredCredential): Promise<void> {
-    if (this.failRollback && value.tokenVersion === 1)
-      return Promise.reject(new Error("rollback unavailable"));
     this.records.set(id, value);
     this.writes.push({ id, credential: value });
     return Promise.resolve();
@@ -330,7 +337,7 @@ describe("RefreshCoordinator", () => {
     await service.dispose();
   });
 
-  it("restores the previous credential when metadata commit fails", async () => {
+  it("keeps the rotated credential when metadata remains unavailable", async () => {
     const repository = new FakeRepository([account(IDS[0])]);
     repository.failUpdates = true;
     const vault = new FakeVault();
@@ -339,25 +346,33 @@ describe("RefreshCoordinator", () => {
     const service = coordinator(repository, vault, {
       refresh: vi.fn(() => Promise.resolve(success("stable"))),
     });
-    await expect(service.refresh(IDS[0])).rejects.toThrow("revision conflict");
-    expect(vault.records.get(IDS[0])).toEqual(before);
+    await expect(service.refresh(IDS[0])).resolves.toMatchObject({ status: "refreshed" });
+    expect(vault.records.get(IDS[0])).toMatchObject({
+      accessToken: "new-access-stable",
+      refreshToken: "stable-rotated",
+      tokenVersion: 2,
+    });
+    expect(repository.records.get(IDS[0])?.revision).toBe(1);
     await service.dispose();
   });
 
-  it("preserves an explicit rollback-required failure when the previous credential cannot return", async () => {
+  it("re-reads metadata after a concurrent account revision update", async () => {
     const repository = new FakeRepository([account(IDS[0])]);
-    repository.failUpdates = true;
+    repository.conflictingUpdates = 1;
     const vault = new FakeVault();
     vault.records.set(IDS[0], credential("stable"));
-    vault.failRollback = true;
     const service = coordinator(repository, vault, {
       refresh: vi.fn(() => Promise.resolve(success("stable"))),
     });
 
-    await expect(service.refresh(IDS[0])).rejects.toMatchObject({ code: "ROLLBACK_REQUIRED" });
+    await expect(service.refresh(IDS[0])).resolves.toMatchObject({ status: "refreshed" });
     expect(vault.records.get(IDS[0])).toMatchObject({
       refreshToken: "stable-rotated",
       tokenVersion: 2,
+    });
+    expect(repository.records.get(IDS[0])).toMatchObject({
+      entity: { status: "ready" },
+      revision: 3,
     });
     await service.dispose();
   });

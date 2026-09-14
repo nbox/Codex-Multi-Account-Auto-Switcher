@@ -8,6 +8,27 @@ import type { TranslationKey } from "@codex-switcher/localization";
 import { LoadingState } from "../../components/activity-indicator.js";
 import { useAppLocalization } from "../../localization.js";
 
+const DEFAULT_RECOVERY_TIMEOUT_MS = 10 * 60_000;
+const DEFAULT_RETRY_INTERVAL_MS = 5_000;
+
+const RECOVERY_TIMEOUT_OPTIONS = [
+  [90_000, "90s"],
+  [180_000, "3m"],
+  [300_000, "5m"],
+  [600_000, "10m"],
+  [900_000, "15m"],
+  [1_800_000, "30m"],
+] as const;
+const RETRY_INTERVAL_OPTIONS = [
+  [1_000, "1s"],
+  [2_000, "2s"],
+  [3_000, "3s"],
+  [5_000, "5s"],
+  [7_000, "7s"],
+  [10_000, "10s"],
+  [15_000, "15s"],
+] as const;
+
 export interface AutomaticRoutingSettingsProps {
   readonly connected: boolean;
   readonly busy: boolean;
@@ -49,6 +70,8 @@ export function AutomaticRoutingSettings({
       retryCapacityErrors: routing.retryCapacityErrors,
       maxRetryAttempts: routing.maxRetryAttempts,
       maxRetryAttemptsPerAccount: routing.maxRetryAttemptsPerAccount ?? 3,
+      recoveryTimeoutMs: routing.recoveryTimeoutMs ?? DEFAULT_RECOVERY_TIMEOUT_MS,
+      retryIntervalMs: routing.retryIntervalMs ?? DEFAULT_RETRY_INTERVAL_MS,
       ...patch,
     });
 
@@ -117,7 +140,7 @@ export function AutomaticRoutingSettings({
         <legend>{t("renderer:integration.routing.poolLegend")}</legend>
         <p>{t("renderer:integration.routing.poolDescription")}</p>
         <div className="routing-pool-options">
-          {(["compatible", "paid", "free", "custom"] as const).map((mode) => (
+          {(["compatible", "paid", "free", "free-first", "custom"] as const).map((mode) => (
             <label key={mode} className="routing-policy-control">
               <input
                 checked={routing.accountPoolMode === mode}
@@ -125,7 +148,10 @@ export function AutomaticRoutingSettings({
                 onChange={() => preferences({ accountPoolMode: mode })}
                 type="radio"
               />
-              <span>{t(`renderer:integration.routing.pool.${mode}`)}</span>
+              <span>
+                <strong>{t(`renderer:integration.routing.pool.${mode}`)}</strong>
+                <small>{t(`renderer:integration.routing.poolHint.${mode}`)}</small>
+              </span>
             </label>
           ))}
         </div>
@@ -198,6 +224,11 @@ export function AutomaticRoutingSettings({
                 {count}
               </option>
             ))}
+            {[100, 150, 200].map((count) => (
+              <option key={count} value={count}>
+                {count}
+              </option>
+            ))}
           </select>
         </label>
         <label className="routing-attempt-limit">
@@ -208,15 +239,48 @@ export function AutomaticRoutingSettings({
             }
             value={routing.maxRetryAttemptsPerAccount ?? 3}
           >
-            {[1, 2, 3, 4, 5].map((count) => (
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((count) => (
               <option key={count} value={count}>
                 {count}
               </option>
             ))}
           </select>
         </label>
+        <label className="routing-attempt-limit">
+          <span>{t("renderer:integration.routing.recoveryTimeout")}</span>
+          <select
+            onChange={(event) =>
+              preferences({ recoveryTimeoutMs: Number(event.currentTarget.value) })
+            }
+            value={routing.recoveryTimeoutMs ?? DEFAULT_RECOVERY_TIMEOUT_MS}
+          >
+            {RECOVERY_TIMEOUT_OPTIONS.map(([milliseconds, label]) => (
+              <option key={milliseconds} value={milliseconds}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="routing-attempt-limit">
+          <span>{t("renderer:integration.routing.retryInterval")}</span>
+          <select
+            onChange={(event) =>
+              preferences({ retryIntervalMs: Number(event.currentTarget.value) })
+            }
+            value={routing.retryIntervalMs ?? DEFAULT_RETRY_INTERVAL_MS}
+          >
+            {RETRY_INTERVAL_OPTIONS.map(([milliseconds, label]) => (
+              <option key={milliseconds} value={milliseconds}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
         <small className="routing-policy-note">
           {t("renderer:integration.routing.noSilentModelFallback")}
+        </small>
+        <small className="routing-policy-note">
+          {t("renderer:integration.routing.recoverySafetyNote")}
         </small>
       </fieldset>
 

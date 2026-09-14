@@ -32,6 +32,8 @@ export interface RouterProtocolTraceEvent {
   readonly accountAttempt?: number;
   readonly maxAttemptsPerAccount?: number;
   readonly maxAttempts?: number;
+  /** Automatic account priority tier. It contains no account identity. */
+  readonly routingPriority?: 1 | 2 | 3 | 4 | 5;
   readonly retryDelayMs?: number;
   readonly retryReason?: string;
   readonly fallback?: boolean;

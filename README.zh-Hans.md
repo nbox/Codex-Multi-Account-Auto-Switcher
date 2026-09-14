@@ -9,12 +9,14 @@
   <img src="https://img.shields.io/badge/macOS-26%20Tahoe-111827" alt="macOS 26 Tahoe" />
   <img src="https://img.shields.io/badge/Windows-11-0078d4" alt="Windows 11" />
   <img src="https://img.shields.io/badge/local--only-no%20telemetry-16a34a" alt="仅本地运行" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6b7280" alt="MIT 许可证" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-6b7280" alt="GNU GPL v3 或更高版本" /></a>
 </p>
 
 Codex Multi-Account Auto-Switcher 是一款开源桌面应用，适合使用多个 ChatGPT 账户运行 OpenAI
 Codex 的用户。它在 macOS 和 Windows 上集中提供账户管理、五小时和每周配额监控、模型感知的
 自动切换、安全故障转移、令牌使用统计、`auth.json` 导入以及 Codex 本地存储清理。
+
+从功能定位看，它是面向 Codex 的本地 Sub2API 风格账户路由器：账户池、配额路由和故障转移都在你的电脑上运行，而不是依赖外部 gateway。它是独立的 Codex 专用应用，并非 Sub2API 项目本身。
 
 [最新版本](../../releases/latest) · [安装](docs/installation.md) · [开始使用](docs/getting-started.md) · [恢复](docs/uninstall-and-recovery.md)
 
@@ -37,13 +39,14 @@ Codex 通常一次只使用一个原生登录。此应用将多个属于用户�
 
 ## 功能
 
-- **账户管理：** 浏览器 OAuth、明确的 `auth.json` 和 Sub2API OAuth 导入、本地加密存储、重新
-  授权、启用/停用、令牌刷新和安全的凭据轮换。
+- **账户管理：** 浏览器 OAuth、明确的 `auth.json` 和 Sub2API OAuth 导入、本地加密存储、按工作
+  区分账户、重新授权、启用/停用、令牌刷新和安全的凭据轮换。
 - **配额面板：** 五小时和每周窗口、重置倒计时、套餐和剩余订阅时间、重置额度、账户池总量、
   健康状态和排序。
 - **两种模式：** 通过受管理 loopback 路由器自动切换，或安全修改 Codex 凭据并重启的原生手动模式。
-- **自动路由：** 用到不可用、最高已验证余额、均匀分配、仅付费/仅 Free 账户、指定账户列表和模型访问确认。
-- **安全恢复：** 请求和账户级有限重试、退避、配额冷却、模型检查、会话粘性，以及输出或工具副作用后的禁止重放。
+- **自动路由：** 用到不可用、最高已验证余额、均匀分配、兼容账户、优先使用免费账户并以付费
+  账户作为后备、仅付费/仅 Free 账户、指定账户列表、P1–P5 优先级和模型访问确认。
+- **安全恢复：** 请求和账户级有限重试、固定重试间隔、配额冷却、模型检查、会话粘性，以及输出或工具副作用后的禁止重放。
 - **使用统计：** 所有已保存账户的上游活动，以及路由器观察到的请求、故障转移、账户切换和 input、cached input、output、reasoning 令牌。
 - **Codex 版本：** 平台提供历史源时显示当前及以前的官方版本、已安装版本和下载链接。
 - **存储清理：** 检查 Codex 历史记录、保护活动聊天、创建已验证恢复快照并删除选定的子代理或归档会话。
@@ -100,11 +103,16 @@ Homebrew 会提供内置的 `codex-routerctl` 恢复命令。Cask 只会移除�
 - **Use until unavailable** 在服务确认配额或速率错误前继续使用健康账户。
 - **Highest verified balance** 选择已验证容量最高的兼容账户；五小时和每周窗口不一致时使用较低的已知百分比。
 - **Distribute evenly** 将新会话轮流分配给可用账户。
-- **Compatible accounts**、**Paid accounts only**、**Free accounts only** 和 **Selected accounts** 定义账户池；未知套餐不会被猜测。
+- **Compatible accounts**、**Free accounts first, paid fallback**、**Paid accounts only**、**Free
+  accounts only** 和 **Selected accounts** 定义账户池；未知套餐不会被猜测。
+- 账户除了按邮箱，还会按工作区或 entitlement 范围分开管理。因此，同一邮箱下的个人 Plus
+  与 Team、教育或其他工作区可以拥有独立的配额和优先级。
+- 每个账户都有从 **P1** 到 **P5** 的路由优先级。自动路由会先选择当前可用的最高优先级，
+  再在该级别内应用所选策略。高优先级账户不可用时不会阻塞较低级别。
 - 选择的模型不会被静默更换。启用确认后，账户必须明确支持该模型才能被选择。
 - 会话绑定到接受它的账户；带有账户专属 anchor 的 continuation 不会迁移。
 
-恢复有明确上限：默认每个请求 20 次、每个账户 3 次、总计 90 秒，设置中最高可到 50 和 5。网络、timeout、5xx 和 capacity 使用短退避；无效凭据、确认的配额耗尽或不支持的模型会立即跳过账户。输出或工具事件可见后不会跨账户重放请求。
+恢复有明确上限：默认每个请求 100 次、每个账户 5 次、总计 10 分钟，并使用固定 5 秒间隔；设置中最高可到 200 次、每个账户 10 次、30 分钟和 1–15 秒间隔。提供方返回的受限 `Retry-After` 可以延长单次等待。网络、timeout、5xx 和 capacity 错误会重试；无效凭据、确认的配额耗尽或不支持的模型会立即跳过账户。输出或工具事件可见后不会跨账户重放请求。
 
 ## 配额与使用统计
 
@@ -177,5 +185,5 @@ npm run build
 
 ## 许可证与非隶属声明
 
-本项目采用 [MIT 许可证](LICENSE)。Codex、ChatGPT 和 OpenAI 是其各自所有者的商标。本项目与
+本项目采用 [GNU GPL v3 或更高版本](LICENSE)。Codex、ChatGPT 和 OpenAI 是其各自所有者的商标。本项目与
 OpenAI 无关联、未获 OpenAI 认可或支持。

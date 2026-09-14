@@ -23,3 +23,6 @@ auth.json
 *.p12
 *.pfx
 *.mobileprovision
+
+# Internal release planning notes; keep out of the public repository.
+docs/release-hardening-plan-*.md

@@ -9,13 +9,17 @@
   <img src="https://img.shields.io/badge/macOS-26%20Tahoe-111827" alt="macOS 26 Tahoe" />
   <img src="https://img.shields.io/badge/Windows-11-0078d4" alt="Windows 11" />
   <img src="https://img.shields.io/badge/local--only-no%20telemetry-16a34a" alt="Somente local" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6b7280" alt="Licença MIT" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-6b7280" alt="GNU GPL v3 ou posterior" /></a>
 </p>
 
 O Codex Multi-Account Auto-Switcher é um aplicativo de desktop open source para quem usa várias
 contas do ChatGPT com o OpenAI Codex. Ele reúne gerenciamento de contas, acompanhamento de limites
 de cinco horas e semanais, troca automática por modelo, failover seguro, estatísticas de tokens,
 importação de `auth.json` e limpeza do armazenamento local do Codex em macOS e Windows.
+
+Em termos de função, o app pode ser descrito como um roteador local de contas no estilo Sub2API para
+o Codex: o pool de contas, o roteamento por cota e o failover rodam no seu computador, sem um
+gateway hospedado. É um aplicativo independente focado no Codex, não o próprio projeto Sub2API.
 
 [Versão mais recente](../../releases/latest) · [Instalação](docs/installation.md) · [Primeiros passos](docs/getting-started.md) · [Recuperação](docs/uninstall-and-recovery.md)
 
@@ -41,14 +45,16 @@ continuações na conta que aceitou a sessão.
 ## Recursos
 
 - **Contas:** OAuth no navegador, importação explícita de `auth.json` e OAuth do Sub2API, armazenamento
-  criptografado, reautorização, ativação/desativação, atualização e rotação segura de tokens.
+  criptografado, identidade separada por workspace, reautorização, ativação/desativação, atualização
+  e rotação segura de tokens.
 - **Limites:** janelas de cinco horas e semanais, contagem regressiva, plano e tempo restante da
   assinatura, créditos de reset, capacidade agregada do pool, saúde e ordenação.
 - **Dois modos:** troca automática pelo roteador loopback gerenciado ou troca manual nativa com troca
   segura da credencial e reinício do Codex.
-- **Roteamento:** usar até ficar indisponível, maior saldo verificado, distribuição uniforme, pools
-  somente pagos/Free, lista selecionada e confirmação de acesso ao modelo.
-- **Recuperação:** tentativas limitadas por solicitação e conta, backoff, resfriamento de limite,
+- **Roteamento:** usar até ficar indisponível, maior saldo verificado, distribuição uniforme, contas
+  compatíveis, contas gratuitas primeiro com pagas como fallback, pools somente pagos/Free, lista
+  selecionada, prioridades P1–P5 e confirmação de acesso ao modelo.
+- **Recuperação:** tentativas limitadas por solicitação e conta, intervalos fixos, resfriamento de limite,
   verificação de modelo, afinidade de sessão e bloqueio de replay após saída ou efeito colateral.
 - **Uso:** atividade de todas as contas e métricas locais do roteador para solicitações, failover,
   trocas de conta e tokens input, cached input, output e reasoning.
@@ -110,14 +116,22 @@ preserva as outras configurações do Codex.
 - **Use until unavailable** mantém uma conta saudável até o provedor confirmar erro de limite ou rate limit.
 - **Highest verified balance** escolhe a conta compatível com maior capacidade verificada; entre janelas diferentes, usa o menor percentual conhecido.
 - **Distribute evenly** alterna novas sessões entre as contas elegíveis.
-- **Compatible accounts**, **Paid accounts only**, **Free accounts only** e **Selected accounts** definem o pool; planos desconhecidos não são presumidos.
+- **Compatible accounts**, **Free accounts first, paid fallback**, **Paid accounts only**, **Free
+  accounts only** e **Selected accounts** definem o pool; planos desconhecidos não são presumidos.
+- As contas são separadas por workspace ou entitlement, além do e-mail. Assim, uma assinatura Plus
+  pessoal e uma conta Team ou educacional com o mesmo e-mail podem manter limites e prioridades próprios.
+- Cada conta tem uma prioridade de roteamento de **P1** a **P5**. O roteamento automático usa
+  primeiro o nível de prioridade utilizável mais alto e depois aplica a estratégia escolhida nesse
+  nível. Uma conta de alta prioridade indisponível não bloqueia níveis inferiores.
 - O modelo selecionado nunca muda silenciosamente. Com a confirmação ativa, a conta precisa anunciar acesso ao modelo exato.
 - A sessão permanece na conta aceita; uma continuation com anchor da conta não é transferida.
 
-A recuperação é limitada: 20 tentativas por solicitação, 3 por conta e 90 segundos por padrão, com
-máximos configuráveis de 50 e 5. Rede, timeout, 5xx e capacity usam backoff curto. Credencial
-inválida, limite esgotado confirmado e modelo incompatível removem a conta imediatamente. Depois de
-uma saída visível ou evento de ferramenta, a solicitação não é repetida em outra conta.
+A recuperação é limitada: por padrão, 100 tentativas por solicitação, 5 por conta, 10 minutos e
+intervalo fixo de 5 segundos; é possível configurar até 200 tentativas, 10 por conta, 30 minutos e
+intervalo de 1–15 segundos. Um `Retry-After` limitado do provedor pode aumentar uma espera. Erros de
+rede, timeout, 5xx e capacity são repetidos. Credencial inválida, limite esgotado confirmado e modelo
+incompatível removem a conta imediatamente. Depois de uma saída visível ou evento de ferramenta, a
+solicitação não é repetida em outra conta.
 
 ## Limites e uso
 
@@ -198,5 +212,5 @@ Veja [CONTRIBUTING.md](CONTRIBUTING.md) para packaging, smoke tests, diagnóstic
 
 ## Licença e não afiliação
 
-Este projeto é distribuído sob a [licença MIT](LICENSE). Codex, ChatGPT e OpenAI são marcas de seus
+Este projeto é distribuído sob a [GNU GPL v3 ou posterior](LICENSE). Codex, ChatGPT e OpenAI são marcas de seus
 respectivos proprietários. O projeto não é afiliado, endossado nem apoiado pela OpenAI.

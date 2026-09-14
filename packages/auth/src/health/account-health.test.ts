@@ -42,6 +42,7 @@ function managed(id: typeof ID_A, enabled = true): ManagedAccount {
     status: "unknown",
     enabled,
     manuallyPinned: false,
+    routingPriority: 3,
     createdAt: timestamp,
     updatedAt: timestamp,
   };

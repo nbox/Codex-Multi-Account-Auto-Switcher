@@ -1,4 +1,4 @@
-import { realpathSync, statSync } from "node:fs";
+import { readdirSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 
 import type { SupportedCodexPlatform } from "../config/codex-home.js";
@@ -27,6 +27,7 @@ export interface DiscoverCodexCliInput {
   readonly excludedDirectories?: readonly string[];
   readonly isFile?: (candidate: string) => boolean;
   readonly realpath?: (candidate: string) => string;
+  readonly listDirectories?: (directory: string) => readonly string[];
 }
 
 function supportedPlatform(platform: NodeJS.Platform): SupportedCodexPlatform {
@@ -51,6 +52,16 @@ function defaultRealpath(candidate: string): string {
     return realpathSync(candidate);
   } catch {
     return candidate;
+  }
+}
+
+function defaultListDirectories(directory: string): readonly string[] {
+  try {
+    return readdirSync(directory, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+  } catch {
+    return [];
   }
 }
 
@@ -101,6 +112,7 @@ function defaultPackagedCandidates(
   platform: SupportedCodexPlatform,
   environment: Readonly<Record<string, string | undefined>>,
   homeDirectory: string | undefined,
+  listDirectories: (directory: string) => readonly string[],
 ): readonly string[] {
   const pathApi = pathApiFor(platform);
   if (platform === "darwin") {
@@ -125,12 +137,70 @@ function defaultPackagedCandidates(
     .map((value) => value?.trim())
     .filter((value): value is string => value !== undefined && value.length > 0);
   const uniqueRoots = [...new Map(roots.map((root) => [identity(root, platform), root])).values()];
-  return uniqueRoots.flatMap((root) =>
-    ["ChatGPT", "Codex"].flatMap((application) => [
-      pathApi.join(root, "Programs", application, "resources", "codex.exe"),
-      pathApi.join(root, application, "resources", "codex.exe"),
-    ]),
+  const standardCandidates = uniqueRoots.flatMap((root) =>
+    ["ChatGPT", "Codex"].flatMap((application) => {
+      const applicationRoots = [
+        pathApi.join(root, "Programs", application),
+        pathApi.join(root, application),
+      ];
+      return applicationRoots.flatMap((applicationRoot) => [
+        pathApi.join(applicationRoot, "resources", "codex.exe"),
+        ...versionedResourceCandidates(applicationRoot, platform, listDirectories),
+      ]);
+    }),
   );
+  const storeCandidates = uniqueRoots.flatMap((root) =>
+    windowsStoreResourceCandidates(pathApi.join(root, "WindowsApps"), listDirectories),
+  );
+  return [...standardCandidates, ...storeCandidates];
+}
+
+/**
+ * Electron/Squirrel and MSIX installers keep the current application under a
+ * versioned directory. The directory scan is deliberately shallow and bounded:
+ * discovery must not turn into a filesystem walk on startup.
+ */
+function versionedResourceCandidates(
+  applicationRoot: string,
+  platform: SupportedCodexPlatform,
+  listDirectories: (directory: string) => readonly string[],
+): readonly string[] {
+  if (platform !== "win32") return [];
+  return listDirectories(applicationRoot)
+    .filter((entry) => /^(?:app-|\d+\.\d+)/iu.test(entry))
+    .sort(compareVersionedDirectoryNames)
+    .slice(0, 1)
+    .map((entry) => path.win32.join(applicationRoot, entry, "resources", "codex.exe"));
+}
+
+function compareVersionedDirectoryNames(left: string, right: string): number {
+  const version = (value: string): readonly number[] => {
+    const match = /(?:app-)?(\d+(?:\.\d+)+)/iu.exec(value);
+    return match?.[1]?.split(".").map((part) => Number.parseInt(part, 10)) ?? [];
+  };
+  const leftParts = version(left);
+  const rightParts = version(right);
+  for (let index = 0; index < Math.max(leftParts.length, rightParts.length); index += 1) {
+    const difference = (rightParts[index] ?? 0) - (leftParts[index] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return right.localeCompare(left);
+}
+
+function windowsStoreResourceCandidates(
+  windowsAppsRoot: string,
+  listDirectories: (directory: string) => readonly string[],
+): readonly string[] {
+  return listDirectories(windowsAppsRoot)
+    .filter((entry) => /(?:chatgpt|codex|openai)/iu.test(entry))
+    .slice(0, 64)
+    .flatMap((entry) => {
+      const packageRoot = path.win32.join(windowsAppsRoot, entry);
+      return [
+        path.win32.join(packageRoot, "resources", "codex.exe"),
+        path.win32.join(packageRoot, "app", "resources", "codex.exe"),
+      ];
+    });
 }
 
 function npmPrefixCandidates(
@@ -207,6 +277,7 @@ export function discoverCodexCli(input: DiscoverCodexCliInput = {}): CodexCliDis
   const pathApi = pathApiFor(platform);
   const isFile = input.isFile ?? defaultIsFile;
   const realpath = input.realpath ?? defaultRealpath;
+  const listDirectories = input.listDirectories ?? defaultListDirectories;
   const searchedPaths: string[] = [];
   const excludedPaths = new Set(
     (input.excludedPaths ?? []).map((candidate) =>
@@ -238,7 +309,7 @@ export function discoverCodexCli(input: DiscoverCodexCliInput = {}): CodexCliDis
     [
       "desktop-bundle",
       input.packagedCandidates ??
-        defaultPackagedCandidates(platform, environment, input.homeDirectory),
+        defaultPackagedCandidates(platform, environment, input.homeDirectory, listDirectories),
     ],
     ["npm-prefix", npmPrefixCandidates(platform, environment)],
     ["path", pathCandidates(platform, environment)],

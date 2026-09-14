@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/macOS-26%20Tahoe-111827" alt="macOS 26 Tahoe" />
   <img src="https://img.shields.io/badge/Windows-11-0078d4" alt="Windows 11" />
   <img src="https://img.shields.io/badge/local--only-no%20telemetry-16a34a" alt="Local uniquement" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6b7280" alt="Licence MIT" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-6b7280" alt="GNU GPL v3 ou ultérieure" /></a>
 </p>
 
 Codex Multi-Account Auto-Switcher est une application de bureau open source pour les personnes qui
@@ -17,6 +17,11 @@ utilisent plusieurs comptes ChatGPT avec OpenAI Codex. Elle rassemble la gestion
 suivi des quotas de cinq heures et hebdomadaires, le changement automatique selon le modèle, le
 failover sûr, les statistiques de tokens, l’import de `auth.json` et le nettoyage du stockage local
 de Codex sur macOS et Windows.
+
+Par sa fonction, l’application peut être décrite comme un routeur local de comptes de type Sub2API
+pour Codex : le pool de comptes, le routage selon les quotas et le failover s’exécutent sur votre
+ordinateur, sans gateway hébergée. Il s’agit d’une application indépendante centrée sur Codex, et
+non du projet Sub2API lui-même.
 
 [Dernière version](../../releases/latest) · [Installation](docs/installation.md) · [Démarrage](docs/getting-started.md) · [Récupération](docs/uninstall-and-recovery.md)
 
@@ -42,14 +47,16 @@ session, tout en conservant les continuations sur le compte qui les a acceptées
 ## Fonctionnalités
 
 - **Comptes :** OAuth dans le navigateur, import explicite de `auth.json` et d’un export OAuth
-  Sub2API, stockage chiffré, réautorisation, activation/désactivation, renouvellement et rotation sûre.
+  Sub2API, stockage chiffré, identité séparée par espace de travail, réautorisation,
+  activation/désactivation, renouvellement et rotation sûre.
 - **Quotas :** fenêtres de cinq heures et hebdomadaires, compte à rebours, offre et durée restante,
   crédits de reset, capacité du pool, état et tri des comptes.
 - **Deux modes :** changement automatique via le routeur loopback géré ou Native manual avec
   changement de credential et redémarrage sûr de Codex.
 - **Routage :** utiliser jusqu’à indisponibilité, meilleur solde vérifié, répartition équilibrée,
-  pools payants/Free, liste choisie et vérification d’accès au modèle.
-- **Reprise :** tentatives limitées par requête et par compte, backoff, refroidissement de quota,
+  comptes compatibles, comptes Free d’abord avec les comptes payants en secours, pools payants/Free,
+  liste choisie, priorités P1–P5 et vérification d’accès au modèle.
+- **Reprise :** tentatives limitées par requête et par compte, intervalles fixes, refroidissement de quota,
   vérification du modèle, affinité de session et interdiction du replay après une sortie visible ou un effet secondaire.
 - **Utilisation :** activité de tous les comptes et métriques locales du routeur pour les requêtes,
   failovers, changements de compte et tokens input, cached input, output et reasoning.
@@ -114,14 +121,23 @@ réversible et conserve les autres réglages de Codex.
 - **Use until unavailable** conserve un compte sain jusqu’à la confirmation d’une erreur de quota ou de débit.
 - **Highest verified balance** choisit le compte compatible dont la capacité vérifiée est la plus élevée ; entre deux fenêtres, le pourcentage connu le plus faible est prioritaire.
 - **Distribute evenly** fait tourner les nouvelles sessions entre les comptes éligibles.
-- **Compatible accounts**, **Paid accounts only**, **Free accounts only** et **Selected accounts** définissent le pool ; un forfait inconnu n’est pas deviné.
+- **Compatible accounts**, **Free accounts first, paid fallback**, **Paid accounts only**, **Free
+  accounts only** et **Selected accounts** définissent le pool ; un forfait inconnu n’est pas deviné.
+- Les comptes sont séparés par espace de travail ou entitlement, en plus de l’adresse e-mail. Un
+  abonnement Plus personnel et un compte Team ou éducation utilisant la même adresse peuvent ainsi
+  conserver leurs propres quotas et priorités.
+- Chaque compte possède une priorité de routage de **P1** à **P5**. Le routage automatique utilise
+  d’abord le niveau de priorité disponible le plus élevé, puis applique la stratégie choisie dans
+  ce niveau. Un compte prioritaire indisponible ne bloque pas les niveaux inférieurs.
 - Le modèle choisi n’est jamais remplacé silencieusement. Avec la vérification activée, le compte doit déclarer l’accès au modèle exact.
 - Une session reste liée à son compte ; une continuation avec un anchor appartenant au compte ne migre pas.
 
-La reprise est bornée : 20 tentatives par requête, 3 par compte et 90 secondes par défaut, jusqu’à
-50 et 5 dans les réglages. Réseau, timeout, 5xx et capacity utilisent un backoff court. Un credential
-invalide, un quota épuisé confirmé ou un modèle non pris en charge exclut immédiatement le compte.
-Après une sortie visible ou un événement d’outil, la requête n’est pas rejouée sur un autre compte.
+La reprise est bornée : par défaut, 100 tentatives par requête, 5 par compte, 10 minutes et un
+intervalle fixe de 5 secondes ; les réglages vont jusqu’à 200 tentatives, 10 par compte, 30 minutes
+et un intervalle de 1 à 15 secondes. Un `Retry-After` fournisseur borné peut allonger une attente.
+Les erreurs réseau, timeout, 5xx et capacity sont retentées. Un credential invalide, un quota épuisé
+confirmé ou un modèle non pris en charge exclut immédiatement le compte. Après une sortie visible
+ou un événement d’outil, la requête n’est pas rejouée sur un autre compte.
 
 ## Quotas et utilisation
 
@@ -205,5 +221,5 @@ Voir [CONTRIBUTING.md](CONTRIBUTING.md) pour le packaging, les smoke tests, les 
 
 ## Licence et absence d’affiliation
 
-Le projet est distribué sous [licence MIT](LICENSE). Codex, ChatGPT et OpenAI sont des marques de
+Le projet est distribué sous [GNU GPL v3 ou ultérieure](LICENSE). Codex, ChatGPT et OpenAI sont des marques de
 leurs propriétaires respectifs. Le projet n’est pas affilié à OpenAI, ni approuvé ou soutenu par OpenAI.

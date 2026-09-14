@@ -130,6 +130,7 @@
     "credentialImportButton": "Importar archivo de credenciales",
     "credentialImportSucceeded": "Se importaron o actualizaron {{count}} cuentas.",
     "credentialImportPartial": "La importación terminó con {{failed}} cuentas fallidas.",
+    "credentialImportConflict": "Importación cancelada: {{count}} cuenta(s) ya tiene(n) otra sesión guardada.",
     "credentialImportFailed": "No se pudieron importar cuentas OAuth compatibles.",
     "rotateTokens": "Rotar tokens OAuth",
     "tokenRotationInProgress": "Rotando tokens OAuth…",
@@ -265,13 +266,26 @@
     "resetQuotaConfirm": "¿Usar un reinicio disponible para {{email}}? Esta acción de la cuenta es limitada.",
     "quotaResetApplied": "Límites reiniciados.",
     "quotaResetUnavailable": "No se pudo aplicar el reinicio de límites.",
+    "priority": {
+      "label": "Prioridad",
+      "ariaLabel": "Prioridad de enrutamiento para {{email}}",
+      "description": "Afecta a las solicitudes nuevas del enrutamiento automático. Los chats en curso no se interrumpen y un bloqueo explícito de cuenta tiene prioridad.",
+      "updated": "Prioridad de enrutamiento actualizada.",
+      "level": {
+        "1": "En segundo plano",
+        "2": "Baja",
+        "3": "Estándar",
+        "4": "Alta",
+        "5": "Máxima"
+      }
+    },
     "routing": {
       "kicker": "Selección de cuenta de Codex",
       "disconnectedTitle": "El cambio automático no está conectado",
       "disconnectedDescription": "Elige el modo automático y conecta Codex en Integración para distribuir los chats nuevos entre tus cuentas.",
       "unknownAccount": "Cuenta desconocida",
-      "pinnedTitle": "Solo se usa {{account}}",
-      "pinnedDescription": "Los chats nuevos no cambiarán a otra cuenta. Si esta cuenta no está disponible, la solicitud fallará.",
+      "pinnedTitle": "Los chats nuevos usan solo {{account}}",
+      "pinnedDescription": "Los chats nuevos sin cuenta asignada usan esta cuenta y fallan si no está disponible. Los chats existentes y las solicitudes en curso conservan su cuenta original.",
       "automaticTitle": "La selección automática está activa",
       "automaticDescription": "{{strategy}}. Última cuenta seleccionada: {{account}}.",
       "nativeProfileHint": "El menú de perfil de Codex muestra el inicio de sesión nativo y puede indicar otra cuenta.",
@@ -281,7 +295,7 @@
       "restoringAutomatic": "Restaurando selección automática…",
       "restoreAutomatic": "Restaurar selección automática",
       "configureStrategy": "Configurar selección",
-      "onlyAccount": "Única cuenta",
+      "onlyAccount": "Solo chats nuevos",
       "useOnlyAccount": "Usar solo esta cuenta",
       "accountPinned": "La cuenta quedó fijada.",
       "pinning": "Fijando…"
@@ -464,6 +478,7 @@
       "automatic": "Cambio automático",
       "native": "Nativo manual",
       "nativeHint": "Elige una cuenta manualmente; Codex se reinicia después de cada cambio.",
+      "windowsFileCredentialStoreRequired": "El modo manual nativo de Windows requiere que Codex use auth.json. Añade cli_auth_credentials_store = \"file\" a config.toml, reinicia Codex y vuelve a intentarlo.",
       "loadError": "El modo de integración no está disponible temporalmente.",
       "changed": "Modo de integración actualizado.",
       "chooseAccount": "Elige la cuenta nativa de Codex",
@@ -490,7 +505,13 @@
       "importAccount": "Importar desde Codex",
       "importing": "Importando…",
       "importSucceeded": "Se importó la cuenta actual de Codex.",
-      "importFailed": "No se pudo importar la cuenta actual de Codex. Su sesión nativa no se modificó."
+      "importFailed": "No se pudo importar la cuenta actual de Codex. Su sesión nativa no se modificó.",
+      "recoveryRequiredTitle": "Es necesario recuperar la integración nativa",
+      "recoveryRequiredDescription": "Se detectó un cambio de modo de cuenta interrumpido. La vinculación automática seguirá en pausa hasta restaurar de forma segura la sesión guardada de Codex.",
+      "recover": "Recuperar y reiniciar Codex",
+      "recovering": "Recuperando…",
+      "recoverySucceeded": "Se recuperó la sesión nativa y se restauró la integración automática.",
+      "recoveryFailed": "No se pudo recuperar la integración nativa. Abre Diagnóstico antes de volver a cambiar de modo."
     },
     "routing": {
       "kicker": "Modo automático",
@@ -505,7 +526,15 @@
         "compatible": "Cuentas compatibles",
         "paid": "Solo cuentas de pago",
         "free": "Solo cuentas gratuitas",
+        "free-first": "Gratis primero, de pago como alternativa",
         "custom": "Cuentas seleccionadas"
+      },
+      "poolHint": {
+        "compatible": "Cualquier cuenta activa con acceso confirmado al modelo solicitado.",
+        "paid": "Solo planes de pago conocidos, como Plus, Pro, Team o Enterprise.",
+        "free": "Solo planes gratuitos conocidos; las cuentas de pago quedan excluidas.",
+        "free-first": "Prueba primero una cuenta gratuita compatible y usa una de pago si hace falta.",
+        "custom": "Enruta solo a las cuentas seleccionadas abajo."
       },
       "compatibilityTitle": "Exigir acceso confirmado al modelo",
       "compatibilityDescription": "No dirigir solicitudes hasta que el catálogo actual de Codex incluya el modelo solicitado.",
@@ -514,7 +543,10 @@
       "retryCapacity": "Reintentar si el modelo está temporalmente saturado",
       "maxAttempts": "Máximo de intentos por solicitud",
       "maxAttemptsPerAccount": "Máximo de intentos por cuenta",
+      "recoveryTimeout": "Límite de tiempo de recuperación",
+      "retryInterval": "Espera entre intentos",
       "noSilentModelFallback": "Switcher nunca cambia el modelo solicitado sin confirmación.",
+      "recoverySafetyNote": "Los reintentos solo se realizan antes de mostrar una respuesta. La recuperación termina al alcanzar el tiempo elegido; después de una salida visible o un efecto de herramienta, la solicitud no se repite automáticamente.",
       "managePin": "Gestionar en el Panel",
       "saving": "Guardando selección…",
       "strategyChanged": "Se guardó la selección automática.",

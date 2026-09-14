@@ -128,6 +128,7 @@
     "credentialImportButton": "Import credential file",
     "credentialImportSucceeded": "Imported or updated {{count}} account(s).",
     "credentialImportPartial": "Import completed with {{failed}} failed account(s).",
+    "credentialImportConflict": "Import cancelled: {{count}} account(s) already have a different saved session.",
     "credentialImportFailed": "No supported OAuth accounts could be imported.",
     "rotateTokens": "Rotate OAuth tokens",
     "tokenRotationInProgress": "Rotating OAuth tokens…",
@@ -263,13 +264,26 @@
     "resetQuotaConfirm": "Use one available reset credit for {{email}}? This is a limited account action.",
     "quotaResetApplied": "Quota reset applied.",
     "quotaResetUnavailable": "No quota reset could be applied.",
+    "priority": {
+      "label": "Priority",
+      "ariaLabel": "Routing priority for {{email}}",
+      "description": "Affects new requests in automatic routing. Running chats are not interrupted, and an explicit account lock takes precedence.",
+      "updated": "Routing priority updated.",
+      "level": {
+        "1": "Background",
+        "2": "Low",
+        "3": "Normal",
+        "4": "High",
+        "5": "Highest"
+      }
+    },
     "routing": {
       "kicker": "Codex account selection",
       "disconnectedTitle": "Automatic switching is not connected",
       "disconnectedDescription": "Connect Codex before account-selection controls can affect requests.",
       "unknownAccount": "Unknown account",
-      "pinnedTitle": "Only {{account}} is used",
-      "pinnedDescription": "New unowned chats fail if this account is unavailable; Switcher will not silently use another account.",
+      "pinnedTitle": "New chats use only {{account}}",
+      "pinnedDescription": "New unowned chats use this account and fail if it is unavailable. Existing chats and in-progress requests keep their original account.",
       "automaticTitle": "Automatic account selection is running",
       "automaticDescription": "{{strategy}}. Last selected account: {{account}}.",
       "nativeProfileHint": "The Codex profile menu shows the native sign-in and may display a different account.",
@@ -279,7 +293,7 @@
       "restoringAutomatic": "Restoring automatic selection…",
       "restoreAutomatic": "Resume automatic selection",
       "configureStrategy": "Configure selection",
-      "onlyAccount": "Only account",
+      "onlyAccount": "New chats only",
       "useOnlyAccount": "Use only this account",
       "accountPinned": "Account locked for new chats.",
       "pinning": "Locking account…"
@@ -458,6 +472,7 @@
       "automatic": "Automatic switching",
       "native": "Native manual",
       "nativeHint": "Choose an account manually; Codex restarts after each switch.",
+      "windowsFileCredentialStoreRequired": "Windows native manual mode requires Codex to store credentials in auth.json. Add cli_auth_credentials_store = \"file\" to config.toml, then restart Codex and try again.",
       "loadError": "Integration mode is temporarily unavailable.",
       "changed": "Integration mode updated.",
       "chooseAccount": "Choose the native Codex account",
@@ -484,7 +499,13 @@
       "importAccount": "Import from Codex",
       "importing": "Importing…",
       "importSucceeded": "The current Codex account was imported.",
-      "importFailed": "The current Codex account could not be imported. Its native sign-in was not changed."
+      "importFailed": "The current Codex account could not be imported. Its native sign-in was not changed.",
+      "recoveryRequiredTitle": "Native integration recovery is required",
+      "recoveryRequiredDescription": "An interrupted account-mode change was found. Automatic binding stays paused until the saved Codex sign-in is restored safely.",
+      "recover": "Recover and restart Codex",
+      "recovering": "Recovering…",
+      "recoverySucceeded": "Native sign-in was recovered and automatic integration was restored.",
+      "recoveryFailed": "Native integration could not be recovered. Open diagnostics before trying another mode change."
     },
     "routing": {
       "kicker": "Automatic mode",
@@ -499,7 +520,15 @@
         "compatible": "Compatible accounts",
         "paid": "Paid accounts only",
         "free": "Free accounts only",
+        "free-first": "Free accounts first, paid fallback",
         "custom": "Selected accounts"
+      },
+      "poolHint": {
+        "compatible": "Any enabled account with confirmed access to the requested model.",
+        "paid": "Use only known paid plans such as Plus, Pro, Team, or Enterprise.",
+        "free": "Use only known Free plans; paid accounts are excluded.",
+        "free-first": "Try a compatible Free account first, then use paid capacity if needed.",
+        "custom": "Route only to the accounts selected below."
       },
       "compatibilityTitle": "Require confirmed model access",
       "compatibilityDescription": "Do not route to an account unless its live Codex catalog contains the requested model.",
@@ -508,7 +537,10 @@
       "retryCapacity": "Retry when the selected model is temporarily at capacity",
       "maxAttempts": "Maximum attempts per request",
       "maxAttemptsPerAccount": "Maximum attempts per account",
+      "recoveryTimeout": "Recovery time limit",
+      "retryInterval": "Delay between retries",
       "noSilentModelFallback": "Switcher never changes the requested model silently.",
+      "recoverySafetyNote": "Retries run only before visible output. Recovery stops at the selected time limit; once output or a tool effect is visible, the request is not replayed automatically.",
       "managePin": "Manage in Dashboard",
       "saving": "Saving selection behavior…",
       "strategyChanged": "Automatic selection behavior saved.",

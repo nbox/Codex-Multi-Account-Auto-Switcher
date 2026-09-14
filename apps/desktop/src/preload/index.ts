@@ -77,6 +77,7 @@ import {
   sessionHistoryStatusRequestSchema,
   sessionHistoryStatusResponseSchema,
   setAccountEnabledRequestSchema,
+  setAccountRoutingPriorityRequestSchema,
   testAccountRequestSchema,
   testAccountResponseSchema,
   accountTokenUsageRequestSchema,
@@ -110,6 +111,7 @@ import {
   recordRendererTraceResponseSchema,
   type RendererTraceSample,
   type RendererApi,
+  type AccountRoutingPriority,
   type AutomaticRoutingStrategy,
   type AutomaticRoutingPreferences,
   type UsageHistoryBudgetBytes,
@@ -203,6 +205,18 @@ const rendererApi: RendererApi = Object.freeze({
       enabled,
     });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.setAccountEnabled, request);
+    return accountMutationResponseSchema.parse(response);
+  },
+  async setAccountRoutingPriority(accountId: string, routingPriority: AccountRoutingPriority) {
+    const request = setAccountRoutingPriorityRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      accountId,
+      routingPriority,
+    });
+    const response: unknown = await ipcRenderer.invoke(
+      ipcChannels.setAccountRoutingPriority,
+      request,
+    );
     return accountMutationResponseSchema.parse(response);
   },
   async testAccount(accountId: string) {
@@ -382,6 +396,14 @@ const rendererApi: RendererApi = Object.freeze({
     });
     const response: unknown = await ipcRenderer.invoke(
       ipcChannels.activateAutomaticIntegration,
+      request,
+    );
+    return integrationModeMutationResponseSchema.parse(response);
+  },
+  async recoverNativeIntegration() {
+    const request = integrationModeStatusRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+    const response: unknown = await ipcRenderer.invoke(
+      ipcChannels.recoverNativeIntegration,
       request,
     );
     return integrationModeMutationResponseSchema.parse(response);

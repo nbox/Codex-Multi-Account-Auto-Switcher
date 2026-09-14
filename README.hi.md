@@ -9,13 +9,17 @@
   <img src="https://img.shields.io/badge/macOS-26%20Tahoe-111827" alt="macOS 26 Tahoe" />
   <img src="https://img.shields.io/badge/Windows-11-0078d4" alt="Windows 11" />
   <img src="https://img.shields.io/badge/local--only-no%20telemetry-16a34a" alt="केवल स्थानीय" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6b7280" alt="MIT लाइसेंस" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-6b7280" alt="GNU GPL v3 या बाद का संस्करण" /></a>
 </p>
 
 Codex Multi-Account Auto-Switcher एक open-source डेस्कटॉप ऐप है, जो कई ChatGPT अकाउंट के साथ
 OpenAI Codex इस्तेमाल करने वालों के लिए बनाया गया है। इसमें अकाउंट प्रबंधन, पाँच घंटे और साप्ताहिक
 कोटा, मॉडल के अनुसार ऑटो स्विचिंग, सुरक्षित failover, token statistics, `auth.json` import और
 macOS तथा Windows पर स्थानीय Codex storage cleanup एक ही जगह मिलते हैं।
+
+कार्यात्मक रूप से, इसे Codex के लिए local Sub2API-style account router कहा जा सकता है: account pool,
+quota-aware routing और failover किसी hosted gateway पर नहीं, आपके कंप्यूटर पर चलते हैं। यह Codex-
+केंद्रित स्वतंत्र ऐप है, Sub2API प्रोजेक्ट स्वयं नहीं।
 
 [नवीनतम रिलीज़](../../releases/latest) · [इंस्टॉलेशन](docs/installation.md) · [शुरुआत](docs/getting-started.md) · [रिकवरी](docs/uninstall-and-recovery.md)
 
@@ -40,11 +44,15 @@ local vault में रखता है और reversible integration layer �
 
 ## सुविधाएँ
 
-- **अकाउंट:** browser OAuth, स्पष्ट `auth.json` और Sub2API OAuth import, encrypted storage, re-authentication, enable/disable, token refresh और सुरक्षित credential rotation।
+- **अकाउंट:** browser OAuth, स्पष्ट `auth.json` और Sub2API OAuth import, encrypted storage,
+  workspace के अनुसार अलग account identity, re-authentication, enable/disable, token refresh और
+  सुरक्षित credential rotation।
 - **Quota dashboard:** पाँच घंटे और weekly window, reset countdown, subscription plan और remaining time, reset credits, pool total, health और sorting।
 - **दो modes:** managed loopback router के जरिए Automatic switching या Codex credential बदलने वाला Native manual mode।
-- **Routing:** use until unavailable, highest verified balance, distribute evenly, paid-only/free-only pools, selected accounts और model-access check।
-- **Recovery:** request और account पर bounded retries, backoff, quota cooldown, model check, session affinity और visible output या side effect के बाद no-replay।
+- **Routing:** use until unavailable, highest verified balance, distribute evenly, compatible
+  accounts, free accounts first with paid fallback, paid-only/free-only pools, selected accounts,
+  P1–P5 priority और model-access check।
+- **Recovery:** request और account पर bounded retries, fixed retry intervals, quota cooldown, model check, session affinity और visible output या side effect के बाद no-replay।
 - **Usage:** सभी saved accounts की upstream activity और local router की requests, failovers, account changes, input, cached input, output और reasoning token metrics।
 - **Codex versions:** platform पर उपलब्ध वर्तमान और पुराने official releases, installed version और download links।
 - **Storage cleanup:** local history की जाँच, active chats की सुरक्षा, verified recovery snapshots और चुने हुए subagent/archive sessions को हटाना।
@@ -104,14 +112,21 @@ ad-hoc integrity signature है। पहले checksum verify करें; 
 - **Use until unavailable** provider के quota या rate-limit error की पुष्टि तक स्वस्थ account रखता है।
 - **Highest verified balance** सबसे अधिक verified capacity वाले compatible account को चुनता है; अलग windows में कम ज्ञात percentage को प्राथमिकता मिलती है।
 - **Distribute evenly** नए sessions को eligible accounts में बाँटता है।
-- **Compatible accounts**, **Paid accounts only**, **Free accounts only** और **Selected accounts** pool तय करते हैं; unknown plan का अनुमान नहीं लगाया जाता।
+- **Compatible accounts**, **Free accounts first, paid fallback**, **Paid accounts only**, **Free
+  accounts only** और **Selected accounts** pool तय करते हैं; unknown plan का अनुमान नहीं लगाया जाता।
+- Email के साथ workspace या entitlement के आधार पर भी accounts अलग रखे जाते हैं। इसलिए एक ही email
+  वाला personal Plus और Team या education account अपनी quota और priority अलग रख सकते हैं।
+- हर account की routing priority **P1** से **P5** तक होती है। Automatic routing पहले सबसे ऊँचा
+  उपलब्ध priority tier चुनता है और फिर उसी tier में selected strategy लागू करता है। कोई high-priority
+  account unavailable हो तो वह lower tiers को block नहीं करता।
 - चुना गया model चुपचाप नहीं बदला जाता। Confirmation चालू होने पर account को वही exact model उपलब्ध होना चाहिए।
 - Session उसी account से जुड़ा रहता है; account-owned anchor वाली continuation move नहीं होती।
 
-Recovery सीमित है: default 20 attempts/request, 3/account और 90 seconds; settings में अधिकतम 50 और
-5। Network, timeout, 5xx और capacity पर short backoff होता है। Invalid credential, confirmed quota
-exhaustion या unsupported model account को तुरंत छोड़ देते हैं। Visible output या tool event के बाद
-दूसरे account पर request replay नहीं होती।
+Recovery सीमित है: default 100 attempts/request, 5/account, 10 minutes और fixed 5-second interval है;
+settings में अधिकतम 200 attempts, 10/account, 30 minutes और 1–15-second interval चुना जा सकता है।
+Provider का bounded `Retry-After` किसी एक wait को बढ़ा सकता है। Network, timeout, 5xx और capacity पर
+retry होता है। Invalid credential, confirmed quota exhaustion या unsupported model account को तुरंत
+छोड़ देते हैं। Visible output या tool event के बाद दूसरे account पर request replay नहीं होती।
 
 ## Quota और usage
 
@@ -192,5 +207,5 @@ Packaging, smoke tests, diagnostics और releases के लिए [CONTRIBUTI
 
 ## License और non-affiliation
 
-यह project [MIT License](LICENSE) के अंतर्गत है। Codex, ChatGPT और OpenAI अपने-अपने owners के
+यह project [GNU GPL v3 या बाद के संस्करण](LICENSE) के अंतर्गत है। Codex, ChatGPT और OpenAI अपने-अपने owners के
 trademarks हैं। यह project OpenAI से affiliated, endorsed या supported नहीं है।

@@ -9,13 +9,17 @@
   <img src="https://img.shields.io/badge/macOS-26%20Tahoe-111827" alt="macOS 26 Tahoe" />
   <img src="https://img.shields.io/badge/Windows-11-0078d4" alt="Windows 11" />
   <img src="https://img.shields.io/badge/local--only-no%20telemetry-16a34a" alt="로컬 전용" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6b7280" alt="MIT 라이선스" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-6b7280" alt="GNU GPL v3 이상" /></a>
 </p>
 
 Codex Multi-Account Auto-Switcher는 여러 ChatGPT 계정으로 OpenAI Codex를 사용하는 사람을 위한
 오픈 소스 데스크톱 앱입니다. macOS와 Windows에서 계정 관리, 5시간 및 주간 쿼터 모니터링,
 모델 인식 자동 전환, 안전한 failover, 토큰 사용량, `auth.json` 가져오기, Codex 로컬 저장소
 정리를 한 곳에서 제공합니다.
+
+기능적으로 이 앱은 Codex를 위한 로컬 Sub2API 스타일 계정 라우터라고 설명할 수 있습니다. 계정
+풀, 쿼터 기반 라우팅 및 failover가 호스팅 gateway가 아니라 사용자의 컴퓨터에서 실행됩니다.
+Codex에 초점을 둔 독립 앱이며 Sub2API 프로젝트 자체는 아닙니다.
 
 [최신 릴리스](../../releases/latest) · [설치](docs/installation.md) · [시작하기](docs/getting-started.md) · [복구](docs/uninstall-and-recovery.md)
 
@@ -35,11 +39,14 @@ Codex는 보통 한 번에 하나의 네이티브 로그인만 사용합니다. 
 
 ## 기능
 
-- **계정 관리:** 브라우저 OAuth, 명시적인 `auth.json` 및 Sub2API OAuth 가져오기, 암호화된 저장, 재인증, 활성화/비활성화, 토큰 갱신 및 안전한 credential rotation.
+- **계정 관리:** 브라우저 OAuth, 명시적인 `auth.json` 및 Sub2API OAuth 가져오기, 암호화된 저장,
+  workspace별 계정 식별, 재인증, 활성화/비활성화, 토큰 갱신 및 안전한 credential rotation.
 - **쿼터 대시보드:** 5시간/주간 창, 리셋 카운트다운, 요금제와 남은 구독 기간, 리셋 크레딧, 풀 합계, 계정 상태 및 정렬.
 - **두 가지 모드:** 관리되는 loopback 라우터를 통한 자동 전환 또는 안전하게 Codex credential을 바꾸고 재시작하는 Native manual.
-- **자동 라우팅:** 사용할 수 없을 때까지 사용, 확인된 잔액이 가장 높은 계정, 균등 분배, 유료/Free 전용 풀, 선택 계정 목록 및 모델 접근 확인.
-- **안전한 복구:** 요청/계정별 제한 재시도, backoff, 쿼터 cooldown, 모델 확인, 세션 고정, 표시된 출력이나 부작용 이후 replay 금지.
+- **자동 라우팅:** 사용할 수 없을 때까지 사용, 확인된 잔액이 가장 높은 계정, 균등 분배, 호환
+  계정, 무료 계정 우선 및 유료 계정 fallback, 유료/Free 전용 풀, 선택 계정 목록, P1–P5 우선순위
+  및 모델 접근 확인.
+- **안전한 복구:** 요청/계정별 제한 재시도, 고정 재시도 간격, 쿼터 cooldown, 모델 확인, 세션 고정, 표시된 출력이나 부작용 이후 replay 금지.
 - **사용량:** 저장된 모든 계정의 upstream 활동과 Automatic router가 관찰한 요청, failover, 계정 변경, input, cached input, output, reasoning 토큰.
 - **Codex 버전:** 플랫폼에서 제공하는 현재 및 이전 공식 릴리스, 설치된 버전과 다운로드 링크.
 - **저장소 정리:** 로컬 기록 확인, 활성 채팅 보호, 검증된 복구 snapshot 생성, 선택한 subagent/보관 세션 삭제.
@@ -94,11 +101,17 @@ Homebrew에는 `codex-routerctl` 복구 명령도 포함됩니다. Cask는 설�
 - **Use until unavailable:** provider가 쿼터 또는 rate-limit 오류를 확인할 때까지 정상 계정을 유지합니다.
 - **Highest verified balance:** 확인된 용량이 가장 큰 호환 계정을 선택합니다. 서로 다른 창이 있으면 더 낮은 알려진 백분율을 사용합니다.
 - **Distribute evenly:** 새 세션을 사용 가능한 계정에 분산합니다.
-- **Compatible accounts**, **Paid accounts only**, **Free accounts only**, **Selected accounts**가 풀을 정의하며 알 수 없는 요금제는 추측하지 않습니다.
+- **Compatible accounts**, **Free accounts first, paid fallback**, **Paid accounts only**, **Free
+  accounts only**, **Selected accounts**가 풀을 정의하며 알 수 없는 요금제는 추측하지 않습니다.
+- 계정은 이메일뿐 아니라 workspace 또는 entitlement 범위로도 분리됩니다. 따라서 같은 이메일의
+  개인 Plus와 Team 또는 교육용 계정이 서로 다른 쿼터와 우선순위를 유지할 수 있습니다.
+- 각 계정에는 **P1**부터 **P5**까지의 라우팅 우선순위가 있습니다. 자동 라우팅은 현재 사용할 수
+  있는 가장 높은 우선순위 단계를 먼저 선택한 다음, 그 단계 안에서 선택한 전략을 적용합니다.
+  우선순위가 높은 계정을 사용할 수 없더라도 낮은 단계는 차단되지 않습니다.
 - 선택한 모델은 조용히 바뀌지 않습니다. 확인 기능을 켜면 계정이 정확한 모델에 대한 접근을 알려야 합니다.
 - 세션은 수락한 계정에 고정되며 계정 소유 anchor가 있는 continuation은 이동하지 않습니다.
 
-복구에는 한도가 있습니다. 기본값은 요청당 20회, 계정당 3회, 90초이며 설정에서 최대 50회와 5회까지 지정할 수 있습니다. 네트워크, timeout, 5xx, capacity에는 짧은 backoff를 사용합니다. 잘못된 credential, 확인된 쿼터 소진, 지원하지 않는 모델은 즉시 계정을 제외합니다. 출력이나 도구 이벤트가 표시된 뒤에는 다른 계정으로 replay하지 않습니다.
+복구에는 한도가 있습니다. 기본값은 요청당 100회, 계정당 5회, 10분, 고정 5초 간격이며 설정에서 최대 200회, 계정당 10회, 30분, 1~15초 간격을 지정할 수 있습니다. 공급자의 제한된 `Retry-After`가 개별 대기 시간을 늘릴 수 있습니다. 네트워크, timeout, 5xx, capacity 오류는 재시도합니다. 잘못된 credential, 확인된 쿼터 소진, 지원하지 않는 모델은 즉시 계정을 제외합니다. 출력이나 도구 이벤트가 표시된 뒤에는 다른 계정으로 replay하지 않습니다.
 
 ## 쿼터와 사용량
 
@@ -171,4 +184,4 @@ npm run build
 
 ## 라이선스 및 비제휴
 
-이 프로젝트는 [MIT 라이선스](LICENSE)로 배포됩니다. Codex, ChatGPT, OpenAI는 각 소유자의 상표입니다. 이 프로젝트는 OpenAI와 제휴하거나 OpenAI의 승인 또는 지원을 받지 않습니다.
+이 프로젝트는 [GNU GPL v3 이상](LICENSE)으로 배포됩니다. Codex, ChatGPT, OpenAI는 각 소유자의 상표입니다. 이 프로젝트는 OpenAI와 제휴하거나 OpenAI의 승인 또는 지원을 받지 않습니다.

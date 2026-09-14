@@ -9,13 +9,18 @@
   <img src="https://img.shields.io/badge/macOS-26%20Tahoe-111827" alt="macOS 26 Tahoe" />
   <img src="https://img.shields.io/badge/Windows-11-0078d4" alt="Windows 11" />
   <img src="https://img.shields.io/badge/local--only-no%20telemetry-16a34a" alt="ローカルのみ" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6b7280" alt="MIT ライセンス" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-6b7280" alt="GNU GPL v3 またはそれ以降" /></a>
 </p>
 
 Codex Multi-Account Auto-Switcher は、複数の ChatGPT アカウントで OpenAI Codex を使うための
 オープンソースのデスクトップアプリです。アカウント管理、5 時間および週間クォータの表示、
 モデル対応の自動切り替え、安全なフェイルオーバー、トークン使用量、`auth.json` のインポート、
 Codex のローカルストレージ整理を macOS と Windows で一つにまとめます。
+
+機能的には、Codex 向けのローカルな Sub2API スタイルのアカウントルーターと説明できます。
+アカウントプール、クォータに応じたルーティング、フェイルオーバーはホスト型 gateway ではなく
+自分のコンピューター上で動作します。本アプリは Codex に特化した独立プロジェクトであり、
+Sub2API そのものではありません。
 
 [最新リリース](../../releases/latest) · [インストール](docs/installation.md) · [はじめに](docs/getting-started.md) · [復旧](docs/uninstall-and-recovery.md)
 
@@ -35,11 +40,11 @@ Codex のローカルストレージ整理を macOS と Windows で一つにま�
 
 ## 機能
 
-- **アカウント管理：** ブラウザー OAuth、明示的な `auth.json` と Sub2API OAuth のインポート、暗号化保存、再認証、有効/無効、トークン更新、安全な資格情報ローテーション。
+- **アカウント管理：** ブラウザー OAuth、明示的な `auth.json` と Sub2API OAuth のインポート、暗号化保存、ワークスペース単位のアカウント識別、再認証、有効/無効、トークン更新、安全な資格情報ローテーション。
 - **クォータダッシュボード：** 5 時間・週間ウィンドウ、リセットまでの時間、プランと残りの契約期間、リセットクレジット、プール合計、状態、並べ替え。
 - **2 つのモード：** 管理された loopback ルーターによる自動切り替え、または Codex を安全に再起動する Native manual。
-- **自動ルーティング：** 利用不可まで使用、確認済み残量の最大、均等配分、有料のみ/Free のみ、選択アカウント、モデルアクセス確認。
-- **安全な復旧：** リクエスト/アカウントごとの有限リトライ、backoff、クォータ冷却、モデル検証、セッション固定、表示後や副作用後のリプレイ禁止。
+- **自動ルーティング：** 利用不可まで使用、確認済み残量の最大、均等配分、互換アカウント、無料を優先して有料をフォールバック、有料のみ/Free のみ、選択アカウント、P1–P5 優先度、モデルアクセス確認。
+- **安全な復旧：** リクエスト/アカウントごとの有限リトライ、固定間隔、クォータ冷却、モデル検証、セッション固定、表示後や副作用後のリプレイ禁止。
 - **使用量：** 保存済み全アカウントの上流アクティビティと、自動ルーターで観測したリクエスト、failover、アカウント変更、input、cached input、output、reasoning トークン。
 - **Codex バージョン：** プラットフォームで取得できる現行・過去の公式リリース、インストール済みバージョン、ダウンロードリンク。
 - **ストレージ整理：** ローカル履歴の確認、アクティブチャットの保護、検証済み復旧スナップショット、選択した subagent/アーカイブセッションの削除。
@@ -93,11 +98,15 @@ Homebrew には `codex-routerctl` 復旧コマンドも含まれます。Cask �
 - **Use until unavailable：** プロバイダーがクォータまたは rate limit エラーを確認するまで、正常なアカウントを使います。
 - **Highest verified balance：** 確認済み容量が最大の互換アカウントを選びます。ウィンドウが異なる場合は、既知の低い割合を優先します。
 - **Distribute evenly：** 新しいセッションを利用可能なアカウントに分散します。
-- **Compatible accounts**、**Paid accounts only**、**Free accounts only**、**Selected accounts** でプールを定義します。不明なプランは推測しません。
+- **Compatible accounts**、**Free accounts first, paid fallback**、**Paid accounts only**、**Free accounts only**、**Selected accounts** でプールを定義します。不明なプランは推測しません。
+- アカウントはメールアドレスだけでなくワークスペースまたは entitlement の範囲でも分離されます。同じメールの個人 Plus と Team・教育用ワークスペースを、別のクォータと優先度で管理できます。
+- 各アカウントには **P1** から **P5** のルーティング優先度があります。自動ルーティングは、
+  現在利用可能な最も高い優先度を先に選び、そのレベル内で選択中の方式を適用します。
+  高優先度のアカウントが利用できなくても、低いレベルはブロックされません。
 - 選択モデルを黙って変更しません。確認を有効にすると、アカウントがそのモデルへのアクセスを示す必要があります。
 - セッションは受け入れたアカウントに固定され、アカウント所有の anchor を持つ continuation は移動しません。
 
-復旧には上限があります。既定値はリクエスト 20 回、アカウント 3 回、90 秒で、設定から 50 回と 5 回まで変更できます。ネットワーク、timeout、5xx、capacity には短い backoff を使います。無効な認証情報、確認済みクォータ切れ、未対応モデルは直ちに除外します。出力やツールイベントが表示された後は別アカウントで replay しません。
+復旧には上限があります。既定値はリクエスト 100 回、アカウント 5 回、10 分、固定 5 秒間隔です。設定では最大 200 回、アカウント 10 回、30 分、1〜15 秒間隔を選べます。プロバイダーの制限付き `Retry-After` により個別の待機が延びる場合があります。ネットワーク、timeout、5xx、capacity は再試行します。無効な認証情報、確認済みクォータ切れ、未対応モデルは直ちに除外します。出力やツールイベントが表示された後は別アカウントで replay しません。
 
 ## クォータと使用量
 
@@ -170,4 +179,4 @@ npm run build
 
 ## ライセンスと非提携
 
-このプロジェクトは [MIT ライセンス](LICENSE) で公開されています。Codex、ChatGPT、OpenAI は各所有者の商標です。本プロジェクトは OpenAI と提携、承認、支援されていません。
+このプロジェクトは [GNU GPL v3 またはそれ以降](LICENSE) で公開されています。Codex、ChatGPT、OpenAI は各所有者の商標です。本プロジェクトは OpenAI と提携、承認、支援されていません。

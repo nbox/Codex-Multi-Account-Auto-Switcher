@@ -12,6 +12,7 @@ export interface AccountIdentityCredential {
   readonly accessToken: string;
   readonly idToken?: string;
   readonly accountId?: string;
+  readonly workspaceId?: string;
 }
 
 export interface AccountIdentityCredentialPort {
@@ -38,6 +39,7 @@ export function mergeAccountIdentityMetadata(
   account: ManagedAccount,
   identity: OAuthIdentity,
   expectedProviderAccountId?: string,
+  expectedWorkspaceId?: string,
 ): ManagedAccount | null {
   if (
     identity.confidence === "unknown" ||
@@ -51,11 +53,23 @@ export function mergeAccountIdentityMetadata(
     return null;
   }
 
+  const observedWorkspaceId = identity.workspace?.id ?? identity.providerAccountId;
+  if (
+    (expectedWorkspaceId !== undefined &&
+      observedWorkspaceId !== undefined &&
+      expectedWorkspaceId !== observedWorkspaceId) ||
+    (account.workspaceId !== undefined &&
+      observedWorkspaceId !== undefined &&
+      account.workspaceId !== observedWorkspaceId)
+  ) {
+    return null;
+  }
+
   const displayName = nonempty(identity.displayName);
   const email = nonempty(identity.email);
-  const plan = nonempty(identity.plan ?? identity.workspace?.plan);
+  const plan = nonempty(identity.workspace?.plan ?? identity.plan);
   const authProvider = nonempty(identity.authProvider);
-  const workspaceId = nonempty(identity.workspace?.id);
+  const workspaceId = nonempty(observedWorkspaceId);
   const workspaceName = nonempty(identity.workspace?.name);
   const workspaceRole = nonempty(identity.workspace?.role);
   const merged: ManagedAccount = {
@@ -140,7 +154,12 @@ export class AccountMetadataReconciler {
     credential: AccountIdentityCredential,
   ): Promise<"updated" | "unchanged"> {
     const identity = extractOAuthIdentity(credential.accessToken, credential.idToken);
-    const merged = mergeAccountIdentityMetadata(current.entity, identity, credential.accountId);
+    const merged = mergeAccountIdentityMetadata(
+      current.entity,
+      identity,
+      credential.accountId,
+      credential.workspaceId,
+    );
     if (merged === null) return "unchanged";
     await this.options.repository.update(
       {

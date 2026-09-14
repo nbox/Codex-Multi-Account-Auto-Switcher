@@ -1,4 +1,13 @@
-import { app, BrowserWindow, crashReporter, dialog, ipcMain, Notification, shell } from "electron";
+import {
+  app,
+  BrowserWindow,
+  crashReporter,
+  dialog,
+  ipcMain,
+  Notification,
+  screen,
+  shell,
+} from "electron";
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
@@ -109,6 +118,46 @@ function handleDeepLink(value: string): void {
   openWindowFromDeepLink();
 }
 
+/**
+ * Register the callback scheme before starting the long-running application
+ * services. OAuth may finish while startup is still reconciling storage or the
+ * router; delaying this registration leaves macOS/Windows with a stale handler
+ * from a previous Electron development run.
+ */
+function registerProtocolClient(): void {
+  const developmentApplicationPath = path.resolve(currentDirectory, "../..");
+  const registrationArguments = app.isPackaged
+    ? []
+    : [process.execPath, developmentApplicationPath];
+  try {
+    const registered = app.isPackaged
+      ? app.setAsDefaultProtocolClient("codex-switcher")
+      : app.setAsDefaultProtocolClient(
+          "codex-switcher",
+          registrationArguments[0],
+          registrationArguments.slice(1),
+        );
+    logger.info("DEEP_LINK_PROTOCOL_REGISTERED", "OAuth callback protocol handler registered", {
+      packaged: app.isPackaged,
+      registered,
+      ...(app.isPackaged
+        ? {}
+        : {
+            executable: registrationArguments[0],
+            applicationPath: developmentApplicationPath,
+          }),
+    });
+  } catch (error) {
+    // Protocol registration is best-effort. The app remains usable and the
+    // diagnostic event makes stale LaunchServices/registry state observable.
+    logger.warn(
+      "DEEP_LINK_PROTOCOL_REGISTRATION_FAILED",
+      "OAuth callback protocol handler could not be registered",
+      { packaged: app.isPackaged, error },
+    );
+  }
+}
+
 if (!hasSingleInstanceLock) {
   app.quit();
 } else {
@@ -135,11 +184,18 @@ function createWindow(
   shouldHideOnClose: () => boolean,
   title: string,
 ): BrowserWindow {
+  const workArea = screen.getPrimaryDisplay().workAreaSize;
+  const preferredWidth = 1_280;
+  const preferredHeight = 820;
+  const availableWidth = Math.max(1, workArea.width - 48);
+  const availableHeight = Math.max(1, workArea.height - 96);
+  const minimumWidth = Math.min(960, availableWidth);
+  const minimumHeight = Math.min(640, availableHeight);
   const window = new BrowserWindow({
-    width: 1120,
-    height: 760,
-    minWidth: 880,
-    minHeight: 600,
+    width: Math.max(minimumWidth, Math.min(preferredWidth, availableWidth)),
+    height: Math.max(minimumHeight, Math.min(preferredHeight, availableHeight)),
+    minWidth: minimumWidth,
+    minHeight: minimumHeight,
     show: false,
     backgroundColor: "#10131a",
     title,
@@ -384,6 +440,24 @@ async function startDesktopApplication(): Promise<void> {
           throw new Error("Credential file is too large (maximum 1 MiB)");
         }
         return readFileSync(filePath, "utf8");
+      },
+      confirmReplacement: async (conflictCount) => {
+        const result = await dialog.showMessageBox({
+          type: "warning",
+          title: localization.t("main:dialogs.credentialReplacementTitle"),
+          message: localization.t("main:dialogs.credentialReplacementMessage", {
+            count: conflictCount,
+          }),
+          detail: localization.t("main:dialogs.credentialReplacementDetail"),
+          buttons: [
+            localization.t("main:dialogs.credentialReplacementKeep"),
+            localization.t("main:dialogs.credentialReplacementReplace"),
+          ],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+        });
+        return result.response === 1;
       },
     },
   );
@@ -868,13 +942,6 @@ async function startDesktopApplication(): Promise<void> {
     },
   });
   openWindow();
-  if (app.isPackaged) {
-    app.setAsDefaultProtocolClient("codex-switcher");
-  } else {
-    app.setAsDefaultProtocolClient("codex-switcher", process.execPath, [
-      path.resolve(currentDirectory, "../.."),
-    ]);
-  }
   if (process.platform === "win32") {
     const startupDeepLink = process.argv.find((argument) => isTrustedDeepLink(argument));
     if (startupDeepLink !== undefined) pendingDeepLink = true;
@@ -944,5 +1011,11 @@ async function handleStartupFailure(error: unknown): Promise<void> {
 }
 
 if (hasSingleInstanceLock) {
-  void app.whenReady().then(startDesktopApplication).catch(handleStartupFailure);
+  void app
+    .whenReady()
+    .then(() => {
+      registerProtocolClient();
+      return startDesktopApplication();
+    })
+    .catch(handleStartupFailure);
 }

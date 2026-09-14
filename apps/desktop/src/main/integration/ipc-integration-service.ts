@@ -47,6 +47,7 @@ export interface IntegrationActions {
     replacementAccountId: string | null,
   ): Promise<IntegrationModeMutationResponse>;
   activateAutomaticIntegration(): Promise<IntegrationModeMutationResponse>;
+  recoverNativeIntegration(): Promise<IntegrationModeMutationResponse>;
 }
 
 export class IpcIntegrationService implements LifecycleService {
@@ -118,10 +119,17 @@ export class IpcIntegrationService implements LifecycleService {
         await this.actions.activateAutomaticIntegration(),
       );
     });
+    this.endpoint.register(ipcChannels.recoverNativeIntegration, async (request) => {
+      integrationModeStatusRequestSchema.parse(request);
+      return integrationModeMutationResponseSchema.parse(
+        await this.actions.recoverNativeIntegration(),
+      );
+    });
   }
 
   public stop(): void {
     this.endpoint.unregister(ipcChannels.activateAutomaticIntegration);
+    this.endpoint.unregister(ipcChannels.recoverNativeIntegration);
     this.endpoint.unregister(ipcChannels.removeActiveNativeAccount);
     this.endpoint.unregister(ipcChannels.activateNativeAccount);
     this.endpoint.unregister(ipcChannels.importNativeAccount);

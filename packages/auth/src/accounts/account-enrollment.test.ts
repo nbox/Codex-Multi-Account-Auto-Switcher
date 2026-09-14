@@ -19,6 +19,7 @@ import {
 } from "./account-enrollment.js";
 
 const ACCOUNT_A = accountId("00000000-0000-4000-8000-000000000021");
+const ACCOUNT_B = accountId("00000000-0000-4000-8000-000000000022");
 
 class MemoryAccountRepository implements AccountRepository {
   readonly records = new Map<AccountId, VersionedEntity<ManagedAccount>>();
@@ -48,7 +49,9 @@ class MemoryAccountRepository implements AccountRepository {
     if (
       this.records.has(account.id) ||
       [...this.records.values()].some(
-        (record) => record.entity.normalizedEmail === account.normalizedEmail,
+        (record) =>
+          record.entity.normalizedEmail === account.normalizedEmail &&
+          record.entity.workspaceId === account.workspaceId,
       )
     ) {
       return Promise.reject(new AccountAlreadyExistsError());
@@ -141,7 +144,7 @@ function service(
   vault: MemoryVault,
 ): AccountEnrollmentService {
   return new AccountEnrollmentService({
-    accountIdFactory: () => ACCOUNT_A,
+    accountIdFactory: () => (repository.records.size === 0 ? ACCOUNT_A : ACCOUNT_B),
     clock: { now: () => new Date("2026-07-22T00:00:00.000Z") },
     repository,
     vault,
@@ -165,7 +168,7 @@ describe("OAuth account enrollment and deduplication", () => {
           email: "User@Example.com",
           displayName: "Ada Lovelace",
           normalizedEmail: "user@example.com",
-          plan: "pro",
+          plan: "plus",
           workspaceId: "workspace-a",
         },
         revision: 0,
@@ -232,7 +235,57 @@ describe("OAuth account enrollment and deduplication", () => {
     });
   });
 
-  it("rejects ambiguous same-email evidence instead of merging different workspaces", async () => {
+  it("does not silently replace an existing refresh-token chain during import", async () => {
+    const repository = new MemoryAccountRepository();
+    const vault = new MemoryVault();
+    const enrollment = service(repository, vault);
+    await enrollment.importCredential({
+      credential: {
+        accessToken: "native-access",
+        refreshToken: "native-refresh",
+        expiresAt: "2026-07-22T02:30:00.000Z",
+        accountId: "workspace-a",
+      },
+      identity: identity("User@Example.com"),
+    });
+
+    await expect(
+      enrollment.importCredential({
+        credential: {
+          accessToken: "older-access",
+          refreshToken: "different-refresh",
+          expiresAt: "2026-07-22T01:30:00.000Z",
+          accountId: "workspace-a",
+        },
+        identity: identity("User@Example.com"),
+      }),
+    ).rejects.toMatchObject({ code: "CREDENTIAL_REPLACEMENT_REQUIRED" });
+    expect(vault.records.get(ACCOUNT_A)).toMatchObject({
+      accessToken: "native-access",
+      refreshToken: "native-refresh",
+      tokenVersion: 1,
+    });
+  });
+
+  it("treats importing the exact same credential as an idempotent update", async () => {
+    const repository = new MemoryAccountRepository();
+    const vault = new MemoryVault();
+    const enrollment = service(repository, vault);
+    const input = {
+      credential: {
+        accessToken: "native-access",
+        refreshToken: "native-refresh",
+        expiresAt: "2026-07-22T02:30:00.000Z",
+        accountId: "workspace-a",
+      },
+      identity: identity("User@Example.com"),
+    };
+    await enrollment.importCredential(input);
+    await enrollment.importCredential(input);
+    expect(vault.records.get(ACCOUNT_A)?.tokenVersion).toBe(1);
+  });
+
+  it("creates separate accounts for the same email in different workspaces", async () => {
     const repository = new MemoryAccountRepository();
     const vault = new MemoryVault();
     const enrollment = service(repository, vault);
@@ -240,14 +293,17 @@ describe("OAuth account enrollment and deduplication", () => {
       credential: credential("first"),
       identity: identity("user@example.com"),
     });
-    await expect(
-      enrollment.enroll({
-        credential: credential("other"),
-        identity: identity("USER@example.com", "workspace-b"),
-      }),
-    ).rejects.toMatchObject({ code: "DUPLICATE_IDENTITY_AMBIGUOUS" });
-    expect(repository.records).toHaveLength(1);
+    const second = await enrollment.enroll({
+      credential: credential("other"),
+      identity: identity("USER@example.com", "workspace-b"),
+    });
+    expect(second).toMatchObject({
+      kind: "created",
+      account: { entity: { id: ACCOUNT_B, workspaceId: "workspace-b" } },
+    });
+    expect(repository.records).toHaveLength(2);
     expect(vault.records.get(ACCOUNT_A)?.accessToken).toBe("access-first");
+    expect(vault.records.get(ACCOUNT_B)?.accessToken).toBe("access-other");
   });
 
   it("uses an explicit reauthentication target to keep the stable ID across an email change", async () => {
@@ -268,6 +324,24 @@ describe("OAuth account enrollment and deduplication", () => {
       email: "new@example.com",
       normalizedEmail: "new@example.com",
     });
+  });
+
+  it("rejects an explicit target from another workspace", async () => {
+    const repository = new MemoryAccountRepository();
+    const vault = new MemoryVault();
+    const enrollment = service(repository, vault);
+    await enrollment.enroll({
+      credential: credential("first"),
+      identity: identity("user@example.com", "workspace-a"),
+    });
+    await expect(
+      enrollment.enroll({
+        credential: credential("team"),
+        identity: identity("user@example.com", "workspace-b"),
+        targetAccountId: ACCOUNT_A,
+      }),
+    ).rejects.toMatchObject({ code: "IDENTITY_CONFLICT" });
+    expect(vault.records.get(ACCOUNT_A)?.accessToken).toBe("access-first");
   });
 
   it("serializes concurrent duplicate enrollments into one create and one update", async () => {

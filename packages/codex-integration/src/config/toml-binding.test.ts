@@ -31,6 +31,9 @@ describe("Codex config TOML binding", () => {
     expect(bound).toContain(`${CODEX_SWITCHER_CLIENT_TOKEN_HEADER} = "local-client-token"`);
     expect(bound).not.toContain("experimental_bearer_token");
     expect(bound).toContain("supports_websockets = true");
+    expect(bound).toContain("request_max_retries = 50");
+    expect(bound).toContain("stream_max_retries = 50");
+    expect(bound).toContain("stream_idle_timeout_ms = 600000");
     expect(bound).not.toContain("env_key");
     expect(bound).not.toContain("disable_response_storage");
   });

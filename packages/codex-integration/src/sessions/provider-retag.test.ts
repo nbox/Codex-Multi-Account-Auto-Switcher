@@ -111,13 +111,14 @@ function service(
     readonly statusCacheTtlMs?: number;
     readonly availableStorageBytes?: (target: string) => Promise<number>;
     readonly retryFileOperation?: <T>(operation: () => Promise<T>) => Promise<T>;
+    readonly leaseManager?: Pick<ConfigurationMutationLeaseManager, "acquire">;
   } = {},
 ): CodexSessionRetagService {
   let generatedId = 111;
   return new CodexSessionRetagService({
     codexHome,
     platform: process.platform,
-    leaseManager: leaseManager(),
+    leaseManager: identity.leaseManager ?? leaseManager(),
     ...(sqlite === undefined ? {} : { sqlite }),
     now: identity.now ?? (() => new Date("2026-07-24T06:00:00.000Z")),
     randomId:
@@ -537,6 +538,49 @@ describe("CodexSessionRetagService", () => {
     await expect(retag.restoreLatest({ confirmed: true, codexClosed: true })).rejects.toMatchObject(
       { code: "repair-required" },
     );
+  });
+
+  it("rechecks the journal after lease acquisition before mutating history", async () => {
+    const codexHome = await fixtureRoot();
+    const sessionPath = await writeSession(codexHome, [
+      { model_provider: "openai", id: "thread-1" },
+    ]);
+    const journalPath = path.join(
+      codexHome,
+      "backups",
+      "codex-switcher",
+      "provider-retag",
+      "active-transaction.json",
+    );
+    const interleavingLease = {
+      acquire: async () => {
+        await mkdir(path.dirname(journalPath), { recursive: true });
+        await writeFile(
+          journalPath,
+          `${JSON.stringify({
+            schemaVersion: 1,
+            kind: "codex-switcher-session-retag-transaction",
+            backupId: "00000000-0000-4000-8000-000000000444",
+            sourceProvider: "openai",
+            targetProvider: "codex-switcher",
+            stage: "writing",
+          })}\n`,
+        );
+        return {
+          metadata: {},
+          assertOwned: () => Promise.resolve(),
+          release: () => Promise.resolve(),
+        } as never;
+      },
+    } satisfies Pick<ConfigurationMutationLeaseManager, "acquire">;
+    const retag = service(codexHome, undefined, { leaseManager: interleavingLease });
+
+    await expect(retag.apply({ confirmed: true, codexClosed: true })).rejects.toMatchObject({
+      code: "repair-required",
+      stage: "preflight",
+    });
+    expect(await readFile(sessionPath, "utf8")).toContain('"model_provider":"openai"');
+    await expect(stat(journalPath)).resolves.toBeDefined();
   });
 
   it("adopts a verified source-consistent rollback state without replacing newer history", async () => {

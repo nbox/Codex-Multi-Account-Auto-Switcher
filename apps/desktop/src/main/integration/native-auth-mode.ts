@@ -593,6 +593,10 @@ export class NativeAuthModeManager {
         },
         identity: observed.identity,
         credentialSource: "codex-auth-file",
+        // Native Codex has already authenticated this credential. Its token
+        // rotation must synchronize into the local vault without triggering
+        // the manual-import replacement safeguard.
+        allowCredentialReplacement: true,
       });
     } catch (error) {
       if (error instanceof AccountEnrollmentError) {

@@ -48,6 +48,7 @@ describe("account domain", () => {
       status: "unknown",
       enabled: true,
       manuallyPinned: false,
+      routingPriority: 3,
       createdAt: "2026-07-21T00:00:00.000Z",
       updatedAt: "2026-07-21T00:00:00.000Z",
     };

@@ -178,20 +178,29 @@ export function buildCodexQuotaPoolInjectionScript(
       return { attached: false };
     }
     const row = heading.closest("button,[role='button']") || heading;
-    let anchor = row;
-    for (let candidate = row.parentElement, depth = 0; candidate && depth < 4; candidate = candidate.parentElement, depth += 1) {
-      const rect = candidate.getBoundingClientRect();
-      const percentCount = (candidate.textContent?.match(/\\d+(?:[.,]\\d+)?\\s*%/gu) || []).length;
-      if (rect.height <= 240 && percentCount >= 2) {
-        anchor = candidate;
-        break;
+    // Codex rebuilds the quota popover while it opens and closes. Re-selecting
+    // an ancestor on every tick makes the injected row jump between menu
+    // sections. Keep the first valid anchor until Codex actually replaces it.
+    let anchor = root.anchor && root.anchor.isConnected ? root.anchor : null;
+    if (!anchor) {
+      anchor = row;
+      for (let candidate = row.parentElement, depth = 0; candidate && depth < 4; candidate = candidate.parentElement, depth += 1) {
+        const rect = candidate.getBoundingClientRect();
+        const percentCount = (candidate.textContent?.match(/\\d+(?:[.,]\\d+)?\\s*%/gu) || []).length;
+        if (rect.height <= 240 && percentCount >= 2) {
+          anchor = candidate;
+          break;
+        }
       }
+      root.anchor = anchor;
     }
     if (!host) {
       host = document.createElement("div");
       host.setAttribute("data-codex-switcher-quota-pool", "true");
     }
-    if (host.parentElement !== anchor.parentElement) anchor.insertAdjacentElement("afterend", host);
+    if (host.parentElement !== anchor.parentElement || host.previousElementSibling !== anchor) {
+      anchor.insertAdjacentElement("afterend", host);
+    }
     const format = (value) => Number.isFinite(value) ? Math.round(value) + "%" : data.unavailable;
     const metrics = [];
     if (data.shortPercent !== null) metrics.push("<span>" + escapeHtml(data.shortLabel) + " <strong>" + format(data.shortPercent) + "</strong></span>");

@@ -289,6 +289,7 @@ a {
 
 .content {
   width: 100%;
+  min-width: 0;
   max-width: 1240px;
   padding: 32px clamp(28px, 5vw, 72px) 64px;
   margin: 0 auto;
@@ -357,6 +358,7 @@ h1 {
 
 .overview-panel {
   display: grid;
+  align-content: start;
   gap: 22px;
 }
 
@@ -767,6 +769,27 @@ h1 {
 
 .routing-policy-control small {
   color: #8793a5;
+}
+
+.routing-pool-options .routing-policy-control {
+  align-items: flex-start;
+}
+
+.routing-pool-options .routing-policy-control > span {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.routing-pool-options .routing-policy-control > span > strong {
+  color: #dfe7f1;
+  font-size: 0.76rem;
+  font-weight: 650;
+}
+
+.routing-pool-options .routing-policy-control > span > small {
+  font-size: 0.68rem;
+  line-height: 1.4;
 }
 
 .routing-custom-accounts {
@@ -1260,6 +1283,8 @@ h1 {
 }
 
 .accounts-panel {
+  align-content: start;
+  align-items: start;
   container: overview-accounts / inline-size;
   display: grid;
   gap: 22px;
@@ -1277,14 +1302,21 @@ h1 {
 }
 
 .accounts-toolbar {
+  align-self: start;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 24px;
   padding: 24px;
+  width: 100%;
   border: 1px solid #252c38;
   border-radius: 15px;
   background: #111720;
+}
+
+.accounts-toolbar > div:first-child {
+  min-width: 0;
+  flex: 1 1 320px;
 }
 
 .accounts-toolbar h2,
@@ -1304,7 +1336,8 @@ h1 {
 .accounts-toolbar__actions {
   display: flex;
   min-width: 0;
-  flex: 1 1 auto;
+  max-width: 100%;
+  flex: 0 1 auto;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 10px;
@@ -1769,6 +1802,11 @@ h1 {
   background: linear-gradient(145deg, #151b24, #11161e);
 }
 
+.accounts-routing-state > div:first-child {
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
 .accounts-routing-state--active {
   border-color: rgb(55 135 102 / 42%);
 }
@@ -1800,7 +1838,8 @@ h1 {
 
 .accounts-routing-state__actions {
   display: flex;
-  flex: 0 0 auto;
+  max-width: 100%;
+  flex: 0 1 auto;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
@@ -1869,6 +1908,53 @@ h1 {
   font-size: 0.57rem;
   font-weight: 700;
   letter-spacing: 0.02em;
+}
+
+.account-routing-priority {
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  align-items: center;
+  color: #7f8b9e;
+  font-size: 0.57rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.account-routing-priority select {
+  width: 128px;
+  min-width: 0;
+  max-width: 132px;
+  height: 24px;
+  padding: 0 22px 0 7px;
+  border: 1px solid #344050;
+  border-radius: 7px;
+  color: #b6c2d1;
+  background: #151d27;
+  font: inherit;
+  cursor: pointer;
+}
+
+.account-routing-priority select:hover:not(:disabled),
+.account-routing-priority select:focus-visible {
+  border-color: #4b7891;
+  color: #e4edf7;
+}
+
+.account-routing-priority--4 select,
+.account-routing-priority--5 select {
+  border-color: rgb(68 151 184 / 55%);
+  color: #8edbf5;
+  background: rgb(20 63 82 / 38%);
+}
+
+.account-routing-priority--1 select,
+.account-routing-priority--2 select {
+  color: #8793a5;
+}
+
+.overview-account-row__identity-copy .account-routing-priority {
+  margin-top: 6px;
 }
 
 .account-name-details__tooltip {
@@ -4331,6 +4417,18 @@ h1 {
 }
 
 @container overview-accounts (max-width: 940px) {
+  .accounts-toolbar,
+  .accounts-routing-state {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .accounts-toolbar__actions,
+  .accounts-routing-state__actions {
+    justify-content: flex-end;
+    margin-top: 2px;
+  }
+
   .overview-account-table__head,
   .overview-account-row__main {
     grid-template-columns:
@@ -4358,7 +4456,7 @@ h1 {
   }
 }
 
-@container overview-accounts (max-width: 680px) {
+@container overview-accounts (max-width: 820px) {
   .account-name-details__tooltip dl {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -4412,6 +4510,17 @@ h1 {
   .overview-account-row__actions {
     grid-column: 2;
     grid-row: 1;
+  }
+
+  .accounts-toolbar__actions,
+  .accounts-routing-state__actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .accounts-toolbar__actions .button,
+  .accounts-routing-state__actions .button {
+    width: 100%;
   }
 
   .overview-account-row--problem {
@@ -4663,4 +4772,18 @@ h1 {
   .privacy-badge span {
     forced-color-adjust: auto;
   }
+}
+.integration-native-recovery {
+  align-items: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.integration-native-recovery > span {
+  flex: 1 1 24rem;
+}
+
+.integration-native-recovery > .button {
+  margin-inline-start: auto;
 }

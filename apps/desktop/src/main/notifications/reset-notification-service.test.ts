@@ -88,6 +88,7 @@ describe("MetadataResetNotificationSource", () => {
               status: "ready",
               enabled: true,
               manuallyPinned: false,
+              routingPriority: 3,
               createdAt: "2026-07-23T09:00:00.000Z",
               updatedAt: "2026-07-23T09:00:00.000Z",
             },

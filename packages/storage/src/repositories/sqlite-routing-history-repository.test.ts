@@ -34,6 +34,7 @@ describe("SqliteRoutingHistoryRepository", () => {
       status: "ready",
       enabled: true,
       manuallyPinned: false,
+      routingPriority: 3,
       createdAt: TIMESTAMP,
       updatedAt: TIMESTAMP,
     });

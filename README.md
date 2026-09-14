@@ -15,13 +15,17 @@
   <img src="https://img.shields.io/badge/macOS-26%20Tahoe-111827" alt="macOS 26 Tahoe" />
   <img src="https://img.shields.io/badge/Windows-11-0078d4" alt="Windows 11" />
   <img src="https://img.shields.io/badge/local--only-no%20telemetry-16a34a" alt="Local only, no telemetry" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6b7280" alt="MIT license" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-6b7280" alt="GNU GPL v3 or later" /></a>
 </p>
 
-Codex Multi-Account Auto-Switcher is an open-source desktop app for people who use more than one
-ChatGPT account with OpenAI Codex. It brings account management, five-hour and weekly quota
-monitoring, model-aware automatic switching, safe failover, token usage views, `auth.json` import,
-and local Codex storage cleanup into one macOS and Windows interface.
+Codex Multi-Account Auto-Switcher is an open-source OpenAI Codex account switcher, ChatGPT
+multi-account manager, and quota-aware local router for people who use more than one account. It
+brings five-hour and weekly quota monitoring, model-aware automatic switching, safe failover, token
+usage views, `auth.json` import, and local Codex storage cleanup into one macOS and Windows interface.
+
+In practical terms, it is a local Sub2API-style account router for Codex: the account pool,
+quota-aware routing, and failover run on your computer instead of through a hosted gateway. It is
+an independent Codex-focused application, not the Sub2API project itself.
 
 [Latest Release](../../releases/latest) · [Installation](docs/installation.md) ·
 [Getting started](docs/getting-started.md) · [Recovery](docs/uninstall-and-recovery.md)
@@ -48,16 +52,17 @@ keeping continuations on the account that accepted them.
 ## Features
 
 - **Account management:** browser OAuth, explicit `auth.json` and Sub2API OAuth import, encrypted
-  local storage, re-authorization, account disable/enable, token refresh, and safe credential
-  rotation.
+  local storage, workspace-aware account identity, re-authorization, account disable/enable, token
+  refresh, and safe credential rotation.
 - **Quota dashboard:** five-hour and weekly windows, reset countdowns, subscription plan and
   remaining time, reset-credit counts, aggregated pool capacity, account health, and sorting by
   account or subscription state.
 - **Two integration modes:** Automatic switching through the managed loopback router, or Native
   manual switching that changes Codex's selected credential and restarts Codex safely.
-- **Automatic routing:** use until unavailable, highest verified balance, distribute evenly, paid-
-  only/free-only pools, selected-account allowlists, and confirmed model-access checks.
-- **Safe recovery:** bounded per-request and per-account retries, backoff, quota cooldowns, model
+- **Automatic routing:** use until unavailable, highest verified balance, distribute evenly,
+  compatible accounts, free accounts first with paid fallback, paid-only/free-only pools,
+  selected-account allowlists, P1–P5 priorities, and confirmed model-access checks.
+- **Safe recovery:** bounded per-request and per-account retries, fixed retry intervals, quota cooldowns, model
   compatibility checks, session affinity, and a no-replay barrier after visible output or a tool
   side effect.
 - **Usage:** upstream account activity for every saved account plus separate local router metrics
@@ -71,8 +76,6 @@ keeping continuations on the account that accepted them.
 - **Diagnostics:** opt-in detailed transition logging, redacted diagnostic exports, router health,
   a tray menu, local notifications, launch-at-login, manual update checks, and a bundled
   `codex-routerctl` recovery command.
-- **Compatibility mode:** an HTTP-only fallback for Codex builds that have trouble with WebSocket
-  Responses or background quota probes.
 - **Compatibility mode:** an HTTP-only fallback for Codex builds that have trouble with WebSocket
   Responses or background quota probes.
 - **Languages:** English, Russian, Simplified Chinese, Spanish, German, French, Brazilian
@@ -133,18 +136,25 @@ is reversible and preserves unrelated Codex settings.
 - **Highest verified balance** chooses the compatible account with the strongest verified capacity.
   When five-hour and weekly windows differ, the lower known percentage wins.
 - **Distribute evenly** rotates new sessions across eligible accounts.
-- **Compatible accounts**, **Paid accounts only**, **Free accounts only**, and **Selected accounts**
-  define the pool. Unknown subscription plans are not guessed.
+- **Compatible accounts**, **Free accounts first, paid fallback**, **Paid accounts only**, **Free
+  accounts only**, and **Selected accounts** define the pool. Unknown subscription plans are not
+  guessed.
+- Accounts are scoped by workspace/entitlement as well as email, so personal Plus and Team or
+  education workspaces for one email can be managed independently.
+- Each account has a routing priority from **P1** to **P5**. Automatic routing first uses the
+  highest currently usable priority tier, then applies the selected strategy within that tier.
+  An unavailable high-priority account does not block lower tiers.
 - The selected model is never silently changed. With model confirmation enabled, an account must
   advertise access to that exact model before it is selected.
 - A session remains attached to its accepted account. A continuation with an account-owned response
   anchor is not moved to another account.
 
-Automatic recovery is finite. The defaults are 20 attempts per request, 3 attempts per account,
-and a 90-second recovery window; settings allow up to 50 and 5. Network, timeout, 5xx, and
-capacity errors use short backoff. Invalid credentials, confirmed quota exhaustion, and an
-unsupported model skip the account immediately. Once output or a tool event is visible, the
-request is not replayed on another account.
+Automatic recovery is finite. The defaults are 100 attempts per request, 5 attempts per account,
+a 10-minute recovery window, and a fixed 5-second retry interval; settings allow up to 200 attempts,
+10 per account, 30 minutes, and a 1–15 second interval. A bounded provider `Retry-After` may extend
+an individual wait. Network, timeout, 5xx, and capacity errors are retried; invalid credentials,
+confirmed quota exhaustion, and unsupported models skip the account immediately. Once output or a
+tool event is visible, the request is not replayed on another account.
 
 ## Quotas and usage
 
@@ -233,6 +243,6 @@ See [Contributing](CONTRIBUTING.md) for packaging, smoke tests, diagnostics, and
 
 ## License and non-affiliation
 
-This project is released under the [MIT License](LICENSE). Codex, ChatGPT, and OpenAI are
-trademarks of their respective owner. This project is not affiliated with, endorsed by, or
+This project is released under the [GNU General Public License v3.0 or later](LICENSE). Codex, ChatGPT, and OpenAI are
+trademarks of their respective owners. This project is not affiliated with, endorsed by, or
 supported by OpenAI.

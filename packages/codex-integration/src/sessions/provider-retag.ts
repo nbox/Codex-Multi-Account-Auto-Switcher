@@ -1171,6 +1171,19 @@ export class CodexSessionRetagService {
     let stage: CodexSessionRetagStage = "preflight";
     try {
       await lease.assertOwned();
+      const journalState = await this.#journalState();
+      if (journalState.exists) {
+        throw new CodexSessionRetagError(
+          "repair-required",
+          journalState.journal === null
+            ? "An invalid session retag journal must be repaired before another mutation"
+            : "An interrupted session retag appeared while acquiring the mutation lease",
+          {
+            stage: "preflight",
+            causeCode: journalState.journal === null ? "invalid-journal" : "unknown",
+          },
+        );
+      }
       stage = "scan";
       const scan = await this.#scan(sourceProvider, targetProvider);
       if (scan.preview.jsonlRecordsMatched === 0 && scan.preview.sqliteRowsMatched === 0) {

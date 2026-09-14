@@ -51,6 +51,8 @@ const countNeutralKeys = new Set([
   "renderer:usage.cachedTokens",
   "renderer:usage.reasoningTokens",
   "renderer:accounts.credentialImportSucceeded",
+  "renderer:accounts.credentialImportConflict",
+  "main:dialogs.credentialReplacementMessage",
 ]);
 const latinWordRestrictedLocales = new Set(["hi", "ja", "ko", "ru", "zh-Hans"]);
 const intentionalLatinWords = new Set([
@@ -91,6 +93,10 @@ const intentionalLatinWords = new Set([
 const intentionalLatinWordsByKey = new Map([
   ["main:dialogs.keychainRecoverySteps", new Set(["Safe", "Storage"])],
   ["main:dialogs.keychainOpenFailed", new Set(["Safe", "Storage"])],
+  [
+    "renderer:integration.mode.windowsFileCredentialStoreRequired",
+    new Set(["auth", "json", "Codex", "config", "toml", "cli", "credentials", "file", "store"]),
+  ],
 ]);
 const noIntentionalLatinWords = new Set();
 

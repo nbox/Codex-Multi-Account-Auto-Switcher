@@ -11,8 +11,12 @@ const ACCOUNT_A = accountId("00000000-0000-4000-8000-000000000071");
 const ACCOUNT_B = accountId("00000000-0000-4000-8000-000000000072");
 const ACCOUNT_C = accountId("00000000-0000-4000-8000-000000000073");
 
-function candidate(id: typeof ACCOUNT_A, status: "ready" | "cooldown" = "ready") {
-  return { id, enabled: true, status } as const;
+function candidate(
+  id: typeof ACCOUNT_A,
+  status: "ready" | "cooldown" = "ready",
+  routingPriority: 1 | 2 | 3 | 4 | 5 = 3,
+) {
+  return { id, enabled: true, status, routingPriority } as const;
 }
 
 function selected(result: StrategySelection): AccountSelection {
@@ -54,6 +58,28 @@ describe("strategy selectors", () => {
       strategy: "active-first",
       reason: "active-account",
       skipped: [],
+    });
+  });
+
+  it("applies the highest available priority before active-first and round-robin", () => {
+    const candidates = [
+      candidate(ACCOUNT_A, "ready", 3),
+      candidate(ACCOUNT_B, "ready", 5),
+      candidate(ACCOUNT_C, "ready", 5),
+    ];
+    expect(selected(selectActiveFirstAccount(candidates, ACCOUNT_A)).accountId).toBe(ACCOUNT_B);
+    expect(selected(selectRoundRobinAccount(candidates, ACCOUNT_B)).accountId).toBe(ACCOUNT_C);
+  });
+
+  it("falls back to a lower priority when every higher-priority account is unavailable", () => {
+    const result = selectActiveFirstAccount([
+      candidate(ACCOUNT_A, "cooldown", 5),
+      candidate(ACCOUNT_B, "ready", 3),
+    ]);
+    expect(result).toMatchObject({ kind: "selected", accountId: ACCOUNT_B });
+    expect(result.kind === "selected" ? result.skipped : []).toContainEqual({
+      accountId: ACCOUNT_A,
+      reason: "cooldown-active",
     });
   });
 

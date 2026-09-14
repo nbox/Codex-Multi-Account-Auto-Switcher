@@ -115,6 +115,12 @@ describe("Codex quota-pool overlay", () => {
     expect(injected?.textContent).toContain("1W 243%");
     expect(nativeQuota?.textContent).toContain("Usage remaining 10%");
 
+    dimensions["quota"] = 300;
+    new Script(script).runInThisContext();
+
+    expect(injected?.previousElementSibling).toBe(nativeQuota);
+    expect(injected?.parentElement).toBe(nativeQuota?.parentElement);
+
     window.close();
     geometry.mockRestore();
   });

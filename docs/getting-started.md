@@ -45,6 +45,14 @@ Automatic mode keeps account-selection behavior on the same screen:
   known percentage is used; ties prefer the freshest observation and nearest reset.
 - **Distribute evenly** assigns each new chat to the next eligible account.
 
+Each account has a routing priority from **P1** to **P5**, with **P3** as the default. Automatic
+mode first finds the highest priority tier containing at least one usable account, then applies the
+selected strategy only within that tier. If every account in that tier becomes unavailable, the
+next usable tier is considered. A global **Use only this account** lock and proven ownership of an
+existing session override priority. Changing a priority therefore affects only new, unowned
+requests; it never interrupts or migrates running chats. OAuth and imported `auth.json` accounts
+use the same priority rules.
+
 Disabled, re-authentication-required, cooling-down, and quota-exhausted accounts are excluded. A
 chat stays with the account that accepted it. When the provider confirms a quota or rate-limit
 failure, the account is immediately marked unavailable locally and a fresh quota probe is queued.
@@ -57,10 +65,12 @@ account becomes unavailable, Switcher does not silently use another account. Cho
 automatic selection** to remove the lock.
 
 Before an unanchored request produces output, Automatic applies separate finite recovery budgets:
-20 attempts across the request and 3 attempts on one account by default (configurable up to 50 and
-5). Temporary network, timeout, 5xx, and capacity failures retry the current account with bounded
-backoff; authentication, confirmed quota, and unsupported-model failures move directly to another
-eligible account. Recovery stops after 90 seconds even when either numeric budget remains. A
+100 attempts across the request and 5 attempts on one account by default (configurable up to 200 and
+10). Temporary network, timeout, 5xx, and capacity failures retry at a fixed five-second interval;
+the setting supports 1–15 seconds, and a bounded provider `Retry-After` can extend one wait.
+Authentication, confirmed quota, and unsupported-model failures move directly to another eligible
+account. Recovery stops after 10 minutes by default (configurable from 30 seconds to 30 minutes),
+even when either numeric budget remains. A
 continuation carrying an account-owned `previous_response_id` is not moved: the other account does
 not own that server context. The response-to-account owner is retained as secret-free local
 metadata across Switcher restarts; if the owner cannot be proven, the continuation fails before
@@ -102,12 +112,18 @@ For automatic mode:
 4. Choose **Connect Codex**.
 5. Wait for **Connected and healthy**.
 
-Then choose the automatic account pool. **Compatible accounts** is the safe default. Paid-only and
+Then choose the automatic account pool. **Compatible accounts** is the safe default. **Free accounts
+first, paid fallback** uses a compatible Free account for new work when one is available and falls
+back to a compatible paid account only after the Free stage is unavailable. Paid-only and
 free-only pools use known subscription values; unrecognized plans are not guessed. **Selected
 accounts** creates an explicit allowlist. Keep **Require confirmed model access** enabled for long
 tasks so every routed account must advertise the exact model selected in Codex. Reliability
 settings bound pre-output retries; they never authorize a silent model change or a replay after
 text or a tool event has become visible.
+
+Accounts with the same email are kept separate when their provider workspace or entitlement scope
+differs. This is what allows a personal subscription and a Team, education, or other workspace to
+have independent quotas and routing priorities.
 
 The application adds a managed local provider binding to the Codex configuration while preserving
 unrelated TOML settings. A recovery backup is kept in the application-data directory. The official

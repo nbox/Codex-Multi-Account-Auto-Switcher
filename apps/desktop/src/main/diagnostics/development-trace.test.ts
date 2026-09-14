@@ -190,6 +190,7 @@ describe("DevelopmentTrace", () => {
       ipcChannels.importNativeAccount,
       ipcChannels.activateNativeAccount,
       ipcChannels.activateAutomaticIntegration,
+      ipcChannels.recoverNativeIntegration,
     ]) {
       subject.completed({
         channel,
@@ -206,7 +207,7 @@ describe("DevelopmentTrace", () => {
     subject.finish();
 
     const actions = store.search({ query: "DEV_IPC_ACTION", limit: 10 });
-    expect(actions).toHaveLength(6);
+    expect(actions).toHaveLength(7);
     expect(actions.map((entry) => (entry.details as { channel?: string }).channel)).toEqual(
       expect.arrayContaining([
         "codex-switcher:accounts:auth-flow:copy-url",
@@ -215,6 +216,7 @@ describe("DevelopmentTrace", () => {
         ipcChannels.importNativeAccount,
         ipcChannels.activateNativeAccount,
         ipcChannels.activateAutomaticIntegration,
+        ipcChannels.recoverNativeIntegration,
       ]),
     );
     expect(JSON.stringify(store.search({ query: "DEV_IPC_READ_SUMMARY", limit: 10 }))).toContain(

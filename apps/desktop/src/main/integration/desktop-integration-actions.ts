@@ -170,9 +170,11 @@ export class DesktopIntegrationActions implements IntegrationActions {
   }
 
   public async reconcileManagedBinding(): Promise<
-    "not-managed" | "router-unavailable" | "unchanged" | "updated"
+    "not-managed" | "router-unavailable" | "recovery-required" | "unchanged" | "updated"
   > {
-    if ((await this.options.nativeAuthMode?.status())?.mode === "native-manual") {
+    const nativeStatus = await this.options.nativeAuthMode?.status();
+    if (nativeStatus?.errorCode === "recovery-required") return "recovery-required";
+    if (nativeStatus?.mode === "native-manual") {
       return "not-managed";
     }
     const status = await this.options.service.inspect();
@@ -540,6 +542,129 @@ export class DesktopIntegrationActions implements IntegrationActions {
         ...mutationFailure(error),
       };
     }
+  }
+
+  public async recoverNativeIntegration(): Promise<IntegrationModeMutationResponse> {
+    if (this.options.nativeAuthMode === undefined) {
+      return {
+        apiVersion: IPC_API_VERSION,
+        status: await this.modeStatus(),
+        outcome: null,
+        errorCode: "operation-failed",
+        failurePhase: "preflight",
+      };
+    }
+    const current = await this.modeStatus();
+    if (current.errorCode !== "recovery-required") {
+      return { apiVersion: IPC_API_VERSION, status: current, outcome: null, errorCode: null };
+    }
+    let history: CodexSessionRetagStatus;
+    try {
+      history = await this.options.sessionRetag.status();
+    } catch {
+      return {
+        apiVersion: IPC_API_VERSION,
+        status: current,
+        outcome: null,
+        errorCode: "history-operation-failed",
+        failurePhase: "history",
+      };
+    }
+    if (history.repairRequired) {
+      return {
+        apiVersion: IPC_API_VERSION,
+        status: current,
+        outcome: null,
+        errorCode: "history-repair-required",
+        failurePhase: "history",
+      };
+    }
+    if (this.options.router.connection() === null) {
+      return {
+        apiVersion: IPC_API_VERSION,
+        status: current,
+        outcome: null,
+        errorCode: "router-unavailable",
+        failurePhase: "binding",
+      };
+    }
+    let workflowError: unknown;
+    let workflowErrorCode: IntegrationModeMutationResponse["errorCode"] = "operation-failed";
+    let workflowFailurePhase: IntegrationModeMutationResponse["failurePhase"] = "preflight";
+    let outcome: CodexDesktopRestartOutcome = "stopped-action-failed";
+    let connected: Awaited<ReturnType<CodexIntegrationService["connect"]>> | null = null;
+    try {
+      outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
+        try {
+          await this.options.nativeAuthMode!.restoreAutomaticWhileStopped();
+        } catch (error) {
+          workflowErrorCode =
+            error instanceof NativeAuthModeError ? error.code : "operation-failed";
+          workflowFailurePhase = "credential";
+          throw error;
+        }
+        const connection = this.options.router.connection();
+        if (connection === null) {
+          workflowErrorCode = "router-unavailable";
+          workflowFailurePhase = "binding";
+          throw new CodexIntegrationError("router-unavailable", "The local router is unavailable");
+        }
+        try {
+          const result = await this.options.service.connect({ consent: true, connection });
+          if (result.status.code !== "connected-and-healthy") {
+            throw new CodexIntegrationError(
+              "router-unavailable",
+              "The managed Codex binding did not pass router verification",
+            );
+          }
+          connected = result;
+        } catch (error) {
+          workflowErrorCode =
+            error instanceof CodexIntegrationError && error.code === "router-unavailable"
+              ? "router-unavailable"
+              : error instanceof CodexIntegrationError && error.code === "repair-required"
+                ? "integration-repair-required"
+                : "integration-connect-failed";
+          workflowFailurePhase = "binding";
+          throw error;
+        }
+        if (matchedHistoryCount(history.forward) > 0) {
+          try {
+            await this.options.sessionRetag.apply({ confirmed: true, codexClosed: true });
+          } catch (error) {
+            workflowErrorCode = "history-operation-failed";
+            workflowFailurePhase = "history";
+            try {
+              await this.options.service.disconnect();
+              connected = null;
+            } catch {
+              workflowErrorCode = "compensation-failed";
+              workflowFailurePhase = "compensation";
+            }
+            throw error;
+          }
+        }
+      });
+    } catch (error) {
+      workflowError = error;
+    }
+    const status = await this.modeStatus();
+    if (connected !== null && restartSucceeded(outcome)) {
+      return {
+        apiVersion: IPC_API_VERSION,
+        status,
+        outcome,
+        errorCode: null,
+        failurePhase: null,
+      };
+    }
+    return {
+      apiVersion: IPC_API_VERSION,
+      status,
+      outcome,
+      errorCode: workflowError === undefined ? "operation-failed" : workflowErrorCode,
+      failurePhase: workflowFailurePhase,
+    };
   }
 
   public async historyStatus(): Promise<SessionHistoryStatusResponse> {

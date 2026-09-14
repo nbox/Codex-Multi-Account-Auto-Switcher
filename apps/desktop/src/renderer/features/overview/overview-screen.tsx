@@ -381,13 +381,15 @@ export function OverviewScreen({
       setNotice({
         kind: result.result === "failed" ? "error" : "success",
         text:
-          result.result === "failed"
-            ? t("renderer:accounts.credentialImportFailed")
-            : result.result === "partial"
-              ? t("renderer:accounts.credentialImportPartial", { failed: result.failed })
-              : t("renderer:accounts.credentialImportSucceeded", {
-                  count: result.imported + result.updated,
-                }),
+          result.result === "conflict"
+            ? t("renderer:accounts.credentialImportConflict", { count: result.conflicts })
+            : result.result === "failed"
+              ? t("renderer:accounts.credentialImportFailed")
+              : result.result === "partial"
+                ? t("renderer:accounts.credentialImportPartial", { failed: result.failed })
+                : t("renderer:accounts.credentialImportSucceeded", {
+                    count: result.imported + result.updated,
+                  }),
       });
     } catch {
       setNotice({ kind: "error", text: t("renderer:accounts.credentialImportFailed") });
@@ -608,6 +610,15 @@ export function OverviewScreen({
           setRouting(await window.codexSwitcher.setGlobalPin(account.id));
           return {
             message: t("renderer:accounts.routing.accountPinned"),
+            success: true,
+          };
+        })
+      }
+      onPriority={(routingPriority) =>
+        void run(`priority:${account.id}`, async () => {
+          await window.codexSwitcher.setAccountRoutingPriority(account.id, routingPriority);
+          return {
+            message: t("renderer:accounts.priority.updated"),
             success: true,
           };
         })

@@ -30,6 +30,7 @@ function account(
     status: "ready",
     enabled: true,
     manuallyPinned: false,
+    routingPriority: 3,
     createdAt: "2026-07-26T00:00:00.000Z",
     updatedAt: "2026-07-26T00:00:00.000Z",
     ...(credentialSource === undefined ? {} : { credentialSource }),
@@ -1202,5 +1203,24 @@ describe("NativeAuthModeManager", () => {
     });
     expect(background.resume).not.toHaveBeenCalled();
     expect(background.resumeQuota).not.toHaveBeenCalled();
+
+    const reopened = await NativeAuthModeManager.open({
+      dataDirectory,
+      codexHome,
+      accounts: accounts(),
+      vault,
+      background: {
+        pause: vi.fn().mockResolvedValue(undefined),
+        resume: vi.fn(),
+        resumeQuota: vi.fn(),
+      },
+      secureStorage,
+      platform: "darwin",
+    });
+    await expect(reopened.status()).resolves.toMatchObject({
+      mode: "automatic-router",
+      available: false,
+      errorCode: "recovery-required",
+    });
   });
 });

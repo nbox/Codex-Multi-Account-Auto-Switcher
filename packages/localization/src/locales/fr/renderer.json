@@ -130,6 +130,7 @@
     "credentialImportButton": "Importer un fichier d’identifiants",
     "credentialImportSucceeded": "{{count}} compte(s) importé(s) ou mis à jour.",
     "credentialImportPartial": "Import terminé avec {{failed}} compte(s) en échec.",
+    "credentialImportConflict": "Importation annulée : {{count}} compte(s) possède(nt) déjà une autre session enregistrée.",
     "credentialImportFailed": "Aucun compte OAuth compatible n’a pu être importé.",
     "rotateTokens": "Renouveler les jetons OAuth",
     "tokenRotationInProgress": "Renouvellement des jetons OAuth…",
@@ -265,13 +266,26 @@
     "resetQuotaConfirm": "Utiliser une réinitialisation disponible pour {{email}} ? Cette action est limitée pour ce compte.",
     "quotaResetApplied": "Les limites ont été réinitialisées.",
     "quotaResetUnavailable": "Impossible d’appliquer la réinitialisation des limites.",
+    "priority": {
+      "label": "Priorité",
+      "ariaLabel": "Priorité de routage pour {{email}}",
+      "description": "S’applique aux nouvelles requêtes du routage automatique. Les discussions en cours ne sont pas interrompues et un verrouillage explicite du compte reste prioritaire.",
+      "updated": "Priorité de routage mise à jour.",
+      "level": {
+        "1": "Arrière-plan",
+        "2": "Faible",
+        "3": "Normale",
+        "4": "Élevée",
+        "5": "Maximale"
+      }
+    },
     "routing": {
       "kicker": "Sélection du compte Codex",
       "disconnectedTitle": "Le basculement automatique n’est pas connecté",
       "disconnectedDescription": "Choisissez le mode automatique et connectez Codex dans Intégration pour répartir les nouveaux chats entre vos comptes.",
       "unknownAccount": "Compte inconnu",
-      "pinnedTitle": "Seul {{account}} est utilisé",
-      "pinnedDescription": "Les nouveaux chats ne basculeront pas vers un autre compte. Si ce compte est indisponible, la requête échouera.",
+      "pinnedTitle": "Les nouveaux chats utilisent uniquement {{account}}",
+      "pinnedDescription": "Les nouveaux chats sans compte attribué utilisent ce compte et échouent s’il est indisponible. Les chats existants et les requêtes en cours conservent leur compte d’origine.",
       "automaticTitle": "La sélection automatique est active",
       "automaticDescription": "{{strategy}}. Dernier compte sélectionné : {{account}}.",
       "nativeProfileHint": "Le menu de profil de Codex affiche la connexion native et peut donc indiquer un autre compte.",
@@ -281,7 +295,7 @@
       "restoringAutomatic": "Rétablissement de la sélection automatique…",
       "restoreAutomatic": "Rétablir la sélection automatique",
       "configureStrategy": "Configurer la sélection",
-      "onlyAccount": "Compte unique",
+      "onlyAccount": "Nouveaux chats uniquement",
       "useOnlyAccount": "Utiliser uniquement ce compte",
       "accountPinned": "Le compte a été fixé.",
       "pinning": "Fixation…"
@@ -464,6 +478,7 @@
       "automatic": "Basculement automatique",
       "native": "Natif manuel",
       "nativeHint": "Choisissez un compte manuellement ; Codex redémarre après chaque changement.",
+      "windowsFileCredentialStoreRequired": "Le mode manuel natif de Windows nécessite que Codex utilise auth.json. Ajoutez cli_auth_credentials_store = \"file\" à config.toml, redémarrez Codex, puis réessayez.",
       "loadError": "Le mode d’intégration est temporairement indisponible.",
       "changed": "Mode d’intégration mis à jour.",
       "chooseAccount": "Choisir le compte Codex natif",
@@ -490,7 +505,13 @@
       "importAccount": "Importer depuis Codex",
       "importing": "Importation…",
       "importSucceeded": "Le compte Codex actuel a été importé.",
-      "importFailed": "Le compte Codex actuel n’a pas pu être importé. Sa connexion native n’a pas été modifiée."
+      "importFailed": "Le compte Codex actuel n’a pas pu être importé. Sa connexion native n’a pas été modifiée.",
+      "recoveryRequiredTitle": "La récupération de l’intégration native est requise",
+      "recoveryRequiredDescription": "Un changement de mode de compte interrompu a été détecté. La liaison automatique reste suspendue jusqu’à la restauration sécurisée de la connexion Codex enregistrée.",
+      "recover": "Récupérer et redémarrer Codex",
+      "recovering": "Récupération…",
+      "recoverySucceeded": "La connexion native et l’intégration automatique ont été restaurées.",
+      "recoveryFailed": "L’intégration native n’a pas pu être récupérée. Ouvrez les diagnostics avant de changer à nouveau de mode."
     },
     "routing": {
       "kicker": "Mode automatique",
@@ -505,7 +526,15 @@
         "compatible": "Comptes compatibles",
         "paid": "Comptes payants uniquement",
         "free": "Comptes gratuits uniquement",
+        "free-first": "Gratuits d’abord, payants en secours",
         "custom": "Comptes sélectionnés"
+      },
+      "poolHint": {
+        "compatible": "Tout compte activé avec un accès confirmé au modèle demandé.",
+        "paid": "Uniquement les forfaits payants connus comme Plus, Pro, Team ou Enterprise.",
+        "free": "Uniquement les forfaits gratuits connus ; les comptes payants sont exclus.",
+        "free-first": "Essaie d’abord un compte gratuit compatible, puis un compte payant si nécessaire.",
+        "custom": "Router uniquement vers les comptes sélectionnés ci-dessous."
       },
       "compatibilityTitle": "Exiger un accès confirmé au modèle",
       "compatibilityDescription": "Ne pas utiliser un compte tant que son catalogue Codex actuel ne contient pas le modèle demandé.",
@@ -514,7 +543,10 @@
       "retryCapacity": "Réessayer si le modèle est temporairement saturé",
       "maxAttempts": "Nombre maximal de tentatives par requête",
       "maxAttemptsPerAccount": "Nombre maximal de tentatives par compte",
+      "recoveryTimeout": "Délai maximal de récupération",
+      "retryInterval": "Délai entre les tentatives",
       "noSilentModelFallback": "Switcher ne change jamais le modèle demandé sans confirmation.",
+      "recoverySafetyNote": "Les nouvelles tentatives ont lieu uniquement avant l’affichage d’une réponse. La récupération s’arrête à la limite choisie ; après une sortie visible ou un effet d’outil, la requête n’est pas rejouée automatiquement.",
       "managePin": "Gérer dans le Tableau de bord",
       "saving": "Enregistrement de la sélection…",
       "strategyChanged": "La sélection automatique a été enregistrée.",

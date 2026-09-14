@@ -29,6 +29,7 @@ function account(
     status: "unknown",
     enabled: true,
     manuallyPinned: false,
+    routingPriority: 3,
     createdAt: "2026-07-21T00:00:00.000Z",
     updatedAt: "2026-07-21T00:00:00.000Z",
     ...overrides,
@@ -85,6 +86,7 @@ describe("SqliteAccountRepository contract", () => {
       ...alice,
       status: "ready",
       plan: "plus",
+      routingPriority: 5,
       updatedAt: "2026-07-21T00:02:00.000Z",
     };
     await expect(repository.update(ready, 0)).resolves.toEqual({
@@ -108,6 +110,17 @@ describe("SqliteAccountRepository contract", () => {
 
     await expect(repository.create(duplicate)).rejects.toBeInstanceOf(AccountAlreadyExistsError);
     await expect(repository.list()).resolves.toEqual([{ entity: alice, revision: 0 }]);
+  });
+
+  it("allows the same email in separate workspace scopes", async () => {
+    const personal = account(ACCOUNT_A, "alice@example.com", { workspaceId: "personal" });
+    const team = account(ACCOUNT_B, "ALICE@example.com", { workspaceId: "team" });
+    await repository.create(personal);
+    await expect(repository.create(team)).resolves.toMatchObject({
+      entity: { id: ACCOUNT_B, workspaceId: "team" },
+    });
+    await expect(repository.list()).resolves.toHaveLength(2);
+    await expect(repository.findByNormalizedEmail("alice@example.com")).resolves.toBeNull();
   });
 
   it("round-trips bounded account issue diagnostics without storing credentials", async () => {

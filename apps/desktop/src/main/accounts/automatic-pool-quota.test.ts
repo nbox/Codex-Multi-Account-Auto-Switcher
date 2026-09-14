@@ -39,6 +39,7 @@ function account(
       status: "ready",
       enabled: true,
       manuallyPinned: false,
+      routingPriority: 3,
       createdAt: NOW.toISOString(),
       updatedAt: NOW.toISOString(),
       ...options,
@@ -76,6 +77,7 @@ function snapshot(
 function source(options: {
   records?: readonly VersionedEntity<ManagedAccount>[];
   snapshots?: ReadonlyMap<AccountId, AccountQuotaSnapshot>;
+  latestSnapshot?: (id: AccountId, modelFamily?: string) => AccountQuotaSnapshot | null;
   policy?: Partial<AutomaticRoutingPolicy>;
   pin?: AccountId | null;
   modelAccess?: AccountModelAccessPort;
@@ -95,7 +97,12 @@ function source(options: {
     getGlobalManualPin: () => Promise.resolve(options.pin ?? null),
   } as unknown as AccountRepository & ManualPinRepository;
   const quotaSnapshots = {
-    latestForAccount: (id: AccountId) => Promise.resolve(snapshots.get(id) ?? null),
+    latestForAccount: (id: AccountId, modelFamily?: string) =>
+      Promise.resolve(
+        options.latestSnapshot === undefined
+          ? (snapshots.get(id) ?? null)
+          : options.latestSnapshot(id, modelFamily),
+      ),
   } as QuotaSnapshotRepository;
   const policy: AutomaticRoutingPolicy = {
     strategy: "quota-aware",
@@ -188,6 +195,66 @@ describe("automatic account-pool quota projection", () => {
       pinned: true,
       accountCount: 1,
       weekly: { remainingPercent: 37 },
+    });
+  });
+
+  it("projects only the active Free stage until it is unavailable", async () => {
+    const records = [account(IDS[0]!, { plan: "free" }), account(IDS[1]!, { plan: "plus" })];
+    const snapshots = new Map([
+      [IDS[0]!, snapshot(IDS[0]!, 12, 34)],
+      [IDS[1]!, snapshot(IDS[1]!, 88, 91)],
+    ]);
+    const state = source({ records, snapshots, policy: { accountPoolMode: "free-first" } });
+    await expect(state.projection.read()).resolves.toMatchObject({
+      poolMode: "free-first",
+      accountCount: 1,
+      short: { remainingPercent: 12 },
+      weekly: { remainingPercent: 34 },
+    });
+  });
+
+  it("moves the projection to paid accounts when every Free account is exhausted", async () => {
+    const records = [
+      account(IDS[0]!, { plan: "free", status: "quota-exhausted" }),
+      account(IDS[1]!, { plan: "plus" }),
+    ];
+    const snapshots = new Map([
+      [IDS[0]!, snapshot(IDS[0]!, 0, 0)],
+      [IDS[1]!, snapshot(IDS[1]!, 88, 91)],
+    ]);
+    const state = source({ records, snapshots, policy: { accountPoolMode: "free-first" } });
+
+    await expect(state.projection.read()).resolves.toMatchObject({
+      accountCount: 1,
+      routableAccountCount: 1,
+      short: { remainingPercent: 88, coveredAccountCount: 1 },
+      weekly: { remainingPercent: 91, coveredAccountCount: 1 },
+    });
+  });
+
+  it("does not promote Free fallback data when the requested model has no Free snapshot", async () => {
+    const records = [account(IDS[0]!, { plan: "free" }), account(IDS[1]!, { plan: "plus" })];
+    const snapshots = new Map([
+      [IDS[0]!, snapshot(IDS[0]!, 12, 34)],
+      [IDS[1]!, snapshot(IDS[1]!, 88, 91)],
+    ]);
+    const state = source({
+      records,
+      snapshots,
+      policy: { accountPoolMode: "free-first", strategy: "quota-aware" },
+      modelAccess: {
+        access: () => Promise.resolve("supported"),
+        recordUnsupported: () => Promise.resolve(),
+      },
+      latestSnapshot: (id, modelFamily) =>
+        modelFamily === "gpt-6-astra" && id === IDS[0] ? null : (snapshots.get(id) ?? null),
+    });
+    state.modelContext.observe("gpt-6-astra");
+
+    await expect(state.projection.read()).resolves.toMatchObject({
+      accountCount: 1,
+      short: { remainingPercent: 88, coveredAccountCount: 1 },
+      weekly: { remainingPercent: 91, coveredAccountCount: 1 },
     });
   });
 

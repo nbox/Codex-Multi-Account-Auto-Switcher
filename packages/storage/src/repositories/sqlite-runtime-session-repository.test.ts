@@ -43,6 +43,7 @@ describe("SqliteRuntimeSessionRepository", () => {
       status: "ready",
       enabled: true,
       manuallyPinned: false,
+      routingPriority: 3,
       createdAt: CREATED,
       updatedAt: CREATED,
     });
@@ -53,6 +54,7 @@ describe("SqliteRuntimeSessionRepository", () => {
       status: "ready",
       enabled: true,
       manuallyPinned: false,
+      routingPriority: 3,
       createdAt: CREATED,
       updatedAt: CREATED,
     });

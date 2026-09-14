@@ -20,6 +20,7 @@ const ACCOUNT: ManagedAccount = {
   status: "ready",
   enabled: true,
   manuallyPinned: false,
+  routingPriority: 3,
   createdAt: "2026-07-22T00:00:00.000Z",
   updatedAt: "2026-07-22T00:00:00.000Z",
 };
@@ -95,8 +96,10 @@ describe("DesktopRoutingActions", () => {
       requireModelCompatibility: true,
       retryTransientErrors: true,
       retryCapacityErrors: true,
-      maxRetryAttempts: 20,
-      maxRetryAttemptsPerAccount: 3,
+      maxRetryAttempts: 100,
+      maxRetryAttemptsPerAccount: 5,
+      recoveryTimeoutMs: 600_000,
+      retryIntervalMs: 5_000,
     });
     await expect(actions.setGlobalPin(ID)).resolves.toMatchObject({
       mode: "manual",
@@ -146,10 +149,41 @@ describe("DesktopRoutingActions", () => {
       requireModelCompatibility: true,
       retryTransientErrors: true,
       retryCapacityErrors: true,
-      maxRetryAttempts: 20,
-      maxRetryAttemptsPerAccount: 3,
+      maxRetryAttempts: 100,
+      maxRetryAttemptsPerAccount: 5,
+      recoveryTimeoutMs: 600_000,
+      retryIntervalMs: 5_000,
       updatedAt: "2026-07-22T00:05:00.000Z",
     });
     expect(pins.pin).toBe(ID);
+  });
+
+  it("round-trips long-lived recovery preferences", async () => {
+    const automaticPolicy = new MemoryAutomaticPolicy();
+    const actions = new DesktopRoutingActions({
+      accounts: new MemoryAccounts(),
+      manualPins: new MemoryPins(),
+      automaticPolicy,
+      clock: { now: () => new Date("2026-07-22T00:05:00.000Z") },
+    });
+
+    await actions.setAutomaticPreferences({
+      accountPoolMode: "compatible",
+      customAccountIds: [],
+      requireModelCompatibility: true,
+      retryTransientErrors: true,
+      retryCapacityErrors: true,
+      maxRetryAttempts: 200,
+      maxRetryAttemptsPerAccount: 10,
+      recoveryTimeoutMs: 1_800_000,
+      retryIntervalMs: 15_000,
+    });
+
+    await expect(actions.status()).resolves.toMatchObject({
+      maxRetryAttempts: 200,
+      maxRetryAttemptsPerAccount: 10,
+      recoveryTimeoutMs: 1_800_000,
+      retryIntervalMs: 15_000,
+    });
   });
 });

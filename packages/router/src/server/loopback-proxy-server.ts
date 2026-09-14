@@ -85,6 +85,8 @@ export interface ResponsesProxyResponse {
   readonly status: number;
   readonly headers?: Readonly<Record<string, string>>;
   readonly body?: ProxyBody;
+  /** Cancels only this upstream response attempt without aborting the client request. */
+  readonly cancel?: (reason?: unknown) => void | Promise<void>;
 }
 
 export interface RequestBodyEvent {

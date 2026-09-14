@@ -1,3 +1,4 @@
+import { AccountEnrollmentError } from "@codex-switcher/auth";
 import type {
   AccountAuthorizationError,
   AccountAuthorizationService,
@@ -25,6 +26,7 @@ import {
   IPC_API_VERSION,
   type AccountInsightsResponse,
   type AccountDto,
+  type AccountRoutingPriority,
   type AccountMutationResponse,
   type AuthorizeAccountResponse,
   type AuthorizationStatusResponse,
@@ -46,7 +48,10 @@ import { randomUUID } from "node:crypto";
 
 import type { AccountActions } from "./ipc-accounts-service.js";
 import type { AccountInsightsCoordinatorPort } from "./account-insights-coordinator.js";
-import { parseCredentialImportFile } from "./credential-file-import.js";
+import {
+  parseCredentialImportFile,
+  type CredentialImportCandidate,
+} from "./credential-file-import.js";
 
 export interface DesktopAccountActionsOptions {
   readonly repository: AccountRepository;
@@ -61,6 +66,7 @@ export interface DesktopAccountActionsOptions {
   readonly copyText?: (value: string) => void;
   readonly clock: Clock;
   readonly selectCredentialFile?: () => Promise<string | null>;
+  readonly confirmCredentialReplacement?: (conflictCount: number) => Promise<boolean>;
   readonly bulkQuotaRefreshDelayMs?: number;
   readonly bulkQuotaRefreshSleep?: (delayMs: number) => Promise<void>;
   readonly activeNativeAccountId?: () => Promise<AccountId | null>;
@@ -209,6 +215,7 @@ function toDto(account: ManagedAccount, quota?: QuotaSummaryDto): AccountDto {
     status: account.status,
     ...(account.issue === undefined ? {} : { issue: account.issue }),
     enabled: account.enabled,
+    routingPriority: account.routingPriority,
     createdAt: account.createdAt,
     updatedAt: account.updatedAt,
     ...(account.lastAuthenticatedAt === undefined
@@ -234,6 +241,7 @@ export class DesktopAccountActions implements AccountActions {
   readonly #copyText: (value: string) => void;
   readonly #clock: Clock;
   readonly #selectCredentialFile: (() => Promise<string | null>) | undefined;
+  readonly #confirmCredentialReplacement: ((conflictCount: number) => Promise<boolean>) | undefined;
   readonly #bulkQuotaRefreshDelayMs: number;
   readonly #bulkQuotaRefreshSleep: (delayMs: number) => Promise<void>;
   readonly #activeNativeAccountId: () => Promise<AccountId | null>;
@@ -276,6 +284,7 @@ export class DesktopAccountActions implements AccountActions {
     this.#onCredentialAuthorized = options.onCredentialAuthorized ?? (() => Promise.resolve());
     this.#onAuthorizationSessionError = options.onAuthorizationSessionError ?? (() => undefined);
     this.#selectCredentialFile = options.selectCredentialFile;
+    this.#confirmCredentialReplacement = options.confirmCredentialReplacement;
   }
 
   public async list(): Promise<ListAccountsResponse> {
@@ -306,40 +315,96 @@ export class DesktopAccountActions implements AccountActions {
         imported: 0,
         updated: 0,
         failed: 0,
+        conflicts: 0,
       };
     }
     const candidates = parseCredentialImportFile(raw, this.#clock.now());
     if (this.#enrollment === undefined) throw new Error("Credential enrollment is unavailable");
+    const conflictIndexes = await this.#credentialConflictIndexes(candidates);
+    const conflicts = conflictIndexes.size;
+    let replaceExisting = false;
+    if (conflicts > 0) {
+      replaceExisting =
+        this.#confirmCredentialReplacement === undefined
+          ? false
+          : await this.#confirmCredentialReplacement(conflicts);
+    }
     let imported = 0;
     let updated = 0;
     let failed = 0;
+    let unresolvedConflicts = 0;
     let source: ImportCredentialFileResponse["source"];
-    for (const candidate of candidates) {
+    for (const [index, candidate] of candidates.entries()) {
       source = candidate.source;
+      if (!replaceExisting && conflictIndexes.has(index)) {
+        unresolvedConflicts += 1;
+        failed += 1;
+        continue;
+      }
       try {
         const result = await this.#enrollment.importCredential({
           credential: candidate.credential,
           identity: candidate.identity,
           credentialSource: candidate.source,
+          allowCredentialReplacement: replaceExisting,
         });
         if (result.kind === "created") imported += 1;
         else updated += 1;
         await this.#quotaRefresh
           .refresh(result.account.entity.id, undefined, "account-change")
           .catch(() => undefined);
-      } catch {
-        failed += 1;
+      } catch (error) {
+        if (
+          error instanceof AccountEnrollmentError &&
+          error.code === "CREDENTIAL_REPLACEMENT_REQUIRED"
+        ) {
+          unresolvedConflicts += 1;
+          failed += 1;
+        } else {
+          failed += 1;
+        }
       }
     }
     const total = imported + updated + failed;
     return {
       apiVersion: IPC_API_VERSION,
-      result: failed === total ? "failed" : failed > 0 ? "partial" : "imported",
+      result:
+        total === 0
+          ? "failed"
+          : unresolvedConflicts === total
+            ? "conflict"
+            : failed > 0 || unresolvedConflicts > 0
+              ? "partial"
+              : "imported",
       imported,
       updated,
       failed,
+      conflicts: unresolvedConflicts,
       ...(source === undefined ? {} : { source }),
     };
+  }
+
+  async #credentialConflictIndexes(
+    candidates: readonly CredentialImportCandidate[],
+  ): Promise<ReadonlySet<number>> {
+    const accounts = await this.#repository.list();
+    const conflicts = new Set<number>();
+    for (const [index, candidate] of candidates.entries()) {
+      const normalizedEmail = candidate.identity.normalizedEmail;
+      if (normalizedEmail === undefined) continue;
+      const scope = candidate.identity.workspace?.id ?? candidate.identity.providerAccountId;
+      const matching = accounts.filter(
+        ({ entity }) => entity.normalizedEmail === normalizedEmail && entity.workspaceId === scope,
+      );
+      if (matching.length !== 1) continue;
+      const match = matching[0];
+      if (match === undefined) continue;
+      const stored = await this.#vault.get(match.entity.id);
+      if (stored !== null && stored.refreshToken !== candidate.credential.refreshToken) {
+        conflicts.add(index);
+      }
+    }
+    return conflicts;
   }
 
   public async rotateAccountTokens(rawAccountId: string): Promise<RotateAccountTokensResponse> {
@@ -504,6 +569,35 @@ export class DesktopAccountActions implements AccountActions {
     if (enabled) {
       await this.#refresh.refresh(id).catch(() => undefined);
       await this.#quotaRefresh.refresh(id, undefined, "account-change").catch(() => undefined);
+    }
+    const latest = await this.#requireAccount(id);
+    return {
+      apiVersion: IPC_API_VERSION,
+      account: toDto(
+        latest.entity,
+        toQuotaSummary(
+          await this.#quotaSnapshots.latestForAccount(latest.entity.id),
+          this.#clock.now(),
+        ),
+      ),
+    };
+  }
+
+  public async setRoutingPriority(
+    rawAccountId: string,
+    routingPriority: AccountRoutingPriority,
+  ): Promise<AccountMutationResponse> {
+    const id = accountId(rawAccountId);
+    const current = await this.#requireAccount(id);
+    if (current.entity.routingPriority !== routingPriority) {
+      await this.#repository.update(
+        {
+          ...current.entity,
+          routingPriority,
+          updatedAt: this.#clock.now().toISOString(),
+        },
+        current.revision,
+      );
     }
     const latest = await this.#requireAccount(id);
     return {

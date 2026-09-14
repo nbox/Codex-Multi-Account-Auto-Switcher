@@ -21,6 +21,7 @@ function account(): ManagedAccount {
     status: "ready",
     enabled: true,
     manuallyPinned: false,
+    routingPriority: 3,
     createdAt: NOW.toISOString(),
     updatedAt: NOW.toISOString(),
   };

@@ -284,6 +284,52 @@ describe("createAccountAwareWebSocketPrewarmHandler", () => {
     expect(events.at(-1)?.reasonCode).toBe("websocket-prewarm-failed");
   });
 
+  it("treats websocket timing telemetry after progress as metadata", async () => {
+    const state = downstream();
+    const selected = selector();
+    const connection = queuedConnection([
+      {
+        kind: "text",
+        text: JSON.stringify({
+          type: "response.created",
+          sequence_number: 0,
+          response: { id: "resp_timing" },
+        }),
+      },
+      {
+        kind: "text",
+        text: JSON.stringify({
+          type: "response.in_progress",
+          sequence_number: 1,
+          response: { id: "resp_timing" },
+        }),
+      },
+      { kind: "text", text: JSON.stringify({ type: "responsesapi.websocket_timing" }) },
+      {
+        kind: "text",
+        text: JSON.stringify({
+          type: "response.completed",
+          sequence_number: 2,
+          response: { id: "resp_timing" },
+        }),
+      },
+    ]);
+    const handler = createAccountAwareWebSocketPrewarmHandler({
+      selector: selected.value,
+      credentials: {
+        get: () =>
+          Promise.resolve({ accessToken: "ephemeral-token", providerAccountId: "provider-1" }),
+      },
+      upstream: { connect: () => Promise.resolve(connection) },
+    });
+
+    await handler(state.value, requestPayload(), "11111111-1111-4111-8111-111111111121");
+
+    expect(state.closed).toEqual([]);
+    expect(state.sent).toHaveLength(4);
+    expect(selected.accepted).toHaveBeenCalledOnce();
+  });
+
   it.each([
     ["duplicate progress", "response.in_progress", 1],
     ["inverted sequence", "response.completed", 1],
@@ -413,6 +459,7 @@ describe("createAccountAwareWebSocketPrewarmHandler", () => {
       // Keep this focused test on cross-account failover. Production uses
       // the larger bounded per-account budget (default 3).
       retryPolicy: () => Promise.resolve({ maxAttempts: 2, maxAttemptsPerAccount: 1 }),
+      retryDelay: () => Promise.resolve(),
     });
 
     await handler(state.value, requestPayload(), "11111111-1111-4111-8111-111111111114");
@@ -437,7 +484,8 @@ describe("createAccountAwareWebSocketPrewarmHandler", () => {
           Promise.resolve({ accessToken: "ephemeral-token", providerAccountId: "provider-1" }),
       },
       upstream: { connect },
-      retryPolicy: () => Promise.resolve({ maxAttempts: 20, maxAttemptsPerAccount: 3 }),
+      retryPolicy: () =>
+        Promise.resolve({ maxAttempts: 20, maxAttemptsPerAccount: 3, recoveryTimeoutMs: 90_000 }),
       retryDelay: () => {
         time += 90_000;
         return Promise.resolve();

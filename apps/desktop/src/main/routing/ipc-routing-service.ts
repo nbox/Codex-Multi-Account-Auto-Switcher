@@ -60,6 +60,8 @@ export class IpcRoutingService implements LifecycleService {
           retryCapacityErrors: parsed.retryCapacityErrors,
           maxRetryAttempts: parsed.maxRetryAttempts,
           maxRetryAttemptsPerAccount: parsed.maxRetryAttemptsPerAccount,
+          recoveryTimeoutMs: parsed.recoveryTimeoutMs,
+          retryIntervalMs: parsed.retryIntervalMs,
         }),
       );
     });

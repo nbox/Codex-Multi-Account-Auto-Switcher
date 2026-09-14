@@ -3,6 +3,14 @@
 This is the canonical end-to-end checklist for the first public release. Complete the phases in
 order. Do not treat a successful development run as proof that the packaged application works.
 
+## Current audit status — 2026-09-13
+
+The engineering release candidate has passed the automated gates and has no known P0/P1 blockers.
+The production dependency audit is clean. A separate full audit reports advisories in development
+and build tooling only; these are tracked as P2 maintenance and are not runtime release blockers.
+The remaining work is release setup, human review, screenshots, and packaged macOS/Windows smoke
+testing.
+
 ## Release exit criteria
 
 A release is ready only when all of the following are true:
@@ -24,8 +32,8 @@ Do these before spending time on the final manual test.
 1. Verify usage-history retention with the 50 MiB setting and verify **Clear statistics**. Confirm
    that the oldest completed request groups are removed while accounts, credentials, current quota
    data, chats, and recent in-progress requests remain intact.
-2. Add `test:coverage` and `test:chaos` to CI so their existing thresholds and recovery checks
-   cannot be skipped by a pull request.
+2. Confirm that `test:coverage`, `test:chaos`, and the production dependency audit remain required
+   in CI; these gates are already present in the current workflow.
 3. Run the complete local verification suite:
 
 ```sh
@@ -196,6 +204,18 @@ Use separate disposable chats for strategy tests.
 3. Return to automatic selection.
 4. Verify the next new chat follows the selected strategy.
 
+### Account priorities
+
+1. Set two eligible accounts to **P5** and another eligible account with a larger quota to **P3**.
+2. With **Highest verified balance**, verify the stronger P5 account accepts a new chat and the P3
+   account is ignored while either P5 account is usable.
+3. Disable or naturally exhaust both P5 accounts and verify a new chat falls back to P3.
+4. Restore one P5 account and verify it becomes preferred for the next new chat without moving any
+   existing chat.
+5. Choose **Use only this account** on the P3 account and verify the explicit lock overrides P5.
+6. Repeat one priority change with an imported `auth.json` account and verify it participates in
+   the same tier as an OAuth account.
+
 ### Account pools and model compatibility
 
 1. Keep **Require confirmed model access** enabled.
@@ -203,10 +223,14 @@ Use separate disposable chats for strategy tests.
    model.
 3. Verify **Paid accounts only** excludes Free and unknown plans.
 4. Verify **Free accounts only** excludes paid and unknown plans.
-5. Verify **Selected accounts** never routes outside its explicit allowlist.
-6. Start a new chat with a model unavailable to at least one saved account and verify that account
+5. Verify **Free accounts first, paid fallback** uses a compatible Free account for new work and
+   falls back to paid only when the Free stage has no eligible account.
+6. Verify **Selected accounts** never routes outside its explicit allowlist.
+7. Add personal and Team/workspace credentials with the same email and verify they appear as
+   separate accounts with independent plan, quota, and routing-priority metadata.
+8. Start a new chat with a model unavailable to at least one saved account and verify that account
    is not selected.
-7. Confirm the selected model does not change during a capacity or account failover.
+9. Confirm the selected model does not change during a capacity or account failover.
 
 Do not manufacture a 429 in a valuable task. Real quota and capacity failover tests are optional
 unless an account naturally becomes unavailable. Automated tests cover bounded same-account

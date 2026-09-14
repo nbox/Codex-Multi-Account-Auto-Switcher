@@ -9,13 +9,17 @@
   <img src="https://img.shields.io/badge/macOS-26%20Tahoe-111827" alt="macOS 26 Tahoe" />
   <img src="https://img.shields.io/badge/Windows-11-0078d4" alt="Windows 11" />
   <img src="https://img.shields.io/badge/local--only-no%20telemetry-16a34a" alt="Nur lokal" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6b7280" alt="MIT-Lizenz" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-6b7280" alt="GNU GPL v3 oder höher" /></a>
 </p>
 
 Codex Multi-Account Auto-Switcher ist eine Open-Source-Desktop-App für Nutzer, die OpenAI Codex mit
 mehreren ChatGPT-Konten verwenden. Sie verbindet Kontoverwaltung, fünfstündige und wöchentliche
 Quoten, modellbewusstes automatisches Umschalten, sicheres Failover, Token-Statistiken,
 `auth.json`-Import und die Bereinigung des lokalen Codex-Speichers für macOS und Windows.
+
+Funktional lässt sich die App als lokaler Sub2API-ähnlicher Account-Router für Codex beschreiben:
+Account-Pool, quotenbewusstes Routing und Failover laufen auf deinem Rechner statt über ein
+gehostetes Gateway. Sie ist eine eigenständige Codex-Anwendung und nicht das Sub2API-Projekt selbst.
 
 [Letzte Version](../../releases/latest) · [Installation](docs/installation.md) · [Erste Schritte](docs/getting-started.md) · [Wiederherstellung](docs/uninstall-and-recovery.md)
 
@@ -41,14 +45,16 @@ Fortsetzung bleibt beim Konto, das die Sitzung angenommen hat.
 ## Funktionen
 
 - **Konten:** Browser-OAuth, expliziter Import von `auth.json` und Sub2API-OAuth, verschlüsselte
-  lokale Ablage, erneute Anmeldung, Aktivieren/Deaktivieren, Token-Aktualisierung und sichere Rotation.
+  lokale Ablage, nach Workspace getrennte Konten, erneute Anmeldung, Aktivieren/Deaktivieren,
+  Token-Aktualisierung und sichere Rotation.
 - **Quoten:** fünfstündige und wöchentliche Fenster, Countdown, Tarif und verbleibende Laufzeit,
   Reset-Guthaben, Pool-Summe, Kontozustand und Sortierung.
 - **Zwei Modi:** Automatisches Umschalten über den verwalteten Loopback-Router oder Native manual mit
   sicherem Credential-Wechsel und Codex-Neustart.
 - **Routing:** bis zur Nichtverfügbarkeit, höchster bestätigter Kontostand, gleichmäßige Verteilung,
-  Pools nur für bezahlte oder Free-Konten, Auswahlliste und Modellzugriffsprüfung.
-- **Recovery:** begrenzte Versuche pro Anfrage und Konto, Backoff, Quoten-Cooldown, Modellprüfung,
+  kompatible Konten, Free zuerst mit bezahltem Fallback, Pools nur für bezahlte oder Free-Konten,
+  Auswahlliste, P1–P5-Prioritäten und Modellzugriffsprüfung.
+- **Recovery:** begrenzte Versuche pro Anfrage und Konto, feste Wiederholungsintervalle, Quoten-Cooldown, Modellprüfung,
   Sitzungsbindung und kein Replay nach sichtbarer Ausgabe oder einem Tool-Nebeneffekt.
 - **Nutzung:** Kontoaktivität für alle gespeicherten Konten sowie lokale Routerdaten zu Anfragen,
   Failover, Kontowechsel und Input-, Cached-Input-, Output- und Reasoning-Tokens.
@@ -112,14 +118,23 @@ bewahrt andere Codex-Einstellungen.
 - **Use until unavailable** hält ein gesundes Konto, bis der Anbieter einen Quoten- oder Rate-Limit-Fehler bestätigt.
 - **Highest verified balance** wählt das kompatible Konto mit der höchsten bestätigten Kapazität; bei verschiedenen Fenstern gewinnt der niedrigere bekannte Prozentwert.
 - **Distribute evenly** verteilt neue Sitzungen auf geeignete Konten.
-- **Compatible accounts**, **Paid accounts only**, **Free accounts only** und **Selected accounts** definieren den Pool; unbekannte Tarife werden nicht geraten.
+- **Compatible accounts**, **Free accounts first, paid fallback**, **Paid accounts only**, **Free
+  accounts only** und **Selected accounts** definieren den Pool; unbekannte Tarife werden nicht geraten.
+- Konten werden zusätzlich zu ihrer E-Mail nach Workspace bzw. Berechtigungsumfang getrennt. Ein
+  persönliches Plus-Konto und ein Team- oder Bildungskonto derselben E-Mail können daher eigene
+  Quoten und Prioritäten haben.
+- Jedes Konto hat eine Routing-Priorität von **P1** bis **P5**. Das automatische Routing verwendet
+  zuerst die höchste aktuell nutzbare Prioritätsstufe und wendet darin die gewählte Strategie an.
+  Ein nicht verfügbares Konto mit hoher Priorität blockiert niedrigere Stufen nicht.
 - Das ausgewählte Modell wird nicht stillschweigend geändert. Bei aktivierter Prüfung muss das Konto genau dieses Modell anbieten.
 - Eine Sitzung bleibt an ihrem Konto. Eine Continuation mit konto-eigenem Anchor wird nicht verschoben.
 
-Die Wiederherstellung ist begrenzt: standardmäßig 20 Versuche pro Anfrage, 3 pro Konto und 90
-Sekunden; einstellbar bis 50 und 5. Netzwerkfehler, Timeout, 5xx und Capacity nutzen kurzen Backoff.
-Ungültige Credentials, bestätigte Quotenerschöpfung und nicht unterstützte Modelle überspringen das
-Konto sofort. Nach sichtbarer Ausgabe oder einem Tool-Ereignis wird nicht auf ein anderes Konto wiederholt.
+Die Wiederherstellung ist begrenzt: standardmäßig 100 Versuche pro Anfrage, 5 pro Konto, 10 Minuten
+und ein festes Intervall von 5 Sekunden; einstellbar bis 200 Versuche, 10 pro Konto, 30 Minuten und
+1–15 Sekunden. Ein begrenztes `Retry-After` des Anbieters kann eine einzelne Pause verlängern.
+Netzwerkfehler, Timeout, 5xx und Capacity werden wiederholt. Ungültige Credentials, bestätigte
+Quotenerschöpfung und nicht unterstützte Modelle überspringen das Konto sofort. Nach sichtbarer
+Ausgabe oder einem Tool-Ereignis wird die Anfrage nicht auf einem anderen Konto wiederholt.
 
 ## Quoten und Nutzung
 
@@ -200,6 +215,6 @@ Packaging, Smoke-Tests, Diagnose und Releases sind in [CONTRIBUTING.md](CONTRIBU
 
 ## Lizenz und Nichtzugehörigkeit
 
-Dieses Projekt steht unter der [MIT-Lizenz](LICENSE). Codex, ChatGPT und OpenAI sind Marken ihrer
+Dieses Projekt steht unter der [GNU GPL v3 oder höher](LICENSE). Codex, ChatGPT und OpenAI sind Marken ihrer
 jeweiligen Eigentümer. Das Projekt ist nicht mit OpenAI verbunden, wird von OpenAI nicht empfohlen
 und nicht unterstützt.

@@ -40,7 +40,7 @@ describe("metadata migrations", () => {
   it("creates the complete current secret-free schema", async () => {
     const database = await open();
 
-    expect(database.schemaVersion).toBe(12);
+    expect(database.schemaVersion).toBe(15);
     expect(tableNames(database)).toEqual([
       "account_model_capabilities",
       "accounts",
@@ -62,6 +62,7 @@ describe("metadata migrations", () => {
       expect.arrayContaining(["access_token", "refresh_token", "id_token", "credential", "secret"]),
     );
     expect(accountColumns).toContain("credential_source");
+    expect(accountColumns).toContain("routing_priority");
     expect(
       getConnection(database)
         .prepare("SELECT version, name, applied_at FROM schema_migrations ORDER BY version")
@@ -127,6 +128,21 @@ describe("metadata migrations", () => {
         name: "bounded-retry-budgets",
         applied_at: "2026-07-21T00:00:00.000Z",
       },
+      {
+        version: 13,
+        name: "account-routing-priority",
+        applied_at: "2026-07-21T00:00:00.000Z",
+      },
+      {
+        version: 14,
+        name: "workspace-scoped-accounts-and-free-first-routing",
+        applied_at: "2026-07-21T00:00:00.000Z",
+      },
+      {
+        version: 15,
+        name: "long-lived-recovery-policy",
+        applied_at: "2026-07-21T00:00:00.000Z",
+      },
     ]);
   });
 
@@ -143,6 +159,93 @@ describe("metadata migrations", () => {
         )
         .get(),
     ).toEqual({ max_retry_attempts: 20, max_retry_attempts_per_account: 3 });
+  });
+
+  it("migrates the previous default recovery budget to the long-lived defaults", async () => {
+    const database = await open({ targetVersion: 14 });
+    expect(database.schemaVersion).toBe(14);
+
+    database.migrateTo(15);
+
+    expect(
+      getConnection(database)
+        .prepare(
+          "SELECT max_retry_attempts, max_retry_attempts_per_account, recovery_timeout_ms, retry_interval_ms FROM automatic_routing_policy WHERE singleton_id = 1",
+        )
+        .get(),
+    ).toEqual({
+      max_retry_attempts: 100,
+      max_retry_attempts_per_account: 5,
+      recovery_timeout_ms: 600_000,
+      retry_interval_ms: 5_000,
+    });
+  });
+
+  it("adds a normal routing priority to existing accounts", async () => {
+    const database = await open({ targetVersion: 12 });
+    const connection = getConnection(database);
+    connection
+      .prepare(
+        `INSERT INTO accounts
+          (id, email, normalized_email, status, enabled, manually_pinned, created_at, updated_at)
+         VALUES (?, ?, ?, 'ready', 1, 0, ?, ?)`,
+      )
+      .run(
+        "00000000-0000-4000-8000-000000000013",
+        "priority@example.com",
+        "priority@example.com",
+        "2026-07-21T00:00:00.000Z",
+        "2026-07-21T00:00:00.000Z",
+      );
+
+    database.migrateTo(13);
+
+    expect(
+      connection
+        .prepare("SELECT routing_priority FROM accounts WHERE email = ?")
+        .get("priority@example.com"),
+    ).toEqual({ routing_priority: 3 });
+  });
+
+  it("refuses to downgrade when workspace-scoped accounts share an email", async () => {
+    const database = await open();
+    const connection = getConnection(database);
+    const timestamp = "2026-07-21T00:00:00.000Z";
+
+    for (const [id, workspaceId] of [
+      ["00000000-0000-4000-8000-000000000014", "personal"],
+      ["00000000-0000-4000-8000-000000000015", "team"],
+    ] as const) {
+      connection
+        .prepare(
+          `INSERT INTO accounts
+            (id, email, normalized_email, workspace_id, status, enabled, manually_pinned,
+             created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'ready', 1, 0, ?, ?)`,
+        )
+        .run(id, "shared@example.com", "shared@example.com", workspaceId, timestamp, timestamp);
+    }
+
+    let failure: unknown;
+    try {
+      database.migrateTo(13);
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toBeInstanceOf(MigrationError);
+    if (!(failure instanceof MigrationError)) throw new Error("Expected migration failure");
+    expect(failure.code).toBe("MIGRATION_FAILED");
+    expect(failure.cause).toBeInstanceOf(Error);
+    if (!(failure.cause instanceof Error)) throw new Error("Expected migration cause");
+    expect(failure.cause.message).toBe(
+      "Cannot downgrade account schema while multiple workspace-scoped accounts share an email",
+    );
+    expect(database.schemaVersion).toBe(14);
+    expect(
+      connection
+        .prepare("SELECT name FROM sqlite_schema WHERE type = 'index' AND name = ?")
+        .get("accounts_identity_scope"),
+    ).toBeDefined();
   });
 
   it("enforces foreign-key integrity for metadata writes", async () => {

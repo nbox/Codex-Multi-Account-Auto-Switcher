@@ -43,6 +43,15 @@ jobs:
       - name: Run unit and integration tests
         run: corepack pnpm test
 
+      - name: Enforce coverage thresholds
+        run: corepack pnpm test:coverage
+
+      - name: Run recovery chaos tests
+        run: corepack pnpm test:chaos
+
+      - name: Audit production dependencies
+        run: corepack pnpm audit --prod --audit-level low
+
       - name: Run explicit loopback smoke test
         run: corepack pnpm test:loopback
 

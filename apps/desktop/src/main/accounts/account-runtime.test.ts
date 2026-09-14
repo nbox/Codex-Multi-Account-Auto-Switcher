@@ -25,7 +25,11 @@ import { createQuotaRefreshProbe, DesktopRouterAccountSelector } from "./account
 const ACCOUNT_A = accountId("00000000-0000-4000-8000-000000000741");
 const ACCOUNT_B = accountId("00000000-0000-4000-8000-000000000742");
 
-function managedAccount(id: AccountId, plan?: string): ManagedAccount {
+function managedAccount(
+  id: AccountId,
+  plan?: string,
+  routingPriority: ManagedAccount["routingPriority"] = 3,
+): ManagedAccount {
   return {
     id,
     email: `${id}@example.com`,
@@ -33,6 +37,7 @@ function managedAccount(id: AccountId, plan?: string): ManagedAccount {
     status: "ready",
     enabled: true,
     manuallyPinned: false,
+    routingPriority,
     createdAt: "2026-07-23T00:00:00.000Z",
     updatedAt: "2026-07-23T00:00:00.000Z",
     ...(plan === undefined ? {} : { plan }),
@@ -141,6 +146,99 @@ describe("account runtime protocol features", () => {
         reasonCode: "confirmed-account-transition",
       }),
     );
+  });
+
+  it("prefers free accounts and falls back to paid after the free circuit opens", async () => {
+    let policy: AutomaticRoutingPolicy = {
+      strategy: "active-first",
+      activeAccountId: ACCOUNT_B,
+      roundRobinCursorAccountId: null,
+      accountPoolMode: "free-first",
+      requireModelCompatibility: true,
+      updatedAt: "2026-07-23T00:00:00.000Z",
+    };
+    const records = [managedAccount(ACCOUNT_A, "free"), managedAccount(ACCOUNT_B, "plus")];
+    const repository: AccountRepository = {
+      list: () => Promise.resolve(records.map((entity) => ({ entity, revision: 0 }))),
+      findById: () => Promise.resolve(null),
+      findByNormalizedEmail: () => Promise.resolve(null),
+      create: () => Promise.reject(new Error("not used")),
+      update: () => Promise.reject(new Error("not used")),
+      remove: () => Promise.reject(new Error("not used")),
+    };
+    const selector = new DesktopRouterAccountSelector(
+      repository,
+      {
+        getGlobalManualPin: () => Promise.resolve(null),
+        setGlobalManualPin: () => Promise.resolve(),
+      },
+      { latestForAccount: () => Promise.resolve(null), save: () => Promise.resolve() },
+      {
+        get: () => Promise.resolve(policy),
+        save: (next) => {
+          policy = next;
+          return Promise.resolve();
+        },
+      },
+      { append: () => Promise.resolve() },
+      { now: () => new Date("2026-07-23T00:00:00.000Z") },
+    );
+    const signal = new AbortController().signal;
+
+    await expect(
+      selector.select({ requestId: "free-first-a", model: "gpt-5", signal }),
+    ).resolves.toMatchObject({ accountId: ACCOUNT_A });
+    selector.recordFailure({
+      requestId: "free-first-a",
+      accountId: ACCOUNT_A,
+      reason: "rate-limit",
+      cooldownMs: 60_000,
+    });
+    await expect(
+      selector.select({ requestId: "free-first-b", model: "gpt-5", signal }),
+    ).resolves.toMatchObject({ accountId: ACCOUNT_B });
+  });
+
+  it("uses account priority before strategy while preserving an explicit global pin", async () => {
+    const records = [managedAccount(ACCOUNT_A, "plus", 3), managedAccount(ACCOUNT_B, "plus", 5)];
+    let globalPin: AccountId | null = null;
+    const selector = new DesktopRouterAccountSelector(
+      {
+        list: () => Promise.resolve(records.map((entity) => ({ entity, revision: 0 }))),
+        findById: () => Promise.resolve(null),
+        findByNormalizedEmail: () => Promise.resolve(null),
+        create: () => Promise.reject(new Error("not used")),
+        update: () => Promise.reject(new Error("not used")),
+        remove: () => Promise.reject(new Error("not used")),
+      },
+      {
+        getGlobalManualPin: () => Promise.resolve(globalPin),
+        setGlobalManualPin: () => Promise.resolve(),
+      },
+      { latestForAccount: () => Promise.resolve(null), save: () => Promise.resolve() },
+      {
+        get: () =>
+          Promise.resolve({
+            strategy: "active-first",
+            activeAccountId: ACCOUNT_A,
+            roundRobinCursorAccountId: null,
+            updatedAt: "2026-07-23T00:00:00.000Z",
+          }),
+        save: () => Promise.resolve(),
+      },
+      { append: () => Promise.resolve() },
+      { now: () => new Date("2026-07-23T00:00:00.000Z") },
+    );
+    const signal = new AbortController().signal;
+
+    await expect(
+      selector.select({ requestId: "priority", model: "gpt-5", signal }),
+    ).resolves.toMatchObject({ accountId: ACCOUNT_B, routingPriority: 5 });
+
+    globalPin = ACCOUNT_A;
+    await expect(
+      selector.select({ requestId: "pin", model: "gpt-5", signal }),
+    ).resolves.toMatchObject({ accountId: ACCOUNT_A, routingPriority: 3 });
   });
 
   it("keeps a running session stable, selects newly reset capacity for new work, and fails over before output", async () => {

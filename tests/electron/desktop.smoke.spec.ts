@@ -76,12 +76,21 @@ test("opens the desktop shell, keeps the service alive when hidden, and shuts do
       window.location.hash = "#/routing";
     });
     await expect(page.locator("#integration-mode-title")).toBeVisible();
-    await expect(page.evaluate(() => window.codexSwitcher.getRoutingStatus())).resolves.toEqual({
+    await expect(
+      page.evaluate(() => window.codexSwitcher.getRoutingStatus()),
+    ).resolves.toMatchObject({
       apiVersion: 1,
       mode: "automatic",
       globalPinAccountId: null,
       automaticStrategy: "active-first",
       activeAccountId: null,
+      accountPoolMode: "compatible",
+      customAccountIds: [],
+      requireModelCompatibility: true,
+      retryCapacityErrors: true,
+      retryTransientErrors: true,
+      maxRetryAttempts: 100,
+      maxRetryAttemptsPerAccount: 5,
     });
     await expect(
       page.evaluate(() => window.codexSwitcher.getIntegrationMode()),

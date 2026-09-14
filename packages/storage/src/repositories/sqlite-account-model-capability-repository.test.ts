@@ -21,6 +21,7 @@ describe("SQLite account model capabilities", () => {
       status: "ready",
       enabled: true,
       manuallyPinned: false,
+      routingPriority: 3,
       createdAt: OBSERVED_AT,
       updatedAt: OBSERVED_AT,
     });

@@ -105,6 +105,8 @@ describe("IpcRoutingService", () => {
         retryCapacityErrors: true,
         maxRetryAttempts: 20,
         maxRetryAttemptsPerAccount: 3,
+        recoveryTimeoutMs: 600_000,
+        retryIntervalMs: 5_000,
       }),
     ).resolves.toMatchObject({ mode: "automatic" });
     await expect(
@@ -115,7 +117,12 @@ describe("IpcRoutingService", () => {
     ).rejects.toThrow();
     expect(setGlobalPin).toHaveBeenCalledWith(ACCOUNT_ID);
     expect(setAutomaticPreferences).toHaveBeenCalledWith(
-      expect.objectContaining({ maxRetryAttempts: 20, maxRetryAttemptsPerAccount: 3 }),
+      expect.objectContaining({
+        maxRetryAttempts: 20,
+        maxRetryAttemptsPerAccount: 3,
+        recoveryTimeoutMs: 600_000,
+        retryIntervalMs: 5_000,
+      }),
     );
 
     service.stop();

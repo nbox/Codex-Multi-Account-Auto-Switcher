@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   CodexDesktopRestarter,
   isProcessDescendantOf,
+  NodeCodexDesktopProcessRuntime,
   resolveCodexDesktopTarget,
   type CodexDesktopProcessRuntime,
 } from "./codex-desktop-restarter.js";
@@ -62,6 +63,27 @@ function setup(processStates: readonly (readonly number[])[]) {
 }
 
 describe("Codex desktop restart", () => {
+  it("targets the Windows main process while tracking Electron helpers separately", async () => {
+    const commands: Array<{
+      readonly args: readonly string[];
+      readonly environment?: NodeJS.ProcessEnv;
+    }> = [];
+    const runtime = new NodeCodexDesktopProcessRuntime(
+      "win32",
+      (_executable, args, environment) => {
+        commands.push(environment === undefined ? { args } : { args, environment });
+        return Promise.resolve("41\r\n42\r\n");
+      },
+    );
+
+    await expect(runtime.listProcessIds(WINDOWS_EXECUTABLE)).resolves.toEqual([41, 42]);
+    await expect(runtime.listAuxiliaryProcessIds(WINDOWS_EXECUTABLE)).resolves.toEqual([41, 42]);
+    expect(commands[0]?.args[3]).toContain("--type=");
+    expect(commands[1]?.args[3]).not.toContain("--type=");
+    await expect(runtime.requestGracefulQuit([41])).resolves.toBe(true);
+    expect(commands[2]?.environment?.["CODEX_SWITCHER_TARGET_PIDS"]).toBe("41");
+  });
+
   it("derives only a validated desktop application target", () => {
     expect(
       resolveCodexDesktopTarget(DISCOVERY, "darwin", {
@@ -71,6 +93,44 @@ describe("Codex desktop restart", () => {
       target: {
         applicationPath: "/Applications/ChatGPT.app",
         executablePath: MAC_EXECUTABLE,
+      },
+    });
+    const versionedCli =
+      "C:\\Users\\User\\AppData\\Local\\Programs\\ChatGPT\\app-1.2.3\\resources\\codex.exe";
+    const versionedExecutable =
+      "C:\\Users\\User\\AppData\\Local\\Programs\\ChatGPT\\app-1.2.3\\ChatGPT.exe";
+    expect(
+      resolveCodexDesktopTarget(
+        {
+          status: "found",
+          candidate: { path: versionedCli, source: "desktop-bundle", launchMode: "direct" },
+        },
+        "win32",
+        { isFile: (candidate) => candidate === versionedExecutable },
+      ),
+    ).toEqual({
+      target: {
+        applicationPath: "C:\\Users\\User\\AppData\\Local\\Programs\\ChatGPT\\app-1.2.3",
+        executablePath: versionedExecutable,
+      },
+    });
+    const storeCli =
+      "C:\\Program Files\\WindowsApps\\OpenAI.Codex_1.2.3.0_x64__abc\\app\\resources\\codex.exe";
+    const storeExecutable =
+      "C:\\Program Files\\WindowsApps\\OpenAI.Codex_1.2.3.0_x64__abc\\Codex.exe";
+    expect(
+      resolveCodexDesktopTarget(
+        {
+          status: "found",
+          candidate: { path: storeCli, source: "desktop-bundle", launchMode: "direct" },
+        },
+        "win32",
+        { isFile: (candidate) => candidate === storeExecutable },
+      ),
+    ).toEqual({
+      target: {
+        applicationPath: "C:\\Program Files\\WindowsApps\\OpenAI.Codex_1.2.3.0_x64__abc",
+        executablePath: storeExecutable,
       },
     });
     expect(

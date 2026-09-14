@@ -1,6 +1,7 @@
 import {
   accountId,
   createAsyncMutex,
+  DEFAULT_ACCOUNT_ROUTING_PRIORITY,
   normalizeAccountEmail,
   withAccountAvailability,
   type AccountId,
@@ -33,6 +34,7 @@ export interface OAuthCredentialVaultPort {
 }
 
 export type AccountEnrollmentErrorCode =
+  | "CREDENTIAL_REPLACEMENT_REQUIRED"
   | "DUPLICATE_IDENTITY_AMBIGUOUS"
   | "IDENTITY_CONFLICT"
   | "IDENTITY_INSUFFICIENT"
@@ -69,6 +71,8 @@ export interface ImportOAuthAccountInput {
   readonly identity: OAuthIdentity;
   readonly targetAccountId?: AccountId;
   readonly credentialSource?: AccountCredentialSource;
+  /** Allows a user-confirmed replacement of an existing refresh-token chain. */
+  readonly allowCredentialReplacement?: boolean;
 }
 
 export interface AccountEnrollmentResult {
@@ -88,16 +92,15 @@ interface PreparedEnrollmentInput {
   readonly identity: OAuthIdentity;
   readonly targetAccountId?: AccountId;
   readonly credentialSource?: AccountCredentialSource;
+  readonly allowCredentialReplacement?: boolean;
   readonly storedCredential: (
     previous: OAuthStoredCredential | null,
     now: string,
   ) => OAuthStoredCredential;
 }
 
-function workspaceEvidence(identity: OAuthIdentity): readonly string[] {
-  return [identity.workspace?.id, identity.providerAccountId].filter(
-    (value): value is string => value !== undefined,
-  );
+function identityScope(identity: OAuthIdentity): string | undefined {
+  return identity.workspace?.id ?? identity.providerAccountId;
 }
 
 function hasSufficientIdentity(identity: OAuthIdentity): boolean {
@@ -110,10 +113,7 @@ function hasSufficientIdentity(identity: OAuthIdentity): boolean {
 }
 
 function existingMatchesIdentity(account: ManagedAccount, identity: OAuthIdentity): boolean {
-  if (account.normalizedEmail !== identity.normalizedEmail) return false;
-  return (
-    account.workspaceId !== undefined && workspaceEvidence(identity).includes(account.workspaceId)
-  );
+  return account.workspaceId === identityScope(identity);
 }
 
 export class AccountEnrollmentService {
@@ -170,6 +170,7 @@ export class AccountEnrollmentService {
           ...(input.credentialSource === undefined
             ? {}
             : { credentialSource: input.credentialSource }),
+          allowCredentialReplacement: input.allowCredentialReplacement === true,
           storedCredential: (previous) => this.#importedStoredCredential(input, previous),
         }),
       signal,
@@ -197,8 +198,16 @@ export class AccountEnrollmentService {
         "OAuth identity fields are inconsistent",
       );
     }
+    if (identityScope(input.identity) === undefined) {
+      throw new AccountEnrollmentError(
+        "IDENTITY_INSUFFICIENT",
+        "OAuth identity does not contain a workspace or provider account scope",
+      );
+    }
 
-    const byEmail = await this.#repository.findByNormalizedEmail(normalizedEmail);
+    const byEmail = (await this.#repository.list()).filter(
+      ({ entity }) => entity.normalizedEmail === normalizedEmail,
+    );
     if (input.targetAccountId !== undefined) {
       const target = await this.#repository.findById(input.targetAccountId);
       if (target === null) {
@@ -207,7 +216,18 @@ export class AccountEnrollmentService {
           "Target account was not found",
         );
       }
-      if (byEmail !== null && byEmail.entity.id !== target.entity.id) {
+      if (!existingMatchesIdentity(target.entity, input.identity)) {
+        throw new AccountEnrollmentError(
+          "IDENTITY_CONFLICT",
+          "OAuth identity scope does not match the target local account",
+        );
+      }
+      if (
+        byEmail.some(
+          ({ entity }) =>
+            entity.id !== target.entity.id && existingMatchesIdentity(entity, input.identity),
+        )
+      ) {
         throw new AccountEnrollmentError(
           "IDENTITY_CONFLICT",
           "OAuth identity belongs to another local account",
@@ -216,14 +236,17 @@ export class AccountEnrollmentService {
       return this.#updateExisting(target, input);
     }
 
-    if (byEmail !== null) {
-      if (!existingMatchesIdentity(byEmail.entity, input.identity)) {
-        throw new AccountEnrollmentError(
-          "DUPLICATE_IDENTITY_AMBIGUOUS",
-          "A local account has the same normalized email but different identity evidence",
-        );
-      }
-      return this.#updateExisting(byEmail, input);
+    const matching = byEmail.filter(({ entity }) =>
+      existingMatchesIdentity(entity, input.identity),
+    );
+    if (matching.length > 1) {
+      throw new AccountEnrollmentError(
+        "DUPLICATE_IDENTITY_AMBIGUOUS",
+        "More than one local account has the same OAuth identity scope",
+      );
+    }
+    if (matching[0] !== undefined) {
+      return this.#updateExisting(matching[0], input);
     }
     return this.#createNew(input);
   }
@@ -256,7 +279,18 @@ export class AccountEnrollmentService {
     const now = this.#now();
     const previousCredential = await this.#vault.get(existing.entity.id);
     const storedCredential = input.storedCredential(previousCredential, now);
-    const plan = input.identity.plan ?? input.identity.workspace?.plan;
+    if (
+      previousCredential !== null &&
+      input.allowCredentialReplacement === false &&
+      storedCredential.refreshToken !== previousCredential.refreshToken
+    ) {
+      throw new AccountEnrollmentError(
+        "CREDENTIAL_REPLACEMENT_REQUIRED",
+        "The imported credential would replace an existing refresh-token chain",
+      );
+    }
+    const plan = input.identity.workspace?.plan ?? input.identity.plan;
+    const scope = identityScope(input.identity);
     const account: ManagedAccount = {
       ...withAccountAvailability(existing.entity, existing.entity.enabled ? "unknown" : "disabled"),
       ...(input.identity.displayName === undefined
@@ -278,9 +312,7 @@ export class AccountEnrollmentService {
         ? {}
         : { workspaceName: input.identity.workspace.name }),
       ...(plan === undefined ? {} : { plan }),
-      ...(input.identity.workspace?.id === undefined
-        ? {}
-        : { workspaceId: input.identity.workspace.id }),
+      ...(scope === undefined ? {} : { workspaceId: scope }),
       ...(input.identity.workspace?.role === undefined
         ? {}
         : { workspaceRole: input.identity.workspace.role }),
@@ -322,7 +354,8 @@ export class AccountEnrollmentService {
     now: string,
     credentialSource?: AccountCredentialSource,
   ): ManagedAccount {
-    const plan = identity.plan ?? identity.workspace?.plan;
+    const plan = identity.workspace?.plan ?? identity.plan;
+    const scope = identityScope(identity);
     return {
       id,
       ...(identity.displayName === undefined ? {} : { displayName: identity.displayName }),
@@ -333,7 +366,7 @@ export class AccountEnrollmentService {
       ...(identity.mfaRequired === undefined ? {} : { mfaRequired: identity.mfaRequired }),
       normalizedEmail: identity.normalizedEmail ?? "",
       ...(plan === undefined ? {} : { plan }),
-      ...(identity.workspace?.id === undefined ? {} : { workspaceId: identity.workspace.id }),
+      ...(scope === undefined ? {} : { workspaceId: scope }),
       ...(identity.workspace?.name === undefined ? {} : { workspaceName: identity.workspace.name }),
       ...(identity.workspace?.role === undefined ? {} : { workspaceRole: identity.workspace.role }),
       ...(identity.subscriptionStartedAt === undefined
@@ -348,6 +381,7 @@ export class AccountEnrollmentService {
       status: "unknown",
       enabled: true,
       manuallyPinned: false,
+      routingPriority: DEFAULT_ACCOUNT_ROUTING_PRIORITY,
       createdAt: now,
       updatedAt: now,
       lastAuthenticatedAt: now,
@@ -381,19 +415,39 @@ export class AccountEnrollmentService {
     input: ImportOAuthAccountInput,
     previous: OAuthStoredCredential | null,
   ): OAuthStoredCredential {
-    return {
+    const imported: OAuthStoredCredential = {
       accessToken: input.credential.accessToken,
       refreshToken: input.credential.refreshToken,
-      ...(input.credential.idToken === undefined ? {} : { idToken: input.credential.idToken }),
+      ...(input.credential.idToken === undefined
+        ? previous?.idToken === undefined
+          ? {}
+          : { idToken: previous.idToken }
+        : { idToken: input.credential.idToken }),
       expiresAt: input.credential.expiresAt,
       ...(input.credential.accountId === undefined
-        ? {}
+        ? previous?.accountId === undefined
+          ? {}
+          : { accountId: previous.accountId }
         : { accountId: input.credential.accountId }),
       ...(input.credential.workspaceId === undefined
-        ? {}
+        ? previous?.workspaceId === undefined
+          ? {}
+          : { workspaceId: previous.workspaceId }
         : { workspaceId: input.credential.workspaceId }),
       tokenVersion: (previous?.tokenVersion ?? 0) + 1,
     };
+    if (
+      previous !== null &&
+      imported.accessToken === previous.accessToken &&
+      imported.refreshToken === previous.refreshToken &&
+      imported.idToken === previous.idToken &&
+      imported.expiresAt === previous.expiresAt &&
+      imported.accountId === previous.accountId &&
+      imported.workspaceId === previous.workspaceId
+    ) {
+      return previous;
+    }
+    return imported;
   }
 
   #now(): string {

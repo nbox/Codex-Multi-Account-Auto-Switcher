@@ -126,6 +126,7 @@
     "credentialImportButton": "인증 파일 가져오기",
     "credentialImportSucceeded": "{{count}}개 계정을 가져오거나 업데이트했습니다.",
     "credentialImportPartial": "가져오기를 완료했지만 {{failed}}개 계정은 실패했습니다.",
+    "credentialImportConflict": "가져오기를 취소했습니다. {{count}}개 계정에 다른 세션이 이미 저장되어 있습니다.",
     "credentialImportFailed": "지원되는 OAuth 계정을 가져오지 못했습니다.",
     "rotateTokens": "OAuth 토큰 교체",
     "tokenRotationInProgress": "OAuth 토큰 교체 중…",
@@ -261,13 +262,26 @@
     "resetQuotaConfirm": "{{email}}에 사용 가능한 재설정을 하나 사용할까요? 계정의 제한된 작업입니다.",
     "quotaResetApplied": "한도를 재설정했습니다.",
     "quotaResetUnavailable": "한도를 재설정할 수 없습니다.",
+    "priority": {
+      "label": "우선순위",
+      "ariaLabel": "{{email}}의 라우팅 우선순위",
+      "description": "자동 라우팅의 새 요청에 적용됩니다. 진행 중인 채팅은 중단되지 않으며 명시적인 계정 고정이 우선합니다.",
+      "updated": "라우팅 우선순위를 업데이트했습니다.",
+      "level": {
+        "1": "백그라운드",
+        "2": "낮음",
+        "3": "보통",
+        "4": "높음",
+        "5": "최우선"
+      }
+    },
     "routing": {
       "kicker": "Codex 계정 선택",
       "disconnectedTitle": "자동 전환이 연결되지 않음",
       "disconnectedDescription": "새 채팅을 계정 간에 배분하려면 연동 화면에서 자동 모드를 선택하고 Codex를 연결하세요.",
       "unknownAccount": "알 수 없는 계정",
-      "pinnedTitle": "{{account}} 계정만 사용",
-      "pinnedDescription": "새 채팅은 다른 계정으로 전환되지 않습니다. 이 계정을 사용할 수 없으면 요청이 실패합니다.",
+      "pinnedTitle": "새 채팅은 {{account}}만 사용",
+      "pinnedDescription": "계정이 지정되지 않은 새 채팅은 이 계정을 사용하며, 사용할 수 없으면 실패합니다. 기존 채팅과 진행 중인 요청은 원래 계정을 유지합니다.",
       "automaticTitle": "자동 계정 선택 실행 중",
       "automaticDescription": "{{strategy}}. 마지막으로 선택된 계정: {{account}}.",
       "nativeProfileHint": "Codex 프로필 메뉴는 네이티브 로그인을 표시하므로 다른 계정이 보일 수 있습니다.",
@@ -277,7 +291,7 @@
       "restoringAutomatic": "자동 선택 복원 중…",
       "restoreAutomatic": "자동 선택 복원",
       "configureStrategy": "선택 방식 설정",
-      "onlyAccount": "단일 계정",
+      "onlyAccount": "새 채팅만",
       "useOnlyAccount": "이 계정만 사용",
       "accountPinned": "계정을 고정했습니다.",
       "pinning": "고정 중…"
@@ -452,6 +466,7 @@
       "automatic": "자동 전환",
       "native": "네이티브 수동",
       "nativeHint": "계정을 직접 선택하며 전환할 때마다 Codex가 다시 시작됩니다.",
+      "windowsFileCredentialStoreRequired": "Windows 네이티브 수동 모드는 Codex가 auth.json에 인증 정보를 저장해야 합니다. config.toml에 cli_auth_credentials_store = \"file\"을 추가하고 Codex를 다시 시작한 뒤 다시 시도하세요.",
       "loadError": "연동 모드를 일시적으로 사용할 수 없습니다.",
       "changed": "연동 모드가 업데이트되었습니다.",
       "chooseAccount": "네이티브 Codex 계정 선택",
@@ -478,7 +493,13 @@
       "importAccount": "Codex에서 가져오기",
       "importing": "가져오는 중…",
       "importSucceeded": "현재 Codex 계정을 가져왔습니다.",
-      "importFailed": "현재 Codex 계정을 가져오지 못했습니다. 네이티브 로그인은 변경되지 않았습니다."
+      "importFailed": "현재 Codex 계정을 가져오지 못했습니다. 네이티브 로그인은 변경되지 않았습니다.",
+      "recoveryRequiredTitle": "네이티브 통합 복구가 필요합니다",
+      "recoveryRequiredDescription": "계정 모드 변경이 중단된 상태가 발견되었습니다. 저장된 Codex 로그인이 안전하게 복원될 때까지 자동 연결은 일시 중지됩니다.",
+      "recover": "복구 후 Codex 다시 시작",
+      "recovering": "복구 중…",
+      "recoverySucceeded": "네이티브 로그인과 자동 통합이 복원되었습니다.",
+      "recoveryFailed": "네이티브 통합을 복구하지 못했습니다. 모드를 다시 변경하기 전에 진단을 여세요."
     },
     "routing": {
       "kicker": "자동 모드",
@@ -493,7 +514,15 @@
         "compatible": "호환 계정",
         "paid": "유료 계정만",
         "free": "무료 계정만",
+        "free-first": "무료 우선, 유료 계정으로 대체",
         "custom": "선택한 계정"
+      },
+      "poolHint": {
+        "compatible": "요청한 모델에 대한 액세스가 확인된 활성 계정을 사용합니다.",
+        "paid": "유료 구독이 확인된 계정만 사용합니다.",
+        "free": "알려진 무료 플랜만 사용하며 유료 계정은 제외합니다.",
+        "free-first": "호환되는 무료 계정을 먼저 사용하고 필요하면 유료 계정으로 전환합니다.",
+        "custom": "아래에서 선택한 계정으로만 라우팅합니다."
       },
       "compatibilityTitle": "확인된 모델 접근 권한 요구",
       "compatibilityDescription": "계정의 최신 Codex 목록에 요청 모델이 있을 때만 전달합니다.",
@@ -502,7 +531,10 @@
       "retryCapacity": "선택한 모델이 일시적으로 혼잡할 때 재시도",
       "maxAttempts": "요청당 최대 시도 횟수",
       "maxAttemptsPerAccount": "계정당 최대 시도 횟수",
+      "recoveryTimeout": "복구 시간 제한",
+      "retryInterval": "재시도 간격",
       "noSilentModelFallback": "Switcher는 확인 없이 요청 모델을 변경하지 않습니다.",
+      "recoverySafetyNote": "재시도는 응답이 표시되기 전에만 수행됩니다. 선택한 시간 제한에 도달하면 복구를 중지하며, 출력이나 도구 효과가 표시된 후에는 요청을 자동으로 재생하지 않습니다.",
       "managePin": "대시보드에서 관리",
       "saving": "선택 방식 저장 중…",
       "strategyChanged": "자동 선택 방식을 저장했습니다.",

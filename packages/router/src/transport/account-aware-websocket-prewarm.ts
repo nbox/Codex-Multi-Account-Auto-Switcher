@@ -1,4 +1,11 @@
 import {
+  boundedRecoveryTimeout,
+  boundedRetryInterval,
+  boundedRetrySetting,
+  DEFAULT_MAX_RETRY_ATTEMPTS,
+  DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
+  MAX_RETRY_ATTEMPTS,
+  MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
   requestId as routingRequestId,
   type AccountId,
   type CircuitFailureReason,
@@ -20,12 +27,6 @@ import type {
 
 const MAX_PREWARM_BYTES = 4 * 1024 * 1024;
 const MAX_PREWARM_EVENTS = 128;
-const DEFAULT_PREWARM_MAX_ATTEMPTS = 20;
-const MAX_PREWARM_MAX_ATTEMPTS = 50;
-const DEFAULT_PREWARM_MAX_ATTEMPTS_PER_ACCOUNT = 3;
-const MAX_PREWARM_MAX_ATTEMPTS_PER_ACCOUNT = 5;
-const PREWARM_RECOVERY_TIMEOUT_MS = 90_000;
-const PREWARM_RETRY_BACKOFF_MS = [500, 1_000, 2_000, 5_000, 5_000] as const;
 const CLIENT_METADATA_HEADERS = new Set([
   "x-codex-parent-thread-id",
   "x-codex-turn-metadata",
@@ -92,18 +93,10 @@ function isRetryableBeforeVisible(error: unknown): boolean {
   );
 }
 
-function boundedRetrySetting(value: number | undefined, fallback: number, maximum: number): number {
-  return Number.isSafeInteger(value) && value !== undefined
-    ? Math.max(1, Math.min(maximum, value))
-    : fallback;
-}
-
-function prewarmRetryDelay(retryNumber: number, random: () => number): number {
-  const index = Math.max(0, Math.min(PREWARM_RETRY_BACKOFF_MS.length - 1, retryNumber - 1));
-  const backoff = PREWARM_RETRY_BACKOFF_MS[index] ?? 5_000;
+function prewarmRetryDelay(retryIntervalMs: number, random: () => number): number {
   const sample = random();
   const normalizedSample = Number.isFinite(sample) ? Math.max(0, Math.min(1, sample)) : 0.5;
-  return Math.round(backoff * (0.9 + normalizedSample * 0.2));
+  return Math.round(retryIntervalMs * (0.9 + normalizedSample * 0.2));
 }
 
 function abortablePrewarmDelay(milliseconds: number, signal: AbortSignal): Promise<void> {
@@ -331,7 +324,12 @@ class NativePrewarmSequence {
   }
 
   accept(event: ReturnType<typeof responseEvent>): PrewarmSequenceResult {
-    if (event.type.startsWith("codex.")) return "metadata";
+    if (
+      event.type.startsWith("codex.") ||
+      event.type === "responsesapi.websocket_timing" ||
+      event.type === "responsesapi.websocket_metadata"
+    )
+      return "metadata";
     if (this.#terminal) throw new PrewarmFailure("event_after_prewarm_terminal");
     if (event.type === "response.created") {
       if (
@@ -487,6 +485,8 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
     readonly retryCapacityErrors?: boolean;
     readonly maxAttempts: number;
     readonly maxAttemptsPerAccount?: number;
+    readonly recoveryTimeoutMs?: number;
+    readonly retryIntervalMs?: number;
   }>;
   readonly retryDelay?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   readonly retryJitter?: () => number;
@@ -577,19 +577,21 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
       requiredAccountId === undefined && downstream.oneRunAccountId === undefined
         ? boundedRetrySetting(
             configuredRetryPolicy?.maxAttempts,
-            DEFAULT_PREWARM_MAX_ATTEMPTS,
-            MAX_PREWARM_MAX_ATTEMPTS,
+            DEFAULT_MAX_RETRY_ATTEMPTS,
+            MAX_RETRY_ATTEMPTS,
           )
         : 1;
     const maxAttemptsPerAccount =
       requiredAccountId === undefined && downstream.oneRunAccountId === undefined
         ? boundedRetrySetting(
             configuredRetryPolicy?.maxAttemptsPerAccount,
-            DEFAULT_PREWARM_MAX_ATTEMPTS_PER_ACCOUNT,
-            MAX_PREWARM_MAX_ATTEMPTS_PER_ACCOUNT,
+            DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
+            MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
           )
         : 1;
-    const recoveryDeadline = now().getTime() + PREWARM_RECOVERY_TIMEOUT_MS;
+    const retryIntervalMs = boundedRetryInterval(configuredRetryPolicy?.retryIntervalMs);
+    const recoveryDeadline =
+      now().getTime() + boundedRecoveryTimeout(configuredRetryPolicy?.recoveryTimeoutMs);
     const recoveryExpired = () => now().getTime() >= recoveryDeadline;
     const excludedAccountIds = new Set<AccountId>();
     const accountAttemptCounts = new Map<AccountId, number>();
@@ -646,6 +648,9 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
         maxAttempts,
         maxAttemptsPerAccount,
         fallback: attempt > 1,
+        ...(selected.routingPriority === undefined
+          ? {}
+          : { routingPriority: selected.routingPriority }),
       });
       record(
         "account-selected",
@@ -804,8 +809,7 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
             );
             excludedAccountIds.add(selected.accountId);
           }
-          const retryNumber = canRetryCurrentAccount ? accountAttempt : attempt;
-          const delayMs = prewarmRetryDelay(retryNumber, options.retryJitter ?? Math.random);
+          const delayMs = prewarmRetryDelay(retryIntervalMs, options.retryJitter ?? Math.random);
           trace("fallback", {
             attempt,
             accountAttempt,

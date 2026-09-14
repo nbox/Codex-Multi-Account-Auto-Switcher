@@ -3,12 +3,12 @@ import type { AccountId } from "../domain/ids.js";
 import type { AccountQuotaSnapshot, AbsoluteQuota } from "../domain/quota.js";
 import { assessQuotaSnapshot } from "../quota/snapshot-assessment.js";
 import { planQuotaCapacity } from "../quota/capacity-plan.js";
-import type { ManualSelectionCandidate } from "./selector.js";
+import type { PrioritizedSelectionCandidate } from "./selector.js";
 
 const MAX_AUTOMATIC_CANDIDATES = 1_024;
 
 export interface AutomaticQuotaCandidate {
-  readonly account: ManualSelectionCandidate;
+  readonly account: PrioritizedSelectionCandidate;
   readonly snapshot: AccountQuotaSnapshot | null;
 }
 
@@ -24,7 +24,8 @@ export type AutomaticSelectionSkipReason =
   | "quota-low-confidence"
   | "quota-contradictory"
   | "quota-account-mismatch"
-  | "quota-unavailable";
+  | "quota-unavailable"
+  | "lower-routing-priority";
 
 export interface AutomaticSelectionSkip {
   readonly accountId: AccountId;
@@ -71,7 +72,7 @@ function earliestResetAt(candidate: AutomaticQuotaCandidate): number | null {
 }
 
 function accountSkipReason(
-  candidate: ManualSelectionCandidate,
+  candidate: PrioritizedSelectionCandidate,
 ): AutomaticSelectionSkipReason | null {
   if (!candidate.enabled || candidate.status === "disabled") return "account-disabled";
   const reasons: Record<AccountAvailability, AutomaticSelectionSkipReason | null> = {
@@ -193,7 +194,7 @@ export function selectQuotaAwareAccount(
   }
   const seen = new Set<AccountId>();
   const skipped: AutomaticSelectionSkip[] = [];
-  let selected: ScoredCandidate | null = null;
+  const scoredCandidates: ScoredCandidate[] = [];
 
   for (const candidate of candidates) {
     if (seen.has(candidate.account.id)) {
@@ -216,9 +217,24 @@ export function selectQuotaAwareAccount(
       skipped.push({ accountId: candidate.account.id, reason: "quota-unavailable" });
       continue;
     }
-    if (selected === null || isBetter(scored, selected)) selected = scored;
+    scoredCandidates.push(scored);
   }
 
+  if (scoredCandidates.length === 0) {
+    return { kind: "unavailable", reason: "pool-exhausted", skipped };
+  }
+  const highestPriority = Math.max(
+    ...scoredCandidates.map(({ candidate }) => candidate.account.routingPriority),
+  );
+  const eligibleTier = scoredCandidates.filter(({ candidate }) => {
+    if (candidate.account.routingPriority === highestPriority) return true;
+    skipped.push({ accountId: candidate.account.id, reason: "lower-routing-priority" });
+    return false;
+  });
+  let selected = eligibleTier[0] ?? null;
+  for (const scored of eligibleTier.slice(1)) {
+    if (selected === null || isBetter(scored, selected)) selected = scored;
+  }
   if (selected === null) {
     return { kind: "unavailable", reason: "pool-exhausted", skipped };
   }

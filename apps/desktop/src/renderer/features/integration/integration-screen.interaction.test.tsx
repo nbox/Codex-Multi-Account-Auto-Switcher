@@ -381,6 +381,83 @@ describe("IntegrationPanel interactions", () => {
     expect(screen.getAllByText("second@example.com")).toHaveLength(1);
   });
 
+  it("explains the Windows file credential-store requirement when native mode is unavailable", async () => {
+    installRendererApi({
+      getAppStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        appVersion: "1.0.0",
+        closeToTray: true,
+        platform: "win32",
+        router: {
+          errorCode: null,
+          host: "127.0.0.1",
+          port: null,
+          state: "stopped",
+        },
+      }),
+      getIntegrationMode: vi.fn<RendererApi["getIntegrationMode"]>().mockResolvedValue({
+        activeAccountId: null,
+        apiVersion: 1,
+        available: false,
+        errorCode: "credential-store-unsupported",
+        mode: "native-manual",
+      }),
+      getIntegrationStatus: vi.fn().mockResolvedValue(NOT_CONNECTED),
+      getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+      getSessionHistoryStatus: vi.fn().mockResolvedValue(HISTORY),
+      listAccounts: vi.fn().mockResolvedValue({ accounts: ACCOUNTS, apiVersion: 1 }),
+    });
+
+    render(<IntegrationScreen />);
+
+    expect(
+      await screen.findByText(
+        'Windows native manual mode requires Codex to store credentials in auth.json. Add cli_auth_credentials_store = "file" to config.toml, then restart Codex and try again.',
+      ),
+    ).toBeInstanceOf(HTMLElement);
+  });
+
+  it("offers explicit recovery for an interrupted native-auth transition", async () => {
+    const recoverNativeIntegration = vi
+      .fn<RendererApi["recoverNativeIntegration"]>()
+      .mockResolvedValue({
+        apiVersion: 1,
+        errorCode: null,
+        failurePhase: null,
+        outcome: "restarted",
+        status: modeStatus("automatic-router", null),
+      });
+    installRendererApi({
+      recoverNativeIntegration,
+      getIntegrationMode: vi.fn<RendererApi["getIntegrationMode"]>().mockResolvedValue({
+        activeAccountId: null,
+        apiVersion: 1,
+        available: false,
+        errorCode: "recovery-required",
+        mode: "automatic-router",
+      }),
+      getIntegrationStatus: vi.fn().mockResolvedValue(NOT_CONNECTED),
+      getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+      getSessionHistoryStatus: vi.fn().mockResolvedValue(HISTORY),
+      listAccounts: vi.fn().mockResolvedValue({ accounts: ACCOUNTS, apiVersion: 1 }),
+    });
+
+    const user = userEvent.setup();
+    render(<IntegrationScreen />);
+
+    expect(await screen.findByText("Native integration recovery is required")).toBeInstanceOf(
+      HTMLElement,
+    );
+    await user.click(screen.getByRole("button", { name: "Recover and restart Codex" }));
+
+    await waitFor(() => expect(recoverNativeIntegration).toHaveBeenCalledOnce());
+    expect(
+      await screen.findByText(
+        "Native sign-in was recovered and automatic integration was restored.",
+      ),
+    ).toBeInstanceOf(HTMLElement);
+  });
+
   it("imports an unmanaged account detected in native Codex without starting browser OAuth", async () => {
     const matched = modeStatus("native-manual", SECOND_ACCOUNT_ID, {
       state: "matched",

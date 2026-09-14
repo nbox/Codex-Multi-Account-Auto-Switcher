@@ -47,6 +47,7 @@ function actions(): {
   authorize: ReturnType<typeof vi.fn>;
   remove: ReturnType<typeof vi.fn>;
   setEnabled: ReturnType<typeof vi.fn>;
+  setRoutingPriority: ReturnType<typeof vi.fn>;
   test: ReturnType<typeof vi.fn>;
   refreshQuota: ReturnType<typeof vi.fn>;
   refreshAllQuotas: ReturnType<typeof vi.fn>;
@@ -115,6 +116,7 @@ function actions(): {
     imported: 1,
     updated: 0,
     failed: 0,
+    conflicts: 0,
     source: "codex-auth-file",
   };
   const rotated: RotateAccountTokensResponse = {
@@ -128,6 +130,7 @@ function actions(): {
   const listMock = vi.fn().mockResolvedValue(list);
   const authorizeMock = vi.fn().mockResolvedValue(authorize);
   const setEnabledMock = vi.fn().mockResolvedValue(mutation);
+  const setRoutingPriorityMock = vi.fn().mockResolvedValue(mutation);
   const testMock = vi.fn().mockResolvedValue(test);
   const quotaMock = vi.fn().mockResolvedValue(quota);
   const allQuotasMock = vi.fn().mockResolvedValue(allQuotas);
@@ -165,6 +168,7 @@ function actions(): {
       copyAuthorizationUrl: copyAuthorizationUrlMock,
       copyAccountEmail: copyAccountEmailMock,
       setEnabled: setEnabledMock,
+      setRoutingPriority: setRoutingPriorityMock,
       test: testMock,
       refreshQuota: quotaMock,
       refreshAllQuotas: allQuotasMock,
@@ -174,6 +178,7 @@ function actions(): {
     authorize: authorizeMock,
     remove: removeMock,
     setEnabled: setEnabledMock,
+    setRoutingPriority: setRoutingPriorityMock,
     test: testMock,
     refreshQuota: quotaMock,
     refreshAllQuotas: allQuotasMock,
@@ -208,6 +213,7 @@ describe("IpcAccountsService", () => {
       ipcChannels.copyAuthorizationUrl,
       ipcChannels.copyAccountEmail,
       ipcChannels.setAccountEnabled,
+      ipcChannels.setAccountRoutingPriority,
       ipcChannels.testAccount,
       ipcChannels.refreshQuota,
       ipcChannels.refreshAllQuotas,
@@ -270,6 +276,13 @@ describe("IpcAccountsService", () => {
       }),
     ).resolves.toMatchObject({ account: { id: ACCOUNT_ID } });
     await expect(
+      endpoint.handlers.get(ipcChannels.setAccountRoutingPriority)?.({
+        apiVersion: 1,
+        accountId: ACCOUNT_ID,
+        routingPriority: 5,
+      }),
+    ).resolves.toMatchObject({ account: { id: ACCOUNT_ID } });
+    await expect(
       endpoint.handlers.get(ipcChannels.testAccount)?.({ apiVersion: 1, accountId: ACCOUNT_ID }),
     ).resolves.toMatchObject({ result: "refreshed" });
     await expect(
@@ -313,6 +326,7 @@ describe("IpcAccountsService", () => {
     expect(mocks.copyAuthorizationUrl).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000031");
     expect(mocks.copyAccountEmail).toHaveBeenCalledWith(ACCOUNT_ID);
     expect(mocks.setEnabled).toHaveBeenCalledWith(ACCOUNT_ID, false);
+    expect(mocks.setRoutingPriority).toHaveBeenCalledWith(ACCOUNT_ID, 5);
     expect(mocks.test).toHaveBeenCalledWith(ACCOUNT_ID);
     expect(mocks.refreshQuota).toHaveBeenCalledWith(ACCOUNT_ID, "window-focus");
     expect(mocks.refreshAllQuotas).toHaveBeenCalledWith();

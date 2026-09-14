@@ -145,8 +145,14 @@ dynamic(
 );
 dynamic(
   "renderer:integration.routing.pool.${}",
-  ["compatible", "paid", "free", "custom"].map(
+  ["compatible", "paid", "free", "free-first", "custom"].map(
     (mode) => `renderer:integration.routing.pool.${mode}`,
+  ),
+);
+dynamic(
+  "renderer:integration.routing.poolHint.${}",
+  ["compatible", "paid", "free", "free-first", "custom"].map(
+    (mode) => `renderer:integration.routing.poolHint.${mode}`,
   ),
 );
 for (const field of ["status", "statusDetail"]) {

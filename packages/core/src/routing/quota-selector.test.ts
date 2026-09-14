@@ -35,9 +35,10 @@ function candidate(
   id: AccountId,
   quota: AccountQuotaSnapshot | null,
   status: "ready" | "refreshing" | "cooldown" = "ready",
+  routingPriority: 1 | 2 | 3 | 4 | 5 = 3,
 ): AutomaticQuotaCandidate {
   return {
-    account: { id, enabled: true, status },
+    account: { id, enabled: true, status, routingPriority },
     snapshot: quota,
   };
 }
@@ -100,6 +101,36 @@ describe("selectQuotaAwareAccount", () => {
         NOW,
       ),
     ).toMatchObject({ kind: "selected", accountId: ACCOUNT_B, remainingPercent: 50 });
+  });
+
+  it("selects by priority before comparing remaining quota", () => {
+    const result = selectQuotaAwareAccount(
+      [
+        candidate(ACCOUNT_A, snapshot(ACCOUNT_A, 95), "ready", 3),
+        candidate(ACCOUNT_B, snapshot(ACCOUNT_B, 20), "ready", 5),
+      ],
+      NOW,
+    );
+    expect(result).toMatchObject({ kind: "selected", accountId: ACCOUNT_B });
+    expect(result.kind === "selected" ? result.skipped : []).toContainEqual({
+      accountId: ACCOUNT_A,
+      reason: "lower-routing-priority",
+    });
+  });
+
+  it("falls back when a higher-priority account has no usable quota", () => {
+    const result = selectQuotaAwareAccount(
+      [
+        candidate(ACCOUNT_A, null, "ready", 5),
+        candidate(ACCOUNT_B, snapshot(ACCOUNT_B, 70), "ready", 3),
+      ],
+      NOW,
+    );
+    expect(result).toMatchObject({ kind: "selected", accountId: ACCOUNT_B });
+    expect(result.kind === "selected" ? result.skipped : []).toContainEqual({
+      accountId: ACCOUNT_A,
+      reason: "quota-missing",
+    });
   });
 
   it("prefers a fresher equal-balance snapshot, then the nearest reset", () => {

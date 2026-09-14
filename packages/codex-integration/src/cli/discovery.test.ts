@@ -107,6 +107,31 @@ describe("discoverCodexCli", () => {
     });
   });
 
+  it("detects versioned Windows desktop and Store layouts", () => {
+    const versioned =
+      "C:\\Users\\alice\\AppData\\Local\\Programs\\ChatGPT\\app-1.2.3\\resources\\codex.exe";
+    const store =
+      "C:\\Program Files\\WindowsApps\\OpenAI.Codex_1.2.3.0_x64__abc\\app\\resources\\codex.exe";
+    const directories: Record<string, readonly string[]> = {
+      "C:\\Users\\alice\\AppData\\Local\\Programs\\ChatGPT": ["app-1.2.2", "app-1.2.3"],
+      "C:\\Program Files\\WindowsApps": ["OpenAI.Codex_1.2.3.0_x64__abc"],
+    };
+    const result = discoverCodexCli({
+      platform: "win32",
+      environment: {
+        LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local",
+        ProgramFiles: "C:\\Program Files",
+      },
+      listDirectories: (directory) => directories[directory] ?? [],
+      ...fixture([versioned, store]),
+    });
+
+    expect(result.status).toBe("ambiguous");
+    if (result.status === "ambiguous") {
+      expect(result.candidates.map((candidate) => candidate.path)).toEqual([versioned, store]);
+    }
+  });
+
   it("classifies npm JavaScript launch mode", () => {
     const npmEntry = "/opt/npm/lib/node_modules/@openai/codex/bin/codex.js";
     expect(

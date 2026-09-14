@@ -130,6 +130,7 @@
     "credentialImportButton": "Importar arquivo de credenciais",
     "credentialImportSucceeded": "{{count}} conta(s) importada(s) ou atualizada(s).",
     "credentialImportPartial": "Importação concluída com falha em {{failed}} conta(s).",
+    "credentialImportConflict": "Importação cancelada: {{count}} conta(s) já possui(em) outra sessão salva.",
     "credentialImportFailed": "Nenhuma conta OAuth compatível pôde ser importada.",
     "rotateTokens": "Rotacionar tokens OAuth",
     "tokenRotationInProgress": "Rotacionando tokens OAuth…",
@@ -265,13 +266,26 @@
     "resetQuotaConfirm": "Usar uma redefinição disponível para {{email}}? Esta é uma ação limitada da conta.",
     "quotaResetApplied": "Limites redefinidos.",
     "quotaResetUnavailable": "Não foi possível aplicar a redefinição dos limites.",
+    "priority": {
+      "label": "Prioridade",
+      "ariaLabel": "Prioridade de roteamento de {{email}}",
+      "description": "Afeta novas solicitações no roteamento automático. Conversas em andamento não são interrompidas e um bloqueio explícito de conta tem precedência.",
+      "updated": "Prioridade de roteamento atualizada.",
+      "level": {
+        "1": "Segundo plano",
+        "2": "Baixa",
+        "3": "Padrão",
+        "4": "Alta",
+        "5": "Máxima"
+      }
+    },
     "routing": {
       "kicker": "Seleção da conta do Codex",
       "disconnectedTitle": "A troca automática não está conectada",
       "disconnectedDescription": "Escolha o modo automático e conecte o Codex em Integração para distribuir novos chats entre suas contas.",
       "unknownAccount": "Conta desconhecida",
-      "pinnedTitle": "Somente {{account}} é usada",
-      "pinnedDescription": "Novos chats não alternarão para outra conta. Se esta conta estiver indisponível, a solicitação falhará.",
+      "pinnedTitle": "Novos chats usam somente {{account}}",
+      "pinnedDescription": "Novos chats sem conta atribuída usam esta conta e falham se ela estiver indisponível. Chats existentes e solicitações em andamento mantêm a conta original.",
       "automaticTitle": "A seleção automática está ativa",
       "automaticDescription": "{{strategy}}. Última conta selecionada: {{account}}.",
       "nativeProfileHint": "O menu de perfil do Codex mostra o login nativo e pode exibir uma conta diferente.",
@@ -281,7 +295,7 @@
       "restoringAutomatic": "Restaurando a seleção automática…",
       "restoreAutomatic": "Restaurar seleção automática",
       "configureStrategy": "Configurar seleção",
-      "onlyAccount": "Única conta",
+      "onlyAccount": "Somente novos chats",
       "useOnlyAccount": "Usar somente esta conta",
       "accountPinned": "A conta foi fixada.",
       "pinning": "Fixando…"
@@ -464,6 +478,7 @@
       "automatic": "Alternância automática",
       "native": "Nativo manual",
       "nativeHint": "Escolha uma conta manualmente; o Codex reinicia após cada troca.",
+      "windowsFileCredentialStoreRequired": "O modo manual nativo do Windows exige que o Codex use auth.json. Adicione cli_auth_credentials_store = \"file\" ao config.toml, reinicie o Codex e tente novamente.",
       "loadError": "O modo de integração está temporariamente indisponível.",
       "changed": "Modo de integração atualizado.",
       "chooseAccount": "Escolha a conta nativa do Codex",
@@ -490,7 +505,13 @@
       "importAccount": "Importar do Codex",
       "importing": "Importando…",
       "importSucceeded": "A conta atual do Codex foi importada.",
-      "importFailed": "Não foi possível importar a conta atual do Codex. O login nativo não foi alterado."
+      "importFailed": "Não foi possível importar a conta atual do Codex. O login nativo não foi alterado.",
+      "recoveryRequiredTitle": "É necessário recuperar a integração nativa",
+      "recoveryRequiredDescription": "Foi detectada uma troca de modo de conta interrompida. A vinculação automática ficará pausada até que o login salvo do Codex seja restaurado com segurança.",
+      "recover": "Recuperar e reiniciar o Codex",
+      "recovering": "Recuperando…",
+      "recoverySucceeded": "O login nativo e a integração automática foram restaurados.",
+      "recoveryFailed": "Não foi possível recuperar a integração nativa. Abra Diagnóstico antes de tentar outra troca de modo."
     },
     "routing": {
       "kicker": "Modo automático",
@@ -505,7 +526,15 @@
         "compatible": "Contas compatíveis",
         "paid": "Somente contas pagas",
         "free": "Somente contas gratuitas",
+        "free-first": "Gratuitas primeiro, pagas como fallback",
         "custom": "Contas selecionadas"
+      },
+      "poolHint": {
+        "compatible": "Qualquer conta ativa com acesso confirmado ao modelo solicitado.",
+        "paid": "Use apenas planos pagos conhecidos, como Plus, Pro, Team ou Enterprise.",
+        "free": "Use apenas planos gratuitos conhecidos; contas pagas são excluídas.",
+        "free-first": "Tente primeiro uma conta gratuita compatível e use uma paga se necessário.",
+        "custom": "Encaminhe apenas para as contas selecionadas abaixo."
       },
       "compatibilityTitle": "Exigir acesso confirmado ao modelo",
       "compatibilityDescription": "Não encaminhar até o catálogo atual do Codex conter o modelo solicitado.",
@@ -514,7 +543,10 @@
       "retryCapacity": "Repetir se o modelo estiver temporariamente sobrecarregado",
       "maxAttempts": "Máximo de tentativas por solicitação",
       "maxAttemptsPerAccount": "Máximo de tentativas por conta",
+      "recoveryTimeout": "Limite de tempo de recuperação",
+      "retryInterval": "Intervalo entre tentativas",
       "noSilentModelFallback": "O Switcher nunca altera o modelo solicitado sem confirmação.",
+      "recoverySafetyNote": "As tentativas só ocorrem antes de qualquer resposta visível. A recuperação termina no limite escolhido; depois de uma saída visível ou efeito de ferramenta, a solicitação não é repetida automaticamente.",
       "managePin": "Gerenciar no Painel",
       "saving": "Salvando a seleção…",
       "strategyChanged": "A seleção automática foi salva.",

@@ -1,4 +1,5 @@
 import {
+  assessQuotaSnapshot,
   classifyAccountPlan,
   presentQuotaWindow,
   type AccountId,
@@ -58,6 +59,7 @@ export class AutomaticPoolModelContext {
 interface ProjectedAccount {
   readonly account: ManagedAccount;
   readonly snapshot: AccountQuotaSnapshot | null;
+  readonly selectionSnapshot: AccountQuotaSnapshot | null;
 }
 
 function isCredentialUsable(account: ManagedAccount): boolean {
@@ -74,6 +76,17 @@ function isRoutable(account: ManagedAccount): boolean {
   return account.status === "ready" || account.status === "refreshing";
 }
 
+function hasStageCapacity(
+  item: ProjectedAccount,
+  strategy: "active-first" | "quota-aware" | "round-robin",
+  now: Date,
+): boolean {
+  if (!isRoutable(item.account)) return false;
+  if (strategy !== "quota-aware") return true;
+  const assessment = assessQuotaSnapshot(item.selectionSnapshot, now);
+  return assessment.state === "fresh" && assessment.capacityAvailability === "available";
+}
+
 function isInConfiguredPool(
   account: ManagedAccount,
   mode: AutomaticAccountPoolMode,
@@ -81,6 +94,7 @@ function isInConfiguredPool(
 ): boolean {
   if (mode === "custom") return customIds.has(account.id);
   if (mode === "paid" || mode === "free") return classifyAccountPlan(account.plan) === mode;
+  if (mode === "free-first") return classifyAccountPlan(account.plan) !== "unknown";
   return true;
 }
 
@@ -207,31 +221,50 @@ export class RepositoryAutomaticPoolQuotaProjectionSource implements AutomaticPo
       .map(({ account }) => account);
     const projected = await Promise.all(
       compatible.map(async (account) => {
-        const modelSnapshot =
-          model === null
-            ? null
-            : await this.options.quotaSnapshots.latestForAccount(account.id, model);
+        const selectionSnapshot = await this.options.quotaSnapshots.latestForAccount(
+          account.id,
+          model ?? undefined,
+        );
         return {
           account,
+          selectionSnapshot,
           snapshot:
-            modelSnapshot ?? (await this.options.quotaSnapshots.latestForAccount(account.id)),
+            selectionSnapshot ??
+            (model === null
+              ? null
+              : await this.options.quotaSnapshots.latestForAccount(account.id)),
         };
       }),
     );
-    const freshAccountCount = projected.filter(
+    const stagedProjected =
+      poolMode === "free-first"
+        ? (() => {
+            const free = projected.filter(
+              ({ account }) => classifyAccountPlan(account.plan) === "free",
+            );
+            const paid = projected.filter(
+              ({ account }) => classifyAccountPlan(account.plan) === "paid",
+            );
+            const freeHasCapacity = free.some((item) =>
+              hasStageCapacity(item, policy.strategy, now),
+            );
+            return freeHasCapacity ? free : paid;
+          })()
+        : projected;
+    const freshAccountCount = stagedProjected.filter(
       ({ snapshot }) => snapshot !== null && Date.parse(snapshot.staleAfter) > now.getTime(),
     ).length;
-    const observedAccountCount = projected.filter(({ snapshot }) => snapshot !== null).length;
+    const observedAccountCount = stagedProjected.filter(({ snapshot }) => snapshot !== null).length;
     return {
       poolMode,
       pinned: globalPin !== null,
       model,
-      accountCount: compatible.length,
-      routableAccountCount: compatible.filter(isRoutable).length,
+      accountCount: stagedProjected.length,
+      routableAccountCount: stagedProjected.filter(({ account }) => isRoutable(account)).length,
       freshAccountCount,
       staleAccountCount: Math.max(0, observedAccountCount - freshAccountCount),
-      short: poolWindow(projected, "short", now),
-      weekly: poolWindow(projected, "weekly", now),
+      short: poolWindow(stagedProjected, "short", now),
+      weekly: poolWindow(stagedProjected, "weekly", now),
       generatedAt: now.toISOString(),
     };
   }

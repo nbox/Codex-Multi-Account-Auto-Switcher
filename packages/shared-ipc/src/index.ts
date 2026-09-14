@@ -16,6 +16,7 @@ export const ipcChannels = {
   copyAccountEmail: "codex-switcher:accounts:copy-email",
   getAccountInsights: "codex-switcher:accounts:insights",
   setAccountEnabled: "codex-switcher:accounts:set-enabled",
+  setAccountRoutingPriority: "codex-switcher:accounts:set-routing-priority",
   testAccount: "codex-switcher:accounts:test",
   refreshQuota: "codex-switcher:accounts:refresh-quota",
   refreshAllQuotas: "codex-switcher:accounts:refresh-all-quotas",
@@ -39,6 +40,7 @@ export const ipcChannels = {
   activateNativeAccount: "codex-switcher:integration:mode:native-account",
   removeActiveNativeAccount: "codex-switcher:integration:mode:remove-active-native-account",
   activateAutomaticIntegration: "codex-switcher:integration:mode:automatic",
+  recoverNativeIntegration: "codex-switcher:integration:mode:recover-native",
   getStorageInventory: "codex-switcher:storage:inventory",
   previewStorageCleanup: "codex-switcher:storage:cleanup:preview",
   executeStorageCleanup: "codex-switcher:storage:cleanup:execute",
@@ -97,6 +99,13 @@ export const appStatusResponseSchema = z
 
 const accountIdSchema = z.string().uuid();
 const timestampSchema = z.string().datetime({ offset: true });
+export const accountRoutingPrioritySchema = z.union([
+  z.literal(1),
+  z.literal(2),
+  z.literal(3),
+  z.literal(4),
+  z.literal(5),
+]);
 
 export const quotaWindowDtoSchema = z
   .object({
@@ -190,6 +199,7 @@ export const accountDtoSchema = z
       .strict()
       .optional(),
     enabled: z.boolean(),
+    routingPriority: accountRoutingPrioritySchema.optional(),
     createdAt: timestampSchema,
     updatedAt: timestampSchema,
     lastAuthenticatedAt: timestampSchema.optional(),
@@ -339,6 +349,13 @@ export const setAccountEnabledRequestSchema = z
     enabled: z.boolean(),
   })
   .strict();
+export const setAccountRoutingPriorityRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    accountId: accountIdSchema,
+    routingPriority: accountRoutingPrioritySchema,
+  })
+  .strict();
 export const accountMutationResponseSchema = z
   .object({ apiVersion: z.literal(IPC_API_VERSION), account: accountDtoSchema })
   .strict();
@@ -351,10 +368,11 @@ export const importCredentialFileRequestSchema = appStatusRequestSchema;
 export const importCredentialFileResponseSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
-    result: z.enum(["cancelled", "imported", "partial", "failed"]),
+    result: z.enum(["cancelled", "imported", "partial", "conflict", "failed"]),
     imported: z.number().int().nonnegative().max(1_024),
     updated: z.number().int().nonnegative().max(1_024),
     failed: z.number().int().nonnegative().max(1_024),
+    conflicts: z.number().int().nonnegative().max(1_024),
     source: z.enum(["codex-auth-file", "sub2api-oauth"]).optional(),
   })
   .strict();
@@ -478,7 +496,13 @@ export const automaticRoutingStrategySchema = z.enum([
   "quota-aware",
   "round-robin",
 ]);
-export const automaticAccountPoolModeSchema = z.enum(["compatible", "paid", "free", "custom"]);
+export const automaticAccountPoolModeSchema = z.enum([
+  "compatible",
+  "paid",
+  "free",
+  "free-first",
+  "custom",
+]);
 export const routingStatusRequestSchema = appStatusRequestSchema;
 export const routingStatusResponseSchema = z
   .object({
@@ -492,8 +516,10 @@ export const routingStatusResponseSchema = z
     requireModelCompatibility: z.boolean(),
     retryTransientErrors: z.boolean(),
     retryCapacityErrors: z.boolean(),
-    maxRetryAttempts: z.number().int().min(1).max(50),
-    maxRetryAttemptsPerAccount: z.number().int().min(1).max(5).optional(),
+    maxRetryAttempts: z.number().int().min(1).max(200).optional(),
+    maxRetryAttemptsPerAccount: z.number().int().min(1).max(10).optional(),
+    recoveryTimeoutMs: z.number().int().min(30_000).max(1_800_000).optional(),
+    retryIntervalMs: z.number().int().min(1_000).max(15_000).optional(),
   })
   .strict();
 export const setGlobalPinRequestSchema = z
@@ -514,8 +540,10 @@ export const setAutomaticRoutingPreferencesRequestSchema = z
     requireModelCompatibility: z.boolean(),
     retryTransientErrors: z.boolean(),
     retryCapacityErrors: z.boolean(),
-    maxRetryAttempts: z.number().int().min(1).max(50),
-    maxRetryAttemptsPerAccount: z.number().int().min(1).max(5).optional(),
+    maxRetryAttempts: z.number().int().min(1).max(200).optional(),
+    maxRetryAttemptsPerAccount: z.number().int().min(1).max(10).optional(),
+    recoveryTimeoutMs: z.number().int().min(30_000).max(1_800_000).optional(),
+    retryIntervalMs: z.number().int().min(1_000).max(15_000).optional(),
   })
   .strict();
 
@@ -716,6 +744,7 @@ export type RouterStatus = z.infer<typeof routerStatusSchema>;
 export type QuotaWindowDto = z.infer<typeof quotaWindowDtoSchema>;
 export type QuotaSummaryDto = z.infer<typeof quotaSummaryDtoSchema>;
 export type AccountDto = z.infer<typeof accountDtoSchema>;
+export type AccountRoutingPriority = z.infer<typeof accountRoutingPrioritySchema>;
 export type ListAccountsResponse = z.infer<typeof listAccountsResponseSchema>;
 export type ImportCredentialFileResponse = z.infer<typeof importCredentialFileResponseSchema>;
 export type RotateAccountTokensResponse = z.infer<typeof rotateAccountTokensResponseSchema>;
@@ -1457,6 +1486,10 @@ export interface RendererApi {
   copyAuthorizationUrl(flowId: string): Promise<CopyAuthorizationUrlResponse>;
   copyAccountEmail(accountId: string): Promise<CopyAccountEmailResponse>;
   setAccountEnabled(accountId: string, enabled: boolean): Promise<AccountMutationResponse>;
+  setAccountRoutingPriority(
+    accountId: string,
+    routingPriority: AccountRoutingPriority,
+  ): Promise<AccountMutationResponse>;
   testAccount(accountId: string): Promise<TestAccountResponse>;
   refreshQuota(
     accountId: string,
@@ -1490,6 +1523,7 @@ export interface RendererApi {
     replacementAccountId: string | null,
   ): Promise<IntegrationModeMutationResponse>;
   activateAutomaticIntegration(): Promise<IntegrationModeMutationResponse>;
+  recoverNativeIntegration(): Promise<IntegrationModeMutationResponse>;
   getStorageInventory(): Promise<StorageInventoryResponse>;
   previewStorageCleanup(input: {
     readonly preset?: z.infer<typeof storageCleanupPresetSchema>;

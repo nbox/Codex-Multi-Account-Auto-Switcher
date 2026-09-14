@@ -1,9 +1,10 @@
 import { useRef, useState } from "react";
 
-import { formatDateTime, formatNumber } from "@codex-switcher/localization";
+import { formatDateTime, formatNumber, type TranslationKey } from "@codex-switcher/localization";
 import type {
   AccountDto,
   AccountInsightsResponse,
+  AccountRoutingPriority,
   IntegrationModeStatusResponse,
   QuotaWindowDto,
   RoutingStatusResponse,
@@ -28,6 +29,15 @@ import { formatSubscriptionRemaining } from "./subscription-format.js";
 function isRoutingEligible(account: AccountDto): boolean {
   return account.enabled && (account.status === "ready" || account.status === "refreshing");
 }
+
+const ROUTING_PRIORITIES = [5, 4, 3, 2, 1] as const satisfies readonly AccountRoutingPriority[];
+const ROUTING_PRIORITY_LABEL_KEYS: Record<AccountRoutingPriority, TranslationKey> = {
+  1: "renderer:accounts.priority.level.1",
+  2: "renderer:accounts.priority.level.2",
+  3: "renderer:accounts.priority.level.3",
+  4: "renderer:accounts.priority.level.4",
+  5: "renderer:accounts.priority.level.5",
+};
 
 export function hasBlockingAccountIssue(account: AccountDto): boolean {
   return account.status === "reauth-required" || account.status === "error";
@@ -355,6 +365,7 @@ export interface OverviewAccountRowProps {
   readonly onCopyEmail: () => void;
   readonly onLoadInsights: () => Promise<AccountInsightsResponse>;
   readonly onPin: () => void;
+  readonly onPriority: (priority: AccountRoutingPriority) => void;
   readonly onReauthenticate: () => void;
   readonly onRefreshQuota: () => void;
   readonly onRotateTokens?: () => void;
@@ -378,6 +389,7 @@ export function OverviewAccountRow({
   onCopyEmail,
   onLoadInsights,
   onPin,
+  onPriority,
   onReauthenticate,
   onRefreshQuota,
   onRotateTokens,
@@ -524,6 +536,31 @@ export function OverviewAccountRow({
     { label: t("renderer:accounts.table.workspaceId"), value: account.workspaceId },
   ].filter((item): item is { label: string; value: string } => item.value !== undefined);
   const accountMetadataId = `account-metadata-${account.id}`;
+  const routingPriority = account.routingPriority ?? 3;
+  const priorityPending = pending === `priority:${account.id}`;
+  const priorityDescription = t("renderer:accounts.priority.description");
+  const priorityControl = (
+    <label
+      className={`account-routing-priority account-routing-priority--${routingPriority}`}
+      title={`${t("renderer:accounts.priority.label")}: ${priorityDescription}`}
+    >
+      <select
+        aria-label={t("renderer:accounts.priority.ariaLabel", { email: account.email })}
+        disabled={actionBusy || busy}
+        onChange={(event) =>
+          onPriority(Number(event.currentTarget.value) as AccountRoutingPriority)
+        }
+        value={routingPriority}
+      >
+        {ROUTING_PRIORITIES.map((priority) => (
+          <option key={priority} value={priority}>
+            {`P${priority} · ${t(ROUTING_PRIORITY_LABEL_KEYS[priority])}`}
+          </option>
+        ))}
+      </select>
+      {priorityPending ? <ActivityIndicator /> : null}
+    </label>
+  );
   const loadInsights = () => {
     if (insights.state !== "idle") return;
     setInsights({ state: "loading" });
@@ -586,6 +623,7 @@ export function OverviewAccountRow({
         {credentialSourceLabel === undefined ? null : (
           <span className="overview-account-row__credential-source">{credentialSourceLabel}</span>
         )}
+        {priorityControl}
       </div>
     </div>
   );
@@ -694,7 +732,13 @@ export function OverviewAccountRow({
         importedCredential ? " overview-account-row--credential-import" : ""
       }${rowActive ? " overview-account-row--active" : ""}`}
       data-account-id={account.id}
-      title={rowActive ? t("renderer:integration.mode.inUse") : undefined}
+      title={
+        globallyPinned
+          ? t("renderer:accounts.routing.onlyAccount")
+          : rowActive
+            ? t("renderer:integration.mode.inUse")
+            : undefined
+      }
     >
       <div className="overview-account-row__main">
         {identity}

@@ -33,6 +33,7 @@ const ACCOUNT: ManagedAccount = {
   status: "ready",
   enabled: true,
   manuallyPinned: false,
+  routingPriority: 3,
   createdAt: "2026-07-22T00:00:00.000Z",
   updatedAt: "2026-07-22T00:00:00.000Z",
 };
@@ -148,6 +149,7 @@ function setup(
       readonly profile?: { readonly totalThreads?: number };
     }>;
     readonly selectCredentialFile?: () => Promise<string | null>;
+    readonly confirmCredentialReplacement?: (conflictCount: number) => Promise<boolean>;
   } = {},
 ) {
   const repository = new MemoryRepository();
@@ -208,6 +210,9 @@ function setup(
     ...(bulkOptions.selectCredentialFile === undefined
       ? {}
       : { selectCredentialFile: bulkOptions.selectCredentialFile }),
+    ...(bulkOptions.confirmCredentialReplacement === undefined
+      ? {}
+      : { confirmCredentialReplacement: bulkOptions.confirmCredentialReplacement }),
     ...(bulkOptions.delayMs === undefined ? {} : { bulkQuotaRefreshDelayMs: bulkOptions.delayMs }),
     ...(bulkOptions.sleep === undefined ? {} : { bulkQuotaRefreshSleep: bulkOptions.sleep }),
     ...(bulkOptions.activeNativeAccountId === undefined
@@ -250,6 +255,7 @@ describe("DesktopAccountActions", () => {
       }),
     ).toString("base64url")}.signature`;
     const state = setup(result("refreshed"), {
+      confirmCredentialReplacement: () => Promise.resolve(true),
       selectCredentialFile: () =>
         Promise.resolve(
           JSON.stringify({
@@ -292,6 +298,36 @@ describe("DesktopAccountActions", () => {
       accounts: [{ quota: { assessment: "fresh", windows: [{ remainingPercent: 34 }] } }],
     });
     expect(JSON.stringify(response)).not.toContain("imported-refresh-secret");
+  });
+
+  it("reports a credential conflict without touching the existing session", async () => {
+    const accessToken = `${Buffer.from('{"alg":"none"}').toString("base64url")}.${Buffer.from(
+      JSON.stringify({
+        email: "user@example.com",
+        sub: "provider-subject",
+        chatgpt_account_id: "workspace-a",
+      }),
+    ).toString("base64url")}.signature`;
+    const state = setup(result("refreshed"), {
+      confirmCredentialReplacement: () => Promise.resolve(false),
+      selectCredentialFile: () =>
+        Promise.resolve(
+          JSON.stringify({
+            auth_mode: "chatgpt",
+            tokens: {
+              access_token: accessToken,
+              refresh_token: "stale-import-refresh",
+              account_id: "workspace-a",
+            },
+          }),
+        ),
+    });
+
+    const response = await state.actions.importCredentialFile();
+
+    expect(response).toMatchObject({ result: "conflict", conflicts: 1, imported: 0, updated: 0 });
+    expect(state.enrollmentImportMock).not.toHaveBeenCalled();
+    expect(state.vault.credential).toEqual(CREDENTIAL);
   });
 
   it("rotates both imported tokens and only returns rotation metadata", async () => {
@@ -425,6 +461,19 @@ describe("DesktopAccountActions", () => {
     expect(state.refreshMock).toHaveBeenLastCalledWith(ID);
     expect(state.quotaRefreshMock).toHaveBeenLastCalledWith(ID, undefined, "account-change");
     expect(enabled.account).toMatchObject({ enabled: true, status: "ready" });
+  });
+
+  it("updates routing priority without mutating credentials or native account state", async () => {
+    const state = setup(result("refreshed"), {
+      activeNativeAccountId: () => Promise.resolve(ID),
+    });
+
+    const response = await state.actions.setRoutingPriority(ID, 5);
+
+    expect(response.account).toMatchObject({ id: ID, routingPriority: 5 });
+    expect(state.repository.record.entity.routingPriority).toBe(5);
+    expect(state.vault.putCalls).toBe(0);
+    expect(state.refreshMock).not.toHaveBeenCalled();
   });
 
   it("returns newly persisted quota after a manual refresh", async () => {

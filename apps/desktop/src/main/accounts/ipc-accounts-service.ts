@@ -27,11 +27,13 @@ import {
   refreshAllQuotasResponseSchema,
   startAuthorizationResponseSchema,
   setAccountEnabledRequestSchema,
+  setAccountRoutingPriorityRequestSchema,
   testAccountRequestSchema,
   testAccountResponseSchema,
   rotateAccountTokensRequestSchema,
   rotateAccountTokensResponseSchema,
   type AccountMutationResponse,
+  type AccountRoutingPriority,
   type AccountInsightsResponse,
   type AuthorizeAccountResponse,
   type AuthorizationStatusResponse,
@@ -65,6 +67,10 @@ export interface AccountActions {
   copyAuthorizationUrl(flowId: string): CopyAuthorizationUrlResponse;
   copyAccountEmail(accountId: string): Promise<CopyAccountEmailResponse>;
   setEnabled(accountId: string, enabled: boolean): Promise<AccountMutationResponse>;
+  setRoutingPriority(
+    accountId: string,
+    routingPriority: AccountRoutingPriority,
+  ): Promise<AccountMutationResponse>;
   test(accountId: string): Promise<TestAccountResponse>;
   refreshQuota(accountId: string, trigger?: QuotaRefreshTrigger): Promise<RefreshQuotaResponse>;
   refreshAllQuotas(): Promise<RefreshAllQuotasResponse>;
@@ -141,6 +147,12 @@ export class IpcAccountsService implements LifecycleService {
         await this.actions.setEnabled(parsed.accountId, parsed.enabled),
       );
     });
+    this.endpoint.register(ipcChannels.setAccountRoutingPriority, async (request) => {
+      const parsed = setAccountRoutingPriorityRequestSchema.parse(request);
+      return accountMutationResponseSchema.parse(
+        await this.actions.setRoutingPriority(parsed.accountId, parsed.routingPriority),
+      );
+    });
     this.endpoint.register(ipcChannels.testAccount, async (request) => {
       const parsed = testAccountRequestSchema.parse(request);
       return testAccountResponseSchema.parse(await this.actions.test(parsed.accountId));
@@ -176,6 +188,7 @@ export class IpcAccountsService implements LifecycleService {
     this.endpoint.unregister(ipcChannels.refreshQuota);
     this.endpoint.unregister(ipcChannels.testAccount);
     this.endpoint.unregister(ipcChannels.setAccountEnabled);
+    this.endpoint.unregister(ipcChannels.setAccountRoutingPriority);
     this.endpoint.unregister(ipcChannels.authorizeAccount);
     this.endpoint.unregister(ipcChannels.cancelAuthorization);
     this.endpoint.unregister(ipcChannels.getAuthorizationStatus);

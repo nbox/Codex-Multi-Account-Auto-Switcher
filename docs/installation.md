@@ -75,4 +75,14 @@ After confirming the checksum, choose **More info → Run anyway**.
 The installer is per-user, creates Start menu and optional desktop shortcuts, and preserves
 application data when uninstalled.
 
+If you use **Native manual** mode on Windows, configure Codex to use the file credential store
+before switching accounts. Add this line to `%USERPROFILE%\.codex\config.toml`:
+
+```toml
+cli_auth_credentials_store = "file"
+```
+
+Restart Codex after saving the file. Automatic integration mode does not require this setting;
+it uses the local router instead of replacing Codex's native credential.
+
 After installation, continue with [Getting started](getting-started.md).

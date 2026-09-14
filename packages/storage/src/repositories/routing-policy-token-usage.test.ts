@@ -21,6 +21,7 @@ describe("routing policy and token usage repositories", () => {
       status: "ready",
       enabled: true,
       manuallyPinned: false,
+      routingPriority: 3,
       createdAt: TIMESTAMP,
       updatedAt: TIMESTAMP,
     });
@@ -35,8 +36,10 @@ describe("routing policy and token usage repositories", () => {
       activeAccountId: null,
       accountPoolMode: "compatible",
       requireModelCompatibility: true,
-      maxRetryAttempts: 20,
-      maxRetryAttemptsPerAccount: 3,
+      maxRetryAttempts: 100,
+      maxRetryAttemptsPerAccount: 5,
+      recoveryTimeoutMs: 600_000,
+      retryIntervalMs: 5_000,
     });
     await repository.save({
       strategy: "round-robin",
@@ -49,6 +52,8 @@ describe("routing policy and token usage repositories", () => {
       retryCapacityErrors: true,
       maxRetryAttempts: 5,
       maxRetryAttemptsPerAccount: 2,
+      recoveryTimeoutMs: 600_000,
+      retryIntervalMs: 5_000,
       updatedAt: TIMESTAMP,
     });
     await expect(repository.get()).resolves.toEqual({
@@ -62,8 +67,24 @@ describe("routing policy and token usage repositories", () => {
       retryCapacityErrors: true,
       maxRetryAttempts: 5,
       maxRetryAttemptsPerAccount: 2,
+      recoveryTimeoutMs: 600_000,
+      retryIntervalMs: 5_000,
       updatedAt: TIMESTAMP,
     });
+    await repository.save({
+      strategy: "active-first",
+      activeAccountId: null,
+      roundRobinCursorAccountId: null,
+      accountPoolMode: "free-first",
+      customAccountIds: [],
+      requireModelCompatibility: true,
+      retryTransientErrors: true,
+      retryCapacityErrors: true,
+      maxRetryAttempts: 20,
+      maxRetryAttemptsPerAccount: 3,
+      updatedAt: TIMESTAMP,
+    });
+    await expect(repository.get()).resolves.toMatchObject({ accountPoolMode: "free-first" });
   });
 
   it("deduplicates responses and returns bounded interval aggregates", async () => {

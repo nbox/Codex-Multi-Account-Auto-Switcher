@@ -24,6 +24,7 @@ Notable user-visible changes are recorded here.
   account across Switcher restarts.
 - A local Codex storage cleaner with protected root chats, subagent/archive presets, exact
   previews, recovery snapshots, verified restore, and explicit backup lifecycle controls.
+- Per-account P1–P5 routing priorities that take precedence over the selected automatic strategy.
 
 ### Fixed
 
@@ -31,6 +32,18 @@ Notable user-visible changes are recorded here.
   instead of a raw migration error; the newer data is left unchanged.
 - Integration guidance now explains temporary native-provider chat filtering and the exact
   data-preserving recovery path for a stopped local router.
+- Pre-visible stream inspection now has one absolute deadline, directly cancels the concrete HTTP
+  attempt, cannot be kept alive indefinitely by stalled reads or periodic `ping` events, and
+  returns a structured timeout instead of an already-cancelled HTTP `200` when retries end.
+- Session-history retagging now rechecks its transaction journal after acquiring the mutation
+  lease, preventing an interleaving recovery journal from being overwritten.
+- Interrupted native-auth transitions now pause automatic binding reconciliation and expose an
+  explicit recovery action in the integration screen.
+- Automatic recovery now uses a configurable fixed retry interval and longer bounded budgets (100
+  attempts per request, 5 per account, and a 10-minute default window); provider `Retry-After` is
+  capped and cannot bypass the overall deadline.
+- Native prewarm telemetry events are accepted without advancing response sequence numbers, and a
+  stream that ends after response progress without a terminal event is recorded as failed.
 
 ### Security
 
@@ -38,6 +51,7 @@ Notable user-visible changes are recorded here.
 - Secret-free renderer contracts, redacted logs/diagnostics, and local-only crash reporting.
 - Fail-closed configuration mutation, replay barriers, parser bounds, supply-chain checks, fuzzing,
   and deterministic chaos tests.
+- Updated the production `undici` runtime to an audited fixed release.
 
 ### Distribution
 

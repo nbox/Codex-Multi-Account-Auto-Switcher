@@ -126,6 +126,7 @@
     "credentialImportButton": "导入凭据文件",
     "credentialImportSucceeded": "已导入或更新 {{count}} 个账号。",
     "credentialImportPartial": "导入完成，但有 {{failed}} 个账号失败。",
+    "credentialImportConflict": "已取消导入：{{count}} 个账号已有不同的已保存会话。",
     "credentialImportFailed": "未能导入受支持的 OAuth 账号。",
     "rotateTokens": "轮换 OAuth 令牌",
     "tokenRotationInProgress": "正在轮换 OAuth 令牌…",
@@ -261,13 +262,26 @@
     "resetQuotaConfirm": "要为 {{email}} 使用一个可用的限额重置吗？这是账户的有限操作。",
     "quotaResetApplied": "限额已重置。",
     "quotaResetUnavailable": "无法应用限额重置。",
+    "priority": {
+      "label": "优先级",
+      "ariaLabel": "{{email}} 的路由优先级",
+      "description": "影响自动路由中的新请求。正在运行的对话不会中断，明确锁定的账户优先级更高。",
+      "updated": "路由优先级已更新。",
+      "level": {
+        "1": "后台",
+        "2": "低",
+        "3": "普通",
+        "4": "高",
+        "5": "最高"
+      }
+    },
     "routing": {
       "kicker": "Codex 账户选择",
       "disconnectedTitle": "自动切换尚未连接",
       "disconnectedDescription": "在“Codex 集成”中选择自动模式并连接 Codex，即可在账户之间路由新对话。",
       "unknownAccount": "未知账户",
-      "pinnedTitle": "仅使用 {{account}}",
-      "pinnedDescription": "新对话不会切换到其他账户。若此账户不可用，请求会直接失败。",
+      "pinnedTitle": "新对话仅使用 {{account}}",
+      "pinnedDescription": "未绑定账户的新对话使用此账户，账户不可用时请求会失败。现有对话和进行中的请求会保留原账户。",
       "automaticTitle": "自动选择账户正在运行",
       "automaticDescription": "{{strategy}}。上次选择的账户：{{account}}。",
       "nativeProfileHint": "Codex 个人资料菜单显示原生登录，因此可能会显示其他账户。",
@@ -277,7 +291,7 @@
       "restoringAutomatic": "正在恢复自动选择…",
       "restoreAutomatic": "恢复自动选择",
       "configureStrategy": "配置选择方式",
-      "onlyAccount": "唯一账户",
+      "onlyAccount": "仅限新对话",
       "useOnlyAccount": "仅使用此账户",
       "accountPinned": "已固定该账户。",
       "pinning": "正在固定…"
@@ -452,6 +466,7 @@
       "automatic": "自动切换",
       "native": "原生手动",
       "nativeHint": "手动选择账户；每次切换后 Codex 都会重启。",
+      "windowsFileCredentialStoreRequired": "Windows 原生手动模式要求 Codex 将凭据存储在 auth.json 中。请在 config.toml 添加 cli_auth_credentials_store = \"file\"，重启 Codex 后重试。",
       "loadError": "集成模式暂时不可用。",
       "changed": "集成模式已更新。",
       "chooseAccount": "选择原生 Codex 账户",
@@ -478,7 +493,13 @@
       "importAccount": "从 Codex 导入",
       "importing": "正在导入…",
       "importSucceeded": "已导入当前 Codex 账户。",
-      "importFailed": "无法导入当前 Codex 账户。其原生登录信息未被更改。"
+      "importFailed": "无法导入当前 Codex 账户。其原生登录信息未被更改。",
+      "recoveryRequiredTitle": "需要恢复原生集成",
+      "recoveryRequiredDescription": "检测到未完成的账户模式切换。在安全恢复已保存的 Codex 登录信息前，自动绑定将保持暂停。",
+      "recover": "恢复并重启 Codex",
+      "recovering": "正在恢复…",
+      "recoverySucceeded": "原生登录和自动集成已恢复。",
+      "recoveryFailed": "无法恢复原生集成。再次切换模式前请打开诊断。"
     },
     "routing": {
       "kicker": "自动模式",
@@ -493,7 +514,15 @@
         "compatible": "兼容账户",
         "paid": "仅付费账户",
         "free": "仅免费账户",
+        "free-first": "优先免费账户，付费账户作为后备",
         "custom": "所选账户"
+      },
+      "poolHint": {
+        "compatible": "使用任何已启用且确认可以访问所请求模型的账户。",
+        "paid": "仅使用已确认的付费账户。",
+        "free": "仅使用已知免费套餐；付费账户会被排除。",
+        "free-first": "优先尝试兼容的免费账户，必要时再使用付费账户。",
+        "custom": "仅路由到下方选中的账户。"
       },
       "compatibilityTitle": "要求确认模型访问权限",
       "compatibilityDescription": "仅当账户的最新 Codex 目录包含所请求模型时才发送请求。",
@@ -502,7 +531,10 @@
       "retryCapacity": "所选模型暂时繁忙时重试",
       "maxAttempts": "每个请求的最大尝试次数",
       "maxAttemptsPerAccount": "每个账户的最大尝试次数",
+      "recoveryTimeout": "恢复时间上限",
+      "retryInterval": "重试间隔",
       "noSilentModelFallback": "Switcher 不会在未经确认的情况下更改所请求的模型。",
+      "recoverySafetyNote": "仅在出现可见输出前重试。达到所选时间上限后停止恢复；出现输出或工具效果后不会自动重放请求。",
       "managePin": "在“仪表板”中管理",
       "saving": "正在保存选择方式…",
       "strategyChanged": "已保存自动选择方式。",

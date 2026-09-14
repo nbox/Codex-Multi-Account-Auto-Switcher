@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import type {
   AccountDto,
+  AppStatusResponse,
   IntegrationModeMutationResponse,
   IntegrationModeStatusResponse,
   IntegrationMutationResponse,
@@ -572,6 +573,7 @@ export function IntegrationPanel({
 export function IntegrationScreen() {
   const { t } = useAppLocalization();
   const [status, setStatus] = useState<IntegrationStatusResponse | null>(null);
+  const [platform, setPlatform] = useState<AppStatusResponse["platform"] | null>(null);
   const [history, setHistory] = useState<SessionHistoryStatusResponse | null>(null);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [historyError, setHistoryError] = useState<string | null>(null);
@@ -620,6 +622,12 @@ export function IntegrationScreen() {
       .catch(() => {
         if (active) setError(t("renderer:integration.loadError"));
       });
+    void window.codexSwitcher
+      .getAppStatus()
+      .then((nextStatus) => {
+        if (active) setPlatform(nextStatus.platform);
+      })
+      .catch(() => undefined);
     void Promise.all([
       window.codexSwitcher.getIntegrationMode(),
       window.codexSwitcher.listAccounts(),
@@ -928,6 +936,34 @@ export function IntegrationScreen() {
     }
   };
 
+  const recoverNativeIntegration = async () => {
+    setPending("recover-native");
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await window.codexSwitcher.recoverNativeIntegration();
+      setMode(result.status);
+      if (result.errorCode === null) {
+        clearRecoveryFailure();
+        setMessage(t("renderer:integration.mode.recoverySucceeded"));
+        setStatus(await window.codexSwitcher.getIntegrationStatus());
+      } else {
+        const failure = modeActionError(result.errorCode, t);
+        setError(failure);
+        rememberRecoveryFailure(failure, [
+          "native-recovery",
+          result.errorCode,
+          result.failurePhase,
+          result.outcome,
+        ]);
+      }
+    } catch {
+      setError(t("renderer:integration.mode.recoveryFailed"));
+    } finally {
+      setPending(null);
+    }
+  };
+
   const importNativeAccount = async () => {
     setPending("import-native-account");
     setError(null);
@@ -1035,12 +1071,32 @@ export function IntegrationScreen() {
       </div>
     </section>
   );
+  const nativeRecoveryNotice =
+    mode.errorCode === "recovery-required" ? (
+      <div className="notice notice--warning integration-native-recovery" role="alert">
+        <strong>{t("renderer:integration.mode.recoveryRequiredTitle")}</strong>
+        <span>{t("renderer:integration.mode.recoveryRequiredDescription")}</span>
+        <button
+          aria-busy={pending === "recover-native"}
+          className="button button--primary"
+          disabled={pending !== null}
+          onClick={() => void recoverNativeIntegration()}
+          type="button"
+        >
+          {pending === "recover-native" ? <ActivityIndicator /> : null}
+          {pending === "recover-native"
+            ? t("renderer:integration.mode.recovering")
+            : t("renderer:integration.mode.recover")}
+        </button>
+      </div>
+    ) : null;
 
   if (automaticModeChangePending) {
     const historyCheckFailed = historyError !== null || history === null;
     return (
       <section className="integration-panel">
         {modeChooser}
+        {nativeRecoveryNotice}
         <ModeTransitionErrorNotice failure={recoveryFailure} message={error} />
         <section
           aria-labelledby="integration-mode-tab-automatic automatic-mode-confirmation-title"
@@ -1142,7 +1198,15 @@ export function IntegrationScreen() {
     return (
       <section className="integration-panel">
         {modeChooser}
+        {nativeRecoveryNotice}
         <ModeTransitionErrorNotice failure={recoveryFailure} message={error} />
+        {platform === "win32" &&
+        !mode.available &&
+        mode.errorCode === "credential-store-unsupported" ? (
+          <div className="notice notice--warning" role="alert">
+            {t("renderer:integration.mode.windowsFileCredentialStoreRequired")}
+          </div>
+        ) : null}
         {leavingAutomaticMode ? (
           <div className="notice notice--warning" role="note">
             {t("renderer:integration.mode.nativeSelectionPending")}
@@ -1294,6 +1358,7 @@ export function IntegrationScreen() {
   return (
     <>
       {modeChooser}
+      {nativeRecoveryNotice}
       <div className="notice" role="note">
         {t("renderer:integration.mode.nativeProfileNote")}
       </div>

@@ -29,6 +29,7 @@ async function setup(options: { readonly batchSize?: number; readonly now?: () =
     status: "ready",
     enabled: true,
     manuallyPinned: false,
+    routingPriority: 3,
     createdAt: "2026-07-28T00:00:00.000Z",
     updatedAt: "2026-07-28T00:00:00.000Z",
   });

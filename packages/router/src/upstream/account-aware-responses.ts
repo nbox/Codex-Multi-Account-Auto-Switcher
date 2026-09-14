@@ -2,8 +2,16 @@ import {
   classifyUpstreamFailure,
   classifyTransportFailure,
   evaluateHttpFailover,
+  boundedRecoveryTimeout,
+  boundedRetryInterval,
+  boundedRetrySetting,
+  DEFAULT_MAX_RETRY_ATTEMPTS,
+  DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
+  MAX_RETRY_ATTEMPTS,
+  MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
   requestId,
   type AccountId,
+  type AccountRoutingPriority,
   type CircuitFailureReason,
   type HttpFailure,
   type ResponseTokenUsage,
@@ -37,6 +45,8 @@ import {
 export interface SelectedAccount {
   readonly accountId: AccountId;
   readonly providerAccountId: string;
+  /** Secret-free routing metadata used only for diagnostics. */
+  readonly routingPriority?: AccountRoutingPriority;
 }
 
 export interface AccountSelectionAcceptance {
@@ -384,15 +394,20 @@ async function* observedStream(
     readonly cancelled: () => void;
     readonly interrupted: () => void;
     readonly failed: () => void;
+    readonly closedBeforeTerminal: () => void;
   },
   observeResponseEvent?: (event: ObservedResponseEvent) => void | Promise<void>,
 ): AsyncGenerator<Uint8Array | string> {
   let outcomeRecorded = false;
   let failedEventObserved = false;
+  let responseEventObserved = false;
+  let terminalEventObserved = false;
   const responseEvents = new ResponseEventObserver();
   const observe = async (chunk: Uint8Array | string) => {
     for (const event of responseEvents.observe(chunk)) {
+      responseEventObserved = true;
       failedEventObserved ||= event.terminal === "failed";
+      terminalEventObserved ||= event.terminal !== null;
       await observeResponseEvent?.(event);
     }
   };
@@ -435,6 +450,7 @@ async function* observedStream(
     }
     outcomeRecorded = true;
     if (failedEventObserved) terminal.failed();
+    else if (responseEventObserved && !terminalEventObserved) terminal.closedBeforeTerminal();
     else terminal.completed();
   } catch (error) {
     outcomeRecorded = true;
@@ -455,6 +471,12 @@ function errorResponse(status: number, code: string): ResponsesProxyResponse {
     headers: { "content-type": "application/json; charset=utf-8" },
     body: JSON.stringify({ error: { code, message: "Request could not be completed" } }),
   };
+}
+
+function terminalTransportResponse(failure: HttpFailure): ResponsesProxyResponse {
+  return failure.kind === "timeout"
+    ? errorResponse(504, "retry_timeout")
+    : errorResponse(502, "upstream_error");
 }
 
 function requestedModel(body: ProxyRequestBody): string | null {
@@ -532,48 +554,46 @@ function transportFailure(error: unknown, signal: AbortSignal): HttpFailure {
   return classifyTransportFailure("unknown");
 }
 
-async function releaseFailedResponse(response: ResponsesProxyResponse): Promise<void> {
+function ignoreCancellation(operation: () => unknown): void {
+  try {
+    void Promise.resolve(operation()).catch(() => undefined);
+  } catch {
+    // Cancellation is best effort and must never block failover.
+  }
+}
+
+function releaseFailedResponse(response: ResponsesProxyResponse, reason?: unknown): void {
+  const cancelResponse = response.cancel;
+  if (cancelResponse !== undefined) ignoreCancellation(() => cancelResponse(reason));
   const body = response.body;
   if (body === undefined || typeof body === "string" || body instanceof Uint8Array) return;
   if (typeof (body as ReadableStream<Uint8Array>).cancel === "function") {
-    await (body as ReadableStream<Uint8Array>).cancel().catch(() => undefined);
+    ignoreCancellation(() => (body as ReadableStream<Uint8Array>).cancel(reason));
     return;
   }
   const iterator = (body as AsyncIterable<Uint8Array | string>)[Symbol.asyncIterator]();
-  if (iterator.return !== undefined) {
-    await Promise.resolve(iterator.return()).catch(() => undefined);
-  }
+  const returnIterator = iterator.return?.bind(iterator);
+  if (returnIterator !== undefined) ignoreCancellation(() => returnIterator());
 }
 
 const MAX_FAILURE_BODY_BYTES = 64 * 1024;
-const DEFAULT_MAX_RETRY_ATTEMPTS = 20;
-const MAX_RETRY_ATTEMPTS = 50;
-const DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT = 3;
-const MAX_RETRY_ATTEMPTS_PER_ACCOUNT = 5;
-const RECOVERY_TIMEOUT_MS = 90_000;
-const RETRY_BACKOFF_MS = [500, 1_000, 2_000, 5_000, 5_000] as const;
-const MAX_RETRY_DELAY_MS = 5_000;
-
-function boundedRetrySetting(value: number | undefined, fallback: number, maximum: number): number {
-  return Number.isSafeInteger(value) && value !== undefined
-    ? Math.max(1, Math.min(maximum, value))
-    : fallback;
-}
+const PREVISIBLE_INSPECTION_TIMEOUT_MS = 10_000;
+const MAX_RETRY_DELAY_MS = 60_000;
 
 function retryDelayMilliseconds(
   retryNumber: number,
   retryAfterMs: number | null,
+  retryIntervalMs: number,
   random: () => number,
 ): number {
-  const index = Math.max(0, Math.min(RETRY_BACKOFF_MS.length - 1, retryNumber - 1));
-  const backoff = RETRY_BACKOFF_MS[index] ?? RETRY_BACKOFF_MS.at(-1)!;
   // A provider Retry-After is useful, but an untrusted upstream must not turn
   // one local request into a multi-hour wait. The request deadline remains the
   // final bound for the actual sleep.
   const sample = random();
   const normalizedSample = Number.isFinite(sample) ? Math.max(0, Math.min(1, sample)) : 0.5;
-  const jitteredBackoff = Math.round(backoff * (0.9 + normalizedSample * 0.2));
-  const requested = retryAfterMs === null ? jitteredBackoff : Math.max(0, retryAfterMs);
+  const jitteredInterval = Math.round(retryIntervalMs * (0.9 + normalizedSample * 0.2));
+  const requested =
+    retryAfterMs === null ? jitteredInterval : Math.max(jitteredInterval, retryAfterMs);
   return Math.min(MAX_RETRY_DELAY_MS, requested);
 }
 
@@ -811,6 +831,11 @@ class PrevisibleSseObserver {
 
 async function inspectPrevisibleStream(
   response: ResponsesProxyResponse,
+  options: {
+    readonly timeoutMs: number;
+    readonly recoveryDeadline: number;
+    readonly now: () => number;
+  },
 ): Promise<PrevisibleStreamInspection> {
   const body = response.body;
   if (body === undefined || typeof body === "string" || body instanceof Uint8Array) {
@@ -823,14 +848,47 @@ async function inspectPrevisibleStream(
   const iterator =
     reader === null ? (body as AsyncIterable<Uint8Array | string>)[Symbol.asyncIterator]() : null;
   const next = () => (reader === null ? iterator!.next() : reader.read());
-  const cancel = async () => {
-    if (reader !== null) await reader.cancel().catch(() => undefined);
-    else await Promise.resolve(iterator?.return?.()).catch(() => undefined);
+  const inspectionDeadline = Math.min(
+    options.recoveryDeadline,
+    options.now() + Math.max(1, options.timeoutMs),
+  );
+  const timeoutError = () => new DOMException("Pre-visible stream timed out", "TimeoutError");
+  const readNext = async () => {
+    const remainingMs = inspectionDeadline - options.now();
+    if (remainingMs <= 0) throw timeoutError();
+    const pending = Promise.resolve(next());
+    // Attempt cancellation settles concrete fetch reads, while arbitrary
+    // iterators may finish later. Keep a rejection handler attached so either
+    // case cannot become an unhandled rejection after the timeout wins.
+    pending.catch(() => undefined);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const result = await Promise.race([
+        pending,
+        new Promise<Awaited<ReturnType<typeof next>>>((_, reject) => {
+          timer = setTimeout(() => reject(timeoutError()), remainingMs);
+          timer.unref?.();
+        }),
+      ]);
+      if (options.now() >= inspectionDeadline) throw timeoutError();
+      return result;
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  };
+  const cancel = (reason?: unknown) => {
+    const cancelResponse = response.cancel;
+    if (cancelResponse !== undefined) ignoreCancellation(() => cancelResponse(reason));
+    if (reader !== null) ignoreCancellation(() => reader.cancel(reason));
+    else {
+      const returnIterator = iterator?.return?.bind(iterator);
+      if (returnIterator !== undefined) ignoreCancellation(() => returnIterator());
+    }
   };
   const release = () => reader?.releaseLock();
   try {
     while (true) {
-      const item = await next();
+      const item = await readNext();
       if (item.done) {
         release();
         const materialized = prefix
@@ -844,7 +902,7 @@ async function inspectPrevisibleStream(
       prefix.push(item.value);
       const result = observer.observe(item.value);
       if (result.failureCode !== null) {
-        await cancel();
+        cancel(new Error("Pre-visible upstream failure"));
         release();
         return {
           response: {
@@ -866,7 +924,7 @@ async function inspectPrevisibleStream(
               yield item.value;
             }
           } finally {
-            await cancel();
+            cancel();
             release();
           }
         })();
@@ -874,8 +932,14 @@ async function inspectPrevisibleStream(
       }
     }
   } catch (error) {
-    await cancel();
-    release();
+    cancel(error);
+    if (reader !== null) {
+      // The response-level cancellation settles a concrete fetch read. Release
+      // the lock only after that pending read has left the reader.
+      void Promise.resolve(reader.closed)
+        .finally(release)
+        .catch(() => undefined);
+    }
     throw error;
   }
 }
@@ -1164,9 +1228,13 @@ export function createAccountAwareResponsesHandler(options: {
     readonly retryCapacityErrors: boolean;
     readonly maxAttempts: number;
     readonly maxAttemptsPerAccount?: number;
+    readonly recoveryTimeoutMs?: number;
+    readonly retryIntervalMs?: number;
   }>;
   readonly retryDelay?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   readonly retryJitter?: () => number;
+  /** Test/embedding override; production keeps the bounded ten-second default. */
+  readonly previsibleInspectionTimeoutMs?: number;
 }): (request: ResponsesProxyRequest) => Promise<ResponsesProxyResponse> {
   const now = options.now ?? (() => new Date());
   const continuity = options.freshReplayContinuity ?? new InMemoryFreshReplayContinuityStore();
@@ -1229,8 +1297,10 @@ export function createAccountAwareResponsesHandler(options: {
         DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
         MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
       ),
+      recoveryTimeoutMs: boundedRecoveryTimeout(configuredRetryPolicy?.recoveryTimeoutMs),
+      retryIntervalMs: boundedRetryInterval(configuredRetryPolicy?.retryIntervalMs),
     };
-    const recoveryDeadline = now().getTime() + RECOVERY_TIMEOUT_MS;
+    const recoveryDeadline = now().getTime() + retryPolicy.recoveryTimeoutMs;
     const recoveryExpired = () => now().getTime() >= recoveryDeadline;
 
     let currentBody: ProxyRequestBody = isReplayableJsonBody(request.body)
@@ -1393,6 +1463,9 @@ export function createAccountAwareResponsesHandler(options: {
         maxAttemptsPerAccount: retryPolicy.maxAttemptsPerAccount,
         fallback: attempt > 1 && staleRecoveryAttempts === 0,
         replay: attempt > 1 && staleRecoveryAttempts > 0,
+        ...(currentSelection.routingPriority === undefined
+          ? {}
+          : { routingPriority: currentSelection.routingPriority }),
       });
       record(
         "account-selected",
@@ -1521,7 +1594,7 @@ export function createAccountAwareResponsesHandler(options: {
                 replay: true,
                 failureCode: "upstream-401-token-refreshed",
               });
-              await releaseFailedResponse(inspected.response);
+              releaseFailedResponse(inspected.response);
               credential = refreshedCredential;
               response = await send(credential, true);
               inspected = response.status >= 400 ? await inspect(response) : null;
@@ -1609,7 +1682,11 @@ export function createAccountAwareResponsesHandler(options: {
           retryAfterMilliseconds(response.headers ?? {}, now()),
         );
         if (classified === null && response.status >= 200 && response.status < 300) {
-          const previsible = await inspectPrevisibleStream(response);
+          const previsible = await inspectPrevisibleStream(response, {
+            timeoutMs: options.previsibleInspectionTimeoutMs ?? PREVISIBLE_INSPECTION_TIMEOUT_MS,
+            recoveryDeadline,
+            now: () => now().getTime(),
+          });
           response = previsible.response;
           const previsibleClassification =
             previsible.failureCode === null
@@ -1702,6 +1779,23 @@ export function createAccountAwareResponsesHandler(options: {
                 trace("terminal", { attempt, failureCode: "stream-failed" });
                 record("request-failed", "stream-failed", currentSelection.accountId);
               },
+              closedBeforeTerminal: () => {
+                try {
+                  options.selector.recordFailure?.({
+                    requestId: request.requestId,
+                    accountId: currentSelection.accountId,
+                    reason: "upstream",
+                  });
+                } catch {
+                  // Circuit feedback cannot replace the response already sent downstream.
+                }
+                trace("terminal", { attempt, failureCode: "stream-closed-before-terminal" });
+                record(
+                  "request-failed",
+                  "stream-closed-before-terminal",
+                  currentSelection.accountId,
+                );
+              },
             };
             const observedOwners = new Set<string>();
             let usageRecorded = false;
@@ -1754,12 +1848,20 @@ export function createAccountAwareResponsesHandler(options: {
             ) {
               if (response.body !== undefined) {
                 let failedEventObserved = false;
+                let responseEventObserved = false;
+                let terminalEventObserved = false;
                 for (const event of materializedEvents) {
+                  responseEventObserved = true;
                   failedEventObserved ||= event.terminal === "failed";
+                  terminalEventObserved ||= event.terminal !== null;
                   await observeResponseEvent(event);
                 }
                 if (failedEventObserved) {
                   terminal.failed();
+                  return response;
+                }
+                if (responseEventObserved && !terminalEventObserved) {
+                  terminal.closedBeforeTerminal();
                   return response;
                 }
               }
@@ -1788,6 +1890,10 @@ export function createAccountAwareResponsesHandler(options: {
         }
         failure ??= classified;
       } catch (error) {
+        if (response !== null) {
+          releaseFailedResponse(response, error);
+          response = null;
+        }
         failure = transportFailure(error, request.signal);
         trace("upstream-response", {
           attempt,
@@ -1881,6 +1987,7 @@ export function createAccountAwareResponsesHandler(options: {
         const delayMs = retryDelayMilliseconds(
           retriesOnCurrentAccount,
           decision.cooldownMs,
+          retryPolicy.retryIntervalMs,
           options.retryJitter ?? Math.random,
         );
         trace("replay", {
@@ -1896,7 +2003,7 @@ export function createAccountAwareResponsesHandler(options: {
               ? "model-capacity-retry"
               : "transient-retry",
         });
-        if (response !== null) await releaseFailedResponse(response);
+        if (response !== null) releaseFailedResponse(response, failure);
         const delay = options.retryDelay ?? abortableDelay;
         const remainingMs = Math.max(0, recoveryDeadline - now().getTime());
         if (remainingMs <= 0) {
@@ -1920,7 +2027,7 @@ export function createAccountAwareResponsesHandler(options: {
           replay: anchorSource === "session-injected",
           failureCode: failure.kind,
         });
-        if (response !== null) await releaseFailedResponse(response);
+        if (response !== null) releaseFailedResponse(response, failure);
         if (anchorSource === "session-injected" && freshReplayBody !== undefined) {
           currentBody = { ...freshReplayBody };
         }
@@ -1944,7 +2051,7 @@ export function createAccountAwareResponsesHandler(options: {
           : upstreamFailureReason(response.status, failureReasonCode),
         currentSelection.accountId,
       );
-      return response ?? errorResponse(502, "upstream_error");
+      return response ?? terminalTransportResponse(failure);
     }
 
     trace("terminal", {

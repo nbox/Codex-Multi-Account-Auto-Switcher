@@ -1,4 +1,8 @@
-import type { AccountAvailability, ManagedAccount } from "../domain/account.js";
+import type {
+  AccountAvailability,
+  AccountRoutingPriority,
+  ManagedAccount,
+} from "../domain/account.js";
 import type { AccountId } from "../domain/ids.js";
 
 const MAX_SELECTION_CANDIDATES = 1_024;
@@ -20,6 +24,10 @@ export interface ManualAccountPins {
 }
 
 export type ManualSelectionCandidate = Pick<ManagedAccount, "id" | "enabled" | "status">;
+
+export type PrioritizedSelectionCandidate = ManualSelectionCandidate & {
+  readonly routingPriority: AccountRoutingPriority;
+};
 
 export type ManualPinUnavailableReason =
   | "account-not-found"

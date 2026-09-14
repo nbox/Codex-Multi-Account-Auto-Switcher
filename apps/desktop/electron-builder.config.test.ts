@@ -82,6 +82,8 @@ describe("desktop packaging configuration", () => {
     expect(desktopManifest.productName).toBe("Codex Switcher");
     expect(desktopBootstrapSource).toContain("app.setName(SAFE_STORAGE_APPLICATION_NAME)");
     expect(desktopBootstrapSource).toContain('"Codex Switcher"');
+    expect(desktopBootstrapSource).toContain('electron.app.setPath(\n    "userData"');
+    expect(desktopBootstrapSource).toContain('"Codex Multi-Account Auto-Switcher"');
     expect(developmentLauncherSource).toContain('productName: "Codex Switcher"');
     expect(developmentLauncherSource).toContain('app.setName("Codex Switcher")');
     expect(developmentLauncherSource).toContain("com.codexswitcher.desktop.development.launcher");

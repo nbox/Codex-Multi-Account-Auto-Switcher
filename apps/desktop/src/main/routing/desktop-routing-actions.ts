@@ -6,13 +6,16 @@ import {
   type AutomaticRoutingStrategy,
   type Clock,
   type ManualPinRepository,
+  DEFAULT_MAX_RETRY_ATTEMPTS,
+  DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
+  DEFAULT_RECOVERY_TIMEOUT_MS,
+  DEFAULT_RETRY_INTERVAL_MS,
 } from "@codex-switcher/core";
 import {
   IPC_API_VERSION,
   type AutomaticRoutingPreferences,
   type RoutingStatusResponse,
 } from "@codex-switcher/shared-ipc";
-
 import type { RoutingActions } from "./ipc-routing-service.js";
 
 export interface DesktopRoutingActionsOptions {
@@ -38,8 +41,10 @@ export class DesktopRoutingActions implements RoutingActions {
           requireModelCompatibility: true,
           retryTransientErrors: true,
           retryCapacityErrors: true,
-          maxRetryAttempts: 20,
-          maxRetryAttemptsPerAccount: 3,
+          maxRetryAttempts: DEFAULT_MAX_RETRY_ATTEMPTS,
+          maxRetryAttemptsPerAccount: DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
+          recoveryTimeoutMs: DEFAULT_RECOVERY_TIMEOUT_MS,
+          retryIntervalMs: DEFAULT_RETRY_INTERVAL_MS,
           updatedAt: "1970-01-01T00:00:00.000Z",
         }),
     ]);
@@ -54,8 +59,11 @@ export class DesktopRoutingActions implements RoutingActions {
       requireModelCompatibility: automaticPolicy.requireModelCompatibility ?? true,
       retryTransientErrors: automaticPolicy.retryTransientErrors ?? true,
       retryCapacityErrors: automaticPolicy.retryCapacityErrors ?? true,
-      maxRetryAttempts: automaticPolicy.maxRetryAttempts ?? 20,
-      maxRetryAttemptsPerAccount: automaticPolicy.maxRetryAttemptsPerAccount ?? 3,
+      maxRetryAttempts: automaticPolicy.maxRetryAttempts ?? DEFAULT_MAX_RETRY_ATTEMPTS,
+      maxRetryAttemptsPerAccount:
+        automaticPolicy.maxRetryAttemptsPerAccount ?? DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
+      recoveryTimeoutMs: automaticPolicy.recoveryTimeoutMs ?? DEFAULT_RECOVERY_TIMEOUT_MS,
+      retryIntervalMs: automaticPolicy.retryIntervalMs ?? DEFAULT_RETRY_INTERVAL_MS,
     };
   }
 
@@ -87,8 +95,11 @@ export class DesktopRoutingActions implements RoutingActions {
       requireModelCompatibility: current.requireModelCompatibility ?? true,
       retryTransientErrors: current.retryTransientErrors ?? true,
       retryCapacityErrors: current.retryCapacityErrors ?? true,
-      maxRetryAttempts: current.maxRetryAttempts ?? 20,
-      maxRetryAttemptsPerAccount: current.maxRetryAttemptsPerAccount ?? 3,
+      maxRetryAttempts: current.maxRetryAttempts ?? DEFAULT_MAX_RETRY_ATTEMPTS,
+      maxRetryAttemptsPerAccount:
+        current.maxRetryAttemptsPerAccount ?? DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
+      recoveryTimeoutMs: current.recoveryTimeoutMs ?? DEFAULT_RECOVERY_TIMEOUT_MS,
+      retryIntervalMs: current.retryIntervalMs ?? DEFAULT_RETRY_INTERVAL_MS,
       strategy,
       roundRobinCursorAccountId:
         strategy === "round-robin" ? current.roundRobinCursorAccountId : null,
@@ -118,8 +129,11 @@ export class DesktopRoutingActions implements RoutingActions {
       requireModelCompatibility: preferences.requireModelCompatibility,
       retryTransientErrors: preferences.retryTransientErrors,
       retryCapacityErrors: preferences.retryCapacityErrors,
-      maxRetryAttempts: preferences.maxRetryAttempts,
-      maxRetryAttemptsPerAccount: preferences.maxRetryAttemptsPerAccount ?? 3,
+      maxRetryAttempts: preferences.maxRetryAttempts ?? DEFAULT_MAX_RETRY_ATTEMPTS,
+      maxRetryAttemptsPerAccount:
+        preferences.maxRetryAttemptsPerAccount ?? DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
+      recoveryTimeoutMs: preferences.recoveryTimeoutMs ?? DEFAULT_RECOVERY_TIMEOUT_MS,
+      retryIntervalMs: preferences.retryIntervalMs ?? DEFAULT_RETRY_INTERVAL_MS,
       updatedAt: this.options.clock.now().toISOString(),
     });
     return this.status();

@@ -7,6 +7,7 @@ import {
   normalizeAccountEmail,
   accountIssueCodes,
   accountIssueSources,
+  accountRoutingPriorities,
   RevisionConflictError,
   type AccountRepository,
   type AccountId,
@@ -14,6 +15,7 @@ import {
   type ManualPinRepository,
   type ManagedAccount,
   type AccountIssue,
+  type AccountRoutingPriority,
   accountCredentialSources,
   type VersionedEntity,
 } from "@codex-switcher/core";
@@ -51,6 +53,17 @@ function optionalBooleanInteger(row: Record<string, unknown>, key: string): bool
   if (value === null) return undefined;
   if (value !== 0 && value !== 1) throw new TypeError(`Account row has invalid ${key}`);
   return value === 1;
+}
+
+function routingPriority(row: Record<string, unknown>): AccountRoutingPriority {
+  const value = row["routing_priority"];
+  if (
+    typeof value !== "number" ||
+    !accountRoutingPriorities.includes(value as AccountRoutingPriority)
+  ) {
+    throw new TypeError("Account row has invalid routing_priority");
+  }
+  return value as AccountRoutingPriority;
 }
 
 function decodeIssue(value: unknown): AccountIssue | undefined {
@@ -126,7 +139,8 @@ function validateAccount(account: ManagedAccount): void {
     !isCanonicalTimestamp(account.createdAt) ||
     !isCanonicalTimestamp(account.updatedAt) ||
     account.createdAt > account.updatedAt ||
-    account.enabled !== (account.status !== "disabled")
+    account.enabled !== (account.status !== "disabled") ||
+    !accountRoutingPriorities.includes(account.routingPriority)
   ) {
     throw new DomainError("INVALID_DOMAIN_VALUE", "Account metadata is invalid");
   }
@@ -222,6 +236,7 @@ function decodeAccount(row: Record<string, unknown>): AccountRecord {
     ...(issue === undefined ? {} : { issue }),
     enabled: booleanInteger(row, "enabled"),
     manuallyPinned: booleanInteger(row, "manually_pinned"),
+    routingPriority: routingPriority(row),
     createdAt: requiredString(row, "created_at"),
     updatedAt: requiredString(row, "updated_at"),
     ...(lastAuthenticatedAt === undefined ? {} : { lastAuthenticatedAt }),
@@ -235,7 +250,7 @@ const ACCOUNT_COLUMNS = `
   id, email, normalized_email, display_name, plan, auth_provider, credential_source, email_verified, mfa_required,
   subscription_started_at, subscription_active_until, subscription_last_checked_at,
   workspace_id, workspace_name, workspace_role,
-  status, enabled, manually_pinned, created_at, updated_at,
+  status, enabled, manually_pinned, routing_priority, created_at, updated_at,
   last_authenticated_at, last_successful_request_at, revision, issue_json
 `;
 
@@ -248,9 +263,35 @@ function findByNormalizedEmailSync(
   connection: DatabaseSync,
   normalizedEmail: string,
 ): AccountRecord | null {
-  const row = connection
+  const rows = connection
     .prepare(`SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE normalized_email = ?`)
-    .get(normalizedEmail);
+    .all(normalizedEmail);
+  // Email alone is no longer a complete identity once one user can have
+  // personal and workspace entitlements. Never return an arbitrary row.
+  if (rows.length !== 1) return null;
+  return decodeAccount(rows[0]!);
+}
+
+function findByIdentityScopeSync(
+  connection: DatabaseSync,
+  normalizedEmail: string,
+  workspaceId: string | undefined,
+  excludeId?: string,
+): AccountRecord | null {
+  const row = connection
+    .prepare(
+      `SELECT ${ACCOUNT_COLUMNS} FROM accounts
+         WHERE normalized_email = ? COLLATE NOCASE
+           AND IFNULL(workspace_id, '') = IFNULL(?, '')
+           AND (? IS NULL OR id <> ?)
+         LIMIT 1`,
+    )
+    .get(
+      normalizeAccountEmail(normalizedEmail),
+      workspaceId ?? null,
+      excludeId ?? null,
+      excludeId ?? null,
+    );
   return row === undefined ? null : decodeAccount(row);
 }
 
@@ -351,7 +392,8 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
       validateAccount(account);
       if (
         findByIdSync(this.#connection, account.id) !== null ||
-        findByNormalizedEmailSync(this.#connection, account.normalizedEmail) !== null
+        findByIdentityScopeSync(this.#connection, account.normalizedEmail, account.workspaceId) !==
+          null
       ) {
         throw new AccountAlreadyExistsError();
       }
@@ -363,9 +405,9 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
               auth_provider, credential_source, email_verified, mfa_required,
               subscription_started_at, subscription_active_until, subscription_last_checked_at,
               workspace_id, workspace_name, workspace_role,
-              status, enabled, manually_pinned, created_at, updated_at,
+              status, enabled, manually_pinned, routing_priority, created_at, updated_at,
               last_authenticated_at, last_successful_request_at, revision, issue_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
           )
           .run(
             account.id,
@@ -386,6 +428,7 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
             account.status,
             account.enabled ? 1 : 0,
             account.manuallyPinned ? 1 : 0,
+            account.routingPriority,
             account.createdAt,
             account.updatedAt,
             account.lastAuthenticatedAt ?? null,
@@ -395,7 +438,11 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
       } catch (error) {
         if (
           findByIdSync(this.#connection, account.id) !== null ||
-          findByNormalizedEmailSync(this.#connection, account.normalizedEmail) !== null
+          findByIdentityScopeSync(
+            this.#connection,
+            account.normalizedEmail,
+            account.workspaceId,
+          ) !== null
         ) {
           throw new AccountAlreadyExistsError();
         }
@@ -417,8 +464,13 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
       if (current.entity.createdAt !== account.createdAt) {
         throw new DomainError("INVALID_DOMAIN_VALUE", "Account creation time is immutable");
       }
-      const duplicate = findByNormalizedEmailSync(this.#connection, account.normalizedEmail);
-      if (duplicate !== null && duplicate.entity.id !== account.id) {
+      const duplicate = findByIdentityScopeSync(
+        this.#connection,
+        account.normalizedEmail,
+        account.workspaceId,
+        account.id,
+      );
+      if (duplicate !== null) {
         throw new AccountAlreadyExistsError();
       }
 
@@ -430,7 +482,7 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
             subscription_started_at = ?, subscription_active_until = ?,
             subscription_last_checked_at = ?, workspace_id = ?, workspace_name = ?,
             workspace_role = ?, status = ?, enabled = ?,
-            manually_pinned = ?, updated_at = ?, last_authenticated_at = ?,
+            manually_pinned = ?, routing_priority = ?, updated_at = ?, last_authenticated_at = ?,
             last_successful_request_at = ?, issue_json = ?, revision = revision + 1
            WHERE id = ? AND revision = ?`,
         )
@@ -452,6 +504,7 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
           account.status,
           account.enabled ? 1 : 0,
           account.manuallyPinned ? 1 : 0,
+          account.routingPriority,
           account.updatedAt,
           account.lastAuthenticatedAt ?? null,
           account.lastSuccessfulRequestAt ?? null,

@@ -131,15 +131,24 @@ export function resolveCodexDesktopTarget(
   } else {
     const resourcesDirectory = pathApi.dirname(cliPath);
     applicationPath = pathApi.dirname(resourcesDirectory);
-    const applicationName = pathApi.basename(applicationPath);
     if (
       pathApi.basename(cliPath).toLowerCase() !== "codex.exe" ||
-      pathApi.basename(resourcesDirectory).toLowerCase() !== "resources" ||
-      !/^(?:chatgpt|codex)$/iu.test(applicationName)
+      pathApi.basename(resourcesDirectory).toLowerCase() !== "resources"
     ) {
       return { error: "not-found" };
     }
-    executablePath = pathApi.join(applicationPath, `${applicationName}.exe`);
+    const executableRoots = [
+      applicationPath,
+      ...(pathApi.basename(applicationPath).toLowerCase() === "app"
+        ? [pathApi.dirname(applicationPath)]
+        : []),
+    ];
+    const executableCandidates = executableRoots
+      .flatMap((root) => ["ChatGPT.exe", "Codex.exe"].map((name) => pathApi.join(root, name)))
+      .filter(isFile);
+    if (executableCandidates.length !== 1) return { error: "not-found" };
+    executablePath = executableCandidates[0]!;
+    applicationPath = pathApi.dirname(executablePath);
   }
 
   if (!isFile(executablePath)) return { error: "not-found" };
@@ -469,11 +478,14 @@ export function isProcessDescendantOf(
 }
 
 export class NodeCodexDesktopProcessRuntime implements CodexDesktopProcessRuntime {
-  public constructor(private readonly platform: NodeJS.Platform) {}
+  public constructor(
+    private readonly platform: NodeJS.Platform,
+    private readonly executeCommand: typeof execute = execute,
+  ) {}
 
   public async listProcessIds(executablePath: string): Promise<readonly number[]> {
     if (this.platform === "darwin") {
-      const output = await execute("/bin/ps", ["-axo", "pid=,comm="]);
+      const output = await this.executeCommand("/bin/ps", ["-axo", "pid=,comm="]);
       const expected = defaultRealpath(executablePath);
       return output
         .split(/\r?\n/u)
@@ -484,32 +496,23 @@ export class NodeCodexDesktopProcessRuntime implements CodexDesktopProcessRuntim
         .filter((value) => Number.isSafeInteger(value) && value > 0);
     }
     if (this.platform === "win32") {
-      const output = await execute(
-        "powershell.exe",
-        [
-          "-NoProfile",
-          "-NonInteractive",
-          "-Command",
-          "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and [String]::Equals($_.ExecutablePath, $env:CODEX_SWITCHER_TARGET_EXECUTABLE, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { $_.ProcessId }",
-        ],
-        { ...process.env, CODEX_SWITCHER_TARGET_EXECUTABLE: executablePath },
-      );
-      return parseProcessIds(output);
+      return this.#listWindowsProcessIds(executablePath, false);
     }
     throw new Error(`Unsupported Codex desktop platform: ${this.platform}`);
   }
 
   public listAuxiliaryProcessIds(executablePath: string): Promise<readonly number[]> {
+    if (this.platform === "win32") return this.#listWindowsProcessIds(executablePath, true);
     return this.listProcessIds(executablePath);
   }
 
   public async listProcessParents(): Promise<readonly ProcessParent[]> {
     if (this.platform === "darwin") {
-      const output = await execute("/bin/ps", ["-axo", "pid=,ppid="]);
+      const output = await this.executeCommand("/bin/ps", ["-axo", "pid=,ppid="]);
       return parseProcessParents(output);
     }
     if (this.platform === "win32") {
-      const output = await execute("powershell.exe", [
+      const output = await this.executeCommand("powershell.exe", [
         "-NoProfile",
         "-NonInteractive",
         "-Command",
@@ -538,7 +541,7 @@ export class NodeCodexDesktopProcessRuntime implements CodexDesktopProcessRuntim
     }
     if (this.platform === "win32") {
       try {
-        await execute(
+        await this.executeCommand(
           "powershell.exe",
           [
             "-NoProfile",
@@ -561,7 +564,7 @@ export class NodeCodexDesktopProcessRuntime implements CodexDesktopProcessRuntim
 
   public async launch(targetPath: string, arguments_: readonly string[] = []): Promise<void> {
     if (this.platform === "darwin") {
-      await execute(
+      await this.executeCommand(
         "/usr/bin/open",
         arguments_.length === 0 ? [targetPath] : [targetPath, "--args", ...arguments_],
       );
@@ -583,5 +586,20 @@ export class NodeCodexDesktopProcessRuntime implements CodexDesktopProcessRuntim
       return;
     }
     throw new Error(`Unsupported Codex desktop platform: ${this.platform}`);
+  }
+
+  async #listWindowsProcessIds(
+    executablePath: string,
+    includeAuxiliary: boolean,
+  ): Promise<readonly number[]> {
+    const command = includeAuxiliary
+      ? "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and [String]::Equals($_.ExecutablePath, $env:CODEX_SWITCHER_TARGET_EXECUTABLE, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { $_.ProcessId }"
+      : "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and [String]::Equals($_.ExecutablePath, $env:CODEX_SWITCHER_TARGET_EXECUTABLE, [StringComparison]::OrdinalIgnoreCase) -and ($_.CommandLine -eq $null -or $_.CommandLine -notmatch '(?i)(?:^|\\s)--type=') } | ForEach-Object { $_.ProcessId }";
+    const output = await this.executeCommand(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-Command", command],
+      { ...process.env, CODEX_SWITCHER_TARGET_EXECUTABLE: executablePath },
+    );
+    return parseProcessIds(output);
   }
 }

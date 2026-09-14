@@ -563,25 +563,42 @@ export class RefreshCoordinator {
     const id = versioned.entity.id;
     if (signal.aborted) throw new Error("Refresh cancelled");
     const replacement = credentialWithRefresh(refreshed, previous, nextExpiresAt);
+    // A rotating refresh token is consumed by the provider as soon as the
+    // refresh response is issued. Persist the replacement before touching
+    // mutable account metadata and never compensate by restoring `previous`.
+    // Restoring it after a metadata conflict would put an already-consumed
+    // refresh token back in the vault and make the next request unauthentic.
     await this.#vault.put(id, replacement);
-    try {
-      if (signal.aborted) throw new Error("Refresh cancelled");
-      const refreshedIdentity = extractOAuthIdentity(replacement.accessToken, replacement.idToken);
+
+    // Metadata is secondary to the credential chain. Re-read it after the
+    // vault commit so a concurrent quota/status update does not cause a
+    // revision conflict. If metadata remains unavailable, keep the new
+    // credential authoritative; startup reconciliation can repair metadata
+    // later without invalidating the rotated token.
+    const refreshedIdentity = extractOAuthIdentity(replacement.accessToken, replacement.idToken);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (signal.aborted) return;
+      let current: VersionedEntity<ManagedAccount> | null;
+      try {
+        current = await this.#repository.findById(id);
+      } catch {
+        return;
+      }
+      if (current === null) return;
       const enriched =
-        mergeAccountIdentityMetadata(versioned.entity, refreshedIdentity, replacement.accountId) ??
-        versioned.entity;
+        mergeAccountIdentityMetadata(current.entity, refreshedIdentity, replacement.accountId) ??
+        current.entity;
       const updated: ManagedAccount = {
-        ...withAccountAvailability(enriched, statusAfter(versioned.entity.status, "ready")),
+        ...withAccountAvailability(enriched, statusAfter(current.entity.status, "ready")),
         updatedAt: this.#clock.now().toISOString(),
       };
-      await this.#repository.update(updated, versioned.revision);
-    } catch (error) {
       try {
-        await this.#vault.put(id, previous);
+        await this.#repository.update(updated, current.revision);
+        return;
       } catch {
-        throw new RefreshCoordinatorError("ROLLBACK_REQUIRED", "Credential rollback is required");
+        // Re-read and retry. This covers optimistic revision conflicts and
+        // harmlessly bounds other transient metadata failures as well.
       }
-      throw error;
     }
   }
 

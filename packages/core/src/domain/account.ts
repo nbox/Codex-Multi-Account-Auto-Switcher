@@ -39,6 +39,12 @@ export const accountCredentialSources = ["codex-auth-file", "sub2api-oauth"] as 
 
 export type AccountCredentialSource = (typeof accountCredentialSources)[number];
 
+export const accountRoutingPriorities = [1, 2, 3, 4, 5] as const;
+
+export type AccountRoutingPriority = (typeof accountRoutingPriorities)[number];
+
+export const DEFAULT_ACCOUNT_ROUTING_PRIORITY: AccountRoutingPriority = 3;
+
 export interface AccountIssue {
   readonly code: AccountIssueCode;
   readonly source: AccountIssueSource;
@@ -67,6 +73,7 @@ export interface ManagedAccount {
   readonly issue?: AccountIssue;
   readonly enabled: boolean;
   readonly manuallyPinned: boolean;
+  readonly routingPriority: AccountRoutingPriority;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly lastAuthenticatedAt?: string;

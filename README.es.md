@@ -9,13 +9,17 @@
   <img src="https://img.shields.io/badge/macOS-26%20Tahoe-111827" alt="macOS 26 Tahoe" />
   <img src="https://img.shields.io/badge/Windows-11-0078d4" alt="Windows 11" />
   <img src="https://img.shields.io/badge/local--only-no%20telemetry-16a34a" alt="Solo local" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6b7280" alt="Licencia MIT" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-6b7280" alt="GNU GPL v3 o posterior" /></a>
 </p>
 
 Codex Multi-Account Auto-Switcher es una aplicación de escritorio de código abierto para quienes
 usan varias cuentas de ChatGPT con OpenAI Codex. Reúne gestión de cuentas, cuotas de cinco horas y
 semanales, cambio automático según el modelo, failover seguro, estadísticas de tokens, importación
 de `auth.json` y limpieza del almacenamiento local de Codex en macOS y Windows.
+
+Por su función, puede describirse como un router de cuentas local al estilo de Sub2API para Codex:
+el grupo de cuentas, el enrutamiento según cuotas y el failover se ejecutan en tu equipo, no en un
+gateway alojado. Es una aplicación independiente centrada en Codex, no el proyecto Sub2API.
 
 [Última versión](../../releases/latest) · [Instalación](docs/installation.md) · [Primeros pasos](docs/getting-started.md) · [Recuperación](docs/uninstall-and-recovery.md)
 
@@ -41,14 +45,16 @@ manteniendo las continuaciones en la cuenta que las aceptó.
 ## Funciones
 
 - **Cuentas:** OAuth en el navegador, importación explícita de `auth.json` y OAuth de Sub2API,
-  almacenamiento cifrado, reautorización, activar/desactivar, actualización y rotación segura de tokens.
+  almacenamiento cifrado, identidad separada por workspace, reautorización, activar/desactivar,
+  actualización y rotación segura de tokens.
 - **Cuotas:** ventanas de cinco horas y semanales, cuenta atrás, plan y tiempo de suscripción,
   créditos de reset, capacidad agregada del pool, salud y ordenación.
 - **Dos modos:** cambio automático mediante router loopback administrado o cambio manual nativo con
   cambio seguro de credencial y reinicio de Codex.
 - **Enrutamiento:** usar hasta que no esté disponible, mayor saldo verificado, distribución uniforme,
-  pools de cuentas de pago o Free, lista seleccionada y comprobación de acceso al modelo.
-- **Recuperación:** reintentos limitados por solicitud y cuenta, backoff, enfriamiento por cuota,
+  cuentas compatibles, cuentas Free primero con cuentas de pago como alternativa, pools de pago o
+  Free, lista seleccionada, prioridades P1–P5 y comprobación de acceso al modelo.
+- **Recuperación:** reintentos limitados por solicitud y cuenta, intervalos fijos, enfriamiento por cuota,
   comprobación de modelos, afinidad de sesión y bloqueo de replay después de salida o efectos secundarios.
 - **Uso:** actividad de todas las cuentas y métricas locales del router para solicitudes, failover,
   cambios de cuenta y tokens input, cached input, output y reasoning.
@@ -113,14 +119,22 @@ y conserva los demás ajustes de Codex.
 - **Use until unavailable** mantiene una cuenta sana hasta que el proveedor confirma un error de cuota o rate limit.
 - **Highest verified balance** elige la cuenta compatible con mayor capacidad verificada; entre ventanas distintas usa el porcentaje conocido más bajo.
 - **Distribute evenly** rota las sesiones nuevas entre cuentas elegibles.
-- **Compatible accounts**, **Paid accounts only**, **Free accounts only** y **Selected accounts** definen el pool; los planes desconocidos no se adivinan.
+- **Compatible accounts**, **Free accounts first, paid fallback**, **Paid accounts only**, **Free
+  accounts only** y **Selected accounts** definen el pool; los planes desconocidos no se adivinan.
+- Las cuentas se separan por workspace o entitlement además del correo. Así, una suscripción Plus
+  personal y una cuenta Team o educativa con el mismo correo pueden tener cuotas y prioridades independientes.
+- Cada cuenta tiene una prioridad de enrutamiento de **P1** a **P5**. El enrutamiento automático usa
+  primero el nivel de prioridad utilizable más alto y después aplica la estrategia elegida dentro
+  de ese nivel. Una cuenta de alta prioridad no disponible no bloquea los niveles inferiores.
 - El modelo elegido nunca cambia en silencio. Con la comprobación activa, la cuenta debe anunciar acceso al modelo exacto.
 - La sesión queda vinculada a su cuenta; una continuation con anchor propio de la cuenta no se mueve.
 
-La recuperación tiene límites: 20 intentos por solicitud, 3 por cuenta y 90 segundos por defecto,
-con máximos configurables de 50 y 5. Errores de red, timeout, 5xx y capacity usan backoff corto.
-Credenciales inválidas, cuota agotada confirmada y modelos no compatibles excluyen la cuenta de
-inmediato. Tras mostrar salida o un evento de herramienta no se repite la solicitud en otra cuenta.
+La recuperación tiene límites: 100 intentos por solicitud, 5 por cuenta, 10 minutos y un intervalo
+fijo de 5 segundos por defecto; se puede configurar hasta 200 intentos, 10 por cuenta, 30 minutos y
+un intervalo de 1–15 segundos. Un `Retry-After` acotado del proveedor puede alargar una espera.
+Se reintentan errores de red, timeout, 5xx y capacity. Las credenciales inválidas, la cuota agotada
+confirmada y los modelos no compatibles excluyen la cuenta de inmediato. Tras mostrar salida o un
+evento de herramienta no se repite la solicitud en otra cuenta.
 
 ## Cuotas y uso
 
@@ -204,5 +218,5 @@ Consulta [Contributing](CONTRIBUTING.md) para packaging, smoke tests, diagnósti
 
 ## Licencia y ausencia de afiliación
 
-Este proyecto se distribuye bajo la [licencia MIT](LICENSE). Codex, ChatGPT y OpenAI son marcas de
+Este proyecto se distribuye bajo la [GNU GPL v3 o posterior](LICENSE). Codex, ChatGPT y OpenAI son marcas de
 sus respectivos propietarios. El proyecto no está afiliado, respaldado ni aprobado por OpenAI.

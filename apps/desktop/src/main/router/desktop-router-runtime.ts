@@ -194,6 +194,8 @@ export interface DesktopRouterRuntimeOptions {
     readonly retryCapacityErrors: boolean;
     readonly maxAttempts: number;
     readonly maxAttemptsPerAccount: number;
+    readonly recoveryTimeoutMs?: number;
+    readonly retryIntervalMs?: number;
   }>;
 }
 

@@ -45,6 +45,7 @@ function account(id: AccountId, enabled = true): ManagedAccount {
     status: enabled ? "unknown" : "disabled",
     enabled,
     manuallyPinned: false,
+    routingPriority: 3,
     createdAt: NOW,
     updatedAt: NOW,
   };

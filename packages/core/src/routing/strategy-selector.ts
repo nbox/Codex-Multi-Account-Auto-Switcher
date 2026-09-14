@@ -1,6 +1,6 @@
 import type { AccountAvailability } from "../domain/account.js";
 import type { AccountId } from "../domain/ids.js";
-import type { ManualSelectionCandidate } from "./selector.js";
+import type { PrioritizedSelectionCandidate } from "./selector.js";
 import type { AutomaticSelectionSkip, AutomaticSelectionSkipReason } from "./quota-selector.js";
 
 const MAX_STRATEGY_CANDIDATES = 1_024;
@@ -21,7 +21,7 @@ export type StrategySelection =
     };
 
 function unavailableReason(
-  candidate: ManualSelectionCandidate,
+  candidate: PrioritizedSelectionCandidate,
 ): AutomaticSelectionSkipReason | null {
   if (!candidate.enabled || candidate.status === "disabled") return "account-disabled";
   const reasons: Record<AccountAvailability, AutomaticSelectionSkipReason | null> = {
@@ -37,8 +37,8 @@ function unavailableReason(
   return reasons[candidate.status];
 }
 
-function partitionCandidates(candidates: readonly ManualSelectionCandidate[]): {
-  readonly eligible: readonly ManualSelectionCandidate[];
+function partitionCandidates(candidates: readonly PrioritizedSelectionCandidate[]): {
+  readonly eligible: readonly PrioritizedSelectionCandidate[];
   readonly skipped: readonly AutomaticSelectionSkip[];
 } {
   if (candidates.length > MAX_STRATEGY_CANDIDATES) {
@@ -47,7 +47,7 @@ function partitionCandidates(candidates: readonly ManualSelectionCandidate[]): {
     );
   }
   const seen = new Set<AccountId>();
-  const eligible: ManualSelectionCandidate[] = [];
+  const eligible: PrioritizedSelectionCandidate[] = [];
   const skipped: AutomaticSelectionSkip[] = [];
   for (const candidate of candidates) {
     if (seen.has(candidate.id)) {
@@ -58,7 +58,16 @@ function partitionCandidates(candidates: readonly ManualSelectionCandidate[]): {
     if (reason === null) eligible.push(candidate);
     else skipped.push({ accountId: candidate.id, reason });
   }
-  return { eligible, skipped };
+  if (eligible.length === 0) return { eligible, skipped };
+  const highestPriority = Math.max(...eligible.map(({ routingPriority }) => routingPriority));
+  return {
+    eligible: eligible.filter((candidate) => {
+      if (candidate.routingPriority === highestPriority) return true;
+      skipped.push({ accountId: candidate.id, reason: "lower-routing-priority" });
+      return false;
+    }),
+    skipped,
+  };
 }
 
 /**
@@ -66,7 +75,7 @@ function partitionCandidates(candidates: readonly ManualSelectionCandidate[]): {
  * caller-owned state: this policy never mutates a global or process cursor.
  */
 export function selectRoundRobinAccount(
-  candidates: readonly ManualSelectionCandidate[],
+  candidates: readonly PrioritizedSelectionCandidate[],
   cursorAccountId?: AccountId,
 ): StrategySelection {
   const { eligible, skipped } = partitionCandidates(candidates);
@@ -96,7 +105,7 @@ export function selectRoundRobinAccount(
  * order and the unavailable active account remains visible in `skipped`.
  */
 export function selectActiveFirstAccount(
-  candidates: readonly ManualSelectionCandidate[],
+  candidates: readonly PrioritizedSelectionCandidate[],
   activeAccountId?: AccountId,
 ): StrategySelection {
   const { eligible, skipped } = partitionCandidates(candidates);

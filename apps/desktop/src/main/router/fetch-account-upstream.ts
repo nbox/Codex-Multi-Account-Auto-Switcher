@@ -47,7 +47,7 @@ async function* responseBody(
       yield next.value;
     }
   } finally {
-    if (!exhausted) await reader.cancel().catch(() => undefined);
+    if (!exhausted) void reader.cancel().catch(() => undefined);
     reader.releaseLock();
     cleanup();
   }
@@ -81,9 +81,18 @@ export class FetchAccountUpstream implements AccountUpstreamPort {
       this.timeoutMs,
     );
     headerTimer.unref?.();
+    let cleaned = false;
     const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
       clearTimeout(headerTimer);
       request.signal.removeEventListener("abort", abortFromCaller);
+    };
+    const cancel = (reason?: unknown) => {
+      controller.abort(
+        reason ?? new DOMException("Upstream response attempt cancelled", "AbortError"),
+      );
+      cleanup();
     };
     const init: RequestInit & { duplex?: "half" } = {
       method: "POST",
@@ -107,6 +116,7 @@ export class FetchAccountUpstream implements AccountUpstreamPort {
         status: response.status,
         headers: responseHeaders(response.headers),
         body: responseBody(response.body, cleanup),
+        cancel,
       };
     } catch (error) {
       cleanup();

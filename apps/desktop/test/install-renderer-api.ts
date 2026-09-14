@@ -6,6 +6,7 @@ function unavailable(): Promise<never> {
 
 const defaultApi: RendererApi = {
   activateAutomaticIntegration: unavailable,
+  recoverNativeIntegration: unavailable,
   activateNativeAccount: unavailable,
   adoptSessionHistory: unavailable,
   authorizeAccount: unavailable,
@@ -58,6 +59,7 @@ const defaultApi: RendererApi = {
   searchLogs: unavailable,
   selectStorageBackupDirectory: unavailable,
   setAccountEnabled: unavailable,
+  setAccountRoutingPriority: unavailable,
   setAutomaticRoutingStrategy: unavailable,
   setAutomaticRoutingPreferences: unavailable,
   setCompatibilityMode: unavailable,

@@ -54,6 +54,9 @@ test("opens the desktop shell, keeps the service alive when hidden, and shuts do
     await expect(page.getByRole("region", { name: "Current status" })).toBeVisible();
     await expect(page.locator("#accounts-list-title")).toBeVisible();
     await expect(page.locator(".account-list, .accounts-empty")).toBeVisible();
+    const accountsToolbarBounds = await page.locator(".accounts-toolbar").boundingBox();
+    expect(accountsToolbarBounds).not.toBeNull();
+    expect(accountsToolbarBounds?.height).toBeLessThan(240);
     await page.locator('nav a[href="#/storage"]').click();
     await expect(page.locator(".storage-panel")).toBeVisible();
     await page.locator('nav a[href="#/integration"]').click();

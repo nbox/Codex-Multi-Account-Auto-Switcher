@@ -4423,6 +4423,12 @@ h1 {
     flex-direction: column;
   }
 
+  .accounts-toolbar > div:first-child,
+  .accounts-routing-state > div:first-child {
+    width: 100%;
+    flex: 0 1 auto;
+  }
+
   .accounts-toolbar__actions,
   .accounts-routing-state__actions {
     justify-content: flex-end;

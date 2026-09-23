@@ -3,6 +3,10 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { Socket } from "node:net";
 
 import type { AccountId } from "@codex-switcher/core";
+import {
+  codexStreamingRouteForLocalPath,
+  type CodexStreamingRouteId,
+} from "../protocol/codex-unary-route.js";
 
 import {
   AdmissionRejectedError,
@@ -27,6 +31,7 @@ import {
   selectSafeUpstreamRequestHeaders,
   validateClientTokenHeader,
   type LocalClientTokenVerifier,
+  type LocalAdmissionRejectionEvent,
   type RequestBodyEvent,
 } from "./loopback-proxy-server.js";
 import {
@@ -34,6 +39,7 @@ import {
   resolveOneRunAccountPin,
   type OneRunAccountPinResolver,
 } from "./one-run-pin.js";
+import { requestAbortReason, type RequestAbortCode } from "../transport/request-cancellation.js";
 
 const DEFAULT_MAX_FRAME_BYTES = DEFAULT_MAX_INGRESS_BODY_BYTES;
 const DEFAULT_MAX_BUFFERED_BYTES = 16 * 1024 * 1024;
@@ -71,6 +77,7 @@ export interface LoopbackWebSocketServerOptions {
   readonly host?: string;
   readonly port?: number;
   readonly path?: string;
+  readonly paths?: readonly string[];
   readonly maxFrameBytes?: number;
   readonly maxBufferedBytes?: number;
   readonly prepareTimeoutMs?: number;
@@ -95,6 +102,7 @@ export interface LoopbackWebSocketServerOptions {
     payload: string | ReplayableJsonBody,
   ) => void | Promise<void>;
   readonly onRequestBodyEvent?: (event: RequestBodyEvent) => void;
+  readonly onLocalAdmissionRejection?: (event: LocalAdmissionRejectionEvent) => void;
 }
 
 export interface WebSocketTimer {
@@ -111,6 +119,7 @@ export interface LoopbackWebSocketConnection {
   readonly signal: AbortSignal;
   readonly oneRunAccountId: AccountId | undefined;
   readonly upstreamHeaders: Readonly<Record<string, string>>;
+  readonly route?: CodexStreamingRouteId;
   sendText(payload: string): Promise<void>;
   close(code?: number, reason?: string): Promise<void>;
 }
@@ -236,6 +245,7 @@ class WebSocketConnection implements LoopbackWebSocketConnection {
   readonly remoteAddress: string;
   readonly oneRunAccountId: AccountId | undefined;
   readonly upstreamHeaders: Readonly<Record<string, string>>;
+  readonly route: CodexStreamingRouteId;
   readonly #socket: Socket;
   readonly #maxFrameBytes: number;
   readonly #maxBufferedBytes: number;
@@ -281,6 +291,7 @@ class WebSocketConnection implements LoopbackWebSocketConnection {
     timers: WebSocketTimerPort,
     oneRunAccountId: AccountId | undefined,
     upstreamHeaders: Readonly<Record<string, string>>,
+    route: CodexStreamingRouteId,
     onMessage:
       | ((
           connection: LoopbackWebSocketConnection,
@@ -294,6 +305,7 @@ class WebSocketConnection implements LoopbackWebSocketConnection {
     this.remoteAddress = socket.remoteAddress ?? "unknown";
     this.oneRunAccountId = oneRunAccountId;
     this.upstreamHeaders = upstreamHeaders;
+    this.route = route;
     this.#maxFrameBytes = maxFrameBytes;
     this.#maxBufferedBytes = maxBufferedBytes;
     this.#prepareTimeoutMs = prepareTimeoutMs;
@@ -315,9 +327,9 @@ class WebSocketConnection implements LoopbackWebSocketConnection {
           if (!this.#closed && !socket.destroyed) socket.resume();
         });
     });
-    socket.on("error", () => this.#terminate());
-    socket.on("close", () => this.#terminate());
-    socket.on("end", () => this.#terminate());
+    socket.on("error", () => this.#terminate("downstream-websocket-transport-error"));
+    socket.on("close", () => this.#terminate("downstream-websocket-transport-closed"));
+    socket.on("end", () => this.#terminate("downstream-websocket-transport-closed"));
   }
 
   get signal(): AbortSignal {
@@ -345,7 +357,11 @@ class WebSocketConnection implements LoopbackWebSocketConnection {
     await this.#enqueue(encodeFrame(0x1, encoded));
   }
 
-  async close(code = 1000, reason = ""): Promise<void> {
+  async close(
+    code = 1000,
+    reason = "",
+    abortCode: RequestAbortCode = "router-websocket-close",
+  ): Promise<void> {
     if (this.#closed) return;
     if (!Number.isInteger(code) || code < 1000 || code > 4999) {
       throw new RangeError("WebSocket close code is invalid");
@@ -356,7 +372,7 @@ class WebSocketConnection implements LoopbackWebSocketConnection {
     this.#cancelTimers();
     await this.#enqueue(encodeFrame(0x8, closePayload(code, reason)));
     this.#endSocket();
-    this.#abortController.abort();
+    this.#abortController.abort(requestAbortReason(abortCode));
   }
 
   shutdown(): void {
@@ -368,10 +384,12 @@ class WebSocketConnection implements LoopbackWebSocketConnection {
     void this.#fragmentedWriter?.abort();
     this.#fragmentedWriter = undefined;
     if (!this.#socket.destroyed) this.#socket.destroy();
-    if (!this.#abortController.signal.aborted) this.#abortController.abort();
+    if (!this.#abortController.signal.aborted) {
+      this.#abortController.abort(requestAbortReason("router-websocket-shutdown"));
+    }
   }
 
-  #terminate(): void {
+  #terminate(abortCode: RequestAbortCode): void {
     this.#closed = true;
     this.#cancelTimers();
     this.#rejectOutgoing(new Error("WebSocket was closed"));
@@ -380,7 +398,9 @@ class WebSocketConnection implements LoopbackWebSocketConnection {
     void this.#fragmentedWriter?.abort();
     this.#fragmentedWriter = undefined;
     if (!this.#socket.destroyed) this.#socket.destroy();
-    if (!this.#abortController.signal.aborted) this.#abortController.abort();
+    if (!this.#abortController.signal.aborted) {
+      this.#abortController.abort(requestAbortReason(abortCode));
+    }
   }
 
   async #receive(chunk: Buffer): Promise<void> {
@@ -687,7 +707,7 @@ class WebSocketConnection implements LoopbackWebSocketConnection {
       this.#cancelTimers();
       await this.#enqueue(encodeFrame(0x8, payload));
       this.#endSocket();
-      this.#abortController.abort();
+      this.#abortController.abort(requestAbortReason("downstream-websocket-close"));
     }
   }
 
@@ -772,7 +792,9 @@ class WebSocketConnection implements LoopbackWebSocketConnection {
     if (!this.#socket.destroyed) {
       this.#endSocket(encodeFrame(0x8, closePayload(1013, "output buffer exhausted")));
     }
-    if (!this.#abortController.signal.aborted) this.#abortController.abort();
+    if (!this.#abortController.signal.aborted) {
+      this.#abortController.abort(requestAbortReason("router-websocket-output-overflow"));
+    }
   }
 }
 
@@ -780,7 +802,7 @@ export class LoopbackWebSocketServer {
   readonly name = "loopback-websocket-server";
   readonly #host: LoopbackHost;
   readonly #port: number;
-  readonly #path: string;
+  readonly #paths: ReadonlySet<string>;
   readonly #maxFrameBytes: number;
   readonly #maxBufferedBytes: number;
   readonly #prepareTimeoutMs: number;
@@ -795,6 +817,8 @@ export class LoopbackWebSocketServer {
   readonly #supportedProtocols: readonly string[];
   readonly #onMessage: LoopbackWebSocketServerOptions["onMessage"];
   readonly #onRequestBodyEvent: LoopbackWebSocketServerOptions["onRequestBodyEvent"];
+  readonly #onLocalAdmissionRejection:
+    LoopbackWebSocketServerOptions["onLocalAdmissionRejection"];
   readonly #providedServer: Server | undefined;
   readonly #connections = new Map<string, WebSocketConnection>();
   #server: Server | undefined;
@@ -806,12 +830,13 @@ export class LoopbackWebSocketServer {
     const port = options.port ?? 0;
     validateHost(host);
     validatePort(port);
-    if (!options.path || !options.path.startsWith("/") || options.path.includes("?")) {
+    const paths = [...(options.paths ?? (options.path === undefined ? [] : [options.path]))];
+    if (paths.length === 0 || paths.some((path) => !path.startsWith("/") || path.includes("?"))) {
       throw new Error("WebSocket path must be an absolute path");
     }
     this.#host = host;
     this.#port = port;
-    this.#path = options.path;
+    this.#paths = new Set(paths);
     this.#maxFrameBytes = boundedLimit(
       options.maxFrameBytes,
       DEFAULT_MAX_FRAME_BYTES,
@@ -852,6 +877,7 @@ export class LoopbackWebSocketServer {
     this.#supportedProtocols = options.supportedProtocols ?? [];
     this.#onMessage = options.onMessage;
     this.#onRequestBodyEvent = options.onRequestBodyEvent;
+    this.#onLocalAdmissionRejection = options.onLocalAdmissionRejection;
     this.#providedServer = options.server;
   }
 
@@ -950,7 +976,7 @@ export class LoopbackWebSocketServer {
 
   #upgrade(request: IncomingMessage, socket: Socket, head: Buffer): void {
     const requestUrl = new URL(request.url ?? "/", `http://${this.#host}`);
-    if (!isLoopbackAddress(socket.remoteAddress) || requestUrl.pathname !== this.#path) {
+    if (!isLoopbackAddress(socket.remoteAddress) || !this.#paths.has(requestUrl.pathname)) {
       rejectUpgrade(socket, 404, "Not Found");
       return;
     }
@@ -1008,6 +1034,13 @@ export class LoopbackWebSocketServer {
       return;
     }
     const oneRunAccountId = oneRunPin.status === "resolved" ? oneRunPin.accountId : undefined;
+    const route = codexStreamingRouteForLocalPath(
+      new URL(request.url ?? "/", `http://${this.#host}`).pathname,
+    );
+    if (route === null) {
+      rejectUpgrade(socket, 404, "Not Found");
+      return;
+    }
     const selectedProtocol = this.#selectProtocol(header(request, "sec-websocket-protocol"));
     if (selectedProtocol === null) {
       rejectUpgrade(socket, 426, "Upgrade Required");
@@ -1024,6 +1057,21 @@ export class LoopbackWebSocketServer {
       lease = await this.#admission.acquire({ requestId: id, signal: acquisitionAbort.signal });
     } catch (error: unknown) {
       if (error instanceof AdmissionRejectedError && error.code !== "cancelled") {
+        const metrics = this.#admission.metrics;
+        try {
+          this.#onLocalAdmissionRejection?.({
+            transport: "websocket",
+            route,
+            status: error.code === "shutting-down" ? 503 : 429,
+            reasonCode: error.code,
+            active: metrics.active,
+            queued: metrics.queued,
+            maxActive: metrics.maxActive,
+            maxQueued: metrics.maxQueued,
+          });
+        } catch {
+          // Diagnostics must not replace the upgrade rejection.
+        }
         rejectUpgrade(
           socket,
           error.code === "shutting-down" ? 503 : 429,
@@ -1057,6 +1105,7 @@ export class LoopbackWebSocketServer {
         this.#timers,
         oneRunAccountId,
         selectSafeUpstreamRequestHeaders(request),
+        route,
         this.#onMessage,
         this.#onRequestBodyEvent,
       );

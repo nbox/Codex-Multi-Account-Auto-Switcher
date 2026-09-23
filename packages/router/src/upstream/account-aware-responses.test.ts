@@ -11,6 +11,7 @@ import {
   type ResponsesProxyRequest,
   type RouterProtocolTraceEvent,
 } from "../index.js";
+import { requestAbortReason } from "../transport/request-cancellation.js";
 
 const ACCOUNT_ID = accountId("00000000-0000-4000-8000-000000000093");
 const ACCOUNT_ID_B = accountId("00000000-0000-4000-8000-000000000095");
@@ -164,6 +165,64 @@ describe("account-aware response handler", () => {
     expect(JSON.stringify(record.mock.calls)).not.toContain("access-token-must-stay-main");
   });
 
+  it("treats a completed event without a nested response id as terminal success", async () => {
+    const state = ports();
+    const recordFailure = vi.fn();
+    const events: RoutingEvent[] = [];
+    state.selector = { select: state.selectorMock, recordFailure };
+    state.upstreamMock.mockResolvedValue({
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+      body: (async function* () {
+        await Promise.resolve();
+        yield 'data: {"type":"response.created","response":{"id":"resp_lite"}}\n\n';
+        yield 'data: {"type":"response.completed"}\n\n';
+      })(),
+    });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      events: { append: (event) => void events.push(event) },
+    });
+
+    const response = await handler(request());
+    for await (const chunk of response.body as AsyncIterable<Uint8Array | string>) void chunk;
+
+    expect(recordFailure).not.toHaveBeenCalled();
+    expect(events.at(-1)).toMatchObject({ kind: "request-completed", reasonCode: "success" });
+  });
+
+  it("does not misclassify a large completed SSE event as a truncated stream", async () => {
+    const state = ports();
+    const recordFailure = vi.fn();
+    const events: RoutingEvent[] = [];
+    state.selector = { select: state.selectorMock, recordFailure };
+    state.upstreamMock.mockResolvedValue({
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+      body: (async function* () {
+        await Promise.resolve();
+        yield 'data: {"type":"response.created","response":{"id":"resp_large"}}\n\n';
+        yield `data: ${JSON.stringify({
+          type: "response.completed",
+          response: {
+            id: "resp_large",
+            output: [{ type: "message", content: "x".repeat(128 * 1024) }],
+          },
+        })}\n\n`;
+      })(),
+    });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      events: { append: (event) => void events.push(event) },
+    });
+
+    const response = await handler(request());
+    for await (const chunk of response.body as AsyncIterable<Uint8Array | string>) void chunk;
+
+    expect(recordFailure).not.toHaveBeenCalled();
+    expect(events.at(-1)).toMatchObject({ kind: "request-completed", reasonCode: "success" });
+  });
+
   it("passes a one-run stable account ID only to selection, never upstream headers", async () => {
     const state = ports();
     const recordAccepted = vi.fn();
@@ -186,7 +245,7 @@ describe("account-aware response handler", () => {
     );
   });
 
-  it("returns stable typed outcomes for invalid model, no account, reauth and failures", async () => {
+  it("returns stable typed outcomes without exposing account auth failures as global logout", async () => {
     const state = ports();
     const handler = createAccountAwareResponsesHandler(state);
     const invalidModel = await handler(request({ body: {} }));
@@ -199,8 +258,9 @@ describe("account-aware response handler", () => {
     expect(noAccount.headers?.["retry-after"]).toBe("1");
     state.credentialsMock.mockResolvedValueOnce(null);
     const reauth = await handler(request());
-    expect(reauth.status).toBe(401);
-    expect(reauth.body).toContain("reauth_required");
+    expect(reauth.status).toBe(503);
+    expect(reauth.body).toContain("account_auth_unavailable");
+    expect(reauth.headers?.["retry-after"]).toBe("5");
     state.upstreamMock.mockRejectedValueOnce(new Error(ACCESS_TOKEN));
     const upstreamFailure = await handler(request());
     expect(upstreamFailure.status).toBe(502);
@@ -270,7 +330,9 @@ describe("account-aware response handler", () => {
     });
     const handler = createAccountAwareResponsesHandler(state);
 
-    await expect(handler(request())).resolves.toMatchObject({ status: 401 });
+    const response = await handler(request());
+    expect(response.status).toBe(503);
+    expect(response.body).toEqual(expect.stringContaining("account_auth_unavailable"));
     expect(state.upstreamMock).toHaveBeenCalledOnce();
     expect(state.credentialsMock).toHaveBeenCalledTimes(2);
   });
@@ -329,9 +391,14 @@ describe("account-aware response handler", () => {
       responseStatus: 200,
     });
 
-    state.upstreamMock.mockResolvedValueOnce({ status: 429, headers: {}, body: "limited" });
+    state.upstreamMock.mockResolvedValueOnce({
+      status: 429,
+      headers: {},
+      body: JSON.stringify({ error: { code: "usage_limit_reached" } }),
+    });
     await handler(request({ sessionKey: "session-b" }));
     expect(recordAccepted).toHaveBeenCalledTimes(1);
+    expect(state.upstreamMock).toHaveBeenCalledTimes(2);
   });
 
   it("retries one pre-visible rate limit on a different automatic account", async () => {
@@ -404,6 +471,153 @@ describe("account-aware response handler", () => {
     expect(events.at(-1)?.kind).toBe("request-completed");
   });
 
+  it("waits for a temporarily unavailable pool and reselects after a soft 429", async () => {
+    const state = ports();
+    let time = Date.parse("2026-09-23T00:00:00.000Z");
+    let selections = 0;
+    state.selectorMock.mockImplementation((input) => {
+      selections += 1;
+      if (selections === 1) {
+        return Promise.resolve({ accountId: ACCOUNT_ID, providerAccountId: PROVIDER_ACCOUNT_ID });
+      }
+      if (input.excludeAccountIds?.includes(ACCOUNT_ID) || selections === 3) {
+        return Promise.resolve(null);
+      }
+      return Promise.resolve({ accountId: ACCOUNT_ID_B, providerAccountId: "provider-account-2" });
+    });
+    state.selector = {
+      select: state.selectorMock,
+      takeUnavailableState: () => ({ reasonCode: "all-circuits-open", temporary: true }),
+    };
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 429,
+        headers: { "retry-after": "2" },
+        body: JSON.stringify({ error: { code: "rate_limit_exceeded" } }),
+      })
+      .mockResolvedValueOnce({ status: 200, headers: {}, body: "data: recovered\n\n" });
+    const retryDelay = vi.fn((milliseconds: number) => {
+      time += milliseconds;
+      return Promise.resolve();
+    });
+    const traces: RouterProtocolTraceEvent[] = [];
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      now: () => new Date(time),
+      protocolTrace: (event) => traces.push(event),
+      retryDelay,
+      retryJitter: () => 0.5,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 5,
+          maxAttemptsPerAccount: 1,
+          recoveryTimeoutMs: 10_000,
+          retryIntervalMs: 1_000,
+        }),
+    });
+
+    const response = await handler(request());
+    expect({ response, traces }).toMatchObject({ response: { status: 200 } });
+    expect(traces.some((event) => event.phase === "recovery-heartbeat")).toBe(true);
+    expect(state.upstreamMock.mock.calls.map(([input]) => input.accountId)).toEqual([
+      ACCOUNT_ID,
+      ACCOUNT_ID_B,
+    ]);
+    expect(retryDelay.mock.calls.map(([milliseconds]) => milliseconds)).toEqual([2_000, 1_000]);
+    expect(state.selectorMock.mock.calls[1]?.[0].excludeAccountIds).toEqual([ACCOUNT_ID]);
+    expect(state.selectorMock.mock.calls[2]?.[0].excludeAccountIds).toBeUndefined();
+  });
+
+  it("waits for an initially cooling pool without consuming an upstream attempt", async () => {
+    const state = ports();
+    let time = Date.parse("2026-09-23T00:00:00.000Z");
+    state.selectorMock
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ accountId: ACCOUNT_ID, providerAccountId: PROVIDER_ACCOUNT_ID });
+    state.selector = {
+      select: state.selectorMock,
+      takeUnavailableState: () => ({ reasonCode: "all-circuits-open", temporary: true }),
+    };
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      now: () => new Date(time),
+      retryDelay: (milliseconds) => {
+        time += milliseconds;
+        return Promise.resolve();
+      },
+      retryJitter: () => 0.5,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 1,
+          maxAttemptsPerAccount: 1,
+          recoveryTimeoutMs: 10_000,
+          retryIntervalMs: 1_000,
+        }),
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({ status: 200 });
+    expect(state.selectorMock).toHaveBeenCalledTimes(3);
+    expect(state.upstreamMock).toHaveBeenCalledOnce();
+  });
+
+  it("stops waiting on a temporary pool at the recovery deadline", async () => {
+    const state = ports();
+    let time = Date.parse("2026-09-23T00:00:00.000Z");
+    state.selectorMock.mockResolvedValue(null);
+    state.selector = {
+      select: state.selectorMock,
+      takeUnavailableState: () => ({ reasonCode: "all-circuits-open", temporary: true }),
+    };
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      now: () => new Date(time),
+      retryDelay: (milliseconds) => {
+        time += milliseconds;
+        return Promise.resolve();
+      },
+      retryJitter: () => 0.5,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 5,
+          maxAttemptsPerAccount: 1,
+          recoveryTimeoutMs: 2_000,
+          retryIntervalMs: 1_000,
+        }),
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({ status: 504 });
+    expect(state.upstreamMock).not.toHaveBeenCalled();
+  });
+
+  it("stops waiting on a temporary pool when the downstream request is cancelled", async () => {
+    const state = ports();
+    const controller = new AbortController();
+    state.selectorMock.mockResolvedValue(null);
+    state.selector = {
+      select: state.selectorMock,
+      takeUnavailableState: () => ({ reasonCode: "all-circuits-open", temporary: true }),
+    };
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      retryDelay: () => {
+        controller.abort(requestAbortReason("downstream-websocket-close"));
+        return Promise.resolve();
+      },
+    });
+
+    await expect(handler(request({ signal: controller.signal }))).resolves.toMatchObject({
+      status: 499,
+    });
+    expect(state.upstreamMock).not.toHaveBeenCalled();
+  });
+
   it("retries a typed model-capacity failure on the same account before output", async () => {
     const state = ports();
     state.upstreamMock
@@ -451,10 +665,142 @@ describe("account-aware response handler", () => {
     expect(retryDelay).toHaveBeenCalledWith(60_000, expect.any(AbortSignal));
   });
 
+  it("retries a structured server error delivered by an HTTP-200 failed event", async () => {
+    const state = ports();
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: `data: ${JSON.stringify({
+          type: "response.failed",
+          response: {
+            id: "resp_server_error",
+            status: "failed",
+            error: { code: "server_error", type: "server_error" },
+          },
+        })}\n\n`,
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: "data: recovered\n\n",
+      });
+    const retryDelay = vi.fn().mockResolvedValue(undefined);
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 4,
+          maxAttemptsPerAccount: 4,
+          retryIntervalMs: 5_000,
+        }),
+      retryDelay,
+      retryJitter: () => 0.5,
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({
+      status: 200,
+      body: "data: recovered\n\n",
+    });
+    expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+    expect(retryDelay).toHaveBeenCalledWith(5_000, expect.any(AbortSignal));
+  });
+
+  it("retries capacity reported in nested response status details", async () => {
+    const state = ports();
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: `data: ${JSON.stringify({
+          type: "response.failed",
+          response: {
+            id: "resp_nested_capacity",
+            status: "failed",
+            message: "Temporary request failure",
+            status_details: {
+              reason: "Selected model is at capacity. Please try a different model.",
+            },
+          },
+        })}\n\n`,
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: "data: recovered\n\n",
+      });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 3,
+          maxAttemptsPerAccount: 3,
+          retryIntervalMs: 5_000,
+        }),
+      retryDelay: () => Promise.resolve(),
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({
+      status: 200,
+      body: "data: recovered\n\n",
+    });
+    expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts a fresh retry cycle when every account is temporarily at capacity", async () => {
+    const state = ports();
+    const capacity = {
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+      body: `data: ${JSON.stringify({
+        type: "response.failed",
+        response: {
+          status: "failed",
+          error: { code: "model_at_capacity" },
+        },
+      })}\n\n`,
+    };
+    state.upstreamMock
+      .mockResolvedValueOnce(capacity)
+      .mockResolvedValueOnce(capacity)
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: "data: recovered\n\n",
+      });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 3,
+          maxAttemptsPerAccount: 1,
+          retryIntervalMs: 5_000,
+        }),
+      retryDelay: () => Promise.resolve(),
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({
+      status: 200,
+      body: "data: recovered\n\n",
+    });
+    expect(state.upstreamMock).toHaveBeenCalledTimes(3);
+  });
+
   it("detects capacity inside a live SSE prefix and retries before forwarding it", async () => {
     const state = ports();
     async function* capacityStream() {
       await Promise.resolve();
+      yield `data: ${JSON.stringify({
+        type: "response.metadata",
+        metadata: { request_id: "must-not-be-used-for-routing" },
+      })}\n\n`;
+      yield `data: ${JSON.stringify({ type: "keepalive" })}\n\n`;
       yield `data: ${JSON.stringify({
         type: "response.created",
         response: { id: "resp_stream_capacity" },
@@ -486,6 +832,122 @@ describe("account-aware response handler", () => {
           retryTransientErrors: true,
           retryCapacityErrors: true,
           maxAttempts: 3,
+        }),
+      retryDelay: () => Promise.resolve(),
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({
+      status: 200,
+      body: "data: recovered\n\n",
+    });
+    expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a large response.created envelope pre-visible and retries its capacity failure", async () => {
+    const state = ports();
+    async function* largeCreatedThenCapacity() {
+      await Promise.resolve();
+      yield `data: ${JSON.stringify({
+        type: "response.created",
+        response: {
+          id: "resp_large_capacity",
+          // Real Codex responses can mirror a large tool catalog here. This
+          // intentionally exceeds the 64 KiB diagnostic error-body limit.
+          tools: [{ name: "large_tool_catalog", description: "x".repeat(128 * 1024) }],
+        },
+      })}\n\n`;
+      yield `data: ${JSON.stringify({
+        type: "response.in_progress",
+        response: { id: "resp_large_capacity" },
+      })}\n\n`;
+      yield `data: ${JSON.stringify({
+        type: "error",
+        error: { message: "Temporary request failure" },
+      })}\n\n`;
+      yield `data: ${JSON.stringify({
+        type: "response.failed",
+        response: {
+          id: "resp_large_capacity",
+          status: "failed",
+          error: { code: "server_overloaded" },
+        },
+      })}\n\n`;
+    }
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: largeCreatedThenCapacity(),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: "data: recovered\n\n",
+      });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 3,
+          maxAttemptsPerAccount: 3,
+          retryIntervalMs: 5_000,
+        }),
+      retryDelay: () => Promise.resolve(),
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({
+      status: 200,
+      body: "data: recovered\n\n",
+    });
+    expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not treat more than 256 transport chunks as a replay barrier", async () => {
+    const state = ports();
+    async function* fragmentedCapacityStream() {
+      await Promise.resolve();
+      const payload = [
+        `data: ${JSON.stringify({
+          type: "response.created",
+          response: { id: "resp_fragmented_capacity", metadata: "x".repeat(2_048) },
+        })}\n\n`,
+        `data: ${JSON.stringify({
+          type: "response.in_progress",
+          response: { id: "resp_fragmented_capacity" },
+        })}\n\n`,
+        `data: ${JSON.stringify({
+          type: "response.failed",
+          response: {
+            id: "resp_fragmented_capacity",
+            status: "failed",
+            error: { code: "model_at_capacity" },
+          },
+        })}\n\n`,
+      ].join("");
+      for (const character of payload) yield character;
+    }
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: fragmentedCapacityStream(),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: "data: recovered\n\n",
+      });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 3,
+          maxAttemptsPerAccount: 3,
+          retryIntervalMs: 5_000,
         }),
       retryDelay: () => Promise.resolve(),
     });
@@ -706,6 +1168,26 @@ describe("account-aware response handler", () => {
       reasonCode: "request-cancelled",
     });
     expect(state.upstreamMock).toHaveBeenCalledOnce();
+  });
+
+  it("records a downstream disconnect without claiming that the user cancelled", async () => {
+    const state = ports();
+    const controller = new AbortController();
+    const events: RoutingEvent[] = [];
+    controller.abort(requestAbortReason("downstream-websocket-close"));
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      events: { append: (event) => void events.push(event) },
+    });
+
+    await expect(handler(request({ signal: controller.signal }))).resolves.toMatchObject({
+      status: 499,
+    });
+    expect(events.at(-1)).toMatchObject({
+      kind: "request-cancelled",
+      reasonCode: "downstream-websocket-close",
+    });
+    expect(state.selectorMock).not.toHaveBeenCalled();
   });
 
   it("starts each successful request with a fresh retry budget", async () => {

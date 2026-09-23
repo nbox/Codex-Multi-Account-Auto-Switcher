@@ -705,4 +705,27 @@ export const metadataMigrations: readonly SchemaMigration[] = [
       `);
     },
   },
+  {
+    version: 16,
+    name: "provider-scoped-account-identity",
+    up(database) {
+      database.exec(`
+        ALTER TABLE accounts ADD COLUMN provider_account_id TEXT;
+        DROP INDEX IF EXISTS accounts_identity_scope;
+        CREATE UNIQUE INDEX accounts_identity_scope
+          ON accounts(
+            normalized_email COLLATE NOCASE,
+            IFNULL(provider_account_id, IFNULL(workspace_id, ''))
+          );
+      `);
+    },
+    down(database) {
+      database.exec(`
+        DROP INDEX IF EXISTS accounts_identity_scope;
+        ALTER TABLE accounts DROP COLUMN provider_account_id;
+        CREATE UNIQUE INDEX accounts_identity_scope
+          ON accounts(normalized_email COLLATE NOCASE, IFNULL(workspace_id, ''));
+      `);
+    },
+  },
 ];

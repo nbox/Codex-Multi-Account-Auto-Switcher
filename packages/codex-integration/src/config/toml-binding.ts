@@ -1,7 +1,8 @@
 import { Buffer } from "node:buffer";
 
 export const CODEX_SWITCHER_PROVIDER_ID = "codex-switcher";
-export const CODEX_SWITCHER_PROVIDER_NAME = "openai";
+// Codex uses this exact display name to recognize ChatGPT backend capabilities.
+export const CODEX_SWITCHER_PROVIDER_NAME = "OpenAI";
 export const CODEX_SWITCHER_CLIENT_TOKEN_HEADER = "x-codex-switcher-client-token";
 
 const MAX_CODEX_CONFIG_BYTES = 4 * 1024 * 1024;
@@ -179,7 +180,11 @@ function providerBlock(options: CodexConfigBindingOptions, ending: "\n" | "\r\n"
     'wire_api = "responses"',
     "requires_openai_auth = true",
     `supports_websockets = ${String(options.supportsWebSockets ?? true)}`,
-    "request_max_retries = 50",
+    "supports_standalone_web_search = true",
+    // Unary Codex operations include non-idempotent image generation. The
+    // switcher owns explicit account failover for confirmed rejections, while
+    // replaying after an ambiguous transport failure could duplicate work.
+    "request_max_retries = 0",
     "stream_max_retries = 50",
     "stream_idle_timeout_ms = 600000",
     "",

@@ -31,6 +31,24 @@ describe("HTTP failure policy", () => {
     expect(classifyUpstreamFailure(200, "usage_limit_reached")).toMatchObject({
       kind: "quota-exhausted",
     });
+    expect(classifyUpstreamFailure(429, "rate_limit_exceeded", 4_000)).toEqual({
+      kind: "rate-limit",
+      status: 429,
+      retryAfterMs: 4_000,
+    });
+  });
+
+  it("recognizes structured transient failures inside an HTTP 200 stream", () => {
+    expect(classifyUpstreamFailure(200, "server_error")).toEqual({
+      kind: "server",
+      status: 200,
+      retryAfterMs: null,
+    });
+    expect(classifyUpstreamFailure(200, "request_timeout")).toEqual({
+      kind: "timeout",
+      status: 200,
+      retryAfterMs: null,
+    });
   });
 
   it("retries capacity on the same account before allowing compatible-account failover", () => {
@@ -78,6 +96,49 @@ describe("HTTP failure policy", () => {
       markRateLimited: true,
       recordCircuitFailure: false,
     });
+  });
+
+  it("starts a fresh pool cycle when all accounts are temporarily exhausted", () => {
+    expect(
+      evaluateHttpFailover({
+        failure: classifyUpstreamFailure(200, "model_at_capacity")!,
+        lifecycle: "upstream-pending",
+        replayBarriers: [],
+        attemptsUsed: 4,
+        maxAttempts: 20,
+        hasAlternateAccount: false,
+        sameAccountRetriesUsed: 2,
+        maxSameAccountRetries: 2,
+        allowPoolRetry: true,
+      }),
+    ).toEqual({
+      action: "retry-pool",
+      reason: "pool-exhausted",
+      cooldownMs: null,
+      markRateLimited: false,
+      recordCircuitFailure: false,
+    });
+  });
+
+  it("waits for a temporarily throttled pool but not a confirmed exhausted quota", () => {
+    const input = {
+      lifecycle: "upstream-pending" as const,
+      replayBarriers: [],
+      attemptsUsed: 2,
+      maxAttempts: 20,
+      hasAlternateAccount: false,
+      allowPoolRetry: true,
+    };
+    expect(evaluateHttpFailover({ ...input, failure: classifyHttpFailure(429, 5_000)! })).toMatchObject({
+      action: "retry-pool",
+      cooldownMs: 5_000,
+    });
+    expect(
+      evaluateHttpFailover({
+        ...input,
+        failure: classifyUpstreamFailure(429, "usage_limit_reached")!,
+      }),
+    ).toMatchObject({ action: "stop", reason: "no-alternate-account" });
   });
 
   it("spends the configured per-account budget on transient failures before failover", () => {

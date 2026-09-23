@@ -57,6 +57,9 @@ export class LoopbackCodexRouterServer {
       ...(this.#options.oneRunAccountPinResolver === undefined
         ? {}
         : { oneRunAccountPinResolver: this.#options.oneRunAccountPinResolver }),
+      ...(this.#options.onLocalAdmissionRejection === undefined
+        ? {}
+        : { onLocalAdmissionRejection: this.#options.onLocalAdmissionRejection }),
     });
     try {
       await websocket.start();

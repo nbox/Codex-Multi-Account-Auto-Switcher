@@ -42,7 +42,7 @@ function websocketBeta(value: string | null): string {
 /** Builds the final selected-account egress headers without retaining native credentials. */
 export function buildAccountUpstreamHeaders(
   request: AccountUpstreamIdentity,
-  transport: "http" | "websocket",
+  transport: "http" | "http-json" | "websocket",
 ): Headers {
   const headers = new Headers();
   for (const [name, value] of Object.entries(request.headers)) {
@@ -66,10 +66,14 @@ export function buildAccountUpstreamHeaders(
   headers.set("chatgpt-account-id", request.providerAccountId);
   if (!headers.has("originator")) headers.set("originator", "codex_cli_rs");
 
-  if (transport === "http") {
+  if (transport === "http" || transport === "http-json") {
     headers.set("accept", request.headers["accept"] ?? "text/event-stream");
     headers.set("content-type", "application/json");
-    if (!headers.has("openai-beta")) headers.set("openai-beta", "responses=experimental");
+    if (transport === "http-json") {
+      if (!request.headers["accept"]) headers.set("accept", "application/json");
+    } else if (!headers.has("openai-beta")) {
+      headers.set("openai-beta", "responses=experimental");
+    }
   } else {
     headers.delete("accept");
     headers.delete("content-type");

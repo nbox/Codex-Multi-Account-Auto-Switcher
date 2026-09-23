@@ -9,6 +9,36 @@ import {
   sortOverviewAccounts,
 } from "./account-sort.js";
 
+type QuotaWindowFixture = NonNullable<AccountDto["quota"]>["windows"][number];
+
+function quotaWindow(
+  kind: QuotaWindowFixture["kind"],
+  remainingPercent: number,
+  resetsAt: string | null,
+  durationSeconds: number,
+): QuotaWindowFixture {
+  return {
+    absolute: null,
+    confidence: "exact",
+    durationSeconds,
+    kind,
+    limitId: null,
+    limitName: null,
+    observedAt: "2026-08-01T00:00:00.000Z",
+    remainingPercent,
+    resetsAt,
+    source: "upstream",
+    state: remainingPercent === 0 ? "exhausted" : "available",
+    usedPercent: 100 - remainingPercent,
+  };
+}
+
+function withQuotaWindows(source: AccountDto, windows: QuotaWindowFixture[]): AccountDto {
+  const quota = source.quota;
+  if (quota === undefined) throw new Error("Reset sorting fixture must have quota data");
+  return { ...source, quota: { ...quota, windows } };
+}
+
 function account(
   id: string,
   displayName: string,
@@ -17,6 +47,7 @@ function account(
   resetsAt = "2026-09-01T00:00:00.000Z",
   subscriptionActiveUntil?: string,
 ): AccountDto {
+  const availability = remainingPercent === 0 ? ("exhausted" as const) : ("available" as const);
   return {
     createdAt,
     displayName,
@@ -29,22 +60,14 @@ function account(
       : {
           quota: {
             assessment: "fresh" as const,
-            availability: "available" as const,
+            availability,
             capturedAt: createdAt,
             resetCredits: null,
             staleAfter: "2026-09-01T00:00:00.000Z",
             windows: [
               {
-                absolute: null,
-                confidence: "exact" as const,
-                durationSeconds: 604_800,
-                kind: "weekly" as const,
+                ...quotaWindow("weekly", remainingPercent, resetsAt, 604_800),
                 observedAt: createdAt,
-                remainingPercent,
-                resetsAt,
-                source: "upstream" as const,
-                state: "available" as const,
-                usedPercent: 100 - remainingPercent,
               },
             ],
           },
@@ -155,29 +178,11 @@ describe("sortOverviewAccounts", () => {
       20,
       "2026-09-02T00:00:00.000Z",
     );
-    const withWindows = (source: AccountDto, shortReset: string): AccountDto => {
-      const quota = source.quota;
-      const baseWindow = quota?.windows[0];
-      if (quota === undefined || baseWindow === undefined) {
-        throw new Error("Reset sorting fixture must have a quota window");
-      }
-      return {
-        ...source,
-        quota: {
-          ...quota,
-          windows: [
-            { ...baseWindow, durationSeconds: 604_800, kind: "weekly" },
-            {
-              ...baseWindow,
-              durationSeconds: 18_000,
-              kind: "short",
-              remainingPercent: 80,
-              resetsAt: shortReset,
-            },
-          ],
-        },
-      };
-    };
+    const withWindows = (source: AccountDto, shortReset: string): AccountDto =>
+      withQuotaWindows(source, [
+        quotaWindow("weekly", 20, "2026-09-03T00:00:00.000Z", 604_800),
+        quotaWindow("short", 80, shortReset, 18_000),
+      ]);
 
     expect(
       sortOverviewAccounts(
@@ -189,5 +194,122 @@ describe("sortOverviewAccounts", () => {
         "en",
       ).map(({ id }) => id),
     ).toEqual([firstShortReset.id, secondShortReset.id]);
+  });
+
+  it("sorts a weekly-exhausted account by its weekly reset instead of the full five-hour window", () => {
+    const weeklySooner = withQuotaWindows(
+      account(
+        "88888888-8888-4888-8888-888888888888",
+        "Weekly sooner",
+        "2026-08-08T00:00:00.000Z",
+        0,
+      ),
+      [
+        quotaWindow("short", 100, "2026-09-01T00:00:00.000Z", 18_000),
+        quotaWindow("weekly", 0, "2026-09-02T00:00:00.000Z", 604_800),
+      ],
+    );
+    const weeklyLater = withQuotaWindows(
+      account(
+        "99999999-9999-4999-8999-999999999999",
+        "Weekly later",
+        "2026-08-09T00:00:00.000Z",
+        0,
+      ),
+      [
+        quotaWindow("short", 100, "2026-08-31T00:00:00.000Z", 18_000),
+        quotaWindow("weekly", 0, "2026-09-03T00:00:00.000Z", 604_800),
+      ],
+    );
+
+    expect(
+      sortOverviewAccounts([weeklyLater, weeklySooner], "reset-asc", "en").map(({ id }) => id),
+    ).toEqual([weeklySooner.id, weeklyLater.id]);
+    expect(
+      sortOverviewAccounts([weeklySooner, weeklyLater], "reset-desc", "en").map(({ id }) => id),
+    ).toEqual([weeklyLater.id, weeklySooner.id]);
+  });
+
+  it("uses the latest reset when more than one quota window is exhausted", () => {
+    const availableSooner = withQuotaWindows(
+      account(
+        "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "Available sooner",
+        "2026-08-10T00:00:00.000Z",
+        0,
+      ),
+      [
+        quotaWindow("short", 0, "2026-09-01T00:00:00.000Z", 18_000),
+        quotaWindow("weekly", 0, "2026-09-02T00:00:00.000Z", 604_800),
+      ],
+    );
+    const availableLater = withQuotaWindows(
+      account(
+        "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        "Available later",
+        "2026-08-11T00:00:00.000Z",
+        0,
+      ),
+      [
+        quotaWindow("short", 0, "2026-09-03T00:00:00.000Z", 18_000),
+        quotaWindow("weekly", 0, "2026-09-01T00:00:00.000Z", 604_800),
+      ],
+    );
+
+    expect(
+      sortOverviewAccounts([availableLater, availableSooner], "reset-asc", "en").map(
+        ({ id }) => id,
+      ),
+    ).toEqual([availableSooner.id, availableLater.id]);
+  });
+
+  it("keeps an unknown exhausted reset after known resets", () => {
+    const known = account(
+      "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      "Known reset",
+      "2026-08-12T00:00:00.000Z",
+      20,
+      "2026-09-02T00:00:00.000Z",
+    );
+    const unknown = withQuotaWindows(
+      account(
+        "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        "Unknown reset",
+        "2026-08-13T00:00:00.000Z",
+        0,
+      ),
+      [quotaWindow("weekly", 0, null, 604_800)],
+    );
+
+    expect(sortOverviewAccounts([unknown, known], "reset-asc", "en").map(({ id }) => id)).toEqual([
+      known.id,
+      unknown.id,
+    ]);
+    expect(sortOverviewAccounts([unknown, known], "reset-desc", "en").map(({ id }) => id)).toEqual([
+      known.id,
+      unknown.id,
+    ]);
+  });
+
+  it("ignores sub-minute reset jitter and uses the deterministic fallback", () => {
+    const older = account(
+      "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      "Older",
+      "2026-08-14T00:00:00.000Z",
+      20,
+      "2026-09-02T00:00:05.000Z",
+    );
+    const newer = account(
+      "ffffffff-ffff-4fff-8fff-ffffffffffff",
+      "Newer",
+      "2026-08-15T00:00:00.000Z",
+      20,
+      "2026-09-02T00:00:55.000Z",
+    );
+
+    expect(sortOverviewAccounts([older, newer], "reset-asc", "en").map(({ id }) => id)).toEqual([
+      newer.id,
+      older.id,
+    ]);
   });
 });

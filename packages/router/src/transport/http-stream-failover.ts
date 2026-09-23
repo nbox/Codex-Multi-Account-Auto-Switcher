@@ -100,6 +100,21 @@ export async function runHttpStreamFailover<T>(options: {
     });
     options.onDecision?.(accountId, result.failure, decision);
     if (decision.action === "retry-next-account") continue;
+    if (decision.action === "retry-pool") {
+      return {
+        kind: "failed",
+        accountId,
+        failure: result.failure,
+        decision: {
+          action: "stop",
+          reason: "no-alternate-account",
+          cooldownMs: decision.cooldownMs,
+          markRateLimited: decision.markRateLimited,
+          recordCircuitFailure: decision.recordCircuitFailure,
+        },
+        attempts,
+      };
+    }
     if (decision.action === "retry-same-account") {
       return {
         kind: "failed",

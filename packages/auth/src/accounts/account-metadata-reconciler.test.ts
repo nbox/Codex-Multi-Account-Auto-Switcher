@@ -115,7 +115,7 @@ describe("account metadata reconciliation", () => {
               chatgpt_subscription_last_checked: "2026-08-30T13:35:27.669786+00:00",
               organizations: [
                 {
-                  id: "workspace-a",
+                  id: "provider-account",
                   title: "Personal",
                   is_default: true,
                   is_personal: true,
@@ -143,7 +143,8 @@ describe("account metadata reconciliation", () => {
       plan: "plus",
       subscriptionActiveUntil: "2026-09-13T10:53:35.000Z",
       subscriptionLastCheckedAt: "2026-08-30T13:35:27.669Z",
-      workspaceId: "workspace-a",
+      providerAccountId: "provider-account",
+      workspaceId: "provider-account",
       workspaceName: "Personal",
       workspaceRole: "account-owner",
       status: "ready",
@@ -155,6 +156,7 @@ describe("account metadata reconciliation", () => {
     const existing = account({
       displayName: "Known Name",
       plan: "team",
+      providerAccountId: "provider-account",
       workspaceId: "workspace-a",
       workspaceName: "Known Workspace",
     });
@@ -173,6 +175,35 @@ describe("account metadata reconciliation", () => {
         extractOAuthIdentity(jwt({ email: "user@example.com", name: "Unverified Name" })),
       ),
     ).toBeNull();
+  });
+
+  it("clears a legacy default-workspace label when the vault proves a different selected account", () => {
+    const existing = account({
+      plan: "k12",
+      workspaceId: "team-account",
+      workspaceName: "Team Workspace",
+      workspaceRole: "member",
+    });
+    const identity = extractOAuthIdentity(
+      jwt({
+        email: "user@example.com",
+        sub: "provider-subject",
+        "https://api.openai.com/auth": {
+          chatgpt_account_id: "personal-account",
+          chatgpt_plan_type: "free",
+          organizations: [{ id: "team-account", is_default: true, plan: "k12" }],
+        },
+      }),
+    );
+
+    expect(mergeAccountIdentityMetadata(existing, identity, "personal-account")).toMatchObject({
+      providerAccountId: "personal-account",
+      plan: "free",
+    });
+    const merged = mergeAccountIdentityMetadata(existing, identity, "personal-account");
+    expect(merged).not.toHaveProperty("workspaceId");
+    expect(merged).not.toHaveProperty("workspaceName");
+    expect(merged).not.toHaveProperty("workspaceRole");
   });
 
   it("rejects credentials belonging to another email or provider account", async () => {

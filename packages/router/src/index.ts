@@ -36,11 +36,29 @@ export {
   type ProxyModel,
   type ProxyModelsResponse,
   type ProxyRequestBody,
+  type LocalRouteRejectionEvent,
+  type LocalAdmissionRejectionEvent,
   type RequestBodyEvent,
   type ResponsesProxyRequest,
   type ResponsesProxyResponse,
+  type UnaryProxyRequest,
   type ProxyModelsRequest,
 } from "./server/loopback-proxy-server.js";
+export {
+  CODEX_BACKEND_BASE_PATH,
+  CODEX_STREAMING_ROUTES,
+  CODEX_UNSUPPORTED_ROUTES,
+  CODEX_UNARY_ROUTES,
+  codexStreamingRouteById,
+  codexStreamingRouteForLocalPath,
+  codexUnsupportedRouteForLocalPath,
+  codexUnaryRouteById,
+  codexUnaryRouteForLocalPath,
+  type CodexStreamingRouteId,
+  type CodexUnsupportedRouteId,
+  type CodexUnaryRoute,
+  type CodexUnaryRouteId,
+} from "./protocol/codex-unary-route.js";
 export {
   createModelCatalogProvider,
   normalizeModelCatalog,
@@ -55,6 +73,7 @@ export {
   type AccountSelectionAcceptance,
   type AccountSelectionFailure,
   type AccountSelectionQuotaFailure,
+  type AccountSelectionUnavailable,
   type AccountSelectionPort,
   type AccountUpstreamPort,
   type AccountUpstreamRequest,
@@ -65,6 +84,11 @@ export {
 } from "./upstream/account-aware-responses.js";
 export { isSafeUpstreamResponseHeader } from "./upstream/response-headers.js";
 export { isSafeUpstreamRequestHeader } from "./upstream/request-headers.js";
+export {
+  createAccountAwareUnaryHandler,
+  type AccountUnaryUpstreamPort,
+  type AccountUnaryUpstreamRequest,
+} from "./upstream/account-aware-unary.js";
 export {
   AdmissionRejectedError,
   WorkAdmissionController,

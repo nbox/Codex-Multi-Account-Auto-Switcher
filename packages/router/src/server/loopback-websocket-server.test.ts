@@ -1,6 +1,6 @@
 import { connect, type Socket } from "node:net";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CODEX_SWITCHER_ONE_RUN_HEADER, accountId } from "@codex-switcher/core";
 
@@ -526,6 +526,7 @@ describe("LoopbackWebSocketServer", () => {
     expect(serverFramePayload(await readChunk(socket)).opcode).toBe(0x8);
     await waitUntil(() => observedSignal?.aborted === true && server.status.connections === 0);
     expect(abortEvents).toBe(1);
+    expect(observedSignal?.reason).toMatchObject({ code: "downstream-websocket-close" });
     socket.destroy();
   });
 
@@ -555,12 +556,14 @@ describe("LoopbackWebSocketServer", () => {
 
   it("cancels active application work exactly once during server shutdown", async () => {
     let abortEvents = 0;
+    let observedSignal: AbortSignal | undefined;
     let handlerStartedResolve: (() => void) | undefined;
     const handlerStarted = new Promise<void>((resolve) => {
       handlerStartedResolve = resolve;
     });
     const { server, port } = await start({
       onMessage: (connection) => {
+        observedSignal = connection.signal;
         connection.signal.addEventListener("abort", () => {
           abortEvents += 1;
         });
@@ -574,12 +577,14 @@ describe("LoopbackWebSocketServer", () => {
     await server.stop();
     await waitUntil(() => abortEvents === 1);
     expect(server.status.connections).toBe(0);
+    expect(observedSignal?.reason).toMatchObject({ code: "router-websocket-shutdown" });
     socket.destroy();
   });
 
   it("holds one admission lease for the full WebSocket lifetime and releases it on close", async () => {
     const admission = new WorkAdmissionController({ maxActive: 1, maxQueued: 0 });
-    const { server, port } = await start({ admission });
+    const onLocalAdmissionRejection = vi.fn();
+    const { server, port } = await start({ admission, onLocalAdmissionRejection });
     const first = await handshake(port, { token: TOKEN });
     expect(first.response).toMatch(/^HTTP\/1\.1 101 Switching Protocols/u);
     expect(server.admissionMetrics).toMatchObject({ active: 1, queued: 0 });
@@ -588,6 +593,17 @@ describe("LoopbackWebSocketServer", () => {
     expect(rejected.response).toMatch(/^HTTP\/1\.1 429 Too Many Requests/u);
     rejected.socket.destroy();
     expect(server.admissionMetrics.rejectedTotal["queue-full"]).toBe(1);
+    expect(onLocalAdmissionRejection).toHaveBeenCalledWith({
+      transport: "websocket",
+      route: "responses",
+      status: 429,
+      reasonCode: "queue-full",
+      active: 1,
+      queued: 0,
+      maxActive: 1,
+      maxQueued: 0,
+    });
+    expect(JSON.stringify(onLocalAdmissionRejection.mock.calls)).not.toContain(TOKEN);
 
     const closePayload = Buffer.allocUnsafe(2);
     closePayload.writeUInt16BE(1000, 0);

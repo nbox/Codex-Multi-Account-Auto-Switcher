@@ -127,6 +127,19 @@ describe("account runtime protocol features", () => {
     await expect(
       selector.select({ requestId: "request-b", model: "gpt-5", signal }),
     ).resolves.toMatchObject({ accountId: ACCOUNT_B });
+    selector.recordFailure({
+      requestId: "request-b",
+      accountId: ACCOUNT_B,
+      reason: "rate-limit",
+      cooldownMs: 60_000,
+    });
+    await expect(
+      selector.select({ requestId: "request-cooling", model: "gpt-5", signal }),
+    ).resolves.toBeNull();
+    expect(selector.takeUnavailableState("request-cooling")).toEqual({
+      reasonCode: "all-circuits-open",
+      temporary: true,
+    });
     selector.recordQuotaAvailable(ACCOUNT_A);
     await expect(
       selector.select({ requestId: "request-c", model: "gpt-5", signal }),
@@ -506,5 +519,91 @@ describe("account runtime protocol features", () => {
     expect(selector.takeUnavailableReason("request-unknown-model")).toBe(
       "model-compatibility-empty",
     );
+    await expect(
+      selector.select({
+        requestId: "request-unknown-model-again",
+        model: "gpt-6-astra",
+        signal: new AbortController().signal,
+      }),
+    ).resolves.toBeNull();
+    expect(selector.takeUnavailableState("request-unknown-model-again")).toEqual({
+      reasonCode: "model-compatibility-empty",
+      temporary: false,
+    });
+  });
+
+  it("routes image-only models by observed rejections without requiring the text catalog", async () => {
+    const records = [managedAccount(ACCOUNT_A, "plus"), managedAccount(ACCOUNT_B, "plus")];
+    const latestForAccount = vi.fn((id: AccountId) =>
+      Promise.resolve({
+        accountId: id,
+        windows: [
+          {
+            kind: "short" as const,
+            remainingPercent: id === ACCOUNT_B ? 80 : 20,
+            resetsAt: "2026-07-23T05:00:00.000Z",
+            durationSeconds: 18_000,
+            observedAt: "2026-07-23T00:00:00.000Z",
+            source: "upstream" as const,
+            confidence: "exact" as const,
+          },
+        ],
+        capturedAt: "2026-07-23T00:00:00.000Z",
+        staleAfter: "2026-07-23T00:05:00.000Z",
+      } satisfies AccountQuotaSnapshot),
+    );
+    const access = vi.fn(() => Promise.resolve("unsupported" as const));
+    const observedAccess = vi.fn((id: AccountId) =>
+      Promise.resolve(id === ACCOUNT_A ? ("unsupported" as const) : ("unknown" as const)),
+    );
+    const onModelObserved = vi.fn();
+    const selector = new DesktopRouterAccountSelector(
+      {
+        list: () => Promise.resolve(records.map((entity) => ({ entity, revision: 0 }))),
+        findById: () => Promise.resolve(null),
+        findByNormalizedEmail: () => Promise.resolve(null),
+        create: () => Promise.reject(new Error("not used")),
+        update: () => Promise.reject(new Error("not used")),
+        remove: () => Promise.reject(new Error("not used")),
+      },
+      {
+        getGlobalManualPin: () => Promise.resolve(null),
+        setGlobalManualPin: () => Promise.resolve(),
+      },
+      { latestForAccount, save: () => Promise.resolve() },
+      {
+        get: () =>
+          Promise.resolve({
+            strategy: "active-first" as const,
+            activeAccountId: ACCOUNT_B,
+            roundRobinCursorAccountId: null,
+            requireModelCompatibility: true,
+            updatedAt: "2026-07-23T00:00:00.000Z",
+          }),
+        save: () => Promise.resolve(),
+      },
+      { append: () => Promise.resolve() },
+      { now: () => new Date("2026-07-23T00:00:00.000Z") },
+      {
+        access,
+        observedAccess,
+        recordUnsupported: () => Promise.resolve(),
+      },
+      undefined,
+      onModelObserved,
+    );
+
+    await expect(
+      selector.select({
+        requestId: "request-image-model",
+        model: "gpt-image-1.5",
+        modelCompatibility: "observed-rejections-only",
+        signal: new AbortController().signal,
+      }),
+    ).resolves.toMatchObject({ accountId: ACCOUNT_B });
+    expect(access).not.toHaveBeenCalled();
+    expect(observedAccess).toHaveBeenCalledTimes(2);
+    expect(latestForAccount).not.toHaveBeenCalled();
+    expect(onModelObserved).not.toHaveBeenCalled();
   });
 });

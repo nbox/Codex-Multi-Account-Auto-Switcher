@@ -2,6 +2,7 @@ const SAFE_RESPONSE_HEADERS = new Set([
   "cache-control",
   "content-type",
   "retry-after",
+  "x-codex-imagegen-request-id",
   "x-request-id",
   // Required by Codex for continuation state.  This value is opaque turn
   // metadata; credentials and arbitrary upstream headers remain filtered.

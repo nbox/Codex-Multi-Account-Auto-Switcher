@@ -13,7 +13,7 @@ import {
 } from "./toml-binding.js";
 
 const options = {
-  baseUrl: "http://127.0.0.1:32123/v1",
+  baseUrl: "http://127.0.0.1:32123/backend-api/codex",
   bearerToken: "local-client-token",
 } as const;
 
@@ -23,15 +23,16 @@ describe("Codex config TOML binding", () => {
 
     expect(bound).toContain(`model_provider = "${CODEX_SWITCHER_PROVIDER_ID}"`);
     expect(bound).toContain(`[model_providers.${CODEX_SWITCHER_PROVIDER_ID}]`);
-    expect(bound).toContain('name = "openai"');
-    expect(bound).toContain('base_url = "http://127.0.0.1:32123/v1"');
+    expect(bound).toContain('name = "OpenAI"');
+    expect(bound).toContain('base_url = "http://127.0.0.1:32123/backend-api/codex"');
     expect(bound).toContain('wire_api = "responses"');
     expect(bound).toContain("requires_openai_auth = true");
     expect(bound).toContain(`[model_providers.${CODEX_SWITCHER_PROVIDER_ID}.http_headers]`);
     expect(bound).toContain(`${CODEX_SWITCHER_CLIENT_TOKEN_HEADER} = "local-client-token"`);
     expect(bound).not.toContain("experimental_bearer_token");
     expect(bound).toContain("supports_websockets = true");
-    expect(bound).toContain("request_max_retries = 50");
+    expect(bound).toContain("supports_standalone_web_search = true");
+    expect(bound).toContain("request_max_retries = 0");
     expect(bound).toContain("stream_max_retries = 50");
     expect(bound).toContain("stream_idle_timeout_ms = 600000");
     expect(bound).not.toContain("env_key");

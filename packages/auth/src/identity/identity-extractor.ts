@@ -229,7 +229,11 @@ function uniqueCandidates(candidates: readonly OAuthWorkspaceIdentity[]): OAuthW
 
 export function selectBestWorkspaceIdentity(
   candidates: readonly OAuthWorkspaceIdentity[],
+  providerAccountId?: string,
 ): OAuthWorkspaceIdentity | undefined {
+  if (providerAccountId !== undefined) {
+    return candidates.find((candidate) => candidate.id === providerAccountId);
+  }
   return (
     candidates.find((candidate) => candidate.isDefault === true && candidate.isPersonal !== true) ??
     candidates.find((candidate) => candidate.isDefault === true) ??
@@ -252,12 +256,28 @@ function sourceForClaims(
 export function extractOAuthIdentity(accessToken?: string, idToken?: string): OAuthIdentity {
   const accessClaims = decodeJwtClaims(accessToken);
   const idClaims = decodeJwtClaims(idToken);
-  const records = [
+  const idRecords = [
     idClaims ?? undefined,
     idClaims === null ? undefined : nestedAuthClaim(idClaims),
+  ];
+  const accessRecords = [
     accessClaims ?? undefined,
     accessClaims === null ? undefined : nestedAuthClaim(accessClaims),
   ];
+  const records = [...idRecords, ...accessRecords];
+  const accessAccountId = firstString(accessRecords, [
+    "chatgpt_account_id",
+    "account_id",
+    "accountId",
+  ]);
+  const idAccountId = firstString(idRecords, ["chatgpt_account_id", "account_id", "accountId"]);
+  // The access token is sent upstream. Never borrow plan or subscription
+  // metadata from an ID token that names a different selected account.
+  const providerAccountId = accessAccountId ?? idAccountId;
+  const scopeRecords =
+    accessAccountId === undefined
+      ? records
+      : [...accessRecords, ...(idAccountId === accessAccountId ? idRecords : [])];
   const directEmail = records
     .map((record) => (record === undefined ? undefined : emailValue(record["email"])))
     .find((value) => value !== undefined);
@@ -273,7 +293,7 @@ export function extractOAuthIdentity(accessToken?: string, idToken?: string): OA
         record === undefined ? undefined : displayNameValue(record["chatgpt_user_name"]),
       )
       .find((value) => value !== undefined);
-  const plan = firstString(records, ["chatgpt_plan_type", "plan_type"]);
+  const plan = firstString(scopeRecords, ["chatgpt_plan_type", "plan_type"]);
   const authProvider = firstString(records, ["auth_provider", "chatgpt_auth_provider"]);
   const emailVerified = [idClaims, accessClaims]
     .filter((value): value is JsonRecord => value !== null)
@@ -286,22 +306,27 @@ export function extractOAuthIdentity(accessToken?: string, idToken?: string): OA
       return isRecord(mfa) ? mfaRequiredValue(mfa["required"]) : undefined;
     })
     .find((value) => value !== undefined);
-  const subscriptionStartedAt = records
+  const subscriptionStartedAt = scopeRecords
     .map((record) => timestampValue(record?.["chatgpt_subscription_active_start"]))
     .find((value) => value !== undefined);
-  const subscriptionActiveUntil = records
+  const subscriptionActiveUntil = scopeRecords
     .map((record) => timestampValue(record?.["chatgpt_subscription_active_until"]))
     .find((value) => value !== undefined);
-  const subscriptionLastCheckedAt = records
+  const subscriptionLastCheckedAt = scopeRecords
     .map((record) => timestampValue(record?.["chatgpt_subscription_last_checked"]))
     .find((value) => value !== undefined);
   const providerSubject = firstString(records, ["sub"]);
-  const providerAccountId = firstString(records, ["chatgpt_account_id", "account_id", "accountId"]);
   const workspaces = uniqueCandidates([
     ...(accessClaims === null ? [] : candidatesFromClaims(accessClaims, "access-token")),
     ...(idClaims === null ? [] : candidatesFromClaims(idClaims, "id-token")),
   ]);
-  const workspace = selectBestWorkspaceIdentity(workspaces);
+  // The direct account id is the context selected in the provider workspace
+  // picker. The workspace list is only a catalog: when several contexts exist
+  // and none is selected, a default flag is not sufficient enrollment evidence.
+  const workspace =
+    providerAccountId === undefined && new Set(workspaces.map((candidate) => candidate.id)).size > 1
+      ? undefined
+      : selectBestWorkspaceIdentity(workspaces, providerAccountId);
   const confidence: IdentityConfidence =
     providerSubject !== undefined && resolvedEmail !== undefined
       ? "high"

@@ -1,8 +1,20 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { Transform, Writable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { createZstdDecompress } from "node:zlib";
 
 import type { AccountId } from "@codex-switcher/core";
 import type { RouterTraceRequestKind } from "../diagnostics/protocol-trace.js";
+import {
+  CODEX_BACKEND_BASE_PATH,
+  codexStreamingRouteForLocalPath,
+  codexUnsupportedRouteForLocalPath,
+  codexUnaryRouteForLocalPath,
+  type CodexStreamingRouteId,
+  type CodexUnsupportedRouteId,
+  type CodexUnaryRouteId,
+} from "../protocol/codex-unary-route.js";
 
 import {
   AdmissionRejectedError,
@@ -15,6 +27,7 @@ import {
   DEFAULT_MAX_INGRESS_BODY_BYTES,
   isReplayableJsonBody,
   materializeReplayableJsonBody,
+  ReplayableJsonBodyWriter,
   type ReplayableJsonBody,
 } from "../body/replayable-json-body.js";
 import { isSafeUpstreamResponseHeader } from "../upstream/response-headers.js";
@@ -30,6 +43,7 @@ import {
   resolveOneRunAccountPin,
   type OneRunAccountPinResolver,
 } from "./one-run-pin.js";
+import { requestAbortReason } from "../transport/request-cancellation.js";
 
 const DEFAULT_MAX_BODY_BYTES = DEFAULT_MAX_INGRESS_BODY_BYTES;
 const MAX_CLIENT_TOKEN_BYTES = 4 * 1024;
@@ -71,6 +85,19 @@ export interface ResponsesProxyRequest {
   readonly headers: Readonly<Record<string, string>>;
   readonly transport?: "http" | "websocket-http";
   readonly requestKind?: RouterTraceRequestKind;
+  /** Exact provider-relative backend route; omitted means regular responses. */
+  readonly route?: CodexStreamingRouteId;
+  readonly sessionKey?: string;
+  readonly oneRunAccountId?: AccountId;
+  readonly signal: AbortSignal;
+}
+
+export interface UnaryProxyRequest {
+  readonly requestId: string;
+  readonly route: CodexUnaryRouteId;
+  readonly requestKind: RouterTraceRequestKind;
+  readonly body: ProxyRequestBody;
+  readonly headers: Readonly<Record<string, string>>;
   readonly sessionKey?: string;
   readonly oneRunAccountId?: AccountId;
   readonly signal: AbortSignal;
@@ -98,6 +125,33 @@ export interface RequestBodyEvent {
   readonly reasonCode?: string;
 }
 
+export interface LocalRouteRejectionEvent {
+  readonly route:
+    | "health"
+    | "v1-health"
+    | "models"
+    | CodexStreamingRouteId
+    | CodexUnsupportedRouteId
+    | CodexUnaryRouteId
+    | "unknown";
+  readonly method: string;
+  readonly status: 404 | 405 | 501;
+  readonly reasonCode: "not_found" | "method_not_allowed" | "unsupported";
+  readonly durationMs: number;
+}
+
+/** Bounded metadata only: never include the request URL, headers, body, or account identity. */
+export interface LocalAdmissionRejectionEvent {
+  readonly transport: "http" | "websocket";
+  readonly route: CodexStreamingRouteId | CodexUnaryRouteId | "unknown";
+  readonly status: 429 | 503;
+  readonly reasonCode: "queue-full" | "timed-out" | "shutting-down";
+  readonly active: number;
+  readonly queued: number;
+  readonly maxActive: number;
+  readonly maxQueued: number;
+}
+
 export interface LoopbackProxyServerOptions {
   readonly host?: string;
   readonly port?: number;
@@ -111,8 +165,11 @@ export interface LoopbackProxyServerOptions {
   readonly clientTokenHeader?: string;
   readonly oneRunAccountPinResolver?: OneRunAccountPinResolver;
   readonly onRequestBodyEvent?: (event: RequestBodyEvent) => void;
+  readonly onLocalRouteRejection?: (event: LocalRouteRejectionEvent) => void;
+  readonly onLocalAdmissionRejection?: (event: LocalAdmissionRejectionEvent) => void;
   readonly models?: (request: ProxyModelsRequest) => Promise<ProxyModelsResponse>;
   readonly responses?: (request: ResponsesProxyRequest) => Promise<ResponsesProxyResponse>;
+  readonly unary?: (request: UnaryProxyRequest) => Promise<ResponsesProxyResponse>;
 }
 
 export function createConstantTimeTokenVerifier(expectedToken: string): LocalClientTokenVerifier {
@@ -277,6 +334,7 @@ async function readJsonBody(
 ): Promise<{
   readonly body: ProxyRequestBody;
   readonly byteLength: number;
+  readonly ingressByteLength: number;
   readonly storage: ReplayableJsonBody["storage"];
 }> {
   const contentType = headerValue(request, "content-type")?.toLowerCase();
@@ -291,18 +349,36 @@ async function readJsonBody(
     }
   }
   const contentEncoding = headerValue(request, "content-encoding")?.toLowerCase();
-  if (contentEncoding !== undefined && contentEncoding !== "identity") {
+  if (
+    contentEncoding !== undefined &&
+    contentEncoding !== "identity" &&
+    contentEncoding !== "zstd"
+  ) {
     throw new Error("encoding-unsupported");
   }
-  const replayable = await collectReplayableJsonBody(request, { maxBytes, signal });
+  const replayableResult =
+    contentEncoding === "zstd"
+      ? await collectZstdJsonBody(request, maxBytes, signal)
+      : {
+          replayable: await collectReplayableJsonBody(request, { maxBytes, signal }),
+          ingressByteLength: undefined,
+        };
+  const { replayable } = replayableResult;
+  const ingressByteLength = replayableResult.ingressByteLength ?? replayable.byteLength;
   try {
     const materialized = await materializeReplayableJsonBody(replayable);
     if (materialized === null) {
-      return { body: replayable, byteLength: replayable.byteLength, storage: replayable.storage };
+      return {
+        body: replayable,
+        byteLength: replayable.byteLength,
+        ingressByteLength,
+        storage: replayable.storage,
+      };
     }
     const result = {
       body: materialized,
       byteLength: replayable.byteLength,
+      ingressByteLength,
       storage: replayable.storage,
     };
     await replayable.dispose();
@@ -310,6 +386,52 @@ async function readJsonBody(
   } catch (error) {
     await replayable.dispose();
     throw error;
+  }
+}
+
+async function collectZstdJsonBody(
+  request: IncomingMessage,
+  maxBytes: number,
+  signal: AbortSignal,
+): Promise<{ readonly replayable: ReplayableJsonBody; readonly ingressByteLength: number }> {
+  const writer = new ReplayableJsonBodyWriter({ maxBytes, signal });
+  let ingressByteLength = 0;
+  const compressedLimit = new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      ingressByteLength += chunk.byteLength;
+      callback(
+        ingressByteLength > maxBytes ? new Error("body-too-large") : null,
+        ingressByteLength > maxBytes ? undefined : chunk,
+      );
+    },
+  });
+  const decompressor = createZstdDecompress();
+  const sink = new Writable({
+    write(chunk: Buffer, _encoding, callback) {
+      void writer.write(chunk).then(
+        () => callback(writer.byteLength > maxBytes ? new Error("body-too-large") : undefined),
+        (error: unknown) => callback(error instanceof Error ? error : new Error("invalid-json")),
+      );
+    },
+  });
+  try {
+    await pipeline(request, compressedLimit, decompressor, sink, { signal });
+    return { replayable: await writer.finish(), ingressByteLength };
+  } catch (error) {
+    await writer.abort();
+    if (
+      error instanceof Error &&
+      (error.name === "AbortError" ||
+        error.message === "aborted" ||
+        error.message === "body-too-large" ||
+        error.message === "invalid-json" ||
+        error.message === "empty-body" ||
+        error.message === "spool-capacity-exhausted" ||
+        error.message === "spool-budget-exhausted")
+    ) {
+      throw error;
+    }
+    throw new Error("invalid-compressed-body", { cause: error });
   }
 }
 
@@ -463,9 +585,14 @@ export class LoopbackProxyServer {
   readonly #clientTokenHeader: string | undefined;
   readonly #oneRunAccountPinResolver: OneRunAccountPinResolver | undefined;
   readonly #onRequestBodyEvent: ((event: RequestBodyEvent) => void) | undefined;
+  readonly #onLocalRouteRejection: ((event: LocalRouteRejectionEvent) => void) | undefined;
+  readonly #onLocalAdmissionRejection:
+    | ((event: LocalAdmissionRejectionEvent) => void)
+    | undefined;
   readonly #models: ((request: ProxyModelsRequest) => Promise<ProxyModelsResponse>) | undefined;
   readonly #responses:
     ((request: ResponsesProxyRequest) => Promise<ResponsesProxyResponse>) | undefined;
+  readonly #unary: ((request: UnaryProxyRequest) => Promise<ResponsesProxyResponse>) | undefined;
   #server: Server | undefined;
   #state: LoopbackServerState = "stopped";
   #errorCode: string | null = null;
@@ -486,8 +613,11 @@ export class LoopbackProxyServer {
     this.#clientTokenHeader = options.clientTokenHeader;
     this.#oneRunAccountPinResolver = options.oneRunAccountPinResolver;
     this.#onRequestBodyEvent = options.onRequestBodyEvent;
+    this.#onLocalRouteRejection = options.onLocalRouteRejection;
+    this.#onLocalAdmissionRejection = options.onLocalAdmissionRejection;
     this.#models = options.models;
     this.#responses = options.responses;
+    this.#unary = options.unary;
   }
 
   public get status(): LoopbackServerStatus {
@@ -569,23 +699,49 @@ export class LoopbackProxyServer {
   }
 
   async #handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const startedAt = performance.now();
     const requestId = randomUUID();
     if (!isLoopbackAddress(request.socket.remoteAddress)) {
       sendError(response, 403, "loopback_required", requestId);
       return;
     }
     const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
+    const streamingRoute = codexStreamingRouteForLocalPath(pathname);
+    const unsupportedRoute = codexUnsupportedRouteForLocalPath(pathname);
+    const unaryRoute = codexUnaryRouteForLocalPath(pathname);
     if (pathname === "/health") {
       if (request.method !== "GET") {
         response.setHeader("allow", "GET");
         sendError(response, 405, "method_not_allowed", requestId);
+        this.#emitLocalRouteRejection({
+          route: "health",
+          method: request.method ?? "UNKNOWN",
+          status: 405,
+          reasonCode: "method_not_allowed",
+          durationMs: performance.now() - startedAt,
+        });
         return;
       }
       sendJson(response, 200, { status: "ok" }, requestId);
       return;
     }
-    if (pathname !== "/v1/health" && pathname !== "/v1/models" && pathname !== "/v1/responses") {
+    if (
+      pathname !== `${CODEX_BACKEND_BASE_PATH}/health` &&
+      pathname !== "/v1/health" &&
+      pathname !== `${CODEX_BACKEND_BASE_PATH}/models` &&
+      pathname !== "/v1/models" &&
+      streamingRoute === null &&
+      unsupportedRoute === null &&
+      unaryRoute === null
+    ) {
       sendError(response, 404, "not_found", requestId);
+      this.#emitLocalRouteRejection({
+        route: "unknown",
+        method: request.method ?? "UNKNOWN",
+        status: 404,
+        reasonCode: "not_found",
+        durationMs: performance.now() - startedAt,
+      });
       return;
     }
     let authorized = false;
@@ -600,10 +756,17 @@ export class LoopbackProxyServer {
       sendError(response, 401, "invalid_client", requestId);
       return;
     }
-    if (pathname === "/v1/health") {
+    if (pathname === "/v1/health" || pathname === `${CODEX_BACKEND_BASE_PATH}/health`) {
       if (request.method !== "GET") {
         response.setHeader("allow", "GET");
         sendError(response, 405, "method_not_allowed", requestId);
+        this.#emitLocalRouteRejection({
+          route: "v1-health",
+          method: request.method ?? "UNKNOWN",
+          status: 405,
+          reasonCode: "method_not_allowed",
+          durationMs: performance.now() - startedAt,
+        });
         return;
       }
       sendJson(response, 200, { status: "ok", service: "codex-switcher-router" }, requestId);
@@ -618,10 +781,40 @@ export class LoopbackProxyServer {
       return;
     }
     const oneRunAccountId = oneRunPin.status === "resolved" ? oneRunPin.accountId : undefined;
-    if (pathname === "/v1/models") {
+    if (unsupportedRoute !== null) {
+      if (request.method !== "POST") {
+        response.setHeader("allow", "POST");
+        sendError(response, 405, "method_not_allowed", requestId);
+        this.#emitLocalRouteRejection({
+          route: unsupportedRoute,
+          method: request.method ?? "UNKNOWN",
+          status: 405,
+          reasonCode: "method_not_allowed",
+          durationMs: performance.now() - startedAt,
+        });
+        return;
+      }
+      sendError(response, 501, "capability_not_supported", requestId);
+      this.#emitLocalRouteRejection({
+        route: unsupportedRoute,
+        method: request.method ?? "UNKNOWN",
+        status: 501,
+        reasonCode: "unsupported",
+        durationMs: performance.now() - startedAt,
+      });
+      return;
+    }
+    if (pathname === "/v1/models" || pathname === `${CODEX_BACKEND_BASE_PATH}/models`) {
       if (request.method !== "GET") {
         response.setHeader("allow", "GET");
         sendError(response, 405, "method_not_allowed", requestId);
+        this.#emitLocalRouteRejection({
+          route: "models",
+          method: request.method ?? "UNKNOWN",
+          status: 405,
+          reasonCode: "method_not_allowed",
+          durationMs: performance.now() - startedAt,
+        });
         return;
       }
       let requestedClientVersion: string | undefined;
@@ -650,12 +843,22 @@ export class LoopbackProxyServer {
     if (request.method !== "POST") {
       response.setHeader("allow", "POST");
       sendError(response, 405, "method_not_allowed", requestId);
+      this.#emitLocalRouteRejection({
+        route: streamingRoute ?? unaryRoute?.id ?? "unknown",
+        method: request.method ?? "UNKNOWN",
+        status: 405,
+        reasonCode: "method_not_allowed",
+        durationMs: performance.now() - startedAt,
+      });
       return;
     }
     const controller = new AbortController();
-    const abort = () => controller.abort();
-    request.once("aborted", abort);
-    response.once("close", abort);
+    const abortRequest = () =>
+      controller.abort(requestAbortReason("downstream-http-request-aborted"));
+    const abortResponse = () =>
+      controller.abort(requestAbortReason("downstream-http-connection-closed"));
+    request.once("aborted", abortRequest);
+    response.once("close", abortResponse);
     let admissionLease: AdmissionLease | undefined;
     let requestBody: ProxyRequestBody | undefined;
     try {
@@ -670,28 +873,47 @@ export class LoopbackProxyServer {
         this.#emitRequestBodyEvent({
           transport: "http",
           outcome: "spooled",
-          ingressBytes: preparedBody.byteLength,
+          ingressBytes: preparedBody.ingressByteLength,
           forwardedBytes: preparedBody.byteLength,
           storage: preparedBody.storage,
         });
       }
-      if (this.#responses === undefined) {
+      if (streamingRoute !== null && this.#responses === undefined) {
+        sendError(response, 503, "proxy_unavailable", requestId);
+        return;
+      }
+      if (unaryRoute !== null && this.#unary === undefined) {
         sendError(response, 503, "proxy_unavailable", requestId);
         return;
       }
       const requestSessionKey = sessionKey(request, body);
-      const upstream = await awaitWithAbort(
-        () =>
+      const upstream = await awaitWithAbort(() => {
+        const common = {
+          requestId,
+          body,
+          headers: selectSafeUpstreamRequestHeaders(request),
+          ...(requestSessionKey === undefined ? {} : { sessionKey: requestSessionKey }),
+          ...(oneRunAccountId === undefined ? {} : { oneRunAccountId }),
+          signal: controller.signal,
+        };
+        if (unaryRoute !== null) {
+          return (
+            this.#unary?.({
+              ...common,
+              route: unaryRoute.id,
+              requestKind: unaryRoute.requestKind,
+            }) ?? Promise.reject(new Error("proxy_unavailable"))
+          );
+        }
+        return (
           this.#responses?.({
-            requestId,
-            body,
-            headers: selectSafeUpstreamRequestHeaders(request),
-            ...(requestSessionKey === undefined ? {} : { sessionKey: requestSessionKey }),
-            ...(oneRunAccountId === undefined ? {} : { oneRunAccountId }),
-            signal: controller.signal,
-          }) ?? Promise.reject(new Error("proxy_unavailable")),
-        controller.signal,
-      );
+            ...common,
+            ...(streamingRoute === null || streamingRoute === "responses"
+              ? {}
+              : { route: streamingRoute }),
+          }) ?? Promise.reject(new Error("proxy_unavailable"))
+        );
+      }, controller.signal);
       if (controller.signal.aborted || response.destroyed) return;
       const headers = safeResponseHeaders(upstream.headers);
       headers["x-request-id"] = requestId;
@@ -700,6 +922,23 @@ export class LoopbackProxyServer {
     } catch (error) {
       if (controller.signal.aborted || response.destroyed) return;
       if (error instanceof AdmissionRejectedError) {
+        if (error.code !== "cancelled") {
+          const metrics = this.#admission.metrics;
+          try {
+            this.#onLocalAdmissionRejection?.({
+              transport: "http",
+              route: streamingRoute ?? unaryRoute?.id ?? "unknown",
+              status: error.code === "shutting-down" ? 503 : 429,
+              reasonCode: error.code,
+              active: metrics.active,
+              queued: metrics.queued,
+              maxActive: metrics.maxActive,
+              maxQueued: metrics.maxQueued,
+            });
+          } catch {
+            // Diagnostics must not replace the admission response.
+          }
+        }
         const code =
           error.code === "queue-full"
             ? "admission_queue_full"
@@ -722,10 +961,18 @@ export class LoopbackProxyServer {
                 ? "content_type_unsupported"
                 : error instanceof Error && error.message === "invalid-json"
                   ? "invalid_json"
-                  : error instanceof Error && error.message === "empty-body"
-                    ? "invalid_json"
-                    : "upstream_error";
-      if (code === "payload_too_large" || code === "insufficient_local_storage") {
+                  : error instanceof Error && error.message === "invalid-compressed-body"
+                    ? "invalid_compressed_body"
+                    : error instanceof Error && error.message === "empty-body"
+                      ? "invalid_json"
+                      : "upstream_error";
+      if (
+        code === "payload_too_large" ||
+        code === "insufficient_local_storage" ||
+        code === "content_type_unsupported" ||
+        code === "encoding_unsupported" ||
+        code === "invalid_compressed_body"
+      ) {
         this.#emitRequestBodyEvent({
           transport: "http",
           outcome: "rejected",
@@ -740,9 +987,11 @@ export class LoopbackProxyServer {
             ? 507
             : code === "invalid_json"
               ? 400
-              : code === "content_type_unsupported" || code === "encoding_unsupported"
-                ? 415
-                : 502,
+              : code === "invalid_compressed_body"
+                ? 400
+                : code === "content_type_unsupported" || code === "encoding_unsupported"
+                  ? 415
+                  : 502,
         code,
         requestId,
       );
@@ -751,14 +1000,26 @@ export class LoopbackProxyServer {
         await requestBody.dispose();
       }
       admissionLease?.release();
-      request.off("aborted", abort);
-      response.off("close", abort);
+      request.off("aborted", abortRequest);
+      response.off("close", abortResponse);
     }
   }
 
   #emitRequestBodyEvent(event: RequestBodyEvent): void {
     try {
       this.#onRequestBodyEvent?.(event);
+    } catch {
+      // Diagnostics must never affect request routing.
+    }
+  }
+
+  #emitLocalRouteRejection(event: LocalRouteRejectionEvent): void {
+    try {
+      this.#onLocalRouteRejection?.({
+        ...event,
+        method: /^[A-Z]{1,16}$/u.test(event.method) ? event.method : "UNKNOWN",
+        durationMs: Math.round(Math.max(0, event.durationMs) * 100) / 100,
+      });
     } catch {
       // Diagnostics must never affect request routing.
     }

@@ -149,6 +149,32 @@ describe("OverviewAccountRow interactions", () => {
     expect(onTest).toHaveBeenCalledOnce();
   });
 
+  it("allows native recovery switching when Codex is signed out", async () => {
+    const onUseNative = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <OverviewAccountRow
+        {...props({
+          integrationMode: {
+            activeAccountId: null,
+            apiVersion: 1,
+            available: true,
+            errorCode: "native-auth-missing",
+            mode: "native-manual",
+          },
+          onUseNative,
+        })}
+      />,
+    );
+
+    const switchButton = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Use and restart Codex",
+    });
+    expect(switchButton.disabled).toBe(false);
+    await user.click(switchButton);
+    expect(onUseNative).toHaveBeenCalledOnce();
+  });
+
   it("shows the plan, subscription end, and all available non-secret metadata on the name", () => {
     render(<OverviewAccountRow {...props()} />);
 

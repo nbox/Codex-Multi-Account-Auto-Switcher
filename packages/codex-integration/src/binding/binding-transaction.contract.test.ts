@@ -22,7 +22,7 @@ import { ConfigurationMutationLeaseManager } from "./mutation-lease.js";
 import { createBoundCodexConfig } from "../config/toml-binding.js";
 
 const CONNECTION = {
-  baseUrl: "http://127.0.0.1:43123/v1",
+  baseUrl: "http://127.0.0.1:43123/backend-api/codex",
   bearerToken: "local-router-client-value",
 } as const;
 
@@ -524,7 +524,7 @@ describe("CodexIntegrationService transaction contract", () => {
     const backupBefore = await readFile(paths.backupPath, "utf8");
     const current = await readFile(paths.configPath, "utf8");
     const legacy = current
-      .replace('name = "openai"', 'name = "Codex Switcher"')
+      .replace('name = "OpenAI"', 'name = "Codex Switcher"')
       .replace("requires_openai_auth = true", "requires_openai_auth = false")
       .replace(
         [

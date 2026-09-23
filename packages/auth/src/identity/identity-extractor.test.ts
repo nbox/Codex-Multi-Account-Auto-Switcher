@@ -37,7 +37,7 @@ describe("defensive JWT and OAuth identity extraction", () => {
     ).toBeNull();
   });
 
-  it("prefers id-token identity, normalizes email, and selects the default non-personal workspace", () => {
+  it("prefers id-token identity and does not attach an unrelated workspace to the selected account", () => {
     const access = fixtureJwt({
       email: "access@example.com",
       sub: "access-subject",
@@ -53,8 +53,8 @@ describe("defensive JWT and OAuth identity extraction", () => {
       providerAccountId: "provider-account-1",
       providerSubject: "id-subject",
       source: "both",
-      workspace: { id: "workspace-team", name: "Team Workspace", plan: "plus" },
     });
+    expect(identity).not.toHaveProperty("workspace");
     expect(identity.workspaces).toHaveLength(4);
     expect(JSON.stringify(identity)).not.toContain(access);
     expect(JSON.stringify(identity)).not.toContain(id);
@@ -145,6 +145,7 @@ describe("defensive JWT and OAuth identity extraction", () => {
       id: "ignored",
       source: "access-token",
     });
+    expect(identity).not.toHaveProperty("workspace");
   });
 
   it("returns explicit low/unknown confidence and no synthetic product account ID", () => {
@@ -168,5 +169,49 @@ describe("defensive JWT and OAuth identity extraction", () => {
       { id: "team-default", isDefault: true, isPersonal: false, source: "access-token" },
     ];
     expect(selectBestWorkspaceIdentity(candidates)?.id).toBe("team-default");
+  });
+
+  it("prefers the workspace matching the selected provider account", () => {
+    const candidates: OAuthWorkspaceIdentity[] = [
+      { id: "team-account", isDefault: true, name: "Team", source: "access-token" },
+      { id: "personal-account", isPersonal: true, name: "Personal", source: "access-token" },
+    ];
+
+    expect(selectBestWorkspaceIdentity(candidates, "personal-account")?.id).toBe(
+      "personal-account",
+    );
+  });
+
+  it("does not fall back to a default workspace when a selected provider account is known", () => {
+    const candidates: OAuthWorkspaceIdentity[] = [
+      { id: "team-account", isDefault: true, name: "Team", source: "access-token" },
+    ];
+
+    expect(selectBestWorkspaceIdentity(candidates, "personal-account")).toBeUndefined();
+  });
+
+  it("uses the access token's selected account when ID-token context differs", () => {
+    const identity = extractOAuthIdentity(
+      fixtureJwt({
+        email: "user@example.com",
+        "https://api.openai.com/auth": {
+          chatgpt_account_id: "personal-account",
+          chatgpt_plan_type: "free",
+        },
+      }),
+      fixtureJwt({
+        email: "user@example.com",
+        sub: "user-subject",
+        "https://api.openai.com/auth": {
+          chatgpt_account_id: "team-account",
+          chatgpt_plan_type: "k12",
+          chatgpt_subscription_active_until: "2026-12-01T00:00:00Z",
+        },
+      }),
+    );
+
+    expect(identity.providerAccountId).toBe("personal-account");
+    expect(identity.plan).toBe("free");
+    expect(identity).not.toHaveProperty("subscriptionActiveUntil");
   });
 });

@@ -149,4 +149,27 @@ describe("desktop account-aware model catalog", () => {
     await expect(catalog.access(ACCOUNT, "gpt-6-astra")).resolves.toBe("unsupported");
     expect(fetchImpl).toHaveBeenCalledOnce();
   });
+
+  it("does not fetch a text catalog for image-only compatibility checks", async () => {
+    const state = dependencies();
+    state.saved.set("gpt-image-1", {
+      accountId: ACCOUNT,
+      model: "gpt-image-1",
+      state: "unsupported",
+      source: "observed-rejection",
+      observedAt: NOW.toISOString(),
+      expiresAt: "2026-09-08T00:05:00.000Z",
+    });
+    const fetchImpl = vi.fn<typeof fetch>().mockRejectedValue(new TypeError("must not fetch"));
+    const catalog = new DesktopAccountModelCatalog({
+      ...state,
+      clock: { now: () => NOW },
+      localCachePath: "/path/that/does/not/exist",
+      fetchImpl,
+    });
+
+    await expect(catalog.observedAccess(ACCOUNT, "gpt-image-1")).resolves.toBe("unsupported");
+    await expect(catalog.observedAccess(ACCOUNT, "gpt-image-2")).resolves.toBe("unknown");
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
 });

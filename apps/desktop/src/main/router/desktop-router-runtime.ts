@@ -1,5 +1,7 @@
 import {
+  CODEX_BACKEND_BASE_PATH,
   createAccountAwareWebSocketPrewarmHandler,
+  createAccountAwareUnaryHandler,
   createAccountAwareResponsesHandler,
   createConstantTimeTokenVerifier,
   createModelCatalogProvider,
@@ -9,9 +11,12 @@ import {
   type AccountResponseMetadataSink,
   type AccountSelectionPort,
   type AccountUpstreamPort,
+  type AccountUnaryUpstreamPort,
   type AccountWebSocketUpstreamPort,
   type ModelCatalogProvider,
   type RequestBodyEvent,
+  type LocalRouteRejectionEvent,
+  type LocalAdmissionRejectionEvent,
   type ResponseAnchorOwnershipPort,
   type ResponseTokenUsageSink,
   type RouterProtocolTraceSink,
@@ -24,7 +29,7 @@ import {
 } from "@codex-switcher/codex-integration";
 
 import type { LifecycleService } from "../bootstrap/service-lifecycle.js";
-import { FetchAccountUpstream } from "./fetch-account-upstream.js";
+import { FetchAccountUnaryUpstream, FetchAccountUpstream } from "./fetch-account-upstream.js";
 import { UndiciAccountWebSocketUpstream } from "./undici-account-websocket-upstream.js";
 
 const EXTENDED_REASONING = [
@@ -185,8 +190,11 @@ export interface DesktopRouterRuntimeOptions {
   readonly responseMetadata?: AccountResponseMetadataSink;
   readonly features?: ProtocolFeatureFlags;
   readonly upstream?: AccountUpstreamPort;
+  readonly unaryUpstream?: AccountUnaryUpstreamPort;
   readonly websocketUpstream?: AccountWebSocketUpstreamPort;
   readonly onRequestBodyEvent?: (event: RequestBodyEvent) => void;
+  readonly onLocalRouteRejection?: (event: LocalRouteRejectionEvent) => void;
+  readonly onLocalAdmissionRejection?: (event: LocalAdmissionRejectionEvent) => void;
   readonly protocolTrace?: RouterProtocolTraceSink;
   readonly modelCatalog?: ModelCatalogProvider;
   readonly retryPolicy?: () => Promise<{
@@ -230,6 +238,17 @@ export class DesktopRouterRuntime implements LifecycleService {
       ...(options.retryPolicy === undefined ? {} : { retryPolicy: options.retryPolicy }),
     });
     const models = createModelCatalogProvider(() => Promise.resolve(LOCAL_MODELS));
+    const unary = createAccountAwareUnaryHandler({
+      selector: options.selector,
+      credentials: options.credentials,
+      upstream: options.unaryUpstream ?? new FetchAccountUnaryUpstream(),
+      events: options.events,
+      ...(options.responseMetadata === undefined
+        ? {}
+        : { responseMetadata: options.responseMetadata }),
+      ...(options.protocolTrace === undefined ? {} : { protocolTrace: options.protocolTrace }),
+      ...(options.retryPolicy === undefined ? {} : { retryPolicy: options.retryPolicy }),
+    });
     const nativePrewarm = createAccountAwareWebSocketPrewarmHandler({
       selector: options.selector,
       credentials: options.credentials,
@@ -247,12 +266,24 @@ export class DesktopRouterRuntime implements LifecycleService {
       ...(options.onRequestBodyEvent === undefined
         ? {}
         : { onRequestBodyEvent: options.onRequestBodyEvent }),
+      ...(options.onLocalRouteRejection === undefined
+        ? {}
+        : { onLocalRouteRejection: options.onLocalRouteRejection }),
+      ...(options.onLocalAdmissionRejection === undefined
+        ? {}
+        : { onLocalAdmissionRejection: options.onLocalAdmissionRejection }),
       models: (request) => (options.modelCatalog ?? models).list(request),
       responses,
+      unary,
       ...(this.#features.webSocketResponses
         ? {
             websocket: {
-              path: "/v1/responses",
+              paths: [
+                "/v1/responses",
+                `${CODEX_BACKEND_BASE_PATH}/responses`,
+                `${CODEX_BACKEND_BASE_PATH}/guardian`,
+                `${CODEX_BACKEND_BASE_PATH}/guardian-classifier`,
+              ],
               ...(options.onRequestBodyEvent === undefined
                 ? {}
                 : { onRequestBodyEvent: options.onRequestBodyEvent }),
@@ -280,7 +311,7 @@ export class DesktopRouterRuntime implements LifecycleService {
     const address = this.#server.status.address;
     if (this.#server.status.state !== "running" || address === null) return null;
     return {
-      baseUrl: `http://${this.#host}:${String(address.port)}/v1`,
+      baseUrl: `http://${this.#host}:${String(address.port)}${CODEX_BACKEND_BASE_PATH}`,
       bearerToken: this.#token,
       supportsWebSockets: this.#features.webSocketResponses,
     };

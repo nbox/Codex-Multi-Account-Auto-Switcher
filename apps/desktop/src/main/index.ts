@@ -522,7 +522,32 @@ async function startDesktopApplication(): Promise<void> {
       },
     },
     features: protocolFeatures,
-    protocolTrace: (event) => developmentTrace.recordRouterProtocolEvent(event),
+    protocolTrace: (event) => {
+      developmentTrace.recordRouterProtocolEvent(event);
+      if (event.phase === "upstream-response" && event.upstreamStatus === 429) {
+        logger.warn("ROUTER_UPSTREAM_RATE_LIMITED", "Upstream returned HTTP 429", {
+          requestId: event.requestId,
+          transport: event.transport,
+          requestKind: event.requestKind,
+          ...(event.attempt === undefined ? {} : { attempt: event.attempt }),
+          ...(event.upstreamErrorCode === undefined
+            ? {}
+            : { upstreamErrorCode: event.upstreamErrorCode }),
+        });
+      }
+      if (event.phase === "terminal" && event.upstreamStatus === 429) {
+        logger.warn("ROUTER_RATE_LIMIT_TERMINAL", "Router returned an upstream rate limit", {
+          requestId: event.requestId,
+          transport: event.transport,
+          requestKind: event.requestKind,
+          ...(event.attempt === undefined ? {} : { attempt: event.attempt }),
+          ...(event.failureCode === undefined ? {} : { reasonCode: event.failureCode }),
+          ...(event.recoveryRemainingMs === undefined
+            ? {}
+            : { recoveryRemainingMs: event.recoveryRemainingMs }),
+        });
+      }
+    },
     onRequestBodyEvent: (event) => {
       const details = {
         transport: event.transport,
@@ -541,6 +566,27 @@ async function startDesktopApplication(): Promise<void> {
           details,
         );
       }
+    },
+    onLocalRouteRejection: (event) => {
+      logger.warn("ROUTER_LOCAL_ROUTE_REJECTED", "Local router rejected a request route", {
+        route: event.route,
+        method: event.method,
+        status: event.status,
+        reasonCode: event.reasonCode,
+        durationMs: event.durationMs,
+      });
+    },
+    onLocalAdmissionRejection: (event) => {
+      logger.warn("ROUTER_LOCAL_ADMISSION_REJECTED", "Local router admission rejected a request", {
+        transport: event.transport,
+        route: event.route,
+        status: event.status,
+        reasonCode: event.reasonCode,
+        active: event.active,
+        queued: event.queued,
+        maxActive: event.maxActive,
+        maxQueued: event.maxQueued,
+      });
     },
   });
   const notificationPreferences = new FileNotificationPreferencesStore(

@@ -31,6 +31,9 @@ The development trace records:
 - one terminal summary per routed Codex request, including outcome, reason code, duration, event
   count, whether an account was selected, transport, safe request category, attempt and
   fallback/replay counts, bounded upstream outcome, and grouped protocol event types/sequences;
+- application-level `router.recovery-heartbeat` events while a WebSocket request is safely waiting
+  for its first visible result; these keep the native client informed during long backend recovery
+  without pretending that the model produced output;
 - one shutdown summary with the same protocol progress for any request that never reached a
   terminal routing state;
 - one payload-free entry when a large HTTP or WebSocket request uses private temporary storage, or
@@ -38,11 +41,21 @@ The development trace records:
   counts, storage class, and a bounded reason code;
 - periodic aggregate React Profiler samples with commit counts and durations;
 - existing process, renderer, integration, startup, and shutdown errors.
+- payload-free local-router rejection entries for unsupported or method-mismatched Codex routes;
+  only a fixed route category, method, status, reason, and duration are recorded, so a missing
+  endpoint such as a newly introduced image or search operation can be distinguished from an
+  upstream error without storing the raw URL, query, headers, or request body.
 - when detailed logging is enabled, correlated integration-transition step events with durations
   and sanitized error chains; the `transitionId` links these events to the terminal failure.
 
 Prompts, model responses, request bodies, headers, tokens, credentials, email addresses, account
 identifiers, chat identifiers, and upstream response identifiers are not part of the trace.
+
+Cancellation diagnostics describe what the router can prove. A WebSocket close initiated by Codex
+is recorded as `downstream-websocket-close` (or a transport-close variant), while a local router
+shutdown has its own reason. The router cannot reliably infer whether a downstream close came from
+the user's Stop action or from an internal Codex watchdog, so it does not label either case as a
+deliberate user cancellation.
 
 Only consecutive entries with the same level, event code, message, and redacted details are
 coalesced. The first entry is written immediately. When the sequence changes or the application

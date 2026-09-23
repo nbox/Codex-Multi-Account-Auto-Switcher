@@ -14,7 +14,7 @@ import {
 } from "@codex-switcher/core";
 import { randomUUID } from "node:crypto";
 
-import type { OAuthIdentity } from "../identity/identity-extractor.js";
+import { extractOAuthIdentity, type OAuthIdentity } from "../identity/identity-extractor.js";
 import type { OAuthTokenCredential } from "../oauth/token-exchange.js";
 
 export interface OAuthStoredCredential {
@@ -100,7 +100,7 @@ interface PreparedEnrollmentInput {
 }
 
 function identityScope(identity: OAuthIdentity): string | undefined {
-  return identity.workspace?.id ?? identity.providerAccountId;
+  return identity.providerAccountId ?? identity.workspace?.id;
 }
 
 function hasSufficientIdentity(identity: OAuthIdentity): boolean {
@@ -110,10 +110,6 @@ function hasSufficientIdentity(identity: OAuthIdentity): boolean {
     identity.confidence !== "unknown" &&
     identity.confidence !== "low"
   );
-}
-
-function existingMatchesIdentity(account: ManagedAccount, identity: OAuthIdentity): boolean {
-  return account.workspaceId === identityScope(identity);
 }
 
 export class AccountEnrollmentService {
@@ -216,18 +212,18 @@ export class AccountEnrollmentService {
           "Target account was not found",
         );
       }
-      if (!existingMatchesIdentity(target.entity, input.identity)) {
+      if (!(await this.#existingMatchesIdentity(target.entity, input.identity))) {
         throw new AccountEnrollmentError(
           "IDENTITY_CONFLICT",
           "OAuth identity scope does not match the target local account",
         );
       }
-      if (
-        byEmail.some(
-          ({ entity }) =>
-            entity.id !== target.entity.id && existingMatchesIdentity(entity, input.identity),
-        )
-      ) {
+      const otherMatches = await Promise.all(
+        byEmail
+          .filter(({ entity }) => entity.id !== target.entity.id)
+          .map(({ entity }) => this.#existingMatchesIdentity(entity, input.identity)),
+      );
+      if (otherMatches.includes(true)) {
         throw new AccountEnrollmentError(
           "IDENTITY_CONFLICT",
           "OAuth identity belongs to another local account",
@@ -236,9 +232,12 @@ export class AccountEnrollmentService {
       return this.#updateExisting(target, input);
     }
 
-    const matching = byEmail.filter(({ entity }) =>
-      existingMatchesIdentity(entity, input.identity),
-    );
+    const matching: typeof byEmail = [];
+    for (const candidate of byEmail) {
+      if (await this.#existingMatchesIdentity(candidate.entity, input.identity)) {
+        matching.push(candidate);
+      }
+    }
     if (matching.length > 1) {
       throw new AccountEnrollmentError(
         "DUPLICATE_IDENTITY_AMBIGUOUS",
@@ -249,6 +248,24 @@ export class AccountEnrollmentService {
       return this.#updateExisting(matching[0], input);
     }
     return this.#createNew(input);
+  }
+
+  async #existingMatchesIdentity(
+    account: ManagedAccount,
+    identity: OAuthIdentity,
+  ): Promise<boolean> {
+    const scope = identityScope(identity);
+    if (account.providerAccountId !== undefined) return account.providerAccountId === scope;
+    if (identity.providerAccountId === undefined) return account.workspaceId === scope;
+    // A legacy workspace_id may have been picked from the organization list
+    // rather than the selected account. Confirm it against the persisted
+    // credential before replacing that account's refresh-token chain.
+    const stored = await this.#vault.get(account.id);
+    if (stored === null) return false;
+    const storedAccountId =
+      stored.accountId ??
+      extractOAuthIdentity(stored.accessToken, stored.idToken).providerAccountId;
+    return storedAccountId === identity.providerAccountId;
   }
 
   async #createNew(input: PreparedEnrollmentInput): Promise<AccountEnrollmentResult> {
@@ -290,9 +307,24 @@ export class AccountEnrollmentService {
       );
     }
     const plan = input.identity.workspace?.plan ?? input.identity.plan;
-    const scope = identityScope(input.identity);
-    const account: ManagedAccount = {
+    const base: ManagedAccount = {
       ...withAccountAvailability(existing.entity, existing.entity.enabled ? "unknown" : "disabled"),
+    };
+    if (
+      existing.entity.providerAccountId === undefined &&
+      input.identity.providerAccountId !== undefined &&
+      existing.entity.workspaceId !== undefined &&
+      existing.entity.workspaceId !== input.identity.providerAccountId
+    ) {
+      // A legacy row may carry an unrelated default organization's label.
+      // Keep the credential's selected account, not that stale workspace.
+      Reflect.deleteProperty(base, "workspaceId");
+      Reflect.deleteProperty(base, "workspaceName");
+      Reflect.deleteProperty(base, "workspaceRole");
+      Reflect.deleteProperty(base, "plan");
+    }
+    const account: ManagedAccount = {
+      ...base,
       ...(input.identity.displayName === undefined
         ? {}
         : { displayName: input.identity.displayName }),
@@ -312,7 +344,12 @@ export class AccountEnrollmentService {
         ? {}
         : { workspaceName: input.identity.workspace.name }),
       ...(plan === undefined ? {} : { plan }),
-      ...(scope === undefined ? {} : { workspaceId: scope }),
+      ...(input.identity.providerAccountId === undefined
+        ? {}
+        : { providerAccountId: input.identity.providerAccountId }),
+      ...(input.identity.workspace?.id === undefined
+        ? {}
+        : { workspaceId: input.identity.workspace.id }),
       ...(input.identity.workspace?.role === undefined
         ? {}
         : { workspaceRole: input.identity.workspace.role }),
@@ -355,7 +392,6 @@ export class AccountEnrollmentService {
     credentialSource?: AccountCredentialSource,
   ): ManagedAccount {
     const plan = identity.workspace?.plan ?? identity.plan;
-    const scope = identityScope(identity);
     return {
       id,
       ...(identity.displayName === undefined ? {} : { displayName: identity.displayName }),
@@ -366,7 +402,10 @@ export class AccountEnrollmentService {
       ...(identity.mfaRequired === undefined ? {} : { mfaRequired: identity.mfaRequired }),
       normalizedEmail: identity.normalizedEmail ?? "",
       ...(plan === undefined ? {} : { plan }),
-      ...(scope === undefined ? {} : { workspaceId: scope }),
+      ...(identity.providerAccountId === undefined
+        ? {}
+        : { providerAccountId: identity.providerAccountId }),
+      ...(identity.workspace?.id === undefined ? {} : { workspaceId: identity.workspace.id }),
       ...(identity.workspace?.name === undefined ? {} : { workspaceName: identity.workspace.name }),
       ...(identity.workspace?.role === undefined ? {} : { workspaceRole: identity.workspace.role }),
       ...(identity.subscriptionStartedAt === undefined

@@ -392,9 +392,11 @@ export class DesktopAccountActions implements AccountActions {
     for (const [index, candidate] of candidates.entries()) {
       const normalizedEmail = candidate.identity.normalizedEmail;
       if (normalizedEmail === undefined) continue;
-      const scope = candidate.identity.workspace?.id ?? candidate.identity.providerAccountId;
+      const scope = candidate.identity.providerAccountId ?? candidate.identity.workspace?.id;
       const matching = accounts.filter(
-        ({ entity }) => entity.normalizedEmail === normalizedEmail && entity.workspaceId === scope,
+        ({ entity }) =>
+          entity.normalizedEmail === normalizedEmail &&
+          (entity.providerAccountId ?? entity.workspaceId) === scope,
       );
       if (matching.length !== 1) continue;
       const match = matching[0];

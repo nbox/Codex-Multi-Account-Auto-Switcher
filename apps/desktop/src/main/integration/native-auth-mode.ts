@@ -2,6 +2,7 @@ import { accountId, type AccountId, type AccountRepository } from "@codex-switch
 import {
   AccountEnrollmentError,
   extractOAuthIdentity,
+  selectBestWorkspaceIdentity,
   type AccountEnrollmentResult,
   type AccountEnrollmentService,
   type AccountIdentityCredential,
@@ -163,11 +164,20 @@ function parseNativeCredential(raw: string): {
     providerAccountId === null
   ) {
     throw new NativeAuthModeError(
-      "native-auth-drift",
-      "Native auth JSON does not contain a complete ChatGPT credential",
+      "native-auth-missing",
+      "Native Codex is signed out or its ChatGPT credential is incomplete",
     );
   }
   return { accessToken, refreshToken, idToken, providerAccountId };
+}
+
+function parseUsableNativeCredential(raw: string): ReturnType<typeof parseNativeCredential> | null {
+  try {
+    return parseNativeCredential(raw);
+  } catch (error) {
+    if (error instanceof NativeAuthModeError && error.code === "native-auth-missing") return null;
+    throw error;
+  }
 }
 
 function jwtTimestamp(token: string, claim: "exp" | "iat"): string | undefined {
@@ -199,14 +209,21 @@ function nativeIdentity(credential: ReturnType<typeof parseNativeCredential>): O
       "Native auth account identity is inconsistent",
     );
   }
+  const selectedWorkspace = selectBestWorkspaceIdentity(
+    extracted.workspaces,
+    credential.providerAccountId,
+  );
+  const selected: OAuthIdentity = { ...extracted };
+  if (selectedWorkspace === undefined) Reflect.deleteProperty(selected, "workspace");
   return {
-    ...extracted,
+    ...selected,
     confidence:
       extracted.email !== undefined &&
       (extracted.confidence === "unknown" || extracted.confidence === "low")
         ? "medium"
         : extracted.confidence,
     providerAccountId: credential.providerAccountId,
+    ...(selectedWorkspace === undefined ? {} : { workspace: selectedWorkspace }),
   };
 }
 
@@ -505,13 +522,21 @@ export class NativeAuthModeManager {
           errorCode: secureStorageAvailable ? null : "secure-storage-unavailable",
         };
       }
+      const errorCode = error instanceof NativeAuthModeError ? error.code : "operation-failed";
+      const canRestoreSignedOutSession =
+        secureStorageAvailable && errorCode === "native-auth-missing";
       return {
         mode: this.#state.mode,
         activeAccountId:
-          this.#state.activeAccountId === null ? null : accountId(this.#state.activeAccountId),
+          canRestoreSignedOutSession || this.#state.activeAccountId === null
+            ? null
+            : accountId(this.#state.activeAccountId),
         observedAccount: null,
-        available: false,
-        errorCode: error instanceof NativeAuthModeError ? error.code : "operation-failed",
+        // A missing/incomplete current auth.json means Codex is signed out. It
+        // does not make the encrypted saved accounts unusable: selecting one
+        // is the recovery action that installs a complete credential again.
+        available: canRestoreSignedOutSession,
+        errorCode,
       };
     }
     return {
@@ -639,12 +664,10 @@ export class NativeAuthModeManager {
       );
       let originalAuthCiphertext = this.#state.originalAuthCiphertext;
       if (this.#state.mode === "native-manual") {
-        if (beforeAuth !== null) {
+        if (beforeAuth !== null && parseUsableNativeCredential(beforeAuth) !== null) {
           await this.#diagnosticStep(diagnostic, "synchronize-current-credential", () =>
             this.#synchronizeCurrentCredential(),
           );
-        } else if (this.#state.activeAccountId !== null) {
-          throw new NativeAuthModeError("native-auth-missing", "Native auth file is missing");
         }
       } else {
         if (beforeAuth === null) {
@@ -966,11 +989,17 @@ export class NativeAuthModeManager {
     const prepared = await this.#prepareStoredCredential(accountId(rawAccountId));
     const current = await this.#readAuthForReplacement();
     if (current === null) {
-      if (this.#state.mode !== "native-manual" || this.#state.activeAccountId !== null) {
+      if (this.#state.mode !== "native-manual") {
         throw new NativeAuthModeError("native-auth-missing", "Native auth file is missing");
       }
     } else {
-      parseNativeCredential(current);
+      const parsed = parseUsableNativeCredential(current);
+      if (parsed === null && this.#state.mode !== "native-manual") {
+        throw new NativeAuthModeError(
+          "native-auth-missing",
+          "Native Codex is signed out or its ChatGPT credential is incomplete",
+        );
+      }
     }
     return { id: prepared.id, nextAuth: prepared.nextAuth };
   }
@@ -1040,9 +1069,11 @@ export class NativeAuthModeManager {
     }
     const beforeState = this.#state;
     await this.#diagnosticStep(diagnostic, "pause-background-work", () => this.#pauseBackground());
-    let beforeAuth: string | undefined;
+    let beforeAuth: string | null | undefined;
     try {
-      beforeAuth = await this.#diagnosticStep(diagnostic, "read-auth-file", () => this.#readAuth());
+      beforeAuth = await this.#diagnosticStep(diagnostic, "read-auth-file", () =>
+        this.#readAuthForReplacement(),
+      );
       if (this.#state.mode === "native-manual" && this.#state.operation === null) {
         // The backup belongs to the credential that was active before native
         // mode.  If it is also the currently installed account, syncing the
@@ -1050,12 +1081,17 @@ export class NativeAuthModeManager {
         // with an older local refresh-token bundle.  Resolve the backup from
         // the vault before any synchronization and only sync a different
         // currently active native account.
-        const current = await this.#observeCurrentCredential();
         const originalCredential = parseNativeCredential(original);
-        if (current.credential.providerAccountId !== originalCredential.providerAccountId) {
-          await this.#diagnosticStep(diagnostic, "synchronize-current-credential", () =>
-            this.#synchronizeObservedCredential(current),
-          );
+        if (beforeAuth !== null) {
+          const currentCredential = parseUsableNativeCredential(beforeAuth);
+          if (currentCredential !== null) {
+            const current = await this.#observeCurrentCredential();
+            if (current.credential.providerAccountId !== originalCredential.providerAccountId) {
+              await this.#diagnosticStep(diagnostic, "synchronize-current-credential", () =>
+                this.#synchronizeObservedCredential(current),
+              );
+            }
+          }
         }
         original = await this.#resolveFreshOriginalCredential(original);
       }
@@ -1077,10 +1113,15 @@ export class NativeAuthModeManager {
     } catch (error) {
       if (this.#state.operation !== null && beforeAuth !== undefined) {
         try {
+          const authToRestore = beforeAuth;
           await this.#diagnosticStep(diagnostic, "compensate-auth-file", () =>
-            this.options.writeFile(this.options.authPath, beforeAuth!, {
-              platform: this.options.platform,
-            }),
+            authToRestore === null
+              ? this.options.removeFile(this.options.authPath).catch((removeError: unknown) => {
+                  if ((removeError as NodeJS.ErrnoException).code !== "ENOENT") throw removeError;
+                })
+              : this.options.writeFile(this.options.authPath, authToRestore, {
+                  platform: this.options.platform,
+                }),
           );
           await this.#diagnosticStep(diagnostic, "compensate-mode-state", () =>
             this.#writeState(beforeState),

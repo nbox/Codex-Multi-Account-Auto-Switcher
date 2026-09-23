@@ -1,21 +1,31 @@
 import { Readable } from "node:stream";
 
 import type {
+  AccountUnaryUpstreamPort,
+  AccountUnaryUpstreamRequest,
   AccountUpstreamPort,
   AccountUpstreamRequest,
   ResponsesProxyResponse,
 } from "@codex-switcher/router";
-import { isReplayableJsonBody, isSafeUpstreamResponseHeader } from "@codex-switcher/router";
+import {
+  codexStreamingRouteById,
+  codexUnaryRouteById,
+  isReplayableJsonBody,
+  isSafeUpstreamResponseHeader,
+} from "@codex-switcher/router";
 
 import { buildAccountUpstreamHeaders } from "./account-upstream-headers.js";
 
 export const UPSTREAM_RESPONSES_URL = "https://chatgpt.com/backend-api/codex/responses";
+export const UPSTREAM_CODEX_BASE_URL = "https://chatgpt.com/backend-api/codex/";
 const DEFAULT_UPSTREAM_TIMEOUT_MS = 120_000;
 const MAX_UPSTREAM_TIMEOUT_MS = 120_000;
+const DEFAULT_UNARY_UPSTREAM_TIMEOUT_MS = 600_000;
+const MAX_UNARY_UPSTREAM_TIMEOUT_MS = 600_000;
 
-function upstreamTimeout(value: number): number {
-  if (!Number.isSafeInteger(value) || value < 10 || value > MAX_UPSTREAM_TIMEOUT_MS) {
-    throw new RangeError("Upstream timeout must be between 10 ms and 120 seconds");
+function upstreamTimeout(value: number, maximum = MAX_UPSTREAM_TIMEOUT_MS): number {
+  if (!Number.isSafeInteger(value) || value < 10 || value > maximum) {
+    throw new RangeError(`Upstream timeout must be between 10 ms and ${String(maximum)} ms`);
   }
   return value;
 }
@@ -53,6 +63,90 @@ async function* responseBody(
   }
 }
 
+interface FetchRequestIdentity {
+  readonly requestId: string;
+  readonly accountId: AccountUpstreamRequest["accountId"];
+  readonly providerAccountId: string;
+  readonly accessToken: string;
+  readonly body: AccountUpstreamRequest["body"];
+  readonly headers: Readonly<Record<string, string>>;
+  readonly signal: AbortSignal;
+}
+
+async function sendAccountRequest(
+  fetchImpl: typeof fetch,
+  endpoint: string,
+  timeoutMs: number,
+  request: FetchRequestIdentity,
+  transport: "http" | "http-json",
+): Promise<ResponsesProxyResponse> {
+  const headers = buildAccountUpstreamHeaders(request, transport);
+  const streaming = isReplayableJsonBody(request.body);
+  const body: BodyInit = streaming
+    ? (Readable.toWeb(
+        Readable.from(request.body.open(), { objectMode: false }),
+      ) as unknown as BodyInit)
+    : JSON.stringify(request.body);
+  if (streaming) headers.set("content-length", String(request.body.byteLength));
+  const controller = new AbortController();
+  const abortFromCaller = () => controller.abort(request.signal.reason);
+  request.signal.addEventListener("abort", abortFromCaller, { once: true });
+  if (request.signal.aborted) abortFromCaller();
+  const fullLifecycleTimeout = transport === "http-json";
+  let cleaned = false;
+  function cleanup() {
+    if (cleaned) return;
+    cleaned = true;
+    clearTimeout(timeout);
+    request.signal.removeEventListener("abort", abortFromCaller);
+  }
+  const timeout = setTimeout(() => {
+    controller.abort(
+      new DOMException(
+        fullLifecycleTimeout ? "Upstream response timed out" : "Upstream headers timed out",
+        "TimeoutError",
+      ),
+    );
+    cleanup();
+  }, timeoutMs);
+  timeout.unref?.();
+  const cancel = (reason?: unknown) => {
+    controller.abort(
+      reason ?? new DOMException("Upstream response attempt cancelled", "AbortError"),
+    );
+    cleanup();
+  };
+  const init: RequestInit & { duplex?: "half" } = {
+    method: "POST",
+    headers,
+    body,
+    signal: controller.signal,
+    redirect: "error",
+    ...(streaming ? { duplex: "half" as const } : {}),
+  };
+  try {
+    const response = await fetchImpl(endpoint, init);
+    if (!fullLifecycleTimeout) clearTimeout(timeout);
+    if (response.body === null) {
+      cleanup();
+      return {
+        status: response.status,
+        headers: responseHeaders(response.headers),
+        body: await response.text(),
+      };
+    }
+    return {
+      status: response.status,
+      headers: responseHeaders(response.headers),
+      body: responseBody(response.body, cleanup),
+      cancel,
+    };
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
+}
+
 /** Concrete main-process HTTP boundary; credentials enter only for this request. */
 export class FetchAccountUpstream implements AccountUpstreamPort {
   public constructor(
@@ -64,63 +158,43 @@ export class FetchAccountUpstream implements AccountUpstreamPort {
   }
 
   public async send(request: AccountUpstreamRequest): Promise<ResponsesProxyResponse> {
-    const headers = buildAccountUpstreamHeaders(request, "http");
-    const streaming = isReplayableJsonBody(request.body);
-    const body: BodyInit = streaming
-      ? (Readable.toWeb(
-          Readable.from(request.body.open(), { objectMode: false }),
-        ) as unknown as BodyInit)
-      : JSON.stringify(request.body);
-    if (streaming) headers.set("content-length", String(request.body.byteLength));
-    const controller = new AbortController();
-    const abortFromCaller = () => controller.abort(request.signal.reason);
-    request.signal.addEventListener("abort", abortFromCaller, { once: true });
-    if (request.signal.aborted) abortFromCaller();
-    const headerTimer = setTimeout(
-      () => controller.abort(new DOMException("Upstream headers timed out", "TimeoutError")),
-      this.timeoutMs,
-    );
-    headerTimer.unref?.();
-    let cleaned = false;
-    const cleanup = () => {
-      if (cleaned) return;
-      cleaned = true;
-      clearTimeout(headerTimer);
-      request.signal.removeEventListener("abort", abortFromCaller);
-    };
-    const cancel = (reason?: unknown) => {
-      controller.abort(
-        reason ?? new DOMException("Upstream response attempt cancelled", "AbortError"),
-      );
-      cleanup();
-    };
-    const init: RequestInit & { duplex?: "half" } = {
-      method: "POST",
-      headers,
-      body,
-      signal: controller.signal,
-      ...(streaming ? { duplex: "half" as const } : {}),
-    };
-    try {
-      const response = await this.fetchImpl(this.endpoint, init);
-      clearTimeout(headerTimer);
-      if (response.body === null) {
-        cleanup();
-        return {
-          status: response.status,
-          headers: responseHeaders(response.headers),
-          body: await response.text(),
-        };
-      }
-      return {
-        status: response.status,
-        headers: responseHeaders(response.headers),
-        body: responseBody(response.body, cleanup),
-        cancel,
-      };
-    } catch (error) {
-      cleanup();
-      throw error;
+    const endpoint =
+      request.route === undefined || request.route === "responses"
+        ? this.endpoint
+        : new URL(
+            codexStreamingRouteById(request.route).upstreamPath,
+            UPSTREAM_CODEX_BASE_URL,
+          ).toString();
+    return sendAccountRequest(this.fetchImpl, endpoint, this.timeoutMs, request, "http");
+  }
+}
+
+/** Fixed-route JSON upstream for non-streaming Codex subscription operations. */
+export class FetchAccountUnaryUpstream implements AccountUnaryUpstreamPort {
+  public constructor(
+    private readonly fetchImpl: typeof fetch = globalThis.fetch,
+    private readonly baseUrl = UPSTREAM_CODEX_BASE_URL,
+    private readonly timeoutMs = DEFAULT_UNARY_UPSTREAM_TIMEOUT_MS,
+  ) {
+    upstreamTimeout(timeoutMs, MAX_UNARY_UPSTREAM_TIMEOUT_MS);
+    const parsed = new URL(baseUrl);
+    if (parsed.protocol !== "https:" || parsed.username.length > 0 || parsed.password.length > 0) {
+      throw new TypeError("Unary upstream base URL must be an uncredentialed HTTPS URL");
     }
+  }
+
+  public send(request: AccountUnaryUpstreamRequest): Promise<ResponsesProxyResponse> {
+    const route = codexUnaryRouteById(request.route);
+    const endpoint = new URL(
+      route.upstreamPath,
+      this.baseUrl.endsWith("/") ? this.baseUrl : `${this.baseUrl}/`,
+    );
+    return sendAccountRequest(
+      this.fetchImpl,
+      endpoint.toString(),
+      this.timeoutMs,
+      request,
+      "http-json",
+    );
   }
 }

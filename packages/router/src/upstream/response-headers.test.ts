@@ -7,6 +7,7 @@ describe("safe upstream response headers", () => {
     for (const name of [
       "content-type",
       "retry-after",
+      "x-codex-imagegen-request-id",
       "x-request-id",
       "x-codex-turn-state",
       "X-Codex-Primary-Used-Percent",

@@ -40,7 +40,7 @@ describe("metadata migrations", () => {
   it("creates the complete current secret-free schema", async () => {
     const database = await open();
 
-    expect(database.schemaVersion).toBe(15);
+    expect(database.schemaVersion).toBe(16);
     expect(tableNames(database)).toEqual([
       "account_model_capabilities",
       "accounts",
@@ -63,6 +63,7 @@ describe("metadata migrations", () => {
     );
     expect(accountColumns).toContain("credential_source");
     expect(accountColumns).toContain("routing_priority");
+    expect(accountColumns).toContain("provider_account_id");
     expect(
       getConnection(database)
         .prepare("SELECT version, name, applied_at FROM schema_migrations ORDER BY version")
@@ -143,7 +144,40 @@ describe("metadata migrations", () => {
         name: "long-lived-recovery-policy",
         applied_at: "2026-07-21T00:00:00.000Z",
       },
+      {
+        version: 16,
+        name: "provider-scoped-account-identity",
+        applied_at: "2026-07-21T00:00:00.000Z",
+      },
     ]);
+  });
+
+  it("keeps legacy workspace scope as a fallback until the credential is reconciled", async () => {
+    const database = await open({ targetVersion: 15 });
+    const connection = getConnection(database);
+    connection
+      .prepare(
+        `INSERT INTO accounts
+          (id, email, normalized_email, workspace_id, status, enabled, manually_pinned,
+           created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'ready', 1, 0, ?, ?)`,
+      )
+      .run(
+        "00000000-0000-4000-8000-000000000016",
+        "scoped@example.com",
+        "scoped@example.com",
+        "legacy-workspace",
+        "2026-07-21T00:00:00.000Z",
+        "2026-07-21T00:00:00.000Z",
+      );
+
+    database.migrateTo(16);
+
+    expect(
+      connection
+        .prepare("SELECT provider_account_id FROM accounts WHERE email = ?")
+        .get("scoped@example.com"),
+    ).toEqual({ provider_account_id: null });
   });
 
   it("migrates the legacy retry default to bounded request and account budgets", async () => {

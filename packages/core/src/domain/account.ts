@@ -66,6 +66,8 @@ export interface ManagedAccount {
   readonly subscriptionStartedAt?: string;
   readonly subscriptionActiveUntil?: string;
   readonly subscriptionLastCheckedAt?: string;
+  /** Stable provider-side identity of the selected subscription/workspace context. */
+  readonly providerAccountId?: string;
   readonly workspaceId?: string;
   readonly workspaceName?: string;
   readonly workspaceRole?: string;

@@ -5,6 +5,7 @@ import type {
   ManagedAccount,
   VersionedEntity,
 } from "@codex-switcher/core";
+import { AccountAlreadyExistsError } from "@codex-switcher/core";
 
 import { extractOAuthIdentity, type OAuthIdentity } from "../identity/identity-extractor.js";
 
@@ -39,7 +40,6 @@ export function mergeAccountIdentityMetadata(
   account: ManagedAccount,
   identity: OAuthIdentity,
   expectedProviderAccountId?: string,
-  expectedWorkspaceId?: string,
 ): ManagedAccount | null {
   if (
     identity.confidence === "unknown" ||
@@ -53,14 +53,13 @@ export function mergeAccountIdentityMetadata(
     return null;
   }
 
-  const observedWorkspaceId = identity.workspace?.id ?? identity.providerAccountId;
+  const observedProviderAccountId = nonempty(
+    identity.providerAccountId ?? expectedProviderAccountId,
+  );
   if (
-    (expectedWorkspaceId !== undefined &&
-      observedWorkspaceId !== undefined &&
-      expectedWorkspaceId !== observedWorkspaceId) ||
-    (account.workspaceId !== undefined &&
-      observedWorkspaceId !== undefined &&
-      account.workspaceId !== observedWorkspaceId)
+    account.providerAccountId !== undefined &&
+    observedProviderAccountId !== undefined &&
+    account.providerAccountId !== observedProviderAccountId
   ) {
     return null;
   }
@@ -69,11 +68,27 @@ export function mergeAccountIdentityMetadata(
   const email = nonempty(identity.email);
   const plan = nonempty(identity.workspace?.plan ?? identity.plan);
   const authProvider = nonempty(identity.authProvider);
-  const workspaceId = nonempty(observedWorkspaceId);
+  const workspaceId = nonempty(identity.workspace?.id);
   const workspaceName = nonempty(identity.workspace?.name);
   const workspaceRole = nonempty(identity.workspace?.role);
+  const base: ManagedAccount = { ...account };
+  if (
+    account.providerAccountId === undefined &&
+    observedProviderAccountId !== undefined &&
+    account.workspaceId !== undefined &&
+    account.workspaceId !== observedProviderAccountId
+  ) {
+    // Legacy records sometimes hold a default organization's metadata while
+    // their credential belongs to the personal context. Once the vault gives
+    // us the selected provider account, the old workspace metadata is no
+    // longer trustworthy and must not remain attached to that context.
+    Reflect.deleteProperty(base, "workspaceId");
+    Reflect.deleteProperty(base, "workspaceName");
+    Reflect.deleteProperty(base, "workspaceRole");
+    Reflect.deleteProperty(base, "plan");
+  }
   const merged: ManagedAccount = {
-    ...account,
+    ...base,
     ...(authProvider === undefined ? {} : { authProvider }),
     ...(displayName === undefined ? {} : { displayName }),
     ...(email === undefined ? {} : { email }),
@@ -89,6 +104,9 @@ export function mergeAccountIdentityMetadata(
     ...(identity.subscriptionLastCheckedAt === undefined
       ? {}
       : { subscriptionLastCheckedAt: identity.subscriptionLastCheckedAt }),
+    ...(observedProviderAccountId === undefined
+      ? {}
+      : { providerAccountId: observedProviderAccountId }),
     ...(workspaceId === undefined ? {} : { workspaceId }),
     ...(workspaceName === undefined ? {} : { workspaceName }),
     ...(workspaceRole === undefined ? {} : { workspaceRole }),
@@ -103,6 +121,7 @@ export function mergeAccountIdentityMetadata(
     merged.subscriptionActiveUntil === account.subscriptionActiveUntil &&
     merged.subscriptionLastCheckedAt === account.subscriptionLastCheckedAt &&
     merged.subscriptionStartedAt === account.subscriptionStartedAt &&
+    merged.providerAccountId === account.providerAccountId &&
     merged.workspaceId === account.workspaceId &&
     merged.workspaceName === account.workspaceName &&
     merged.workspaceRole === account.workspaceRole
@@ -154,20 +173,23 @@ export class AccountMetadataReconciler {
     credential: AccountIdentityCredential,
   ): Promise<"updated" | "unchanged"> {
     const identity = extractOAuthIdentity(credential.accessToken, credential.idToken);
-    const merged = mergeAccountIdentityMetadata(
-      current.entity,
-      identity,
-      credential.accountId,
-      credential.workspaceId,
-    );
+    const merged = mergeAccountIdentityMetadata(current.entity, identity, credential.accountId);
     if (merged === null) return "unchanged";
-    await this.options.repository.update(
-      {
-        ...merged,
-        updatedAt: this.options.clock.now().toISOString(),
-      },
-      current.revision,
-    );
+    try {
+      await this.options.repository.update(
+        {
+          ...merged,
+          updatedAt: this.options.clock.now().toISOString(),
+        },
+        current.revision,
+      );
+    } catch (error) {
+      // Two legacy rows can resolve to the same provider identity. Preserve
+      // both records and their credentials for explicit user recovery instead
+      // of failing the entire application startup migration.
+      if (error instanceof AccountAlreadyExistsError) return "unchanged";
+      throw error;
+    }
     return "updated";
   }
 }

@@ -54,6 +54,7 @@ interface CachedAccountCatalog {
 
 export interface AccountModelAccessPort {
   access(accountId: AccountId, model: string, signal?: AbortSignal): Promise<ModelAccessState>;
+  observedAccess?(accountId: AccountId, model: string): Promise<ModelAccessState>;
   recordUnsupported(accountId: AccountId, model: string, providerCode?: string): Promise<void>;
 }
 
@@ -147,6 +148,17 @@ export class DesktopAccountModelCatalog implements AccountAwareModelCatalog {
       }
       return persisted.state;
     }
+  }
+
+  public async observedAccess(accountId: AccountId, model: string): Promise<ModelAccessState> {
+    const persisted = await this.options.capabilities.find(accountId, model);
+    if (
+      persisted?.source === "observed-rejection" &&
+      Date.parse(persisted.expiresAt) > this.options.clock.now().getTime()
+    ) {
+      return "unsupported";
+    }
+    return "unknown";
   }
 
   public async recordUnsupported(

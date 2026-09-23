@@ -23,6 +23,7 @@ import type {
   ResponsesProxyRequest,
   ResponsesProxyResponse,
 } from "../server/loopback-proxy-server.js";
+import type { CodexStreamingRouteId } from "../protocol/codex-unary-route.js";
 import { isSafeUpstreamResponseHeader } from "./response-headers.js";
 import { isReplayableJsonBody } from "../body/replayable-json-body.js";
 import {
@@ -41,6 +42,7 @@ import {
   classifyRequestTraceKind,
   routingOperationKind,
 } from "../diagnostics/request-classification.js";
+import { requestCancellationReason } from "../transport/request-cancellation.js";
 
 export interface SelectedAccount {
   readonly accountId: AccountId;
@@ -73,6 +75,12 @@ export interface AccountSelectionQuotaFailure {
   readonly cooldownMs?: number;
 }
 
+export interface AccountSelectionUnavailable {
+  readonly reasonCode: string;
+  /** Only a temporary account cooldown may keep a safe, pre-visible request waiting. */
+  readonly temporary: boolean;
+}
+
 export interface AccountSelectionPort {
   select(input: {
     readonly requestId: string;
@@ -81,10 +89,14 @@ export interface AccountSelectionPort {
     readonly oneRunAccountId?: AccountId;
     readonly requiredAccountId?: AccountId;
     readonly excludeAccountIds?: readonly AccountId[];
+    /** Image and other non-catalog operations may only use persisted rejection evidence. */
+    readonly modelCompatibility?: "catalog" | "observed-rejections-only";
     readonly signal: AbortSignal;
   }): Promise<SelectedAccount | null>;
   /** Returns and clears a bounded, secret-free reason for a null selection. */
   takeUnavailableReason?(requestId: string): string | undefined;
+  /** Typed availability for bounded pool recovery; never inferred from reason text. */
+  takeUnavailableState?(requestId: string): AccountSelectionUnavailable | undefined;
   recordAccepted?(acceptance: AccountSelectionAcceptance): void | Promise<void>;
   recordFailure?(failure: AccountSelectionFailure): void;
   /** Reports a provider-confirmed quota/rate-limit outcome to local health state. */
@@ -129,6 +141,7 @@ export interface AccountUpstreamRequest {
   readonly headers: Readonly<Record<string, string>>;
   readonly sessionKey?: string;
   readonly signal: AbortSignal;
+  readonly route?: CodexStreamingRouteId;
 }
 
 export interface AccountUpstreamPort {
@@ -244,7 +257,7 @@ function recordSelectionFailure(
 }
 
 interface ObservedResponseEvent {
-  readonly responseId: string;
+  readonly responseId: string | null;
   readonly terminal: "completed" | "failed" | null;
   readonly failureCode: string | null;
   readonly completedOutput: readonly unknown[] | null;
@@ -253,6 +266,9 @@ interface ObservedResponseEvent {
     "requestId" | "accountId" | "model" | "capturedAt"
   > | null;
 }
+
+const MAX_OBSERVED_SSE_EVENT_BYTES = 4 * 1024 * 1024;
+const MAX_OVERSIZED_EVENT_PREFIX_BYTES = 8 * 1024;
 
 function nonnegativeTokenCount(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
@@ -301,12 +317,15 @@ function responseEventFromPayload(payload: unknown): ObservedResponseEvent | nul
   const isEvent =
     record["type"] === "response.created" ||
     record["type"] === "response.completed" ||
-    record["type"] === "response.failed";
+    record["type"] === "response.failed" ||
+    record["type"] === "error";
   const isCompleteResponse = record["object"] === "response";
   if (!isEvent && !isCompleteResponse) return null;
   const response = isEvent ? record["response"] : record;
-  if (typeof response !== "object" || response === null || Array.isArray(response)) return null;
-  const responseRecord = response as Record<string, unknown>;
+  const responseRecord =
+    typeof response === "object" && response !== null && !Array.isArray(response)
+      ? (response as Record<string, unknown>)
+      : {};
   const value = responseRecord["id"];
   const responseId =
     typeof value === "string" &&
@@ -316,10 +335,10 @@ function responseEventFromPayload(payload: unknown): ObservedResponseEvent | nul
     !/[\u0000-\u001f\u007f]/u.test(value)
       ? value
       : null;
-  if (responseId === null) return null;
   const output = responseRecord["output"];
   const failed =
     record["type"] === "response.failed" ||
+    record["type"] === "error" ||
     (isCompleteResponse &&
       (responseRecord["status"] === "failed" ||
         responseRecord["status"] === "incomplete" ||
@@ -334,23 +353,46 @@ function responseEventFromPayload(payload: unknown): ObservedResponseEvent | nul
   };
 }
 
+function terminalEventFromOversizedSseBlock(block: string): ObservedResponseEvent | null {
+  const prefix = block.slice(0, MAX_OVERSIZED_EVENT_PREFIX_BYTES);
+  const data = prefix
+    .split("\n")
+    .filter((line) => line.startsWith("data:"))
+    .map((line) => line.slice("data:".length).trimStart())
+    .join("\n")
+    .trimStart();
+  const match = /^\{\s*"type"\s*:\s*"response\.(completed|failed)"/u.exec(data);
+  if (match === null) return null;
+  const failed = match[1] === "failed";
+  return {
+    responseId: null,
+    terminal: failed ? "failed" : "completed",
+    failureCode: null,
+    completedOutput: null,
+    tokenUsage: null,
+  };
+}
+
 class ResponseEventObserver {
   readonly #decoder = new TextDecoder();
   #buffer = "";
+  #lastResponseId: string | null = null;
 
   public observe(chunk: Uint8Array | string): readonly ObservedResponseEvent[] {
     this.#buffer +=
       typeof chunk === "string" ? chunk : this.#decoder.decode(chunk, { stream: true });
-    if (this.#buffer.length > 64 * 1024) {
-      this.#buffer = "";
-      return [];
-    }
     const events: ObservedResponseEvent[] = [];
     this.#buffer = this.#buffer.replaceAll("\r\n", "\n");
     let boundary = this.#buffer.indexOf("\n\n");
     while (boundary >= 0) {
       const block = this.#buffer.slice(0, boundary);
       this.#buffer = this.#buffer.slice(boundary + 2);
+      if (block.length > MAX_OBSERVED_SSE_EVENT_BYTES) {
+        const terminal = terminalEventFromOversizedSseBlock(block);
+        if (terminal !== null) events.push(this.#withKnownResponseId(terminal));
+        boundary = this.#buffer.indexOf("\n\n");
+        continue;
+      }
       const data = block
         .split("\n")
         .filter((line) => line.startsWith("data:"))
@@ -359,14 +401,27 @@ class ResponseEventObserver {
       if (data.length > 0 && data !== "[DONE]") {
         try {
           const event = responseEventFromPayload(JSON.parse(data));
-          if (event !== null) events.push(event);
+          if (event !== null) events.push(this.#withKnownResponseId(event));
         } catch {
           // Non-JSON events are forwarded unchanged and cannot establish ownership.
         }
       }
       boundary = this.#buffer.indexOf("\n\n");
     }
+    if (this.#buffer.length > MAX_OBSERVED_SSE_EVENT_BYTES) {
+      const terminal = terminalEventFromOversizedSseBlock(this.#buffer);
+      if (terminal !== null) events.push(this.#withKnownResponseId(terminal));
+      this.#buffer = "";
+    }
     return events;
+  }
+
+  #withKnownResponseId(event: ObservedResponseEvent): ObservedResponseEvent {
+    if (event.responseId !== null) {
+      this.#lastResponseId = event.responseId;
+      return event;
+    }
+    return this.#lastResponseId === null ? event : { ...event, responseId: this.#lastResponseId };
   }
 }
 
@@ -470,6 +525,16 @@ function errorResponse(status: number, code: string): ResponsesProxyResponse {
     status,
     headers: { "content-type": "application/json; charset=utf-8" },
     body: JSON.stringify({ error: { code, message: "Request could not be completed" } }),
+  };
+}
+
+function accountAuthUnavailableResponse(): ResponsesProxyResponse {
+  return {
+    ...errorResponse(503, "account_auth_unavailable"),
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "retry-after": "5",
+    },
   };
 }
 
@@ -577,6 +642,12 @@ function releaseFailedResponse(response: ResponsesProxyResponse, reason?: unknow
 }
 
 const MAX_FAILURE_BODY_BYTES = 64 * 1024;
+// A response.created envelope mirrors provider response metadata and can be
+// substantially larger than an error body when Codex advertises many tools.
+// Keep the pre-visible parser aligned with the router's accepted SSE event
+// size instead of treating a healthy, large control event as visible output.
+const MAX_PREVISIBLE_SSE_EVENT_CHARS = MAX_OBSERVED_SSE_EVENT_BYTES;
+const MAX_PREVISIBLE_PREFIX_BYTES = MAX_OBSERVED_SSE_EVENT_BYTES * 2;
 const PREVISIBLE_INSPECTION_TIMEOUT_MS = 10_000;
 const MAX_RETRY_DELAY_MS = 60_000;
 
@@ -621,19 +692,72 @@ interface TypedUpstreamFailure {
   readonly reasonCode: string;
 }
 
-function failureTextCandidates(
-  root: Readonly<Record<string, unknown>>,
-  response: Readonly<Record<string, unknown>> | null,
-  error: Readonly<Record<string, unknown>>,
-): readonly unknown[] {
-  return [
-    error["message"],
-    error["detail"],
-    response?.["message"],
-    response?.["detail"],
-    root["message"],
-    root["detail"],
-  ];
+const FAILURE_NESTED_OBJECT_FIELDS = new Set([
+  "cause",
+  "data",
+  "details",
+  "error",
+  "failure",
+  "metadata",
+  "response",
+  "status_details",
+  "statusDetails",
+]);
+const FAILURE_EVENT_TYPES = new Set([
+  "error",
+  "response.created",
+  "response.failed",
+  "response.completed",
+  "response.in_progress",
+  "response.queued",
+]);
+
+interface FailureSignals {
+  readonly codes: readonly unknown[];
+  readonly types: readonly unknown[];
+  readonly parameters: readonly unknown[];
+  readonly messages: readonly unknown[];
+}
+
+/**
+ * Collects only bounded, provider-shaped failure fields. We intentionally do
+ * not walk arbitrary response data (for example output or input) because it
+ * may contain user content and must never become routing input or diagnostics.
+ */
+function failureSignals(root: Readonly<Record<string, unknown>>): FailureSignals {
+  const codes: unknown[] = [];
+  const types: unknown[] = [];
+  const parameters: unknown[] = [];
+  const messages: unknown[] = [];
+  const visited = new Set<Readonly<Record<string, unknown>>>();
+  const visit = (value: unknown, depth: number) => {
+    if (
+      depth > 4 ||
+      typeof value !== "object" ||
+      value === null ||
+      Array.isArray(value) ||
+      visited.has(value as Readonly<Record<string, unknown>>)
+    ) {
+      return;
+    }
+    const record = value as Readonly<Record<string, unknown>>;
+    visited.add(record);
+    if ("code" in record) codes.push(record["code"]);
+    if ("type" in record) types.push(record["type"]);
+    if ("param" in record) parameters.push(record["param"]);
+    if ("parameter" in record) parameters.push(record["parameter"]);
+    if ("message" in record) messages.push(record["message"]);
+    if ("detail" in record) messages.push(record["detail"]);
+    if ("reason" in record) messages.push(record["reason"]);
+    for (const [key, nested] of Object.entries(record)) {
+      if (FAILURE_NESTED_OBJECT_FIELDS.has(key)) {
+        if (typeof nested === "string") messages.push(nested);
+        else visit(nested, depth + 1);
+      }
+    }
+  };
+  visit(root, 0);
+  return { codes, types, parameters, messages };
 }
 
 function boundedFailureFragment(value: unknown): string | null {
@@ -662,36 +786,27 @@ function typedUpstreamFailure(text: string): TypedUpstreamFailure | null {
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
   const root = parsed as Record<string, unknown>;
-  const response =
-    typeof root["response"] === "object" &&
-    root["response"] !== null &&
-    !Array.isArray(root["response"])
-      ? (root["response"] as Record<string, unknown>)
-      : null;
-  const error =
-    typeof root["error"] === "object" && root["error"] !== null && !Array.isArray(root["error"])
-      ? (root["error"] as Record<string, unknown>)
-      : response !== null &&
-          typeof response["error"] === "object" &&
-          response["error"] !== null &&
-          !Array.isArray(response["error"])
-        ? (response["error"] as Record<string, unknown>)
-        : root;
-  const code = error["code"];
-  const type = error["type"];
-  const parameter = error["param"] ?? error["parameter"];
-  const boundedCode = boundedFailureFragment(code);
-  const boundedType = boundedFailureFragment(type);
-  const messages = failureTextCandidates(root, response, error);
-  const message = messages.find((value) => typeof value === "string");
+  const signals = failureSignals(root);
+  const boundedCode = signals.codes
+    .map((value) => boundedFailureFragment(value))
+    .find((value): value is string => value !== null);
+  const boundedType = signals.types
+    .map((value) => boundedFailureFragment(value))
+    .find((value): value is string => value !== null && !FAILURE_EVENT_TYPES.has(value));
+  const parameter = signals.parameters.find((value) => typeof value === "string");
+  const messages = signals.messages;
   const invalidPreviousResponseId = messages.some(isExactInvalidPreviousResponseIdMessage);
-  const compatibilityCode =
-    typeof message === "string" && message.length <= 4_096
-      ? /^selected model is at capacity\. please try a different model\.?$/iu.test(message.trim())
-        ? "model_at_capacity"
-        : /^(?:you(?:'|’)ve hit your usage limit|usage limit reached)\.?$/iu.test(message.trim())
-          ? "usage_limit_reached"
-          : null
+  const normalizedMessages = messages
+    .filter((value): value is string => typeof value === "string" && value.length <= 4_096)
+    .map((value) => value.trim().replaceAll(/\s+/gu, " "));
+  const compatibilityCode = normalizedMessages.some((message) =>
+    /^selected model is at capacity\. please try a different model\.?$/iu.test(message),
+  )
+    ? "model_at_capacity"
+    : normalizedMessages.some((message) =>
+          /^(?:you(?:'|’)ve hit your usage limit|usage limit reached)\.?$/iu.test(message),
+        )
+      ? "usage_limit_reached"
       : null;
   // Provider responses sometimes pair a generic envelope code (for example
   // `server_error`) with a precise compatibility message. Prefer that bounded
@@ -701,14 +816,14 @@ function typedUpstreamFailure(text: string): TypedUpstreamFailure | null {
     (invalidPreviousResponseId ? "previous_response_not_found" : null) ??
     boundedCode ??
     boundedType;
-  if (reasonCode === null) return null;
+  if (reasonCode === null || reasonCode === undefined) return null;
   return {
     ...(invalidPreviousResponseId
       ? { code: "previous_response_not_found" }
-      : typeof code === "string" && boundedCode !== null
-        ? { code: boundedCode }
-        : {}),
-    ...(typeof type === "string" && boundedType !== null ? { type: boundedType } : {}),
+      : boundedCode === undefined
+        ? {}
+        : { code: boundedCode }),
+    ...(boundedType === undefined ? {} : { type: boundedType }),
     ...(invalidPreviousResponseId
       ? { parameter: "previous_response_id" }
       : typeof parameter === "string" &&
@@ -770,12 +885,52 @@ function jsonFailureShape(root: Record<string, unknown>): string {
       parts.push(failureRecordShape("response-error", responseError as Record<string, unknown>));
     }
   }
+  const appendNestedShapes = (
+    label: string,
+    value: unknown,
+    depth: number,
+    visited: Set<Readonly<Record<string, unknown>>>,
+  ) => {
+    if (
+      depth > 3 ||
+      typeof value !== "object" ||
+      value === null ||
+      Array.isArray(value) ||
+      visited.has(value as Readonly<Record<string, unknown>>)
+    ) {
+      return;
+    }
+    const record = value as Readonly<Record<string, unknown>>;
+    visited.add(record);
+    for (const [key, nested] of Object.entries(record)) {
+      if (!FAILURE_NESTED_OBJECT_FIELDS.has(key) || key === "error" || key === "response") {
+        continue;
+      }
+      if (typeof nested === "object" && nested !== null && !Array.isArray(nested)) {
+        const nestedRecord = nested as Record<string, unknown>;
+        parts.push(failureRecordShape(`${label}-${key}`, nestedRecord));
+        appendNestedShapes(`${label}-${key}`, nestedRecord, depth + 1, visited);
+      }
+    }
+  };
+  const visited = new Set<Readonly<Record<string, unknown>>>();
+  appendNestedShapes("root", root, 0, visited);
+  if (typeof response === "object" && response !== null && !Array.isArray(response)) {
+    appendNestedShapes("response", response, 0, visited);
+  }
+  if (typeof error === "object" && error !== null && !Array.isArray(error)) {
+    appendNestedShapes("error", error, 0, visited);
+  }
   return parts.join(":").slice(0, 128);
 }
 
 interface PrevisibleStreamInspection {
   readonly response: ResponsesProxyResponse;
   readonly failureCode: string | null;
+  readonly failureShape: string | null;
+  readonly failureEnvelope: MaterializedFailureResponse["failureEnvelope"] | null;
+  readonly releaseReason:
+    "visible-or-unknown-event" | "invalid-event" | "event-size-limit" | "prefix-size-limit" | null;
 }
 
 class PrevisibleSseObserver {
@@ -783,17 +938,25 @@ class PrevisibleSseObserver {
   #buffer = "";
 
   public observe(chunk: Uint8Array | string): {
-    readonly barrier: boolean;
+    readonly barrierReason:
+      "visible-or-unknown-event" | "invalid-event" | "event-size-limit" | null;
     readonly failureCode: string | null;
+    readonly terminalFailure: boolean;
   } {
     this.#buffer +=
       typeof chunk === "string" ? chunk : this.#decoder.decode(chunk, { stream: true });
-    if (this.#buffer.length > MAX_FAILURE_BODY_BYTES) return { barrier: true, failureCode: null };
     this.#buffer = this.#buffer.replaceAll("\r\n", "\n");
     let boundary = this.#buffer.indexOf("\n\n");
     while (boundary >= 0) {
       const block = this.#buffer.slice(0, boundary);
       this.#buffer = this.#buffer.slice(boundary + 2);
+      if (block.length > MAX_PREVISIBLE_SSE_EVENT_CHARS) {
+        return {
+          barrierReason: "event-size-limit",
+          failureCode: null,
+          terminalFailure: false,
+        };
+      }
       const data = block
         .split("\n")
         .filter((line) => line.startsWith("data:"))
@@ -804,28 +967,57 @@ class PrevisibleSseObserver {
       try {
         const payload = JSON.parse(data) as unknown;
         if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
-          return { barrier: true, failureCode: null };
+          return {
+            barrierReason: "invalid-event",
+            failureCode: null,
+            terminalFailure: false,
+          };
         }
         const type = (payload as Record<string, unknown>)["type"];
         if (type === "response.failed" || type === "error") {
-          return {
-            barrier: false,
-            failureCode: typedUpstreamFailure(data)?.reasonCode ?? null,
-          };
+          const failureCode = typedUpstreamFailure(data)?.reasonCode ?? null;
+          if (failureCode !== null || type === "response.failed") {
+            return {
+              barrierReason: null,
+              failureCode,
+              terminalFailure: true,
+            };
+          }
+          // Some provider streams emit an untyped `error` immediately before
+          // the typed response.failed envelope. Continue parsing the same
+          // chunk so the useful terminal classification is not discarded.
+          continue;
         }
         if (
           type !== "response.created" &&
           type !== "response.queued" &&
           type !== "response.in_progress" &&
+          type !== "response.metadata" &&
+          type !== "keepalive" &&
           type !== "ping"
         ) {
-          return { barrier: true, failureCode: null };
+          return {
+            barrierReason: "visible-or-unknown-event",
+            failureCode: null,
+            terminalFailure: false,
+          };
         }
       } catch {
-        return { barrier: true, failureCode: null };
+        return {
+          barrierReason: "invalid-event",
+          failureCode: null,
+          terminalFailure: false,
+        };
       }
     }
-    return { barrier: false, failureCode: null };
+    if (this.#buffer.length > MAX_PREVISIBLE_SSE_EVENT_CHARS) {
+      return {
+        barrierReason: "event-size-limit",
+        failureCode: null,
+        terminalFailure: false,
+      };
+    }
+    return { barrierReason: null, failureCode: null, terminalFailure: false };
   }
 }
 
@@ -839,10 +1031,24 @@ async function inspectPrevisibleStream(
 ): Promise<PrevisibleStreamInspection> {
   const body = response.body;
   if (body === undefined || typeof body === "string" || body instanceof Uint8Array) {
-    return { response, failureCode: null };
+    const inspection =
+      body === undefined
+        ? null
+        : failureInspection(
+            typeof body === "string" ? body : new TextDecoder().decode(body),
+            response,
+          );
+    return {
+      response,
+      failureCode: inspection?.failureCode ?? null,
+      failureShape: inspection?.failureShape ?? null,
+      failureEnvelope: inspection?.failureEnvelope ?? null,
+      releaseReason: null,
+    };
   }
   const observer = new PrevisibleSseObserver();
   const prefix: (Uint8Array | string)[] = [];
+  let prefixBytes = 0;
   const stream = body as ReadableStream<Uint8Array>;
   const reader = typeof stream.getReader === "function" ? stream.getReader() : null;
   const iterator =
@@ -896,25 +1102,41 @@ async function inspectPrevisibleStream(
           .join("");
         return {
           response: { ...response, body: materialized },
-          failureCode: failureInspection(materialized, response).failureCode,
+          ...failureInspection(materialized, response),
+          releaseReason: null,
         };
       }
       prefix.push(item.value);
-      const result = observer.observe(item.value);
-      if (result.failureCode !== null) {
+      prefixBytes +=
+        typeof item.value === "string"
+          ? Buffer.byteLength(item.value, "utf8")
+          : item.value.byteLength;
+      const result =
+        prefixBytes > MAX_PREVISIBLE_PREFIX_BYTES ? null : observer.observe(item.value);
+      if (result?.terminalFailure === true) {
         cancel(new Error("Pre-visible upstream failure"));
         release();
+        const materialized = prefix
+          .map((chunk) => (typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk)))
+          .join("");
+        const inspection = failureInspection(materialized, response);
         return {
           response: {
             ...response,
-            body: prefix
-              .map((chunk) => (typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk)))
-              .join(""),
+            body: materialized,
           },
-          failureCode: result.failureCode,
+          ...inspection,
+          // Preserve a classification found by the incremental observer even
+          // when the complete prefix is larger than the small error-body cap.
+          failureCode: result.failureCode ?? inspection.failureCode,
+          releaseReason: null,
         };
       }
-      if (result.barrier || prefix.length >= 256) {
+      const releaseReason =
+        prefixBytes > MAX_PREVISIBLE_PREFIX_BYTES
+          ? "prefix-size-limit"
+          : (result?.barrierReason ?? null);
+      if (releaseReason !== null) {
         const stitched = (async function* () {
           try {
             yield* prefix;
@@ -928,7 +1150,13 @@ async function inspectPrevisibleStream(
             release();
           }
         })();
-        return { response: { ...response, body: stitched }, failureCode: null };
+        return {
+          response: { ...response, body: stitched },
+          failureCode: null,
+          failureShape: null,
+          failureEnvelope: null,
+          releaseReason,
+        };
       }
     }
   } catch (error) {
@@ -1003,24 +1231,10 @@ function jsonFailureInspection(
         (typeof root["error"] === "object" &&
           root["error"] !== null &&
           !Array.isArray(root["error"]));
-      const response =
-        typeof root["response"] === "object" &&
-        root["response"] !== null &&
-        !Array.isArray(root["response"])
-          ? (root["response"] as Record<string, unknown>)
-          : null;
-      const error =
-        typeof root["error"] === "object" && root["error"] !== null && !Array.isArray(root["error"])
-          ? (root["error"] as Record<string, unknown>)
-          : response !== null &&
-              typeof response["error"] === "object" &&
-              response["error"] !== null &&
-              !Array.isArray(response["error"])
-            ? (response["error"] as Record<string, unknown>)
-            : root;
-      message = failureTextCandidates(root, response, error).find(
-        (value) => typeof value === "string",
-      );
+      const messages = failureSignals(root).messages;
+      message =
+        messages.find(isExactPreviousResponseNotFoundMessage) ??
+        messages.find((value) => typeof value === "string");
     }
   } catch {
     message = undefined;
@@ -1272,13 +1486,15 @@ export function createAccountAwareResponsesHandler(options: {
         ...(accountId === undefined ? {} : { accountId }),
         ...(operationKind === undefined ? {} : { operationKind }),
       });
+    const cancellationReason = () => requestCancellationReason(request.signal);
     const model = requestedModel(request.body);
     if (model === null) return errorResponse(400, "invalid_model");
     const clientAnchor = clientResponseAnchor(request.body);
     if (clientAnchor.kind === "invalid") return errorResponse(400, "invalid_response_anchor");
     if (request.signal.aborted) {
-      trace("terminal", { failureCode: "request-cancelled" });
-      record("request-cancelled", "request-cancelled");
+      const reasonCode = cancellationReason();
+      trace("terminal", { failureCode: reasonCode });
+      record("request-cancelled", reasonCode);
       return errorResponse(499, "request_cancelled");
     }
     trace("accepted");
@@ -1384,10 +1600,58 @@ export function createAccountAwareResponsesHandler(options: {
       return selected !== null && !excludeAccountIds.includes(selected.accountId) ? selected : null;
     };
 
+    const takeUnavailable = (): AccountSelectionUnavailable =>
+      options.selector.takeUnavailableState?.(request.requestId) ?? {
+        reasonCode:
+          options.selector.takeUnavailableReason?.(request.requestId) ?? "no-account-available",
+        temporary: false,
+      };
+    const waitForTemporarySelection = async (
+      initial: AccountSelectionUnavailable,
+    ): Promise<{ readonly selected: SelectedAccount | null; readonly reasonCode: string }> => {
+      let state = initial;
+      while (state.temporary && !request.signal.aborted && !recoveryExpired()) {
+        const remainingMs = Math.max(0, recoveryDeadline - now().getTime());
+        const delayMs = Math.min(
+          remainingMs,
+          retryDelayMilliseconds(
+            1,
+            null,
+            retryPolicy.retryIntervalMs,
+            options.retryJitter ?? Math.random,
+          ),
+        );
+        trace("recovery-heartbeat", {
+          retryDelayMs: delayMs,
+          failureCode: "pool-temporarily-unavailable",
+        });
+        await (options.retryDelay ?? abortableDelay)(delayMs, request.signal).catch(
+          () => undefined,
+        );
+        if (request.signal.aborted || recoveryExpired()) break;
+        try {
+          const available = await select(requiredAccountId);
+          if (available !== null) return { selected: available, reasonCode: "selected" };
+        } catch {
+          return { selected: null, reasonCode: "account-selection-failed" };
+        }
+        state = takeUnavailable();
+      }
+      return {
+        selected: null,
+        reasonCode: request.signal.aborted
+          ? cancellationReason()
+          : recoveryExpired()
+            ? "recovery-timeout"
+            : state.reasonCode,
+      };
+    };
+
     const unavailablePoolKey = `${model}\u0000${String(
       requiredAccountId ?? request.oneRunAccountId ?? "pool",
     )}`;
     let selected: SelectedAccount | null;
+    let unavailableReason: string | undefined;
     try {
       const poolBackoff = unavailablePoolBackoff.get(unavailablePoolKey);
       const poolBackoffMs = Math.max(0, (poolBackoff?.until ?? 0) - now().getTime());
@@ -1397,18 +1661,35 @@ export function createAccountAwareResponsesHandler(options: {
           () => undefined,
         );
         if (request.signal.aborted) {
-          trace("terminal", { failureCode: "request-cancelled" });
-          record("request-cancelled", "request-cancelled");
+          const reasonCode = cancellationReason();
+          trace("terminal", { failureCode: reasonCode });
+          record("request-cancelled", reasonCode);
           return errorResponse(499, "request_cancelled");
         }
       }
       selected = await select(requiredAccountId);
+      if (selected === null) {
+        const recovery = await waitForTemporarySelection(takeUnavailable());
+        selected = recovery.selected;
+        unavailableReason = recovery.reasonCode;
+      }
     } catch {
       trace("terminal", { failureCode: "account-selection-failed" });
       record("request-failed", "account-selection-failed");
       return errorResponse(503, "account_selection_failed");
     }
     if (selected === null) {
+      if (request.signal.aborted) {
+        const reasonCode = cancellationReason();
+        trace("terminal", { failureCode: reasonCode });
+        record("request-cancelled", reasonCode);
+        return errorResponse(499, "request_cancelled");
+      }
+      if (recoveryExpired()) {
+        trace("terminal", { failureCode: "recovery-timeout" });
+        record("request-failed", "recovery-timeout");
+        return errorResponse(504, "retry_timeout");
+      }
       const previousFailures = unavailablePoolBackoff.get(unavailablePoolKey)?.failures ?? 0;
       const failures = Math.min(5, previousFailures + 1);
       const delayMs = Math.min(8_000, 500 * 2 ** (failures - 1));
@@ -1420,7 +1701,6 @@ export function createAccountAwareResponsesHandler(options: {
         until: now().getTime() + delayMs,
         failures,
       });
-      const unavailableReason = options.selector.takeUnavailableReason?.(request.requestId);
       const reasonCode =
         unavailableReason === undefined
           ? "no-account-available"
@@ -1479,8 +1759,9 @@ export function createAccountAwareResponsesHandler(options: {
         currentSelection.accountId,
       );
       if (request.signal.aborted) {
-        trace("terminal", { attempt, failureCode: "request-cancelled" });
-        record("request-cancelled", "request-cancelled", currentSelection.accountId);
+        const reasonCode = cancellationReason();
+        trace("terminal", { attempt, failureCode: reasonCode });
+        record("request-cancelled", reasonCode, currentSelection.accountId);
         return errorResponse(499, "request_cancelled");
       }
 
@@ -1521,11 +1802,12 @@ export function createAccountAwareResponsesHandler(options: {
         }
         trace("terminal", { attempt, failureCode: "reauth-required" });
         record("request-failed", "reauth-required", currentSelection.accountId);
-        return errorResponse(401, "reauth_required");
+        return accountAuthUnavailableResponse();
       }
       if (request.signal.aborted) {
-        trace("terminal", { attempt, failureCode: "request-cancelled" });
-        record("request-cancelled", "request-cancelled", currentSelection.accountId);
+        const reasonCode = cancellationReason();
+        trace("terminal", { attempt, failureCode: reasonCode });
+        record("request-cancelled", reasonCode, currentSelection.accountId);
         return errorResponse(499, "request_cancelled");
       }
 
@@ -1556,6 +1838,7 @@ export function createAccountAwareResponsesHandler(options: {
             model,
             body: attemptBody,
             headers: request.headers,
+            ...(request.route === undefined ? {} : { route: request.route }),
             ...(request.sessionKey === undefined ? {} : { sessionKey: request.sessionKey }),
             signal: request.signal,
           });
@@ -1723,9 +2006,21 @@ export function createAccountAwareResponsesHandler(options: {
             failureReasonCode = applicationFailure?.failureCode ?? null;
           } else {
             const responseStatus = response.status;
+            const unclassifiedSseFailure =
+              previsible.failureEnvelope === "sse-error" ||
+              previsible.failureEnvelope === "sse-error-no-code";
+            const previsibleEventType = unclassifiedSseFailure
+              ? `failure:${previsible.failureEnvelope}`
+              : previsible.releaseReason === null
+                ? undefined
+                : `previsible-release:${previsible.releaseReason}`;
             trace("upstream-response", {
               attempt,
               upstreamStatus: responseStatus,
+              ...(previsibleEventType === undefined ? {} : { eventType: previsibleEventType }),
+              ...(!unclassifiedSseFailure || previsible.failureShape === null
+                ? {}
+                : { upstreamFailureShape: previsible.failureShape }),
             });
             if (options.responseMetadata !== undefined) {
               try {
@@ -1759,8 +2054,9 @@ export function createAccountAwareResponsesHandler(options: {
                 record("request-completed", "success", currentSelection.accountId);
               },
               cancelled: () => {
-                trace("terminal", { attempt, failureCode: "request-cancelled" });
-                record("request-cancelled", "request-cancelled", currentSelection.accountId);
+                const reasonCode = cancellationReason();
+                trace("terminal", { attempt, failureCode: reasonCode });
+                record("request-cancelled", reasonCode, currentSelection.accountId);
               },
               interrupted: () => {
                 trace("terminal", { attempt, failureCode: "stream-interrupted" });
@@ -1801,7 +2097,11 @@ export function createAccountAwareResponsesHandler(options: {
             let usageRecorded = false;
             const completeBodyForContinuity = freshReplayBody;
             const observeResponseEvent = async (event: ObservedResponseEvent) => {
-              if (!observedOwners.has(event.responseId) && options.responseAnchors !== undefined) {
+              if (
+                event.responseId !== null &&
+                !observedOwners.has(event.responseId) &&
+                options.responseAnchors !== undefined
+              ) {
                 observedOwners.add(event.responseId);
                 try {
                   await options.responseAnchors.recordOwner({
@@ -1832,6 +2132,7 @@ export function createAccountAwareResponsesHandler(options: {
                 request.sessionKey !== undefined &&
                 completeBodyForContinuity !== undefined
               ) {
+                if (event.responseId === null) return;
                 continuity.record({
                   sessionKey: request.sessionKey,
                   accountId: currentSelection.accountId,
@@ -1906,8 +2207,9 @@ export function createAccountAwareResponsesHandler(options: {
         return response ?? errorResponse(502, "upstream_error");
       }
       if (failure.kind === "cancelled") {
-        trace("terminal", { attempt, failureCode: "request-cancelled" });
-        record("request-cancelled", "request-cancelled", currentSelection.accountId);
+        const reasonCode = cancellationReason();
+        trace("terminal", { attempt, failureCode: reasonCode });
+        record("request-cancelled", reasonCode, currentSelection.accountId);
         return errorResponse(499, "request_cancelled");
       }
 
@@ -1966,6 +2268,11 @@ export function createAccountAwareResponsesHandler(options: {
         attemptsUsed: attempt,
         maxAttempts: retryPolicy.maxAttempts,
         hasAlternateAccount: alternate !== null,
+        allowPoolRetry:
+          canReplayOnAnotherAccount &&
+          ["empty-response", "network", "server", "timeout", "model-capacity", "rate-limit"].includes(
+            failure.kind,
+          ),
         allowAuthenticationReplay,
         sameAccountRetriesUsed: retriesOnCurrentAccount,
         maxSameAccountRetries: retryPolicy.maxAttemptsPerAccount - 1,
@@ -2013,8 +2320,9 @@ export function createAccountAwareResponsesHandler(options: {
         }
         await delay(Math.min(delayMs, remainingMs), request.signal).catch(() => undefined);
         if (request.signal.aborted) {
-          trace("terminal", { attempt, failureCode: "request-cancelled" });
-          record("request-cancelled", "request-cancelled", currentSelection.accountId);
+          const reasonCode = cancellationReason();
+          trace("terminal", { attempt, failureCode: reasonCode });
+          record("request-cancelled", reasonCode, currentSelection.accountId);
           return errorResponse(499, "request_cancelled");
         }
         selected = currentSelection;
@@ -2037,10 +2345,86 @@ export function createAccountAwareResponsesHandler(options: {
         retriesOnCurrentAccount = 0;
         continue;
       }
+      if (decision.action === "retry-pool") {
+        const delayMs = retryDelayMilliseconds(
+          Math.max(1, retriesOnCurrentAccount + 1),
+          decision.cooldownMs,
+          retryPolicy.retryIntervalMs,
+          options.retryJitter ?? Math.random,
+        );
+        trace("replay", {
+          attempt,
+          accountAttempt,
+          maxAttempts: retryPolicy.maxAttempts,
+          maxAttemptsPerAccount: retryPolicy.maxAttemptsPerAccount,
+          retryDelayMs: delayMs,
+          retryReason: decision.reason,
+          fallback: true,
+          replay: true,
+          failureCode: "pool-exhausted-retry",
+        });
+        if (response !== null) releaseFailedResponse(response, failure);
+        const delay = options.retryDelay ?? abortableDelay;
+        const remainingMs = Math.max(0, recoveryDeadline - now().getTime());
+        if (remainingMs <= 0) {
+          trace("terminal", { attempt, failureCode: "recovery-timeout" });
+          record("request-failed", "recovery-timeout", currentSelection.accountId);
+          return errorResponse(504, "retry_timeout");
+        }
+        await delay(Math.min(delayMs, remainingMs), request.signal).catch(() => undefined);
+        if (request.signal.aborted) {
+          const reasonCode = cancellationReason();
+          trace("terminal", { attempt, failureCode: reasonCode });
+          record("request-cancelled", reasonCode, currentSelection.accountId);
+          return errorResponse(499, "request_cancelled");
+        }
+        if (recoveryExpired()) {
+          trace("terminal", { attempt, failureCode: "recovery-timeout" });
+          record("request-failed", "recovery-timeout", currentSelection.accountId);
+          return errorResponse(504, "retry_timeout");
+        }
+        excludedAccountIds.clear();
+        if (anchorSource === "session-injected" && freshReplayBody !== undefined) {
+          currentBody = { ...freshReplayBody };
+        }
+        requiredAccountId = undefined;
+        anchorSource = undefined;
+        let available: SelectedAccount | null;
+        try {
+          available = await select(undefined);
+        } catch {
+          available = null;
+        }
+        if (available === null) {
+          const recovery = await waitForTemporarySelection(takeUnavailable());
+          available = recovery.selected;
+          if (available === null) {
+            const reasonCode = recovery.reasonCode;
+            trace("terminal", { attempt, failureCode: reasonCode });
+            record(
+              request.signal.aborted ? "request-cancelled" : "request-failed",
+              reasonCode,
+              currentSelection.accountId,
+            );
+            return request.signal.aborted
+              ? errorResponse(499, "request_cancelled")
+              : recoveryExpired()
+                ? errorResponse(504, "retry_timeout")
+                : errorResponse(503, "no_account_available");
+          }
+        }
+        retriesOnCurrentAccount =
+          available.accountId === currentSelection.accountId
+            ? retryPolicy.maxAttemptsPerAccount - 1
+            : 0;
+        selected = available;
+        continue;
+      }
 
       trace("terminal", {
         attempt,
         failureCode: decision.reason,
+        recoveryRemainingMs: Math.max(0, recoveryDeadline - now().getTime()),
         ...(response === null ? {} : { upstreamStatus: response.status }),
         ...(failureReasonCode === null ? {} : { upstreamErrorCode: failureReasonCode }),
       });
@@ -2051,7 +2435,9 @@ export function createAccountAwareResponsesHandler(options: {
           : upstreamFailureReason(response.status, failureReasonCode),
         currentSelection.accountId,
       );
-      return response ?? terminalTransportResponse(failure);
+      return failure.kind === "authentication"
+        ? accountAuthUnavailableResponse()
+        : (response ?? terminalTransportResponse(failure));
     }
 
     trace("terminal", {

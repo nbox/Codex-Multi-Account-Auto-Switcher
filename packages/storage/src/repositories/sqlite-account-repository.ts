@@ -148,6 +148,7 @@ function validateAccount(account: ManagedAccount): void {
     account.displayName,
     account.plan,
     account.authProvider,
+    account.providerAccountId,
     account.workspaceId,
     account.workspaceName,
     account.workspaceRole,
@@ -208,6 +209,7 @@ function decodeAccount(row: Record<string, unknown>): AccountRecord {
   const subscriptionStartedAt = optionalString(row, "subscription_started_at");
   const subscriptionActiveUntil = optionalString(row, "subscription_active_until");
   const subscriptionLastCheckedAt = optionalString(row, "subscription_last_checked_at");
+  const providerAccountId = optionalString(row, "provider_account_id");
   const workspaceId = optionalString(row, "workspace_id");
   const workspaceName = optionalString(row, "workspace_name");
   const workspaceRole = optionalString(row, "workspace_role");
@@ -229,6 +231,7 @@ function decodeAccount(row: Record<string, unknown>): AccountRecord {
     ...(subscriptionStartedAt === undefined ? {} : { subscriptionStartedAt }),
     ...(subscriptionActiveUntil === undefined ? {} : { subscriptionActiveUntil }),
     ...(subscriptionLastCheckedAt === undefined ? {} : { subscriptionLastCheckedAt }),
+    ...(providerAccountId === undefined ? {} : { providerAccountId }),
     ...(workspaceId === undefined ? {} : { workspaceId }),
     ...(workspaceName === undefined ? {} : { workspaceName }),
     ...(workspaceRole === undefined ? {} : { workspaceRole }),
@@ -249,7 +252,7 @@ function decodeAccount(row: Record<string, unknown>): AccountRecord {
 const ACCOUNT_COLUMNS = `
   id, email, normalized_email, display_name, plan, auth_provider, credential_source, email_verified, mfa_required,
   subscription_started_at, subscription_active_until, subscription_last_checked_at,
-  workspace_id, workspace_name, workspace_role,
+  provider_account_id, workspace_id, workspace_name, workspace_role,
   status, enabled, manually_pinned, routing_priority, created_at, updated_at,
   last_authenticated_at, last_successful_request_at, revision, issue_json
 `;
@@ -275,20 +278,20 @@ function findByNormalizedEmailSync(
 function findByIdentityScopeSync(
   connection: DatabaseSync,
   normalizedEmail: string,
-  workspaceId: string | undefined,
+  providerAccountId: string | undefined,
   excludeId?: string,
 ): AccountRecord | null {
   const row = connection
     .prepare(
       `SELECT ${ACCOUNT_COLUMNS} FROM accounts
          WHERE normalized_email = ? COLLATE NOCASE
-           AND IFNULL(workspace_id, '') = IFNULL(?, '')
+           AND IFNULL(provider_account_id, IFNULL(workspace_id, '')) = IFNULL(?, '')
            AND (? IS NULL OR id <> ?)
          LIMIT 1`,
     )
     .get(
       normalizeAccountEmail(normalizedEmail),
-      workspaceId ?? null,
+      providerAccountId ?? null,
       excludeId ?? null,
       excludeId ?? null,
     );
@@ -392,8 +395,11 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
       validateAccount(account);
       if (
         findByIdSync(this.#connection, account.id) !== null ||
-        findByIdentityScopeSync(this.#connection, account.normalizedEmail, account.workspaceId) !==
-          null
+        findByIdentityScopeSync(
+          this.#connection,
+          account.normalizedEmail,
+          account.providerAccountId ?? account.workspaceId,
+        ) !== null
       ) {
         throw new AccountAlreadyExistsError();
       }
@@ -404,10 +410,10 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
               id, email, normalized_email, display_name, plan,
               auth_provider, credential_source, email_verified, mfa_required,
               subscription_started_at, subscription_active_until, subscription_last_checked_at,
-              workspace_id, workspace_name, workspace_role,
+              provider_account_id, workspace_id, workspace_name, workspace_role,
               status, enabled, manually_pinned, routing_priority, created_at, updated_at,
               last_authenticated_at, last_successful_request_at, revision, issue_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
           )
           .run(
             account.id,
@@ -422,6 +428,7 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
             account.subscriptionStartedAt ?? null,
             account.subscriptionActiveUntil ?? null,
             account.subscriptionLastCheckedAt ?? null,
+            account.providerAccountId ?? null,
             account.workspaceId ?? null,
             account.workspaceName ?? null,
             account.workspaceRole ?? null,
@@ -441,7 +448,7 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
           findByIdentityScopeSync(
             this.#connection,
             account.normalizedEmail,
-            account.workspaceId,
+            account.providerAccountId ?? account.workspaceId,
           ) !== null
         ) {
           throw new AccountAlreadyExistsError();
@@ -467,7 +474,7 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
       const duplicate = findByIdentityScopeSync(
         this.#connection,
         account.normalizedEmail,
-        account.workspaceId,
+        account.providerAccountId ?? account.workspaceId,
         account.id,
       );
       if (duplicate !== null) {
@@ -480,7 +487,8 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
             email = ?, normalized_email = ?, display_name = ?, plan = ?,
             auth_provider = ?, credential_source = ?, email_verified = ?, mfa_required = ?,
             subscription_started_at = ?, subscription_active_until = ?,
-            subscription_last_checked_at = ?, workspace_id = ?, workspace_name = ?,
+            subscription_last_checked_at = ?, provider_account_id = ?, workspace_id = ?,
+            workspace_name = ?,
             workspace_role = ?, status = ?, enabled = ?,
             manually_pinned = ?, routing_priority = ?, updated_at = ?, last_authenticated_at = ?,
             last_successful_request_at = ?, issue_json = ?, revision = revision + 1
@@ -498,6 +506,7 @@ export class SqliteAccountRepository implements AccountRepository, ManualPinRepo
           account.subscriptionStartedAt ?? null,
           account.subscriptionActiveUntil ?? null,
           account.subscriptionLastCheckedAt ?? null,
+          account.providerAccountId ?? null,
           account.workspaceId ?? null,
           account.workspaceName ?? null,
           account.workspaceRole ?? null,

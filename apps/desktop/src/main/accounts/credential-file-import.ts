@@ -61,7 +61,10 @@ function withAccountId(identity: OAuthIdentity, accountId: string | undefined): 
     throw new CredentialImportError("Credential account_id conflicts with the token identity");
   }
   if (accountId === undefined || identity.providerAccountId !== undefined) return identity;
-  return { ...identity, providerAccountId: accountId };
+  const selected = identity.workspaces.find((workspace) => workspace.id === accountId);
+  const updated = { ...identity, providerAccountId: accountId };
+  if (selected === undefined) Reflect.deleteProperty(updated, "workspace");
+  return selected === undefined ? updated : { ...updated, workspace: selected };
 }
 
 function candidateFromTokenRecord(
@@ -77,6 +80,7 @@ function candidateFromTokenRecord(
     firstString(tokenRecord, ["account_id", "accountId", "chatgpt_account_id"]) ?? accountIdHint;
   if (accessToken === undefined || refreshToken === undefined) return null;
   const identity = withAccountId(extractOAuthIdentity(accessToken, idToken), accountId);
+  const selectedAccountId = accountId ?? identity.providerAccountId;
   return {
     source,
     credential: {
@@ -84,7 +88,7 @@ function candidateFromTokenRecord(
       refreshToken,
       ...(idToken === undefined ? {} : { idToken }),
       expiresAt: expiryFromAccessToken(accessToken, now),
-      ...(accountId === undefined ? {} : { accountId }),
+      ...(selectedAccountId === undefined ? {} : { accountId: selectedAccountId }),
     },
     identity,
   };

@@ -55,6 +55,7 @@ import {
   type RoutingEventSink,
   type SelectedAccount,
   type AccountSelectionQuotaFailure,
+  type AccountSelectionUnavailable,
 } from "@codex-switcher/router";
 import { resolveApplicationDataDirectory } from "@codex-switcher/platform-node";
 import {
@@ -311,7 +312,7 @@ export interface AccountRuntime {
 export class DesktopRouterAccountSelector implements AccountSelectionPort {
   readonly #circuits = new Map<AccountId, AccountCircuitBreaker>();
   readonly #acceptanceMutex: AsyncMutex = createAsyncMutex();
-  readonly #unavailableReasons = new Map<string, string>();
+  readonly #unavailableReasons = new Map<string, AccountSelectionUnavailable>();
 
   public constructor(
     private readonly repository: AccountRepository,
@@ -331,7 +332,9 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
     input: Parameters<AccountSelectionPort["select"]>[0],
   ): Promise<SelectedAccount | null> {
     this.#unavailableReasons.delete(input.requestId);
-    this.onModelObserved?.(input.model);
+    if (input.modelCompatibility !== "observed-rejections-only") {
+      this.onModelObserved?.(input.model);
+    }
     const excluded = new Set(input.excludeAccountIds ?? []);
     const records = (await this.repository.list()).filter(({ entity }) => !excluded.has(entity.id));
     const priorityByAccount = new Map(
@@ -356,15 +359,26 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
           }),
     });
     if (manual.kind === "unavailable") {
-      return this.#unavailable(input.requestId, `manual-${manual.reason}`);
+      return this.#unavailable(
+        input.requestId,
+        `manual-${manual.reason}`,
+        manual.reason === "cooldown-active",
+      );
     }
     if (manual.kind === "selected") {
-      if ((await this.#modelState(manual.accountId, input.model, input.signal)) === "unsupported") {
+      if (
+        (await this.#modelState(
+          manual.accountId,
+          input.model,
+          input.signal,
+          input.modelCompatibility,
+        )) === "unsupported"
+      ) {
         return this.#unavailable(input.requestId, "manual-model-unsupported");
       }
       return (
         this.#trySelect(manual.accountId, priorityByAccount.get(manual.accountId)) ??
-        this.#unavailable(input.requestId, "manual-circuit-open")
+        this.#unavailable(input.requestId, "manual-circuit-open", true)
       );
     }
 
@@ -388,11 +402,22 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
       await Promise.all(
         poolRecords.map(
           async ({ entity }) =>
-            [entity.id, await this.#modelState(entity.id, input.model, input.signal)] as const,
+            [
+              entity.id,
+              await this.#modelState(
+                entity.id,
+                input.model,
+                input.signal,
+                input.modelCompatibility,
+              ),
+            ] as const,
         ),
       ),
     );
-    const requireCompatibility = policy.requireModelCompatibility ?? true;
+    const requireCompatibility =
+      input.modelCompatibility === "observed-rejections-only"
+        ? false
+        : (policy.requireModelCompatibility ?? true);
     let eligibleRecords = poolRecords.filter(({ entity }) => {
       const state = accessStates.get(entity.id) ?? "unknown";
       return (
@@ -401,16 +426,21 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
       );
     });
     if (eligibleRecords.length === 0) {
-      const circuitEligible = poolRecords.filter(
+      const modelEligible = poolRecords.filter(({ entity }) => {
+        const state = accessStates.get(entity.id) ?? "unknown";
+        return requireCompatibility ? state === "supported" : state !== "unsupported";
+      });
+      const circuitEligible = modelEligible.filter(
         ({ entity }) => this.#circuit(entity.id).getSnapshot().state !== "open",
       );
       return this.#unavailable(
         input.requestId,
-        circuitEligible.length === 0
+        modelEligible.length > 0 && circuitEligible.length === 0
           ? "all-circuits-open"
           : requireCompatibility
             ? "model-compatibility-empty"
             : "no-eligible-account",
+        modelEligible.length > 0 && circuitEligible.length === 0,
       );
     }
     while (eligibleRecords.length > 0) {
@@ -447,7 +477,10 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
               status: entity.status,
               routingPriority: entity.routingPriority,
             },
-            snapshot: await this.quotaSnapshots.latestForAccount(entity.id, input.model),
+            snapshot: await this.quotaSnapshots.latestForAccount(
+              entity.id,
+              input.modelCompatibility === "observed-rejections-only" ? undefined : input.model,
+            ),
           })),
         );
         automatic = selectQuotaAwareAccount(quotaCandidates, this.clock.now());
@@ -477,6 +510,8 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
         return this.#unavailable(
           input.requestId,
           `pool-exhausted.${this.#skipSummary(automatic.skipped)}`,
+          automatic.skipped.length > 0 &&
+            automatic.skipped.every(({ reason }) => reason === "cooldown-active"),
         );
       }
       const selected = this.#trySelect(
@@ -486,21 +521,30 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
       if (selected !== null) return selected;
       eligibleRecords = eligibleRecords.filter(({ entity }) => entity.id !== automatic.accountId);
     }
-    return this.#unavailable(input.requestId, "all-circuits-open");
+    return this.#unavailable(input.requestId, "all-circuits-open", true);
   }
 
   public takeUnavailableReason(requestIdValue: string): string | undefined {
-    const reason = this.#unavailableReasons.get(requestIdValue);
+    const reason = this.#unavailableReasons.get(requestIdValue)?.reasonCode;
     this.#unavailableReasons.delete(requestIdValue);
     return reason;
   }
 
-  #unavailable(requestIdValue: string, reason: string): null {
+  public takeUnavailableState(requestIdValue: string): AccountSelectionUnavailable | undefined {
+    const state = this.#unavailableReasons.get(requestIdValue);
+    this.#unavailableReasons.delete(requestIdValue);
+    return state;
+  }
+
+  #unavailable(requestIdValue: string, reason: string, temporary = false): null {
     if (this.#unavailableReasons.size >= 1_024) {
       const oldest = this.#unavailableReasons.keys().next().value;
       if (oldest !== undefined) this.#unavailableReasons.delete(oldest);
     }
-    this.#unavailableReasons.set(requestIdValue, reason.slice(0, 72));
+    this.#unavailableReasons.set(requestIdValue, {
+      reasonCode: reason.slice(0, 72),
+      temporary,
+    });
     return null;
   }
 
@@ -519,8 +563,14 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
     accountIdValue: AccountId,
     model: string,
     signal: AbortSignal,
+    compatibility: "catalog" | "observed-rejections-only" = "catalog",
   ): Promise<ModelAccessState> {
     if (this.modelAccess === undefined) return "supported";
+    if (compatibility === "observed-rejections-only") {
+      return (
+        this.modelAccess.observedAccess?.(accountIdValue, model) ?? Promise.resolve("unknown")
+      ).catch(() => "unknown");
+    }
     return this.modelAccess.access(accountIdValue, model, signal).catch(() => "unknown");
   }
 

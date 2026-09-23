@@ -53,6 +53,57 @@ function connection(
 }
 
 describe("createWebSocketHttpBridge", () => {
+  it("keeps a pre-visible recovery request alive without creating model output", async () => {
+    vi.useFakeTimers();
+    try {
+      const state = connection(new AbortController(), undefined);
+      const traces: RouterProtocolTraceEvent[] = [];
+      let resolveResponse:
+        ((value: { readonly status: number; readonly body: string }) => void) | undefined;
+      const responses = vi.fn(
+        () =>
+          new Promise<{ readonly status: number; readonly body: string }>((resolve) => {
+            resolveResponse = resolve;
+          }),
+      );
+      const bridge = createWebSocketHttpBridge({
+        responses,
+        recoveryHeartbeatIntervalMs: 15_000,
+        createRequestId: () => "recovery-request",
+        protocolTrace: (event) => traces.push(event),
+      });
+
+      const pending = bridge(
+        state.value,
+        JSON.stringify({ type: "response.create", model: "gpt-test" }),
+      );
+      await vi.advanceTimersByTimeAsync(45_000);
+
+      expect(state.sent.map((payload) => JSON.parse(payload) as unknown)).toEqual([
+        { type: "ping" },
+        { type: "ping" },
+        { type: "ping" },
+      ]);
+      expect(traces.filter(({ phase }) => phase === "recovery-heartbeat")).toHaveLength(3);
+
+      resolveResponse?.({
+        status: 200,
+        body: 'data: {"type":"response.completed"}\n\n',
+      });
+      await pending;
+      await vi.advanceTimersByTimeAsync(45_000);
+
+      expect(state.sent.map((payload) => JSON.parse(payload) as unknown)).toEqual([
+        { type: "ping" },
+        { type: "ping" },
+        { type: "ping" },
+        { type: "response.completed" },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("strips the WebSocket command envelope and forwards bounded SSE events", async () => {
     const state = connection();
     const traces: RouterProtocolTraceEvent[] = [];

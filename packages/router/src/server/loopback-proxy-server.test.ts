@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { randomBytes } from "node:crypto";
+import { zstdCompressSync } from "node:zlib";
 
 import { CODEX_SWITCHER_ONE_RUN_HEADER, accountId } from "@codex-switcher/core";
 
@@ -8,6 +10,7 @@ import {
   LoopbackProxyServer,
   type ProxyModelsRequest,
   type ResponsesProxyRequest,
+  type UnaryProxyRequest,
 } from "./loopback-proxy-server.js";
 
 const TOKEN = "local-client-token";
@@ -70,6 +73,13 @@ describe("LoopbackProxyServer", () => {
       data: [{ id: "model-a", object: "model" }],
     });
     expect(modelRequests).toEqual([{ clientVersion: "0.145.0" }]);
+    expect(
+      (
+        await fetch(`${origin}/backend-api/codex/models`, {
+          headers: authHeaders(),
+        })
+      ).status,
+    ).toBe(200);
     expect((await fetch(`${origin}/v1/files`, { headers: authHeaders() })).status).toBe(404);
     expect(
       (await fetch(`${origin}/v1/models`, { method: "POST", headers: authHeaders() })).status,
@@ -233,6 +243,101 @@ describe("LoopbackProxyServer", () => {
     expect(JSON.stringify(requests[0])).not.toContain(TOKEN);
   });
 
+  it("routes the fixed unary Codex endpoint allowlist without becoming an open proxy", async () => {
+    const requests: UnaryProxyRequest[] = [];
+    const { origin } = await start({
+      unary: (request) => {
+        requests.push(request);
+        return Promise.resolve({
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "x-codex-imagegen-request-id": "image-request-1",
+            "set-cookie": "must-not-cross-boundary",
+          },
+          body: JSON.stringify({ data: [{ b64_json: "opaque" }] }),
+        });
+      },
+    });
+    const headers = {
+      ...authHeaders(),
+      "content-type": "application/json",
+      "x-client-request-id": "client-request-1",
+      "x-codex-routing-hint": "model=gpt-image-1",
+      "x-oai-attestation": "opaque-attestation",
+    };
+
+    const response = await fetch(`${origin}/backend-api/codex/images/generations`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ model: "gpt-image-1", prompt: "draw" }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-codex-imagegen-request-id")).toBe("image-request-1");
+    expect(response.headers.get("set-cookie")).toBeNull();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({
+      route: "images-generations",
+      requestKind: "image-generation",
+      body: { model: "gpt-image-1", prompt: "draw" },
+      headers: {
+        "x-client-request-id": "client-request-1",
+        "x-codex-routing-hint": "model=gpt-image-1",
+        "x-oai-attestation": "opaque-attestation",
+      },
+    });
+    expect(JSON.stringify(requests[0])).not.toContain(TOKEN);
+    const realtime = await fetch(`${origin}/v1/realtime/calls`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ model: "gpt-realtime" }),
+    });
+    expect(realtime.status).toBe(501);
+    await expect(realtime.json()).resolves.toMatchObject({
+      error: { code: "capability_not_supported" },
+    });
+    expect(
+      (
+        await fetch(`${origin}/v1/anything/else`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ model: "gpt-image-1" }),
+        })
+      ).status,
+    ).toBe(404);
+  });
+
+  it("reports rejected local routes without logging raw paths or query values", async () => {
+    const events: Array<{
+      readonly route: string;
+      readonly method: string;
+      readonly status: number;
+      readonly reasonCode: string;
+    }> = [];
+    const { origin } = await start({ onLocalRouteRejection: (event) => events.push(event) });
+
+    await fetch(`${origin}/v1/private-route?token=secret`, {
+      headers: authHeaders(),
+    });
+    await fetch(`${origin}/v1/images/edits`, {
+      method: "GET",
+      headers: authHeaders(),
+    });
+
+    expect(events).toMatchObject([
+      { route: "unknown", method: "GET", status: 404, reasonCode: "not_found" },
+      {
+        route: "images-edits",
+        method: "GET",
+        status: 405,
+        reasonCode: "method_not_allowed",
+      },
+    ]);
+    expect(JSON.stringify(events)).not.toContain("private-route");
+    expect(JSON.stringify(events)).not.toContain("secret");
+  });
+
   it("derives one bounded session key and preserves the allowlisted native session header", async () => {
     const requests: ResponsesProxyRequest[] = [];
     const { origin } = await start({
@@ -301,6 +406,113 @@ describe("LoopbackProxyServer", () => {
     });
   });
 
+  it("accepts bounded Zstd requests emitted by Codex HTTP fallback", async () => {
+    const requests: ResponsesProxyRequest[] = [];
+    const { origin } = await start({
+      responses: (request) => {
+        requests.push(request);
+        return Promise.resolve({ status: 204 });
+      },
+    });
+    const compressed = zstdCompressSync(
+      Buffer.from(JSON.stringify({ model: "model-a", input: "compressed request" })),
+    );
+
+    const response = await fetch(`${origin}/backend-api/codex/responses`, {
+      method: "POST",
+      headers: {
+        ...authHeaders(),
+        "content-encoding": "zstd",
+        "content-type": "application/json",
+      },
+      body: compressed,
+    });
+
+    expect(response.status).toBe(204);
+    expect(requests[0]?.body).toEqual({ model: "model-a", input: "compressed request" });
+    expect(requests[0]?.headers).not.toHaveProperty("content-encoding");
+  });
+
+  it("rejects malformed and decompression-bomb Zstd bodies within the configured bound", async () => {
+    const { origin } = await start({
+      maxBodyBytes: 128,
+      responses: () => Promise.resolve({ status: 204 }),
+    });
+    const headers = {
+      ...authHeaders(),
+      "content-encoding": "zstd",
+      "content-type": "application/json",
+    };
+    const malformed = await fetch(`${origin}/v1/responses`, {
+      method: "POST",
+      headers,
+      body: Buffer.from("not-zstd"),
+    });
+    expect(malformed.status).toBe(400);
+    await expect(malformed.json()).resolves.toMatchObject({
+      error: { code: "invalid_compressed_body" },
+    });
+
+    const oversized = await fetch(`${origin}/v1/responses`, {
+      method: "POST",
+      headers,
+      body: zstdCompressSync(
+        Buffer.from(JSON.stringify({ model: "model-a", input: "x".repeat(1_024) })),
+      ),
+    });
+    expect(oversized.status).toBe(400);
+    await expect(oversized.json()).resolves.toMatchObject({
+      error: { code: "payload_too_large" },
+    });
+
+    const compressedIngress = zstdCompressSync(
+      Buffer.from(
+        JSON.stringify({ model: "model-a", input: randomBytes(1_024).toString("base64") }),
+      ),
+    );
+    expect(compressedIngress.byteLength).toBeGreaterThan(128);
+    const ingressOversized = await fetch(`${origin}/v1/responses`, {
+      method: "POST",
+      headers,
+      body: compressedIngress,
+    });
+    expect(ingressOversized.status).toBe(400);
+    await expect(ingressOversized.json()).resolves.toMatchObject({
+      error: { code: "payload_too_large" },
+    });
+    await expect(fetch(`${origin}/health`)).resolves.toMatchObject({ status: 200 });
+  });
+
+  it("survives a client abort while decoding a Zstd request", async () => {
+    const { origin } = await start({
+      responses: () => Promise.resolve({ status: 204 }),
+    });
+    const compressed = zstdCompressSync(
+      Buffer.from(JSON.stringify({ model: "model-a", input: "partial request" })),
+    );
+    const controller = new AbortController();
+    const body = new ReadableStream<Uint8Array>({
+      start(stream) {
+        stream.enqueue(compressed.subarray(0, Math.max(1, compressed.byteLength - 1)));
+      },
+    });
+    const pending = fetch(`${origin}/v1/responses`, {
+      method: "POST",
+      headers: {
+        ...authHeaders(),
+        "content-encoding": "zstd",
+        "content-type": "application/json",
+      },
+      body,
+      signal: controller.signal,
+      duplex: "half",
+    } as RequestInit & { duplex: "half" });
+    setTimeout(() => controller.abort(), 20);
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    await expect(fetch(`${origin}/health`)).resolves.toMatchObject({ status: 200 });
+  });
+
   it("accepts current Codex contexts larger than four MiB within the 512 MiB ingress bound", async () => {
     const { origin } = await start({
       responses: () => Promise.resolve({ status: 204 }),
@@ -337,8 +549,10 @@ describe("LoopbackProxyServer", () => {
       releaseStream = resolve;
     });
     const admission = new WorkAdmissionController({ maxActive: 1, maxQueued: 0 });
+    const onLocalAdmissionRejection = vi.fn();
     const { origin } = await start({
       admission,
+      onLocalAdmissionRejection,
       responses: () =>
         Promise.resolve({
           status: 200,
@@ -365,6 +579,17 @@ describe("LoopbackProxyServer", () => {
       error: { code: "admission_queue_full" },
     });
     expect(admission.metrics.rejectedTotal["queue-full"]).toBe(1);
+    expect(onLocalAdmissionRejection).toHaveBeenCalledWith({
+      transport: "http",
+      route: "responses",
+      status: 429,
+      reasonCode: "queue-full",
+      active: 1,
+      queued: 0,
+      maxActive: 1,
+      maxQueued: 0,
+    });
+    expect(JSON.stringify(onLocalAdmissionRejection.mock.calls)).not.toContain(TOKEN);
 
     releaseStream?.();
     const first = await firstPromise;

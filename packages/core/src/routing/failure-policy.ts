@@ -43,8 +43,17 @@ const QUOTA_CODES = new Set([
   "usage_limit_exceeded",
   "insufficient_quota",
   "quota_exceeded",
-  "rate_limit_exceeded",
 ]);
+const RATE_LIMIT_CODES = new Set(["rate_limit_exceeded"]);
+const SERVER_CODES = new Set([
+  "internal_error",
+  "internal_server_error",
+  "server_error",
+  "service_unavailable",
+  "temporarily_unavailable",
+  "upstream_error",
+]);
+const TIMEOUT_CODES = new Set(["request_timeout", "timeout"]);
 
 /** Refines status classification using only bounded structured provider codes. */
 export function classifyUpstreamFailure(
@@ -62,6 +71,18 @@ export function classifyUpstreamFailure(
   if (normalized !== undefined && QUOTA_CODES.has(normalized)) {
     return { kind: "quota-exhausted", status, retryAfterMs: retryAfter(retryAfterMs) };
   }
+  if (normalized !== undefined && RATE_LIMIT_CODES.has(normalized)) {
+    return { kind: "rate-limit", status, retryAfterMs: retryAfter(retryAfterMs) };
+  }
+  // Streaming failures use an HTTP 200 SSE envelope, so a structured
+  // provider code can be the only indication that a pre-visible failure is
+  // transient and safe to retry.
+  if (normalized !== undefined && SERVER_CODES.has(normalized)) {
+    return { kind: "server", status, retryAfterMs: retryAfter(retryAfterMs) };
+  }
+  if (normalized !== undefined && TIMEOUT_CODES.has(normalized)) {
+    return { kind: "timeout", status, retryAfterMs: retryAfter(retryAfterMs) };
+  }
   return classifyHttpFailure(status, retryAfterMs);
 }
 
@@ -76,6 +97,14 @@ export type HttpFailoverDecision =
   | {
       readonly action: "retry-next-account";
       readonly reason: "pre-visible-retryable-failure";
+      readonly cooldownMs: number | null;
+      readonly markRateLimited: boolean;
+      readonly recordCircuitFailure: boolean;
+    }
+  | {
+      /** All currently eligible accounts were tried; wait and start a fresh pool cycle. */
+      readonly action: "retry-pool";
+      readonly reason: "pool-exhausted";
       readonly cooldownMs: number | null;
       readonly markRateLimited: boolean;
       readonly recordCircuitFailure: boolean;
@@ -134,6 +163,8 @@ export function evaluateHttpFailover(input: {
   readonly attemptsUsed: number;
   readonly maxAttempts: number;
   readonly hasAlternateAccount: boolean;
+  /** Allows bounded transient/capacity recovery after the current pool cycle is exhausted. */
+  readonly allowPoolRetry?: boolean;
   readonly ambiguousState?: boolean;
   readonly allowAuthenticationReplay?: boolean;
   readonly sameAccountRetriesUsed?: number;
@@ -207,7 +238,26 @@ export function evaluateHttpFailover(input: {
       };
     }
   }
-  if (!input.hasAlternateAccount) return stop("no-alternate-account");
+  if (!input.hasAlternateAccount) {
+    const poolRetryable = [
+      "empty-response",
+      "network",
+      "server",
+      "timeout",
+      "model-capacity",
+      "rate-limit",
+    ].includes(input.failure.kind);
+    if (input.allowPoolRetry === true && poolRetryable) {
+      return {
+        action: "retry-pool",
+        reason: "pool-exhausted",
+        cooldownMs,
+        markRateLimited,
+        recordCircuitFailure,
+      };
+    }
+    return stop("no-alternate-account");
+  }
   return {
     action: "retry-next-account",
     reason: "pre-visible-retryable-failure",

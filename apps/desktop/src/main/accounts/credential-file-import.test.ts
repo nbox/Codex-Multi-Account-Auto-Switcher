@@ -44,6 +44,21 @@ describe("credential file import", () => {
     });
   });
 
+  it("persists the selected account ID from a token when the file omits account_id", () => {
+    const accessToken = jwt({
+      email: "codex@example.com",
+      sub: "provider-subject",
+      chatgpt_account_id: "personal-account",
+    });
+    const [candidate] = parseCredentialImportFile(
+      JSON.stringify({
+        auth_mode: "chatgpt",
+        tokens: { access_token: accessToken, refresh_token: "refresh-value" },
+      }),
+    );
+    expect(candidate?.credential.accountId).toBe("personal-account");
+  });
+
   it("accepts the nested credentials shape used by Sub2API exports", () => {
     const accessToken = jwt({ email: "sub2api@example.com", sub: "sub2api-subject" });
     const [candidate] = parseCredentialImportFile(
@@ -88,5 +103,30 @@ describe("credential file import", () => {
         }),
       ),
     ).toThrow("account_id conflicts");
+  });
+
+  it("does not attach an unrelated default workspace when auth.json selects a personal account", () => {
+    const accessToken = jwt({
+      email: "member@example.com",
+      sub: "subject",
+      workspaces: [
+        { id: "team-account", is_default: true, name: "Team", plan_type: "team" },
+        { id: "personal-account", is_personal: true, name: "Personal" },
+      ],
+    });
+    const [candidate] = parseCredentialImportFile(
+      JSON.stringify({
+        auth_mode: "chatgpt",
+        tokens: {
+          access_token: accessToken,
+          refresh_token: "refresh-value",
+          account_id: "personal-account",
+        },
+      }),
+    );
+    expect(candidate?.identity).toMatchObject({
+      providerAccountId: "personal-account",
+      workspace: { id: "personal-account", name: "Personal" },
+    });
   });
 });

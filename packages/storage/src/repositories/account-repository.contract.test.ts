@@ -123,6 +123,23 @@ describe("SqliteAccountRepository contract", () => {
     await expect(repository.findByNormalizedEmail("alice@example.com")).resolves.toBeNull();
   });
 
+  it("allows the same email and workspace metadata in separate provider contexts", async () => {
+    const team = account(ACCOUNT_A, "alice@example.com", {
+      providerAccountId: "provider-team",
+      workspaceId: "shared-workspace-metadata",
+    });
+    const personal = account(ACCOUNT_B, "ALICE@example.com", {
+      providerAccountId: "provider-personal",
+      workspaceId: "shared-workspace-metadata",
+    });
+
+    await repository.create(team);
+    await expect(repository.create(personal)).resolves.toMatchObject({
+      entity: { id: ACCOUNT_B, providerAccountId: "provider-personal" },
+    });
+    await expect(repository.list()).resolves.toHaveLength(2);
+  });
+
   it("round-trips bounded account issue diagnostics without storing credentials", async () => {
     const affected = account(ACCOUNT_A, "alice@example.com", {
       issue: {

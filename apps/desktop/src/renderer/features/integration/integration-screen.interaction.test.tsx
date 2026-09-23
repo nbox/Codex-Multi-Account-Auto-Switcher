@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -352,6 +352,42 @@ describe("IntegrationPanel interactions", () => {
 
     await waitFor(() => expect(activateNativeAccount).toHaveBeenCalledWith(SECOND_ACCOUNT_ID));
     resolveHistory(HISTORY);
+  });
+
+  it("allows a saved account to restore a signed-out native Codex session", async () => {
+    const activateNativeAccount = vi.fn<RendererApi["activateNativeAccount"]>().mockResolvedValue({
+      apiVersion: 1,
+      errorCode: null,
+      failurePhase: null,
+      outcome: "restarted",
+      status: modeStatus("native-manual", SECOND_ACCOUNT_ID),
+    });
+    installRendererApi({
+      activateNativeAccount,
+      getIntegrationMode: vi.fn<RendererApi["getIntegrationMode"]>().mockResolvedValue({
+        activeAccountId: null,
+        apiVersion: 1,
+        available: true,
+        errorCode: "native-auth-missing",
+        mode: "native-manual",
+      }),
+      getIntegrationStatus: vi.fn().mockResolvedValue(NOT_CONNECTED),
+      getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+      getSessionHistoryStatus: vi.fn().mockResolvedValue(HISTORY),
+      listAccounts: vi.fn().mockResolvedValue({ accounts: ACCOUNTS, apiVersion: 1 }),
+    });
+
+    const user = userEvent.setup();
+    render(<IntegrationScreen />);
+
+    const secondAccount = (await screen.findByText("second@example.com")).closest("li");
+    expect(secondAccount).not.toBeNull();
+    const switchButton = within(secondAccount!).getByRole<HTMLButtonElement>("button", {
+      name: "Use and restart Codex",
+    });
+    expect(switchButton.disabled).toBe(false);
+    await user.click(switchButton);
+    await waitFor(() => expect(activateNativeAccount).toHaveBeenCalledWith(SECOND_ACCOUNT_ID));
   });
 
   it("shows an email only once when a native account has no distinct display name", async () => {

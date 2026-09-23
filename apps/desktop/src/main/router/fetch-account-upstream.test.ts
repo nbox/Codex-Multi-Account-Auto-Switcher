@@ -6,7 +6,7 @@ import {
 } from "@codex-switcher/router";
 import { describe, expect, it, vi } from "vitest";
 
-import { FetchAccountUpstream } from "./fetch-account-upstream.js";
+import { FetchAccountUnaryUpstream, FetchAccountUpstream } from "./fetch-account-upstream.js";
 
 const REQUEST = {
   requestId: "timeout-test",
@@ -54,6 +54,27 @@ function stalledResponse(signal: AbortSignal | null | undefined, onCancel: () =>
 }
 
 describe("FetchAccountUpstream", () => {
+  it.each([
+    ["guardian", "https://chatgpt.com/backend-api/codex/guardian"],
+    ["guardian-classifier", "https://chatgpt.com/backend-api/codex/guardian-classifier"],
+  ] as const)("maps the %s streaming route to its fixed backend endpoint", async (route, url) => {
+    const request = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response('data: {"type":"response.completed"}\n\n', {
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+      }),
+    );
+    const upstream = new FetchAccountUpstream(request);
+
+    await upstream.send({
+      ...REQUEST,
+      route,
+      signal: new AbortController().signal,
+    });
+
+    expect(request.mock.calls[0]?.[0]).toBe(url);
+  });
+
   it("bounds an upstream that hangs before producing headers", async () => {
     const upstream = new FetchAccountUpstream(hangingFetch(), "https://example.invalid", 10);
     const startedAt = Date.now();
@@ -262,6 +283,9 @@ describe("FetchAccountUpstream", () => {
           turn_id: "turn-1",
         }),
         "x-openai-client-os": "macos",
+        "x-client-request-id": "client-request-1",
+        "x-codex-routing-hint": "model=gpt-5.6-sol",
+        "x-oai-attestation": "opaque-attestation",
       },
       signal: new AbortController().signal,
     });
@@ -275,6 +299,9 @@ describe("FetchAccountUpstream", () => {
     expect(headers.get("user-agent")).toBe("Codex Desktop/1.2.3");
     expect(headers.get("version")).toBe("1.2.3");
     expect(headers.get("x-openai-client-os")).toBe("macos");
+    expect(headers.get("x-client-request-id")).toBe("client-request-1");
+    expect(headers.get("x-codex-routing-hint")).toBe("model=gpt-5.6-sol");
+    expect(headers.get("x-oai-attestation")).toBe("opaque-attestation");
     expect(headers.get("x-codex-installation-id")).toBe(REQUEST.accountId);
     expect(JSON.parse(headers.get("x-codex-turn-metadata") ?? "{}")).toEqual({
       installation_id: REQUEST.accountId,
@@ -282,5 +309,87 @@ describe("FetchAccountUpstream", () => {
     });
     expect(headers.has("cookie")).toBe(false);
     expect(headers.has("x-codex-switcher-client-token")).toBe(false);
+  });
+
+  it.each([
+    ["images-generations", "https://chatgpt.com/backend-api/codex/images/generations"],
+    ["images-edits", "https://chatgpt.com/backend-api/codex/images/edits"],
+    ["responses-compact", "https://chatgpt.com/backend-api/codex/responses/compact"],
+    ["memories-trace-summarize", "https://chatgpt.com/backend-api/codex/memories/trace_summarize"],
+    ["alpha-search", "https://chatgpt.com/backend-api/codex/alpha/search"],
+  ] as const)("maps %s only to its fixed subscription endpoint", async (route, expectedUrl) => {
+    const request = vi.fn<typeof fetch>(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "x-codex-imagegen-request-id": "image-request-1",
+            "set-cookie": "must-not-cross-boundary",
+          },
+        }),
+      ),
+    );
+    const upstream = new FetchAccountUnaryUpstream(request);
+
+    const response = await upstream.send({
+      ...REQUEST,
+      route,
+      headers: {
+        authorization: "Bearer native-token",
+        "x-codex-switcher-client-token": "local-token",
+        "x-client-request-id": "client-request-1",
+      },
+      signal: new AbortController().signal,
+    });
+
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0]?.[0]).toBe(expectedUrl);
+    const init = request.mock.calls[0]?.[1];
+    const headers = new Headers(init?.headers);
+    expect(init?.method).toBe("POST");
+    expect(headers.get("accept")).toBe("application/json");
+    expect(headers.get("content-type")).toBe("application/json");
+    expect(headers.get("authorization")).toBe(`Bearer ${REQUEST.accessToken}`);
+    expect(headers.get("chatgpt-account-id")).toBe(REQUEST.providerAccountId);
+    expect(headers.get("x-client-request-id")).toBe("client-request-1");
+    expect(headers.has("x-codex-switcher-client-token")).toBe(false);
+    expect(headers.has("openai-beta")).toBe(false);
+    const requestBody = init?.body;
+    expect(typeof requestBody).toBe("string");
+    expect(JSON.parse(typeof requestBody === "string" ? requestBody : "")).toEqual(REQUEST.body);
+    expect(response.headers).toMatchObject({
+      "content-type": "application/json",
+      "x-codex-imagegen-request-id": "image-request-1",
+    });
+    expect(response.headers).not.toHaveProperty("set-cookie");
+  });
+
+  it("keeps the unary timeout active until the response body is exhausted", async () => {
+    let cancelled = false;
+    const request = vi.fn<typeof fetch>((_input, init) =>
+      Promise.resolve(
+        stalledResponse(init?.signal, () => {
+          cancelled = true;
+        }),
+      ),
+    );
+    const upstream = new FetchAccountUnaryUpstream(
+      request,
+      "https://example.invalid/backend-api/codex/",
+      20,
+    );
+    const response = await upstream.send({
+      ...REQUEST,
+      route: "images-generations",
+      signal: new AbortController().signal,
+    });
+
+    await expect(
+      (async () => {
+        for await (const chunk of response.body as AsyncIterable<Uint8Array>) void chunk;
+      })(),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(cancelled).toBe(true);
   });
 });

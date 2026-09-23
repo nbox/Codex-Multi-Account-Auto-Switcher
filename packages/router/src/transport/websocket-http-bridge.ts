@@ -22,6 +22,8 @@ import { classifyWebSocketRequestTraceKind } from "../diagnostics/request-classi
 
 const DEFAULT_MAX_EVENT_BYTES = 4 * 1024 * 1024;
 const MAX_EVENT_BYTES = 16 * 1024 * 1024;
+const DEFAULT_RECOVERY_HEARTBEAT_INTERVAL_MS = 15_000;
+const RECOVERY_HEARTBEAT_PAYLOAD = JSON.stringify({ type: "ping" });
 
 export interface WebSocketHttpBridgeOptions {
   readonly responses: (request: ResponsesProxyRequest) => Promise<{
@@ -34,6 +36,8 @@ export interface WebSocketHttpBridgeOptions {
   readonly onRequestBodyEvent?: (event: RequestBodyEvent) => void;
   readonly protocolTrace?: RouterProtocolTraceSink;
   readonly nativePrewarm?: NativeWebSocketPrewarmHandler;
+  /** Application-level liveness while the account pipeline is still pre-visible. */
+  readonly recoveryHeartbeatIntervalMs?: number;
 }
 
 interface ParsedCreate {
@@ -60,6 +64,57 @@ function eventLimit(value: number | undefined): number {
     throw new RangeError("WebSocket bridge event limit is invalid");
   }
   return selected;
+}
+
+function heartbeatInterval(value: number | undefined): number {
+  const selected = value ?? DEFAULT_RECOVERY_HEARTBEAT_INTERVAL_MS;
+  if (!Number.isSafeInteger(selected) || selected < 1 || selected > 60_000) {
+    throw new RangeError("WebSocket recovery heartbeat interval is invalid");
+  }
+  return selected;
+}
+
+function startRecoveryHeartbeat(input: {
+  readonly connection: LoopbackWebSocketConnection;
+  readonly intervalMs: number;
+  readonly requestId: string;
+  readonly requestKind: RouterTraceRequestKind;
+  readonly protocolTrace?: RouterProtocolTraceSink;
+}): () => void {
+  let stopped = false;
+  let sending = false;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    clearInterval(timer);
+    input.connection.signal.removeEventListener("abort", stop);
+  };
+  const timer = setInterval(() => {
+    if (stopped || input.connection.signal.aborted || sending) {
+      if (input.connection.signal.aborted) stop();
+      return;
+    }
+    sending = true;
+    void input.connection
+      .sendText(RECOVERY_HEARTBEAT_PAYLOAD)
+      .then(() => {
+        emitRouterProtocolTrace(input.protocolTrace, {
+          requestId: input.requestId,
+          transport: "websocket-http",
+          requestKind: input.requestKind,
+          phase: "recovery-heartbeat",
+          eventType: "router.recovery-heartbeat",
+        });
+      })
+      .catch(() => stop())
+      .finally(() => {
+        sending = false;
+      });
+  }, input.intervalMs);
+  timer.unref?.();
+  input.connection.signal.addEventListener("abort", stop, { once: true });
+  if (input.connection.signal.aborted) stop();
+  return stop;
 }
 
 function boundedHeaderValue(value: unknown): string | null {
@@ -414,12 +469,14 @@ export function createWebSocketHttpBridge(
   payload: string | ReplayableJsonBody,
 ) => Promise<void> {
   const maxEventBytes = eventLimit(options.maxEventBytes);
+  const recoveryHeartbeatIntervalMs = heartbeatInterval(options.recoveryHeartbeatIntervalMs);
   const createRequestId = options.createRequestId ?? randomUUID;
   return async (connection, incomingPayload) => {
+    const route = connection.route ?? "responses";
     let payload: string;
     if (typeof incomingPayload === "string") {
       payload = incomingPayload;
-      if (isNativePrewarm(payload)) {
+      if (isNativePrewarm(payload) && route === "responses") {
         if (options.nativePrewarm === undefined) {
           await sendTerminalError(connection, "native_prewarm_unavailable");
           return;
@@ -447,6 +504,13 @@ export function createWebSocketHttpBridge(
         const sessionKey = typeof promptCacheKey === "string" ? promptCacheKey : undefined;
         const requestId = createRequestId();
         let response: Awaited<ReturnType<WebSocketHttpBridgeOptions["responses"]>>;
+        const stopRecoveryHeartbeat = startRecoveryHeartbeat({
+          connection,
+          intervalMs: recoveryHeartbeatIntervalMs,
+          requestId,
+          requestKind: converted.requestKind,
+          ...(options.protocolTrace === undefined ? {} : { protocolTrace: options.protocolTrace }),
+        });
         try {
           response = await options.responses({
             requestId,
@@ -454,6 +518,7 @@ export function createWebSocketHttpBridge(
             headers: mergedHeaders(connection, clientMetadataHeaders(converted.clientMetadata)),
             transport: "websocket-http",
             requestKind: converted.requestKind,
+            ...(route === "responses" ? {} : { route }),
             ...(sessionKey === undefined ? {} : { sessionKey }),
             ...(connection.oneRunAccountId === undefined
               ? {}
@@ -463,6 +528,8 @@ export function createWebSocketHttpBridge(
         } catch {
           await sendTerminalError(connection, "upstream_unavailable");
           return;
+        } finally {
+          stopRecoveryHeartbeat();
         }
         try {
           await forwardProxyResponse(
@@ -501,6 +568,13 @@ export function createWebSocketHttpBridge(
         : undefined;
     const requestId = createRequestId();
     let response: Awaited<ReturnType<WebSocketHttpBridgeOptions["responses"]>>;
+    const stopRecoveryHeartbeat = startRecoveryHeartbeat({
+      connection,
+      intervalMs: recoveryHeartbeatIntervalMs,
+      requestId,
+      requestKind: parsed.requestKind,
+      ...(options.protocolTrace === undefined ? {} : { protocolTrace: options.protocolTrace }),
+    });
     try {
       response = await options.responses({
         requestId,
@@ -508,6 +582,7 @@ export function createWebSocketHttpBridge(
         headers: mergedHeaders(connection, parsed.headers),
         transport: "websocket-http",
         requestKind: parsed.requestKind,
+        ...(route === "responses" ? {} : { route }),
         ...(sessionKey === undefined ? {} : { sessionKey }),
         ...(connection.oneRunAccountId === undefined
           ? {}
@@ -517,6 +592,8 @@ export function createWebSocketHttpBridge(
     } catch {
       await sendTerminalError(connection, "upstream_unavailable");
       return;
+    } finally {
+      stopRecoveryHeartbeat();
     }
     try {
       await forwardProxyResponse(

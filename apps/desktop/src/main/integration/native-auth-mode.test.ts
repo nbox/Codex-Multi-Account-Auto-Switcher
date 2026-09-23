@@ -90,29 +90,6 @@ function jwt(payload: Record<string, unknown>): string {
   ].join(".");
 }
 
-function identifiedAuth(providerAccountId: string, email: string, displayName: string): string {
-  const token = jwt({
-    sub: `subject-${providerAccountId}`,
-    email,
-    name: displayName,
-    exp: 1_800_000_000,
-    "https://api.openai.com/auth": {
-      chatgpt_account_id: providerAccountId,
-    },
-  });
-  return `${JSON.stringify({
-    OPENAI_API_KEY: null,
-    auth_mode: "chatgpt",
-    last_refresh: "2026-07-26T00:00:00.000Z",
-    tokens: {
-      access_token: token,
-      refresh_token: `refresh-${providerAccountId}`,
-      id_token: token,
-      account_id: providerAccountId,
-    },
-  })}\n`;
-}
-
 const secureStorage: NativeAuthSecureStorage = {
   isEncryptionAvailable: () => true,
   encryptString: (value) => Buffer.from(value, "utf8"),
@@ -235,9 +212,29 @@ describe("NativeAuthModeManager", () => {
       now: () => new Date("2026-07-26T00:00:00.000Z"),
     });
     await manager.activateAccountWhileStopped(ACCOUNT_A);
+    const importedToken = jwt({
+      sub: "subject-provider-b",
+      email: "hai.hoa@example.com",
+      name: "Hai Hoa",
+      exp: 1_800_000_000,
+      "https://api.openai.com/auth": {
+        workspaces: [
+          { id: "provider-team", is_default: true, name: "Team", plan_type: "k12" },
+          { id: "provider-b", is_personal: true, name: "Personal" },
+        ],
+      },
+    });
     await fs.writeFile(
       path.join(codexHome, "auth.json"),
-      identifiedAuth("provider-b", "hai.hoa@example.com", "Hai Hoa"),
+      JSON.stringify({
+        auth_mode: "chatgpt",
+        tokens: {
+          access_token: importedToken,
+          refresh_token: "refresh-provider-b",
+          id_token: importedToken,
+          account_id: "provider-b",
+        },
+      }),
       { mode: 0o600 },
     );
 
@@ -256,6 +253,10 @@ describe("NativeAuthModeManager", () => {
       kind: "created",
     });
     expect(importCredential).toHaveBeenCalledOnce();
+    expect(importCredential.mock.calls[0]?.[0].identity).toMatchObject({
+      providerAccountId: "provider-b",
+      workspace: { id: "provider-b", name: "Personal" },
+    });
     expect(onImported).toHaveBeenCalledWith(ACCOUNT_B);
     await expect(manager.status()).resolves.toMatchObject({
       activeAccountId: ACCOUNT_B,
@@ -338,6 +339,166 @@ describe("NativeAuthModeManager", () => {
     expect(background.pause).toHaveBeenCalledTimes(3);
     expect(background.resume).toHaveBeenCalledOnce();
     expect(background.resumeQuota).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["missing", "incomplete"] as const)(
+    "switches to another saved account when native Codex auth is %s",
+    async (signedOutState) => {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-signed-out-switch-"));
+      tempDirectories.push(root);
+      const dataDirectory = path.join(root, "data");
+      const codexHome = path.join(root, ".codex");
+      const authPath = path.join(codexHome, "auth.json");
+      await fs.mkdir(codexHome, { recursive: true });
+      await fs.writeFile(authPath, auth("native-original", "original"), { mode: 0o600 });
+      const values = new Map<AccountId, OAuthCredentialSecret>([
+        [ACCOUNT_A, credential("provider-a", "a")],
+        [ACCOUNT_B, credential("provider-b", "b")],
+      ]);
+      const vault: CredentialVault = {
+        has: (id) => values.has(id),
+        get: (id) => Promise.resolve(values.get(id) ?? null),
+        put: (id, value) => {
+          values.set(id, value);
+          return Promise.resolve();
+        },
+        remove: (id) => Promise.resolve(values.delete(id)),
+        close: () => Promise.resolve(),
+      };
+      const manager = await NativeAuthModeManager.open({
+        dataDirectory,
+        codexHome,
+        accounts: accounts(),
+        vault,
+        background: {
+          pause: vi.fn().mockResolvedValue(undefined),
+          resume: vi.fn(),
+          resumeQuota: vi.fn(),
+        },
+        secureStorage,
+        platform: "darwin",
+      });
+      await manager.activateAccountWhileStopped(ACCOUNT_A);
+      if (signedOutState === "missing") {
+        await fs.unlink(authPath);
+      } else {
+        await fs.writeFile(
+          authPath,
+          `${JSON.stringify({ OPENAI_API_KEY: null, auth_mode: null, tokens: null })}\n`,
+          { mode: 0o600 },
+        );
+      }
+
+      await expect(manager.status()).resolves.toMatchObject({
+        mode: "native-manual",
+        activeAccountId: null,
+        available: true,
+        errorCode: "native-auth-missing",
+      });
+
+      await expect(manager.activateAccountWhileStopped(ACCOUNT_B)).resolves.toBeUndefined();
+      await expect(
+        fs.readFile(authPath, "utf8").then((raw): unknown => JSON.parse(raw)),
+      ).resolves.toMatchObject({
+        auth_mode: "chatgpt",
+        tokens: { account_id: "provider-b", refresh_token: "refresh-b" },
+      });
+      await expect(manager.status()).resolves.toMatchObject({
+        mode: "native-manual",
+        activeAccountId: ACCOUNT_B,
+        available: true,
+        errorCode: null,
+      });
+    },
+  );
+
+  it("restores automatic mode when native Codex signed out", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-signed-out-restore-"));
+    tempDirectories.push(root);
+    const dataDirectory = path.join(root, "data");
+    const codexHome = path.join(root, ".codex");
+    const authPath = path.join(codexHome, "auth.json");
+    const original = auth("native-original", "original");
+    await fs.mkdir(codexHome, { recursive: true });
+    await fs.writeFile(authPath, original, { mode: 0o600 });
+    const vault: CredentialVault = {
+      has: () => true,
+      get: (id) =>
+        Promise.resolve(
+          id === ACCOUNT_A ? credential("provider-a", "a") : credential("provider-b", "b"),
+        ),
+      put: () => Promise.resolve(),
+      remove: () => Promise.resolve(false),
+      close: () => Promise.resolve(),
+    };
+    const manager = await NativeAuthModeManager.open({
+      dataDirectory,
+      codexHome,
+      accounts: accounts(),
+      vault,
+      background: {
+        pause: vi.fn().mockResolvedValue(undefined),
+        resume: vi.fn(),
+        resumeQuota: vi.fn(),
+      },
+      secureStorage,
+      platform: "darwin",
+    });
+    await manager.activateAccountWhileStopped(ACCOUNT_A);
+    await fs.unlink(authPath);
+
+    await expect(manager.restoreAutomaticWhileStopped()).resolves.toBeUndefined();
+    await expect(fs.readFile(authPath, "utf8")).resolves.toBe(original);
+    await expect(manager.status()).resolves.toMatchObject({
+      mode: "automatic-router",
+      activeAccountId: null,
+      available: true,
+      errorCode: null,
+    });
+  });
+
+  it("still blocks replacement of malformed native auth", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-malformed-"));
+    tempDirectories.push(root);
+    const dataDirectory = path.join(root, "data");
+    const codexHome = path.join(root, ".codex");
+    const authPath = path.join(codexHome, "auth.json");
+    await fs.mkdir(codexHome, { recursive: true });
+    await fs.writeFile(authPath, auth("native-original", "original"), { mode: 0o600 });
+    const vault: CredentialVault = {
+      has: () => true,
+      get: (id) =>
+        Promise.resolve(
+          id === ACCOUNT_A ? credential("provider-a", "a") : credential("provider-b", "b"),
+        ),
+      put: () => Promise.resolve(),
+      remove: () => Promise.resolve(false),
+      close: () => Promise.resolve(),
+    };
+    const manager = await NativeAuthModeManager.open({
+      dataDirectory,
+      codexHome,
+      accounts: accounts(),
+      vault,
+      background: {
+        pause: vi.fn().mockResolvedValue(undefined),
+        resume: vi.fn(),
+        resumeQuota: vi.fn(),
+      },
+      secureStorage,
+      platform: "darwin",
+    });
+    await manager.activateAccountWhileStopped(ACCOUNT_A);
+    await fs.writeFile(authPath, "{not-json", { mode: 0o600 });
+
+    await expect(manager.status()).resolves.toMatchObject({
+      available: false,
+      errorCode: "native-auth-drift",
+    });
+    await expect(manager.activateAccountWhileStopped(ACCOUNT_B)).rejects.toMatchObject({
+      code: "native-auth-drift",
+    });
+    await expect(fs.readFile(authPath, "utf8")).resolves.toBe("{not-json");
   });
 
   it("refreshes a managed original credential before restoring automatic mode", async () => {
@@ -565,7 +726,7 @@ describe("NativeAuthModeManager", () => {
     await expect(fs.readFile(path.join(codexHome, "auth.json"), "utf8")).resolves.toBe(original);
   });
 
-  it("resumes native quota work when the current auth cannot be read during restore", async () => {
+  it("restores the original auth and resumes automatic work when current auth is missing", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-restore-read-"));
     tempDirectories.push(root);
     const dataDirectory = path.join(root, "data");
@@ -598,10 +759,12 @@ describe("NativeAuthModeManager", () => {
     await manager.activateAccountWhileStopped(ACCOUNT_A);
     await fs.unlink(path.join(codexHome, "auth.json"));
 
-    await expect(manager.restoreAutomaticWhileStopped()).rejects.toMatchObject({
-      code: "native-auth-missing",
-    });
-    expect(background.resumeQuota).toHaveBeenCalledTimes(2);
+    await expect(manager.restoreAutomaticWhileStopped()).resolves.toBeUndefined();
+    await expect(fs.readFile(path.join(codexHome, "auth.json"), "utf8")).resolves.toBe(
+      auth("native-original", "original"),
+    );
+    expect(background.resume).toHaveBeenCalledOnce();
+    expect(background.resumeQuota).toHaveBeenCalledOnce();
   });
 
   it("replaces an active account before removal and never restores the deleted credential", async () => {

@@ -5,6 +5,11 @@ export type RouterTraceRequestKind =
   | "compact-anchored-continuation"
   | "background-generation"
   | "anchored-background-continuation"
+  | "remote-compaction"
+  | "image-generation"
+  | "image-edit"
+  | "memory-summarize"
+  | "standalone-search"
   | "prewarm"
   | "unknown";
 export type RouterTracePhase =
@@ -14,6 +19,7 @@ export type RouterTracePhase =
   | "upstream-send"
   | "upstream-response"
   | "upstream-event"
+  | "recovery-heartbeat"
   | "fallback"
   | "replay"
   | "terminal";
@@ -35,6 +41,7 @@ export interface RouterProtocolTraceEvent {
   /** Automatic account priority tier. It contains no account identity. */
   readonly routingPriority?: 1 | 2 | 3 | 4 | 5;
   readonly retryDelayMs?: number;
+  readonly recoveryRemainingMs?: number;
   readonly retryReason?: string;
   readonly fallback?: boolean;
   readonly replay?: boolean;

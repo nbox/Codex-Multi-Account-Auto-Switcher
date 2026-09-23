@@ -51,7 +51,8 @@ class MemoryAccountRepository implements AccountRepository {
       [...this.records.values()].some(
         (record) =>
           record.entity.normalizedEmail === account.normalizedEmail &&
-          record.entity.workspaceId === account.workspaceId,
+          (record.entity.providerAccountId ?? record.entity.workspaceId) ===
+            (account.providerAccountId ?? account.workspaceId),
       )
     ) {
       return Promise.reject(new AccountAlreadyExistsError());
@@ -137,6 +138,11 @@ function credential(label: string): OAuthTokenCredential {
     idToken: `id-${label}`,
     refreshToken: `refresh-${label}`,
   };
+}
+
+function jwt(payload: Record<string, unknown>): string {
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  return `${encode({ alg: "none" })}.${encode(payload)}.signature`;
 }
 
 function service(
@@ -304,6 +310,142 @@ describe("OAuth account enrollment and deduplication", () => {
     expect(repository.records).toHaveLength(2);
     expect(vault.records.get(ACCOUNT_A)?.accessToken).toBe("access-first");
     expect(vault.records.get(ACCOUNT_B)?.accessToken).toBe("access-other");
+  });
+
+  it("keeps personal and workspace subscriptions separate when the provider account IDs differ", async () => {
+    const repository = new MemoryAccountRepository();
+    const vault = new MemoryVault();
+    const enrollment = service(repository, vault);
+
+    await enrollment.enroll({
+      credential: credential("k12"),
+      identity: identity("user@example.com", "workspace-team", "provider-team"),
+    });
+    const personal = await enrollment.enroll({
+      credential: credential("personal"),
+      identity: identity("user@example.com", "workspace-personal", "provider-personal"),
+    });
+
+    expect(personal.kind).toBe("created");
+    expect(repository.records).toHaveLength(2);
+    expect(repository.records.get(ACCOUNT_A)?.entity).toMatchObject({
+      providerAccountId: "provider-team",
+      workspaceId: "workspace-team",
+    });
+    expect(repository.records.get(ACCOUNT_B)?.entity).toMatchObject({
+      providerAccountId: "provider-personal",
+      workspaceId: "workspace-personal",
+    });
+    expect(vault.records.get(ACCOUNT_A)?.refreshToken).toBe("refresh-k12");
+    expect(vault.records.get(ACCOUNT_B)?.refreshToken).toBe("refresh-personal");
+  });
+
+  it("updates only the same provider subscription context", async () => {
+    const repository = new MemoryAccountRepository();
+    const vault = new MemoryVault();
+    const enrollment = service(repository, vault);
+
+    await enrollment.enroll({
+      credential: credential("team-first"),
+      identity: identity("user@example.com", "workspace-team", "provider-team"),
+    });
+    await enrollment.enroll({
+      credential: credential("personal"),
+      identity: identity("user@example.com", "workspace-personal", "provider-personal"),
+    });
+    const updated = await enrollment.enroll({
+      credential: credential("team-second"),
+      identity: identity("user@example.com", "workspace-team", "provider-team"),
+    });
+
+    expect(updated.kind).toBe("updated");
+    expect(repository.records).toHaveLength(2);
+    expect(vault.records.get(ACCOUNT_A)?.refreshToken).toBe("refresh-team-second");
+    expect(vault.records.get(ACCOUNT_B)?.refreshToken).toBe("refresh-personal");
+  });
+
+  it("does not replace a legacy credential merely because its workspace label matches", async () => {
+    const repository = new MemoryAccountRepository();
+    const vault = new MemoryVault();
+    const enrollment = service(repository, vault);
+    await enrollment.enroll({
+      credential: credential("personal"),
+      identity: identity("user@example.com", "workspace-team", "provider-personal"),
+    });
+    const existing = repository.records.get(ACCOUNT_A);
+    if (existing === undefined) throw new Error("Expected the personal account");
+    const legacy = { ...existing.entity };
+    Reflect.deleteProperty(legacy, "providerAccountId");
+    repository.records.set(ACCOUNT_A, { ...existing, entity: legacy });
+
+    await expect(
+      enrollment.enroll({
+        credential: credential("team"),
+        identity: identity("user@example.com", "workspace-team", "workspace-team"),
+      }),
+    ).rejects.toBeInstanceOf(AccountAlreadyExistsError);
+    expect(vault.records.get(ACCOUNT_A)?.refreshToken).toBe("refresh-personal");
+  });
+
+  it("clears an unrelated legacy workspace label when reauthenticating the same selected account", async () => {
+    const repository = new MemoryAccountRepository();
+    const vault = new MemoryVault();
+    const enrollment = service(repository, vault);
+    await enrollment.enroll({
+      credential: credential("old"),
+      identity: identity("user@example.com", "workspace-team", "provider-personal"),
+    });
+    const existing = repository.records.get(ACCOUNT_A);
+    if (existing === undefined) throw new Error("Expected the personal account");
+    const legacy = { ...existing.entity };
+    Reflect.deleteProperty(legacy, "providerAccountId");
+    repository.records.set(ACCOUNT_A, { ...existing, entity: legacy });
+
+    const personal = { ...identity("user@example.com", "workspace-team", "provider-personal") };
+    Reflect.deleteProperty(personal, "workspace");
+    const updated = await enrollment.enroll({
+      credential: credential("new"),
+      identity: { ...personal, plan: "free" },
+    });
+
+    expect(updated.kind).toBe("updated");
+    expect(updated.account.entity).toMatchObject({
+      providerAccountId: "provider-personal",
+      plan: "free",
+    });
+    expect(updated.account.entity).not.toHaveProperty("workspaceId");
+    expect(updated.account.entity).not.toHaveProperty("workspaceName");
+    expect(vault.records.get(ACCOUNT_A)?.refreshToken).toBe("refresh-new");
+  });
+
+  it("matches a legacy credential by its token account ID when the vault lacks accountId", async () => {
+    const repository = new MemoryAccountRepository();
+    const vault = new MemoryVault();
+    const enrollment = service(repository, vault);
+    await enrollment.enroll({
+      credential: credential("old"),
+      identity: identity("user@example.com", "workspace-team", "provider-personal"),
+    });
+    const existing = repository.records.get(ACCOUNT_A);
+    const stored = vault.records.get(ACCOUNT_A);
+    if (existing === undefined || stored === undefined) throw new Error("Expected legacy account");
+    const legacy = { ...existing.entity };
+    Reflect.deleteProperty(legacy, "providerAccountId");
+    repository.records.set(ACCOUNT_A, { ...existing, entity: legacy });
+    const tokenOnly = {
+      ...stored,
+      accessToken: jwt({ chatgpt_account_id: "provider-personal" }),
+    };
+    Reflect.deleteProperty(tokenOnly, "accountId");
+    vault.records.set(ACCOUNT_A, tokenOnly);
+
+    const updated = await enrollment.enroll({
+      credential: credential("new"),
+      identity: identity("user@example.com", "workspace-personal", "provider-personal"),
+    });
+    expect(updated.kind).toBe("updated");
+    expect(repository.records).toHaveLength(1);
+    expect(vault.records.get(ACCOUNT_A)?.refreshToken).toBe("refresh-new");
   });
 
   it("uses an explicit reauthentication target to keep the stable ID across an email change", async () => {

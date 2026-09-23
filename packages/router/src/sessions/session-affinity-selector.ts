@@ -5,6 +5,7 @@ import type {
   AccountSelectionFailure,
   AccountSelectionQuotaFailure,
   AccountSelectionPort,
+  AccountSelectionUnavailable,
   SelectedAccount,
 } from "../upstream/account-aware-responses.js";
 import type { SessionAffinityStore } from "./affinity.js";
@@ -74,6 +75,10 @@ export class SessionAffinitySelector implements AccountSelectionPort {
 
   public takeUnavailableReason(requestId: string): string | undefined {
     return this.#fallback.takeUnavailableReason?.(requestId);
+  }
+
+  public takeUnavailableState(requestId: string): AccountSelectionUnavailable | undefined {
+    return this.#fallback.takeUnavailableState?.(requestId);
   }
 
   public recordQuotaFailure(failure: AccountSelectionQuotaFailure): void | Promise<void> {

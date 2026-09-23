@@ -25,6 +25,10 @@ const DEFAULT_DIRECTIONS: Record<OverviewAccountSortColumn, OverviewAccountSortD
   subscription: "asc",
 };
 
+// Reset countdowns are displayed in whole minutes. Ignore hidden second-level
+// jitter so background quota refreshes do not reshuffle visually equal rows.
+const RESET_SORT_PRECISION_MS = 60_000;
+
 export function isOverviewAccountSort(value: string | null): value is OverviewAccountSort {
   if (value === null) return false;
   const separator = value.lastIndexOf("-");
@@ -65,6 +69,13 @@ function timestamp(value: string | null): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function resetSortTimestamp(value: string | null): number | null {
+  const parsed = timestamp(value);
+  return parsed === null
+    ? null
+    : Math.floor(parsed / RESET_SORT_PRECISION_MS) * RESET_SORT_PRECISION_MS;
+}
+
 function primaryQuotaWindow(windows: readonly QuotaWindowDto[]): QuotaWindowDto | undefined {
   let primary: QuotaWindowDto | undefined;
   for (const window of windows) {
@@ -82,8 +93,23 @@ function primaryQuotaWindow(windows: readonly QuotaWindowDto[]): QuotaWindowDto 
 
 function resetTimestamp(account: AccountDto): number | null {
   const windows = account.quota?.windows ?? [];
+
+  // An account constrained by an exhausted window cannot become usable until
+  // every exhausted constraint has reset. Prefer that effective availability
+  // time over a shorter rolling window that may still show full capacity.
+  const exhaustedWindows = windows.filter((window) => window.state === "exhausted");
+  if (exhaustedWindows.length > 0) {
+    let availableAt: number | null = null;
+    for (const window of exhaustedWindows) {
+      const resetAt = resetSortTimestamp(window.resetsAt);
+      if (resetAt === null) return null;
+      availableAt = availableAt === null ? resetAt : Math.max(availableAt, resetAt);
+    }
+    return availableAt;
+  }
+
   const window = windows.find(isFiveHourQuotaWindow) ?? primaryQuotaWindow(windows);
-  return timestamp(window?.resetsAt ?? null);
+  return resetSortTimestamp(window?.resetsAt ?? null);
 }
 
 function compareKnownNumbers(

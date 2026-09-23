@@ -9,9 +9,17 @@ describe("isSafeUpstreamRequestHeader", () => {
       "session_id",
       "user-agent",
       "version",
+      "x-client-request-id",
+      "x-codex-image-turn-id",
+      "x-codex-routing-hint",
       "x-codex-turn-metadata",
+      "x-oai-attestation",
       "x-openai-client-os",
+      "x-openai-internal-codex-residency",
       "x-openai-internal-codex-responses-lite",
+      "x-openai-memgen-request",
+      "x-openai-product-sku",
+      "x-responsesapi-include-timing-metrics",
     ]) {
       expect(isSafeUpstreamRequestHeader(name)).toBe(true);
     }

@@ -57,6 +57,36 @@ function accounts(credentialSource?: ManagedAccount["credentialSource"]): Accoun
   };
 }
 
+function sharedContextAccounts(
+  providerAccountId: string,
+  entries: readonly { id: AccountId; email: string }[],
+): AccountRepository {
+  const records = new Map<AccountId, ManagedAccount>(
+    entries.map(({ id, email }) => [
+      id,
+      {
+        ...account(id, "codex-auth-file"),
+        email,
+        normalizedEmail: email.toLowerCase(),
+        providerAccountId,
+      },
+    ]),
+  );
+  return {
+    list: () => Promise.resolve([...records.values()].map((entity) => ({ entity, revision: 0 }))),
+    findById: (id) =>
+      Promise.resolve(
+        records.has(id)
+          ? ({ entity: records.get(id), revision: 0 } as VersionedEntity<ManagedAccount>)
+          : null,
+      ),
+    findByNormalizedEmail: () => Promise.resolve(null),
+    create: () => Promise.reject(new Error("not used")),
+    update: () => Promise.reject(new Error("not used")),
+    remove: () => Promise.reject(new Error("not used")),
+  };
+}
+
 function credential(providerAccountId: string, suffix: string): OAuthCredentialSecret {
   return {
     accessToken: `access.${suffix}.token`,
@@ -105,6 +135,108 @@ afterEach(async () => {
 });
 
 describe("NativeAuthModeManager", () => {
+  it("matches a shared provider context by user identity instead of disabling native mode", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-shared-context-"));
+    tempDirectories.push(root);
+    const dataDirectory = path.join(root, "data");
+    const codexHome = path.join(root, ".codex");
+    await fs.mkdir(codexHome, { recursive: true });
+
+    const providerAccountId = "shared-provider-context";
+    const firstEmail = "first-k12@example.com";
+    const secondEmail = "second-k12@example.com";
+    const firstCredential = {
+      accessToken: jwt({
+        email: firstEmail,
+        sub: "subject-first",
+        "https://api.openai.com/auth": { chatgpt_account_id: providerAccountId },
+      }),
+      refreshToken: "refresh-first",
+      idToken: jwt({
+        email: firstEmail,
+        sub: "subject-first",
+        "https://api.openai.com/auth": { chatgpt_account_id: providerAccountId },
+      }),
+      accountId: providerAccountId,
+      expiresAt: "2026-07-27T00:00:00.000Z",
+      tokenVersion: 1,
+    } satisfies OAuthCredentialSecret;
+    const secondCredential = {
+      accessToken: jwt({
+        email: secondEmail,
+        sub: "subject-second",
+        "https://api.openai.com/auth": { chatgpt_account_id: providerAccountId },
+      }),
+      refreshToken: "refresh-second",
+      idToken: jwt({
+        email: secondEmail,
+        sub: "subject-second",
+        "https://api.openai.com/auth": { chatgpt_account_id: providerAccountId },
+      }),
+      accountId: providerAccountId,
+      expiresAt: "2026-07-27T00:00:00.000Z",
+      tokenVersion: 1,
+    } satisfies OAuthCredentialSecret;
+    const values = new Map<AccountId, OAuthCredentialSecret>([
+      [ACCOUNT_A, firstCredential],
+      [ACCOUNT_B, secondCredential],
+    ]);
+    const vault: CredentialVault = {
+      has: (id) => values.has(id),
+      get: (id) => Promise.resolve(values.get(id) ?? null),
+      put: (id, value) => {
+        values.set(id, value);
+        return Promise.resolve();
+      },
+      remove: (id) => Promise.resolve(values.delete(id)),
+      close: () => Promise.resolve(),
+    };
+    await fs.writeFile(
+      path.join(codexHome, "auth.json"),
+      `${JSON.stringify({
+        OPENAI_API_KEY: null,
+        auth_mode: "chatgpt",
+        last_refresh: "2026-07-26T00:00:00.000Z",
+        tokens: {
+          access_token: secondCredential.accessToken,
+          refresh_token: secondCredential.refreshToken,
+          id_token: secondCredential.idToken,
+          account_id: providerAccountId,
+        },
+      })}\n`,
+      { mode: 0o600 },
+    );
+    const manager = await NativeAuthModeManager.open({
+      dataDirectory,
+      codexHome,
+      accounts: sharedContextAccounts(providerAccountId, [
+        { id: ACCOUNT_A, email: firstEmail },
+        { id: ACCOUNT_B, email: secondEmail },
+      ]),
+      vault,
+      background: {
+        pause: vi.fn().mockResolvedValue(undefined),
+        resume: vi.fn(),
+        resumeQuota: vi.fn(),
+      },
+      secureStorage,
+      platform: "darwin",
+    });
+
+    await manager.activateAccountWhileStopped(ACCOUNT_B);
+    await expect(manager.status()).resolves.toMatchObject({
+      mode: "native-manual",
+      activeAccountId: ACCOUNT_B,
+      available: true,
+      errorCode: null,
+      observedAccount: {
+        state: "matched",
+        accountId: ACCOUNT_B,
+        email: secondEmail,
+      },
+    });
+  });
+
   it("uses the account observed in Codex auth instead of a stale stored active account", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-observed-"));
     tempDirectories.push(root);

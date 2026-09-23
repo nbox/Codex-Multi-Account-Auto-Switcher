@@ -1158,19 +1158,13 @@ export class NativeAuthModeManager {
    */
   async #resolveFreshOriginalCredential(original: string): Promise<string> {
     const observed = parseNativeCredential(original);
-    const matches: AccountId[] = [];
-    for (const { entity } of await this.options.accounts.list()) {
-      const stored = await this.options.vault.get(entity.id);
-      if (stored?.accountId === observed.providerAccountId) matches.push(entity.id);
-    }
-    if (matches.length > 1) {
-      throw new NativeAuthModeError(
-        "native-auth-drift",
-        "Multiple local accounts match the original native Codex identity",
-      );
-    }
-    const matched = matches[0];
-    if (matched === undefined || this.options.ensureFreshCredential === undefined) {
+    const matched = await this.#matchStoredAccount(
+      observed,
+      nativeIdentity(observed),
+      original,
+      false,
+    );
+    if (matched === null || this.options.ensureFreshCredential === undefined) {
       return original;
     }
     if (!(await this.options.ensureFreshCredential(matched))) {
@@ -1352,24 +1346,100 @@ export class NativeAuthModeManager {
     const raw = await this.#readAuth();
     const credential = parseNativeCredential(raw);
     const identity = nativeIdentity(credential);
-    const matches: AccountId[] = [];
-    for (const { entity } of await this.options.accounts.list()) {
-      const stored = await this.options.vault.get(entity.id);
-      if (stored?.accountId === credential.providerAccountId) matches.push(entity.id);
-    }
-    if (matches.length > 1) {
-      throw new NativeAuthModeError(
-        "native-auth-drift",
-        "Multiple local accounts match the native Codex identity",
-      );
-    }
     return {
       raw,
       digest: sha256(raw),
       credential,
       identity,
-      accountId: matches[0] ?? null,
+      accountId: await this.#matchStoredAccount(credential, identity, raw, true),
     };
+  }
+
+  async #matchStoredAccount(
+    credential: ReturnType<typeof parseNativeCredential>,
+    identity: OAuthIdentity,
+    raw: string,
+    allowInstalledTieBreak: boolean,
+  ): Promise<AccountId | null> {
+    let contextCount = 0;
+    const matches: Array<{
+      readonly accountId: AccountId;
+      readonly score: number;
+    }> = [];
+    for (const { entity } of await this.options.accounts.list()) {
+      const stored = await this.options.vault.get(entity.id);
+      if (stored?.accountId !== credential.providerAccountId) continue;
+      contextCount += 1;
+
+      // `tokens.account_id` identifies the provider context, not always the
+      // person using it. Team/K12 credentials can therefore share one account
+      // id while carrying distinct email/subject claims. Matching only on the
+      // context made every such pool look like native-auth-drift and disabled
+      // all native account actions. Prefer cryptographic material and stable
+      // user claims, while retaining a unique-context fallback for legacy
+      // credentials whose JWT claims are unavailable.
+      let storedIdentity: OAuthIdentity | null = null;
+      try {
+        storedIdentity = extractOAuthIdentity(stored.accessToken, stored.idToken);
+      } catch {
+        // A malformed historical token must not prevent other candidates from
+        // being considered; the selected credential is still validated below.
+      }
+      const exactCredential =
+        stored.accessToken === credential.accessToken &&
+        stored.refreshToken === credential.refreshToken &&
+        stored.idToken === credential.idToken;
+      if (
+        !exactCredential &&
+        identity.providerSubject !== undefined &&
+        storedIdentity?.providerSubject !== undefined &&
+        storedIdentity.providerSubject !== identity.providerSubject
+      ) {
+        continue;
+      }
+      const subjectMatch =
+        identity.providerSubject !== undefined &&
+        storedIdentity?.providerSubject === identity.providerSubject;
+      if (
+        !exactCredential &&
+        !subjectMatch &&
+        identity.normalizedEmail !== undefined &&
+        storedIdentity?.normalizedEmail !== undefined &&
+        storedIdentity.normalizedEmail !== identity.normalizedEmail
+      ) {
+        continue;
+      }
+      const emailMatch =
+        identity.normalizedEmail !== undefined &&
+        (storedIdentity?.normalizedEmail === identity.normalizedEmail ||
+          entity.normalizedEmail === identity.normalizedEmail);
+      const score = exactCredential ? 3 : subjectMatch ? 2 : emailMatch ? 1 : 0;
+      matches.push({ accountId: entity.id, score });
+    }
+
+    if (matches.length === 0) return null;
+    if (matches.length === 1 && (contextCount === 1 || matches[0]!.score > 0)) {
+      return matches[0]!.accountId;
+    }
+    const highestScore = Math.max(...matches.map((candidate) => candidate.score));
+    const best = matches.filter((candidate) => candidate.score === highestScore);
+    if (best.length === 1 && highestScore > 0) return best[0]!.accountId;
+
+    // The persisted account is only a tie-breaker for the currently installed
+    // file, never for the original backup. When neither proves ownership,
+    // changing auth.json must fail closed rather than pick an arbitrary user.
+    const active = allowInstalledTieBreak
+      ? best.find(
+          (candidate) =>
+            candidate.accountId === this.#state.activeAccountId &&
+            this.#state.installedAuthSha256 === sha256(raw),
+        )
+      : undefined;
+    if (active !== undefined) return active.accountId;
+    throw new NativeAuthModeError(
+      "native-auth-drift",
+      "Multiple local accounts match the native Codex identity",
+    );
   }
 
   async #synchronizeObservedCredential(observed: ObservedNativeCredential): Promise<void> {

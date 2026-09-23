@@ -2,6 +2,8 @@ import { Buffer } from "node:buffer";
 
 export const CODEX_SWITCHER_PROVIDER_ID = "codex-switcher";
 // Codex uses this exact display name to recognize ChatGPT backend capabilities.
+// Authentication and quota selection belong to the local router in automatic
+// mode, so Codex must not bind its composer to the native auth.json account.
 export const CODEX_SWITCHER_PROVIDER_NAME = "OpenAI";
 export const CODEX_SWITCHER_CLIENT_TOKEN_HEADER = "x-codex-switcher-client-token";
 
@@ -178,7 +180,9 @@ function providerBlock(options: CodexConfigBindingOptions, ending: "\n" | "\r\n"
     `name = ${tomlStringLiteral(CODEX_SWITCHER_PROVIDER_NAME)}`,
     `base_url = ${tomlStringLiteral(options.baseUrl)}`,
     'wire_api = "responses"',
-    "requires_openai_auth = true",
+    // Do not let Codex apply the native account's usage gate before a request
+    // reaches the router. The router supplies account-scoped auth and failover.
+    "requires_openai_auth = false",
     `supports_websockets = ${String(options.supportsWebSockets ?? true)}`,
     "supports_standalone_web_search = true",
     // Unary Codex operations include non-idempotent image generation. The

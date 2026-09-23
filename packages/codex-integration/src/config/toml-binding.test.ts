@@ -26,7 +26,7 @@ describe("Codex config TOML binding", () => {
     expect(bound).toContain('name = "OpenAI"');
     expect(bound).toContain('base_url = "http://127.0.0.1:32123/backend-api/codex"');
     expect(bound).toContain('wire_api = "responses"');
-    expect(bound).toContain("requires_openai_auth = true");
+    expect(bound).toContain("requires_openai_auth = false");
     expect(bound).toContain(`[model_providers.${CODEX_SWITCHER_PROVIDER_ID}.http_headers]`);
     expect(bound).toContain(`${CODEX_SWITCHER_CLIENT_TOKEN_HEADER} = "local-client-token"`);
     expect(bound).not.toContain("experimental_bearer_token");
@@ -198,7 +198,7 @@ describe("Codex config TOML binding", () => {
       `${bound}\n[profiles.user-edit]\nmodel = "gpt-5.6"\n`,
     );
     const ownedEdit = codexSwitcherBindingMaterial(
-      bound.replace("requires_openai_auth = true", "requires_openai_auth = false"),
+      bound.replace("requires_openai_auth = false", "requires_openai_auth = true"),
     );
 
     expect(original).not.toBeNull();

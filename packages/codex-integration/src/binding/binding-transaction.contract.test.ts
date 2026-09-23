@@ -420,7 +420,7 @@ describe("CodexIntegrationService transaction contract", () => {
 
     await writeFile(
       paths.configPath,
-      unrelatedEdit.replace("requires_openai_auth = true", "requires_openai_auth = false"),
+      unrelatedEdit.replace("requires_openai_auth = false", "requires_openai_auth = true"),
       "utf8",
     );
     await expect(integration.inspect()).resolves.toMatchObject({
@@ -525,7 +525,7 @@ describe("CodexIntegrationService transaction contract", () => {
     const current = await readFile(paths.configPath, "utf8");
     const legacy = current
       .replace('name = "OpenAI"', 'name = "Codex Switcher"')
-      .replace("requires_openai_auth = true", "requires_openai_auth = false")
+      .replace("requires_openai_auth = false", "requires_openai_auth = true")
       .replace(
         [
           "",
@@ -543,7 +543,7 @@ describe("CodexIntegrationService transaction contract", () => {
     const config = await readFile(paths.configPath, "utf8");
 
     expect(upgraded.changed).toBe(true);
-    expect(config).toContain("requires_openai_auth = true");
+    expect(config).toContain("requires_openai_auth = false");
     expect(config).toContain('x-codex-switcher-client-token = "local-router-client-value"');
     expect(config).not.toContain("experimental_bearer_token");
     expect(await readFile(paths.backupPath, "utf8")).toBe(backupBefore);

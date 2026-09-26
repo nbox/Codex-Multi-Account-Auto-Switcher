@@ -145,11 +145,13 @@ export interface LocalAdmissionRejectionEvent {
   readonly transport: "http" | "websocket";
   readonly route: CodexStreamingRouteId | CodexUnaryRouteId | "unknown";
   readonly status: 429 | 503;
-  readonly reasonCode: "queue-full" | "timed-out" | "shutting-down";
+  readonly reasonCode: "queue-full" | "timed-out" | "shutting-down" | "connection-limit";
   readonly active: number;
   readonly queued: number;
   readonly maxActive: number;
   readonly maxQueued: number;
+  readonly connections?: number;
+  readonly maxConnections?: number;
 }
 
 export interface LoopbackProxyServerOptions {
@@ -586,9 +588,7 @@ export class LoopbackProxyServer {
   readonly #oneRunAccountPinResolver: OneRunAccountPinResolver | undefined;
   readonly #onRequestBodyEvent: ((event: RequestBodyEvent) => void) | undefined;
   readonly #onLocalRouteRejection: ((event: LocalRouteRejectionEvent) => void) | undefined;
-  readonly #onLocalAdmissionRejection:
-    | ((event: LocalAdmissionRejectionEvent) => void)
-    | undefined;
+  readonly #onLocalAdmissionRejection: ((event: LocalAdmissionRejectionEvent) => void) | undefined;
   readonly #models: ((request: ProxyModelsRequest) => Promise<ProxyModelsResponse>) | undefined;
   readonly #responses:
     ((request: ResponsesProxyRequest) => Promise<ResponsesProxyResponse>) | undefined;

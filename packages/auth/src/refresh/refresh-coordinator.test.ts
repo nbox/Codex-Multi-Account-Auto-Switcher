@@ -159,6 +159,27 @@ function coordinator(
 }
 
 describe("RefreshCoordinator", () => {
+  it("never rotates a token owned by native Codex, including scheduled refresh", async () => {
+    const repository = new FakeRepository([account(IDS[0]), account(IDS[1])]);
+    const vault = new FakeVault();
+    vault.records.set(IDS[0], credential("native"));
+    vault.records.set(IDS[1], credential("router"));
+    const refreshMock = vi.fn((token: string) => Promise.resolve(success(token)));
+    const service = coordinator(repository, vault, { refresh: refreshMock }, new TestClock(), {
+      mayRefresh: (id) => id !== IDS[0],
+    });
+    await expect(service.refresh(IDS[0])).resolves.toMatchObject({
+      status: "cancelled",
+      reason: "native-codex-owned",
+      attempts: 0,
+    });
+    const jobs = await service.refreshExpiring();
+    expect(jobs).toHaveLength(1);
+    await Promise.all(jobs);
+    expect(refreshMock).toHaveBeenCalledTimes(1);
+    expect(refreshMock).toHaveBeenCalledWith("router", expect.any(AbortSignal));
+    await service.dispose();
+  });
   it("single-flights one account while allowing bounded independent accounts", async () => {
     const repository = new FakeRepository([account(IDS[0]), account(IDS[1])]);
     const vault = new FakeVault();

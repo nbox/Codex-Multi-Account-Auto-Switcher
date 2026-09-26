@@ -29,6 +29,8 @@ import {
   selectManualAccount,
   selectQuotaAwareAccount,
   selectRoundRobinAccount,
+  assessQuotaSnapshot,
+  planQuotaCapacity,
   type AccountId,
   type AsyncMutex,
   type AutomaticRoutingPolicyRepository,
@@ -326,6 +328,7 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
       failure: AccountSelectionQuotaFailure,
     ) => void | Promise<void>,
     private readonly onModelObserved?: (model: string) => void,
+    private readonly interfaceAccountId?: () => AccountId | null,
   ) {}
 
   public async select(
@@ -398,6 +401,11 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
         records.length === 0 ? "accounts-empty-or-excluded" : "configured-pool-empty",
       );
     }
+    const multiplePoolAccounts =
+      poolRecords.filter(
+        ({ entity }) =>
+          entity.enabled && entity.status !== "disabled" && entity.status !== "reauth-required",
+      ).length > 1;
     const accessStates = new Map<AccountId, ModelAccessState>(
       await Promise.all(
         poolRecords.map(
@@ -443,7 +451,35 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
         modelEligible.length > 0 && circuitEligible.length === 0,
       );
     }
-    while (eligibleRecords.length > 0) {
+    const interfaceId = this.interfaceAccountId?.() ?? null;
+    let deferredInterface =
+      eligibleRecords.length > 1 && interfaceId !== null
+        ? (eligibleRecords.find(({ entity }) => entity.id === interfaceId) ?? null)
+        : null;
+    if (deferredInterface !== null) {
+      eligibleRecords = eligibleRecords.filter(({ entity }) => entity.id !== interfaceId);
+    }
+    while (eligibleRecords.length > 0 || deferredInterface !== null) {
+      if (eligibleRecords.length === 0 && deferredInterface !== null) {
+        eligibleRecords = [deferredInterface];
+        deferredInterface = null;
+      }
+      if (
+        multiplePoolAccounts &&
+        eligibleRecords.length === 1 &&
+        eligibleRecords[0]!.entity.id === interfaceId
+      ) {
+        const snapshot = await this.quotaSnapshots.latestForAccount(
+          interfaceId,
+          input.modelCompatibility === "observed-rejections-only" ? undefined : input.model,
+        );
+        const assessment = assessQuotaSnapshot(snapshot, this.clock.now());
+        const remaining =
+          snapshot === null ? null : planQuotaCapacity(snapshot).effectiveRemainingPercent;
+        if (assessment.state === "fresh" && remaining !== null && remaining <= 10) {
+          return this.#unavailable(input.requestId, "interface-capacity-reserve", true);
+        }
+      }
       const stagedRecords =
         poolMode === "free-first"
           ? (() => {
@@ -506,6 +542,11 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
             eligibleRecords = eligibleRecords.filter(({ entity }) => !freeIds.has(entity.id));
             continue;
           }
+        }
+        if (deferredInterface !== null) {
+          eligibleRecords = [deferredInterface];
+          deferredInterface = null;
+          continue;
         }
         return this.#unavailable(
           input.requestId,
@@ -771,13 +812,14 @@ export async function createAccountRuntime(
     browser: createElectronOAuthBrowser(),
     enrollment,
   });
+  const nativeAuthModeRef: { current?: NativeAuthModeManager } = {};
   const refresh = new RefreshCoordinator({
     repository,
     vault,
     client: createOAuthRefreshClient(),
     clock,
+    mayRefresh: (id) => nativeAuthModeRef.current?.ownsNativeRefreshToken(id) !== true,
   });
-  const nativeAuthModeRef: { current?: NativeAuthModeManager } = {};
   const automaticSelectorRef: { current?: DesktopRouterAccountSelector } = {};
   const quotaRefresh = new QuotaRefreshCoordinator({
     repository,
@@ -787,6 +829,11 @@ export async function createAccountRuntime(
     clock,
     beforeAutomaticCycle: async () => {
       if (nativeAuthModeRef.current?.isNativeManual()) await nativeAuthModeRef.current.status();
+    },
+    beforeCredentialRead: async (id) => {
+      if (nativeAuthModeRef.current?.interfaceAccountId() === id) {
+        await nativeAuthModeRef.current.synchronizeInterfaceCredential();
+      }
     },
     onOutcome: (observation) => {
       nativeCredentialOptions?.onQuotaRefresh?.(observation);
@@ -810,7 +857,17 @@ export async function createAccountRuntime(
     refresh,
     quotaRefresh,
   );
-  const routerCredentials = new FreshAccountCredentialPort(vaultResult.vault, refresh, clock);
+  const routerCredentials = new FreshAccountCredentialPort(
+    vaultResult.vault,
+    refresh,
+    clock,
+    undefined,
+    {
+      get: (id) =>
+        nativeAuthModeRef.current?.interfaceCredential(id).catch(() => null) ??
+        Promise.resolve(undefined),
+    },
+  );
   const modelCatalog = new DesktopAccountModelCatalog({
     accounts: repository,
     capabilities: modelCapabilities,
@@ -826,6 +883,8 @@ export async function createAccountRuntime(
       environment: process.env,
     }).codexHome,
     accounts: repository,
+    quotaSnapshots,
+    automaticPolicy,
     vault: vaultResult.vault,
     enrollment,
     onImported: async (id) => {
@@ -875,7 +934,7 @@ export async function createAccountRuntime(
     copyText: (value) => clipboard.writeText(value),
     activeNativeAccountId: async () => {
       const status = await nativeAuthMode.status();
-      return status.mode === "native-manual" ? status.activeAccountId : null;
+      return status.activeAccountId;
     },
     onCredentialAuthorized: async (id) => {
       await nativeAuthorizedCredentials?.reconcile(id);
@@ -908,6 +967,7 @@ export async function createAccountRuntime(
     modelCatalog,
     features.quotaProbes ? (failure) => quotaRefresh.recordUpstreamFailure(failure) : undefined,
     (model) => automaticPoolModel.observe(model),
+    () => nativeAuthModeRef.current?.interfaceAccountId() ?? null,
   );
   automaticSelectorRef.current = automaticSelector;
   const sessionSelector = new SessionAffinitySelector({

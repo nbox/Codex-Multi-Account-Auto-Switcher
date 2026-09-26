@@ -433,6 +433,55 @@ describe("DesktopAccountActions", () => {
     expect(JSON.stringify(account?.quota)).not.toMatch(/authorization|credential|rawHeaders/i);
   });
 
+  it("projects available reset expiry dates without exposing credit identifiers", async () => {
+    const { actions, quotaSnapshots } = setup();
+    quotaSnapshots.snapshot = {
+      accountId: ID,
+      windows: [],
+      resetCredits: {
+        availableCount: 4,
+        credits: [
+          {
+            id: "later-secret-id",
+            resetType: "codex-rate-limits",
+            status: "available",
+            grantedAt: "2026-07-20T00:00:00.000Z",
+            expiresAt: "2026-08-20T00:00:00.000Z",
+          },
+          {
+            id: "redeemed-secret-id",
+            resetType: "codex-rate-limits",
+            status: "redeemed",
+            grantedAt: "2026-07-19T00:00:00.000Z",
+            expiresAt: "2026-07-25T00:00:00.000Z",
+          },
+          {
+            id: "earlier-secret-id",
+            resetType: "codex-rate-limits",
+            status: "available",
+            grantedAt: "2026-07-21T00:00:00.000Z",
+            expiresAt: "2026-08-01T00:00:00.000Z",
+          },
+          {
+            id: "undated-secret-id",
+            resetType: "codex-rate-limits",
+            status: "available",
+            grantedAt: "2026-07-22T00:00:00.000Z",
+          },
+        ],
+      },
+      capturedAt: "2026-07-22T00:00:00.000Z",
+      staleAfter: "2026-07-22T00:10:00.000Z",
+    };
+    const quota = (await actions.list()).accounts[0]?.quota;
+    expect(quota?.resetCredits).toEqual({
+      availableCount: 4,
+      nextExpiresAt: "2026-08-01T00:00:00.000Z",
+      availableExpirations: ["2026-08-01T00:00:00.000Z", "2026-08-20T00:00:00.000Z", null],
+    });
+    expect(JSON.stringify(quota)).not.toMatch(/secret-id/u);
+  });
+
   it("updates enabled state and reports refresh results without exposing credentials", async () => {
     const { actions, quotaCancelMock, refreshMock, repository } = setup(result("reauth-required"));
     const disabled = await actions.setEnabled(ID, false);

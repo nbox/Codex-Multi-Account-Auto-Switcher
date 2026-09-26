@@ -81,6 +81,8 @@ export interface RefreshCoordinatorOptions {
   readonly shutdownGraceMs?: number;
   readonly sleep?: (delayMs: number, signal: AbortSignal) => Promise<void>;
   readonly jitter?: (maxExclusiveMs: number) => number;
+  /** A native Codex session may own a rotating refresh token instead. */
+  readonly mayRefresh?: (accountId: AccountId) => boolean;
 }
 
 interface RefreshTask {
@@ -209,6 +211,7 @@ export class RefreshCoordinator {
   readonly #shutdownGraceMs: number;
   readonly #sleep: (delayMs: number, signal: AbortSignal) => Promise<void>;
   readonly #jitter: (maxExclusiveMs: number) => number;
+  readonly #mayRefresh: (accountId: AccountId) => boolean;
   readonly #tasks = new Map<AccountId, RefreshTask>();
   readonly #queue: RefreshTask[] = [];
   readonly #active = new Set<AccountId>();
@@ -248,6 +251,7 @@ export class RefreshCoordinator {
     this.#jitter =
       options.jitter ??
       ((maxExclusiveMs) => (maxExclusiveMs <= 0 ? 0 : Math.floor(Math.random() * maxExclusiveMs)));
+    this.#mayRefresh = options.mayRefresh ?? (() => true);
   }
 
   public refresh(id: AccountId, signal?: AbortSignal): Promise<RefreshOutcome> {
@@ -255,6 +259,14 @@ export class RefreshCoordinator {
       return Promise.reject(
         new RefreshCoordinatorError("DISPOSED", "Refresh coordinator is disposed"),
       );
+    }
+    if (!this.#mayRefresh(id)) {
+      return Promise.resolve({
+        accountId: id,
+        status: "cancelled",
+        attempts: 0,
+        reason: "native-codex-owned",
+      });
     }
     const existing = this.#tasks.get(id);
     if (existing !== undefined) return withAbort(existing.promise, signal);
@@ -293,6 +305,7 @@ export class RefreshCoordinator {
     const jobs: Promise<RefreshOutcome>[] = [];
     for (const versioned of accounts) {
       if (!versioned.entity.enabled) continue;
+      if (!this.#mayRefresh(versioned.entity.id)) continue;
       const credential = await this.#vault.get(versioned.entity.id);
       if (credential === null || credential.expiresAt === undefined) continue;
       const expiry = Date.parse(credential.expiresAt);

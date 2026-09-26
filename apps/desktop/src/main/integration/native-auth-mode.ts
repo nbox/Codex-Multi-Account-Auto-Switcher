@@ -1,4 +1,14 @@
-import { accountId, type AccountId, type AccountRepository } from "@codex-switcher/core";
+import {
+  accountId,
+  assessQuotaSnapshot,
+  classifyAccountPlan,
+  createAsyncMutex,
+  planQuotaCapacity,
+  type AccountId,
+  type AccountRepository,
+  type AutomaticRoutingPolicyRepository,
+  type QuotaSnapshotRepository,
+} from "@codex-switcher/core";
 import {
   AccountEnrollmentError,
   extractOAuthIdentity,
@@ -35,8 +45,12 @@ interface NativeAuthModeState {
   readonly schemaVersion: 1;
   readonly mode: IntegrationMode;
   readonly activeAccountId: string | null;
+  /** Native login shown by Codex while model requests use the automatic router. */
+  readonly interfaceAccountId?: string | null;
   readonly originalAuthCiphertext: string | null;
   readonly installedAuthSha256: string | null;
+  /** Digest of the full vault secret last installed or accepted from auth.json. */
+  readonly trustedVaultCredentialDigest?: string | null;
   readonly operation: "installing" | "restoring" | "removing-active" | null;
   readonly updatedAt: string;
 }
@@ -45,8 +59,18 @@ export interface NativeAuthModeStatus {
   readonly mode: IntegrationMode;
   readonly activeAccountId: AccountId | null;
   readonly observedAccount: NativeAuthAccountObservation | null;
+  readonly credentialConflict?: NativeCredentialConflict | null;
   readonly available: boolean;
   readonly errorCode: NativeAuthModeErrorCode | null;
+}
+
+export interface NativeCredentialConflict {
+  readonly accountId: AccountId;
+  readonly displayName: string | null;
+  readonly email: string | null;
+  /** Opaque confirmation fingerprint; no credential material crosses IPC. */
+  readonly observedAuthSha256: string;
+  readonly savedCredentialSha256: string;
 }
 
 export interface NativeAuthAccountObservation {
@@ -117,8 +141,10 @@ function initialState(now: () => Date): NativeAuthModeState {
     schemaVersion: STATE_SCHEMA_VERSION,
     mode: "automatic-router",
     activeAccountId: null,
+    interfaceAccountId: null,
     originalAuthCiphertext: null,
     installedAuthSha256: null,
+    trustedVaultCredentialDigest: null,
     operation: null,
     updatedAt: now().toISOString(),
   };
@@ -126,6 +152,22 @@ function initialState(now: () => Date): NativeAuthModeState {
 
 function sha256(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+function vaultCredentialDigest(secret: OAuthCredentialSecret): string {
+  // A positional encoding keeps optional fields unambiguous and excludes no
+  // credential field from the trust boundary.
+  return sha256(
+    JSON.stringify([
+      secret.accessToken,
+      secret.refreshToken ?? null,
+      secret.idToken ?? null,
+      secret.expiresAt ?? null,
+      secret.accountId ?? null,
+      secret.workspaceId ?? null,
+      secret.tokenVersion,
+    ]),
+  );
 }
 
 function nonemptyString(value: unknown): string | null {
@@ -273,9 +315,15 @@ function decodeState(value: unknown): NativeAuthModeState | null {
     state?.["schemaVersion"] !== STATE_SCHEMA_VERSION ||
     (state["mode"] !== "automatic-router" && state["mode"] !== "native-manual") ||
     (state["activeAccountId"] !== null && typeof state["activeAccountId"] !== "string") ||
+    (state["interfaceAccountId"] !== undefined &&
+      state["interfaceAccountId"] !== null &&
+      typeof state["interfaceAccountId"] !== "string") ||
     (state["originalAuthCiphertext"] !== null &&
       typeof state["originalAuthCiphertext"] !== "string") ||
     (state["installedAuthSha256"] !== null && typeof state["installedAuthSha256"] !== "string") ||
+    (state["trustedVaultCredentialDigest"] !== undefined &&
+      state["trustedVaultCredentialDigest"] !== null &&
+      typeof state["trustedVaultCredentialDigest"] !== "string") ||
     (state["operation"] !== null &&
       state["operation"] !== "installing" &&
       state["operation"] !== "restoring" &&
@@ -298,6 +346,12 @@ interface ObservedNativeCredential {
 export class NativeAuthModeManager {
   #state: NativeAuthModeState;
   #statusRead: Promise<NativeAuthModeStatus> | null = null;
+  // Keep the auth.json observation, vault update, and mode-state update together.
+  readonly #credentialMutex = createAsyncMutex();
+  // Only one stop/pause/resume transition may run at once. Pausing must happen
+  // before acquiring #credentialMutex because an active quota probe may be
+  // waiting for interfaceCredential() while background.pause() drains it.
+  readonly #interfaceTransitionMutex = createAsyncMutex();
 
   private constructor(
     private readonly options: {
@@ -305,6 +359,8 @@ export class NativeAuthModeManager {
       readonly authPath: string;
       readonly configPath: string;
       readonly accounts: AccountRepository;
+      readonly automaticPolicy?: AutomaticRoutingPolicyRepository;
+      readonly quotaSnapshots?: QuotaSnapshotRepository;
       readonly vault: CredentialVault;
       readonly enrollment?: Pick<AccountEnrollmentService, "importCredential">;
       readonly onImported?: (accountId: AccountId) => Promise<void>;
@@ -327,6 +383,8 @@ export class NativeAuthModeManager {
     readonly dataDirectory: string;
     readonly codexHome: string;
     readonly accounts: AccountRepository;
+    readonly automaticPolicy?: AutomaticRoutingPolicyRepository;
+    readonly quotaSnapshots?: QuotaSnapshotRepository;
     readonly vault: CredentialVault;
     readonly enrollment?: Pick<AccountEnrollmentService, "importCredential">;
     readonly onImported?: (accountId: AccountId) => Promise<void>;
@@ -360,6 +418,10 @@ export class NativeAuthModeManager {
         authPath: path.join(options.codexHome, "auth.json"),
         configPath: path.join(options.codexHome, "config.toml"),
         accounts: options.accounts,
+        ...(options.automaticPolicy === undefined
+          ? {}
+          : { automaticPolicy: options.automaticPolicy }),
+        ...(options.quotaSnapshots === undefined ? {} : { quotaSnapshots: options.quotaSnapshots }),
         vault: options.vault,
         ...(options.enrollment === undefined ? {} : { enrollment: options.enrollment }),
         ...(options.onImported === undefined ? {} : { onImported: options.onImported }),
@@ -383,6 +445,128 @@ export class NativeAuthModeManager {
 
   public isNativeManual(): boolean {
     return this.#state.mode === "native-manual" || this.#state.operation !== null;
+  }
+
+  public interfaceAccountId(): AccountId | null {
+    return this.#state.mode === "automatic-router" &&
+      this.#state.operation === null &&
+      this.#state.interfaceAccountId !== null &&
+      this.#state.interfaceAccountId !== undefined
+      ? accountId(this.#state.interfaceAccountId)
+      : null;
+  }
+
+  public ownsNativeRefreshToken(id: AccountId): boolean {
+    return this.#state.mode === "automatic-router" && this.#state.interfaceAccountId === id;
+  }
+
+  /** Read state only: authorization has already committed a newer vault token. */
+  public nativeCredentialOwnerAccountId(): AccountId | null {
+    if (this.#state.operation !== null) return null;
+    return this.#state.mode === "native-manual"
+      ? this.#state.activeAccountId === null
+        ? null
+        : accountId(this.#state.activeAccountId)
+      : this.interfaceAccountId();
+  }
+
+  /** Codex owns this credential while it is the native interface login. */
+  public interfaceCredential(id: AccountId): Promise<
+    | {
+        accessToken: string;
+        providerAccountId: string;
+      }
+    | null
+    | undefined
+  > {
+    return this.#credentialMutex.runExclusive(() => this.#interfaceCredential(id));
+  }
+
+  async #interfaceCredential(id: AccountId): Promise<
+    | {
+        accessToken: string;
+        providerAccountId: string;
+      }
+    | null
+    | undefined
+  > {
+    if (this.ownsNativeRefreshToken(id) && this.#state.operation !== null) return null;
+    if (this.interfaceAccountId() !== id) return undefined;
+    const observed = await this.#observeCurrentCredential();
+    if (observed.accountId !== id) {
+      throw new NativeAuthModeError("native-auth-drift", "Native interface account changed");
+    }
+    await this.#synchronizeObservedCredential(observed);
+    const expiry = jwtExpiry(observed.credential.accessToken);
+    if (expiry !== undefined && Date.parse(expiry) <= this.options.now().getTime()) return null;
+    return {
+      accessToken: observed.credential.accessToken,
+      providerAccountId: observed.credential.providerAccountId,
+    };
+  }
+
+  public async synchronizeInterfaceCredential(): Promise<void> {
+    const id = this.interfaceAccountId();
+    if (id !== null) await this.interfaceCredential(id);
+  }
+
+  /** Keep a paid native UI login when possible, without sacrificing the quota reserve. */
+  public async selectInterfaceAccount(): Promise<AccountId> {
+    const candidates: Array<{
+      id: AccountId;
+      priority: number;
+      remaining: number | null;
+      paid: boolean;
+    }> = [];
+    const policy = await this.options.automaticPolicy?.get();
+    const poolMode = policy?.accountPoolMode ?? "compatible";
+    const customIds = new Set(policy?.customAccountIds ?? []);
+    for (const { entity } of await this.options.accounts.list()) {
+      if (!entity.enabled || entity.status !== "ready") continue;
+      if (poolMode === "custom" && !customIds.has(entity.id)) continue;
+      if (
+        (poolMode === "paid" || poolMode === "free") &&
+        classifyAccountPlan(entity.plan) !== poolMode
+      )
+        continue;
+      const stored = await this.options.vault.get(entity.id);
+      if (
+        stored?.accountId === undefined ||
+        stored.refreshToken === undefined ||
+        stored.idToken === undefined
+      )
+        continue;
+      const snapshot = await this.options.quotaSnapshots?.latestForAccount(entity.id);
+      const assessment = assessQuotaSnapshot(snapshot, this.options.now());
+      const plan = snapshot === null || snapshot === undefined ? null : planQuotaCapacity(snapshot);
+      if (assessment.state === "fresh" && plan?.availability === "exhausted") continue;
+      candidates.push({
+        id: entity.id,
+        priority: entity.routingPriority,
+        remaining: assessment.state === "fresh" ? (plan?.effectiveRemainingPercent ?? null) : null,
+        paid: classifyAccountPlan(entity.plan) === "paid",
+      });
+    }
+    if (candidates.length === 0) {
+      throw new NativeAuthModeError(
+        "credential-incomplete",
+        "No usable native interface account is available",
+      );
+    }
+    candidates.sort((a, b) => {
+      const tier = (remaining: number | null): number =>
+        remaining !== null && remaining >= 10 ? 0 : remaining !== null && remaining > 0 ? 1 : 2;
+      const tierDifference = tier(a.remaining) - tier(b.remaining);
+      if (tierDifference !== 0) return tierDifference;
+      if (a.paid !== b.paid) return a.paid ? -1 : 1;
+      if (tier(a.remaining) === 1) return (b.remaining ?? 0) - (a.remaining ?? 0);
+      return (
+        a.priority - b.priority ||
+        (b.remaining ?? 0) - (a.remaining ?? 0) ||
+        a.id.localeCompare(b.id)
+      );
+    });
+    return candidates[0]!.id;
   }
 
   #traceDiagnostic(event: NativeAuthModeStepDiagnostic): void {
@@ -453,9 +637,11 @@ export class NativeAuthModeManager {
 
   public status(): Promise<NativeAuthModeStatus> {
     if (this.#statusRead !== null) return this.#statusRead;
-    const read = this.#readStatus().finally(() => {
-      if (this.#statusRead === read) this.#statusRead = null;
-    });
+    const read = this.#credentialMutex
+      .runExclusive(() => this.#readStatus())
+      .finally(() => {
+        if (this.#statusRead === read) this.#statusRead = null;
+      });
     this.#statusRead = read;
     return read;
   }
@@ -496,6 +682,37 @@ export class NativeAuthModeManager {
         };
       }
       const storeSupported = await this.#fileCredentialStoreSupported();
+      const interfaceId = this.interfaceAccountId();
+      if (interfaceId !== null) {
+        try {
+          const observed = await this.#observeCurrentCredential();
+          if (observed.accountId !== interfaceId) {
+            throw new NativeAuthModeError("native-auth-drift", "Native interface account changed");
+          }
+          await this.#synchronizeObservedCredential(observed);
+          return {
+            mode: this.#state.mode,
+            activeAccountId: interfaceId,
+            observedAccount: {
+              state: "matched",
+              accountId: interfaceId,
+              displayName: observed.identity.displayName ?? null,
+              email: observed.identity.email ?? null,
+              importAvailable: false,
+            },
+            available: true,
+            errorCode: null,
+          };
+        } catch (error) {
+          return {
+            mode: this.#state.mode,
+            activeAccountId: interfaceId,
+            observedAccount: null,
+            available: false,
+            errorCode: error instanceof NativeAuthModeError ? error.code : "operation-failed",
+          };
+        }
+      }
       return {
         mode: this.#state.mode,
         activeAccountId: null,
@@ -504,7 +721,7 @@ export class NativeAuthModeManager {
         errorCode: storeSupported ? null : "credential-store-unsupported",
       };
     }
-    let observed: ObservedNativeCredential;
+    let observed: ObservedNativeCredential | undefined;
     try {
       observed = await this.#observeCurrentCredential();
       if (observed.accountId !== null) await this.#synchronizeObservedCredential(observed);
@@ -523,15 +740,22 @@ export class NativeAuthModeManager {
         };
       }
       const errorCode = error instanceof NativeAuthModeError ? error.code : "operation-failed";
+      const credentialConflict =
+        errorCode === "native-auth-drift" && observed !== undefined
+          ? await this.#describeCredentialConflict(observed)
+          : null;
       const canRestoreSignedOutSession =
         secureStorageAvailable && errorCode === "native-auth-missing";
       return {
         mode: this.#state.mode,
         activeAccountId:
-          canRestoreSignedOutSession || this.#state.activeAccountId === null
+          credentialConflict !== null ||
+          canRestoreSignedOutSession ||
+          this.#state.activeAccountId === null
             ? null
             : accountId(this.#state.activeAccountId),
         observedAccount: null,
+        credentialConflict,
         // A missing/incomplete current auth.json means Codex is signed out. It
         // does not make the encrypted saved accounts unusable: selecting one
         // is the recovery action that installs a complete credential again.
@@ -558,6 +782,186 @@ export class NativeAuthModeManager {
     };
   }
 
+  async #describeCredentialConflict(
+    observed: ObservedNativeCredential,
+  ): Promise<NativeCredentialConflict | null> {
+    if (observed.accountId === null) return null;
+    let stored: OAuthCredentialSecret | null;
+    try {
+      stored = await this.options.vault.get(observed.accountId);
+    } catch {
+      return null;
+    }
+    if (stored?.accountId !== observed.credential.providerAccountId) return null;
+    if (
+      stored.accessToken === observed.credential.accessToken &&
+      stored.refreshToken === observed.credential.refreshToken &&
+      stored.idToken === observed.credential.idToken
+    )
+      return null;
+    return {
+      accountId: observed.accountId,
+      displayName: observed.identity.displayName ?? null,
+      email: observed.identity.email ?? null,
+      observedAuthSha256: observed.digest,
+      savedCredentialSha256: vaultCredentialDigest(stored),
+    };
+  }
+
+  async #confirmedCredentialConflict(
+    rawAccountId: string,
+    expectedAuthSha256: string,
+    expectedSavedSha256: string,
+    requireSavedDigest = true,
+  ): Promise<{ observed: ObservedNativeCredential; stored: OAuthCredentialSecret }> {
+    if (this.#state.mode !== "native-manual" || this.#state.operation !== null) {
+      throw new NativeAuthModeError("operation-failed", "Native manual mode is not ready");
+    }
+    const id = accountId(rawAccountId);
+    const observed = await this.#observeCurrentCredential();
+    if (observed.accountId !== id || observed.digest !== expectedAuthSha256) {
+      throw new NativeAuthModeError(
+        "native-auth-drift",
+        "Native sign-in changed after confirmation",
+      );
+    }
+    const stored = await this.options.vault.get(id);
+    if (stored === null || stored.accountId !== observed.credential.providerAccountId) {
+      throw new NativeAuthModeError("native-auth-drift", "Native auth identity changed");
+    }
+    if (requireSavedDigest && vaultCredentialDigest(stored) !== expectedSavedSha256) {
+      throw new NativeAuthModeError(
+        "native-auth-drift",
+        "Saved credential changed after confirmation",
+      );
+    }
+    return { observed, stored };
+  }
+
+  /** Explicitly trust the sign-in currently shown by Codex; never run from status polling. */
+  public async adoptNativeCredentialConflict(
+    rawAccountId: string,
+    expectedAuthSha256: string,
+    expectedSavedSha256: string,
+  ): Promise<void> {
+    await this.#pauseBackground();
+    try {
+      await this.#credentialMutex.runExclusive(async () => {
+        const { observed, stored } = await this.#confirmedCredentialConflict(
+          rawAccountId,
+          expectedAuthSha256,
+          expectedSavedSha256,
+        );
+        const id = accountId(rawAccountId);
+        const credentialChanged =
+          stored.accessToken !== observed.credential.accessToken ||
+          stored.refreshToken !== observed.credential.refreshToken ||
+          stored.idToken !== observed.credential.idToken;
+        if (!credentialChanged) {
+          await this.#synchronizeObservedCredential(observed);
+          return;
+        }
+        const expiresAt = jwtExpiry(observed.credential.accessToken) ?? stored.expiresAt;
+        const next: OAuthCredentialSecret = {
+          accessToken: observed.credential.accessToken,
+          refreshToken: observed.credential.refreshToken,
+          idToken: observed.credential.idToken,
+          ...(expiresAt === undefined ? {} : { expiresAt }),
+          accountId: observed.credential.providerAccountId,
+          ...(stored.workspaceId === undefined ? {} : { workspaceId: stored.workspaceId }),
+          tokenVersion: stored.tokenVersion + 1,
+        };
+        if (!(await this.options.vault.putIfUnchanged(id, stored, next))) {
+          throw new NativeAuthModeError(
+            "native-auth-drift",
+            "Stored credential changed after confirmation",
+          );
+        }
+        await this.#writeState({
+          ...this.#state,
+          activeAccountId: id,
+          installedAuthSha256: observed.digest,
+          trustedVaultCredentialDigest: vaultCredentialDigest(next),
+          updatedAt: this.options.now().toISOString(),
+        });
+        await this.options.metadata?.reconcileAccount(id, {
+          accessToken: observed.credential.accessToken,
+          idToken: observed.credential.idToken,
+          accountId: observed.credential.providerAccountId,
+        });
+      });
+    } finally {
+      this.#resumeBackgroundAfterMutation();
+    }
+  }
+
+  /** Replace a conflicting Codex login with the saved credential while Codex is stopped. */
+  public async restoreSavedNativeCredentialWhileStopped(
+    rawAccountId: string,
+    expectedAuthSha256: string,
+    expectedSavedSha256: string,
+  ): Promise<void> {
+    const id = accountId(rawAccountId);
+    await this.#confirmedCredentialConflict(id, expectedAuthSha256, expectedSavedSha256);
+    await this.#prepareStoredCredential(id);
+    await this.#pauseBackground();
+    try {
+      await this.#credentialMutex.runExclusive(async () => {
+        const { observed } = await this.#confirmedCredentialConflict(
+          id,
+          expectedAuthSha256,
+          expectedSavedSha256,
+          false,
+        );
+        const latest = await this.options.vault.get(id);
+        if (latest?.accountId !== observed.credential.providerAccountId) {
+          throw new NativeAuthModeError("native-auth-drift", "Saved credential changed identity");
+        }
+        const nextAuth = nativeAuthDocument(latest);
+        const beforeState = this.#state;
+        const beforeAuth = observed.raw;
+        try {
+          await this.#writeState({
+            ...beforeState,
+            operation: "installing",
+            updatedAt: this.options.now().toISOString(),
+          });
+          await this.options.writeFile(this.options.authPath, nextAuth, {
+            platform: this.options.platform,
+          });
+          await this.#writeState({
+            ...beforeState,
+            activeAccountId: id,
+            installedAuthSha256: sha256(nextAuth),
+            trustedVaultCredentialDigest: vaultCredentialDigest(latest),
+            operation: null,
+            updatedAt: this.options.now().toISOString(),
+          });
+        } catch (error) {
+          if (this.#state.operation !== null) {
+            try {
+              await this.options.writeFile(this.options.authPath, beforeAuth, {
+                platform: this.options.platform,
+              });
+              await this.#writeState(beforeState);
+            } catch (compensationError) {
+              throw new NativeAuthModeError(
+                "recovery-required",
+                "Saved credential compensation failed",
+                {
+                  cause: new AggregateError([error, compensationError]),
+                },
+              );
+            }
+          }
+          throw error;
+        }
+      });
+    } finally {
+      this.#resumeBackgroundAfterMutation();
+    }
+  }
+
   public async importCurrentAccount(): Promise<NativeAuthImportResult> {
     if (this.#state.mode !== "native-manual" || this.#state.operation !== null) {
       throw new NativeAuthModeError(
@@ -577,9 +981,15 @@ export class NativeAuthModeManager {
         "Codex is not using the file credential store",
       );
     }
-    const observed = await this.#observeCurrentCredential();
+    const observed = await this.#credentialMutex.runExclusive(async () => {
+      if (this.#state.mode !== "native-manual" || this.#state.operation !== null) {
+        throw new NativeAuthModeError("native-auth-drift", "Native mode changed during import");
+      }
+      const current = await this.#observeCurrentCredential();
+      if (current.accountId !== null) await this.#synchronizeObservedCredential(current);
+      return current;
+    });
     if (observed.accountId !== null) {
-      await this.#synchronizeObservedCredential(observed);
       const existing = await this.options.accounts.findById(observed.accountId);
       if (existing === null) {
         throw new NativeAuthModeError("account-not-found", "Observed account was not found");
@@ -637,13 +1047,18 @@ export class NativeAuthModeManager {
       }
       throw error;
     }
-    const current = await this.#observeCurrentCredential();
-    if (
-      current.credential.providerAccountId === observed.credential.providerAccountId &&
-      current.accountId === result.account.entity.id
-    ) {
-      await this.#synchronizeObservedCredential(current);
-    }
+    await this.#credentialMutex.runExclusive(async () => {
+      if (this.#state.mode !== "native-manual" || this.#state.operation !== null) {
+        throw new NativeAuthModeError("native-auth-drift", "Native mode changed during import");
+      }
+      const current = await this.#observeCurrentCredential();
+      if (
+        current.credential.providerAccountId === observed.credential.providerAccountId &&
+        current.accountId === result.account.entity.id
+      ) {
+        await this.#synchronizeObservedCredential(current);
+      }
+    });
     await this.options.onImported?.(result.account.entity.id).catch(() => undefined);
     return result;
   }
@@ -655,92 +1070,133 @@ export class NativeAuthModeManager {
     const prepared = await this.#diagnosticStep(diagnostic, "prepare-account", () =>
       this.#prepareAccount(rawAccountId),
     );
-    const beforeState = this.#state;
-    let beforeAuth: string | null = null;
+    const preparedState = this.#state;
     await this.#diagnosticStep(diagnostic, "pause-background-work", () => this.#pauseBackground());
     try {
-      beforeAuth = await this.#diagnosticStep(diagnostic, "read-auth-file", () =>
-        this.#readAuthForReplacement(),
-      );
-      let originalAuthCiphertext = this.#state.originalAuthCiphertext;
-      if (this.#state.mode === "native-manual") {
-        if (beforeAuth !== null && parseUsableNativeCredential(beforeAuth) !== null) {
-          await this.#diagnosticStep(diagnostic, "synchronize-current-credential", () =>
-            this.#synchronizeCurrentCredential(),
+      await this.#credentialMutex.runExclusive(async () => {
+        if (
+          this.#state.operation !== null ||
+          this.#state.mode !== preparedState.mode ||
+          this.#state.activeAccountId !== preparedState.activeAccountId ||
+          this.#state.interfaceAccountId !== preparedState.interfaceAccountId
+        ) {
+          throw new NativeAuthModeError(
+            "recovery-required",
+            "Native mode changed during activation",
           );
         }
-      } else {
-        if (beforeAuth === null) {
-          throw new NativeAuthModeError("native-auth-missing", "Native auth file is missing");
-        }
-        parseNativeCredential(beforeAuth);
-        originalAuthCiphertext = this.#diagnosticStepSync(diagnostic, "encrypt-baseline", () =>
-          this.options.secureStorage.encryptString(beforeAuth!).toString("base64"),
-        );
-      }
-      if (originalAuthCiphertext === null) {
-        originalAuthCiphertext = this.#diagnosticStepSync(diagnostic, "encrypt-baseline", () =>
-          this.options.secureStorage.encryptString(prepared.nextAuth).toString("base64"),
-        );
-      }
-      await this.#diagnosticStep(diagnostic, "write-transition-journal", () =>
-        this.#writeState({
-          ...this.#state,
-          originalAuthCiphertext,
-          operation: "installing",
-          updatedAt: this.options.now().toISOString(),
-        }),
-      );
-      await this.#diagnosticStep(diagnostic, "install-auth-file", () =>
-        this.options.writeFile(this.options.authPath, prepared.nextAuth, {
-          platform: this.options.platform,
-        }),
-      );
-      await this.#diagnosticStep(diagnostic, "commit-mode-state", () =>
-        this.#writeState({
-          schemaVersion: STATE_SCHEMA_VERSION,
-          mode: "native-manual",
-          activeAccountId: prepared.id,
-          originalAuthCiphertext,
-          installedAuthSha256: sha256(prepared.nextAuth),
-          operation: null,
-          updatedAt: this.options.now().toISOString(),
-        }),
-      );
-    } catch (error) {
-      if (this.#state.operation !== null) {
+        let beforeState = this.#state;
+        let beforeAuth: string | null = null;
         try {
-          if (beforeAuth === null) {
-            await this.#diagnosticStep(diagnostic, "compensate-auth-file", () =>
-              this.options.removeFile(this.options.authPath).catch((removeError: unknown) => {
-                if ((removeError as NodeJS.ErrnoException).code !== "ENOENT") throw removeError;
-              }),
-            );
+          beforeAuth = await this.#diagnosticStep(diagnostic, "read-auth-file", () =>
+            this.#readAuthForReplacement(),
+          );
+          let originalAuthCiphertext = this.#state.originalAuthCiphertext;
+          if (this.#state.mode === "native-manual") {
+            if (beforeAuth !== null && parseUsableNativeCredential(beforeAuth) !== null) {
+              await this.#diagnosticStep(diagnostic, "synchronize-current-credential", () =>
+                this.#synchronizeCurrentCredential(),
+              );
+            }
           } else {
-            await this.#diagnosticStep(diagnostic, "compensate-auth-file", () =>
-              this.options.writeFile(this.options.authPath, beforeAuth!, {
-                platform: this.options.platform,
-              }),
+            if (beforeAuth === null) {
+              throw new NativeAuthModeError("native-auth-missing", "Native auth file is missing");
+            }
+            parseNativeCredential(beforeAuth);
+            if (this.interfaceAccountId() !== null) {
+              await this.#diagnosticStep(diagnostic, "synchronize-current-credential", () =>
+                this.#synchronizeCurrentCredential(),
+              );
+            }
+            originalAuthCiphertext ??= this.#diagnosticStepSync(
+              diagnostic,
+              "encrypt-baseline",
+              () => this.options.secureStorage.encryptString(beforeAuth!).toString("base64"),
             );
           }
-          await this.#diagnosticStep(diagnostic, "compensate-mode-state", () =>
-            this.#writeState(beforeState),
+          // A native sync may have committed a newer vault token and trust
+          // digest. Compensation must restore that post-sync state, not the
+          // stale snapshot taken before synchronization.
+          beforeState = this.#state;
+          // The preparation occurred before background work stopped. Codex may
+          // have rotated the selected credential during the drain, so install the
+          // latest vault value after synchronizing the current native login.
+          const selected = await this.options.vault.get(prepared.id);
+          if (selected === null) {
+            throw new NativeAuthModeError("credential-incomplete", "Account credential is missing");
+          }
+          const nextAuth = nativeAuthDocument(selected);
+          if (originalAuthCiphertext === null) {
+            originalAuthCiphertext = this.#diagnosticStepSync(diagnostic, "encrypt-baseline", () =>
+              this.options.secureStorage.encryptString(nextAuth).toString("base64"),
+            );
+          }
+          await this.#diagnosticStep(diagnostic, "write-transition-journal", () =>
+            this.#writeState({
+              ...this.#state,
+              originalAuthCiphertext,
+              operation: "installing",
+              updatedAt: this.options.now().toISOString(),
+            }),
           );
-        } catch (compensationError) {
-          throw new NativeAuthModeError("recovery-required", "Native auth compensation failed", {
-            cause: new AggregateError(
-              [
-                error instanceof Error ? error : new Error("Native auth activation failed"),
-                compensationError instanceof Error
-                  ? compensationError
-                  : new Error("Native auth compensation failed"),
-              ],
-              "Native auth activation and compensation failed",
-            ),
-          });
+          await this.#diagnosticStep(diagnostic, "install-auth-file", () =>
+            this.options.writeFile(this.options.authPath, nextAuth, {
+              platform: this.options.platform,
+            }),
+          );
+          await this.#diagnosticStep(diagnostic, "commit-mode-state", () =>
+            this.#writeState({
+              schemaVersion: STATE_SCHEMA_VERSION,
+              mode: "native-manual",
+              activeAccountId: prepared.id,
+              interfaceAccountId: null,
+              originalAuthCiphertext,
+              installedAuthSha256: sha256(nextAuth),
+              trustedVaultCredentialDigest: vaultCredentialDigest(selected),
+              operation: null,
+              updatedAt: this.options.now().toISOString(),
+            }),
+          );
+        } catch (error) {
+          if (this.#state.operation !== null) {
+            try {
+              if (beforeAuth === null) {
+                await this.#diagnosticStep(diagnostic, "compensate-auth-file", () =>
+                  this.options.removeFile(this.options.authPath).catch((removeError: unknown) => {
+                    if ((removeError as NodeJS.ErrnoException).code !== "ENOENT") throw removeError;
+                  }),
+                );
+              } else {
+                await this.#diagnosticStep(diagnostic, "compensate-auth-file", () =>
+                  this.options.writeFile(this.options.authPath, beforeAuth!, {
+                    platform: this.options.platform,
+                  }),
+                );
+              }
+              await this.#diagnosticStep(diagnostic, "compensate-mode-state", () =>
+                this.#writeState(beforeState),
+              );
+            } catch (compensationError) {
+              throw new NativeAuthModeError(
+                "recovery-required",
+                "Native auth compensation failed",
+                {
+                  cause: new AggregateError(
+                    [
+                      error instanceof Error ? error : new Error("Native auth activation failed"),
+                      compensationError instanceof Error
+                        ? compensationError
+                        : new Error("Native auth compensation failed"),
+                    ],
+                    "Native auth activation and compensation failed",
+                  ),
+                },
+              );
+            }
+          }
+          throw error;
         }
-      }
-      throw error;
+      });
     } finally {
       this.#resumeBackgroundAfterMutation();
     }
@@ -796,99 +1252,125 @@ export class NativeAuthModeManager {
       );
     }
 
-    const beforeState = this.#state;
-    let beforeAuth: string | null = null;
     await this.#diagnosticStep(diagnostic, "pause-background-work", () => this.#pauseBackground());
     try {
-      const observed = await this.#diagnosticStep(diagnostic, "read-auth-file", () =>
-        this.#observeCurrentCredential(),
-      );
-      if (observed.accountId !== id) {
-        throw new NativeAuthModeError(
-          "native-auth-drift",
-          "The active native Codex account changed",
-        );
-      }
-      beforeAuth = observed.raw;
-      await this.#diagnosticStep(diagnostic, "synchronize-current-credential", () =>
-        this.#synchronizeObservedCredential(observed),
-      );
-      await this.#diagnosticStep(diagnostic, "write-transition-journal", () =>
-        this.#writeState({
-          ...this.#state,
-          operation: "removing-active",
-          updatedAt: this.options.now().toISOString(),
-        }),
-      );
-
-      if (replacement === null) {
-        await this.#diagnosticStep(diagnostic, "remove-auth-file", () =>
-          this.options.removeFile(this.options.authPath),
-        );
-        await this.#diagnosticStep(diagnostic, "commit-mode-state", () =>
-          this.#writeState({
-            schemaVersion: STATE_SCHEMA_VERSION,
-            mode: "native-manual",
-            activeAccountId: null,
-            originalAuthCiphertext: null,
-            installedAuthSha256: null,
-            operation: null,
-            updatedAt: this.options.now().toISOString(),
-          }),
-        );
-      } else {
-        await this.#diagnosticStep(diagnostic, "install-auth-file", () =>
-          this.options.writeFile(this.options.authPath, replacement.nextAuth, {
-            platform: this.options.platform,
-          }),
-        );
-        const originalAuthCiphertext = this.#diagnosticStepSync(
-          diagnostic,
-          "encrypt-baseline",
-          () => this.options.secureStorage.encryptString(replacement.nextAuth).toString("base64"),
-        );
-        await this.#diagnosticStep(diagnostic, "commit-mode-state", () =>
-          this.#writeState({
-            schemaVersion: STATE_SCHEMA_VERSION,
-            mode: "native-manual",
-            activeAccountId: replacement.id,
-            originalAuthCiphertext,
-            installedAuthSha256: sha256(replacement.nextAuth),
-            operation: null,
-            updatedAt: this.options.now().toISOString(),
-          }),
-        );
-      }
-    } catch (error) {
-      if (beforeAuth !== null && this.#state.operation !== null) {
-        try {
-          await this.#diagnosticStep(diagnostic, "compensate-auth-file", () =>
-            this.options.writeFile(this.options.authPath, beforeAuth!, {
-              platform: this.options.platform,
-            }),
-          );
-          await this.#diagnosticStep(diagnostic, "compensate-mode-state", () =>
-            this.#writeState(beforeState),
-          );
-        } catch (compensationError) {
+      await this.#credentialMutex.runExclusive(async () => {
+        if (
+          this.#state.mode !== "native-manual" ||
+          this.#state.activeAccountId !== id ||
+          this.#state.operation !== null
+        ) {
           throw new NativeAuthModeError(
-            "recovery-required",
-            "Active native account removal compensation failed",
-            {
-              cause: new AggregateError(
-                [
-                  error instanceof Error ? error : new Error("Active account removal failed"),
-                  compensationError instanceof Error
-                    ? compensationError
-                    : new Error("Active account removal compensation failed"),
-                ],
-                "Active account removal and compensation failed",
-              ),
-            },
+            "native-auth-drift",
+            "The active native Codex account changed",
           );
         }
-      }
-      throw error;
+        const beforeState = this.#state;
+        let beforeAuth: string | null = null;
+        try {
+          const observed = await this.#diagnosticStep(diagnostic, "read-auth-file", () =>
+            this.#observeCurrentCredential(),
+          );
+          if (observed.accountId !== id) {
+            throw new NativeAuthModeError(
+              "native-auth-drift",
+              "The active native Codex account changed",
+            );
+          }
+          beforeAuth = observed.raw;
+          await this.#diagnosticStep(diagnostic, "synchronize-current-credential", () =>
+            this.#synchronizeObservedCredential(observed),
+          );
+          await this.#diagnosticStep(diagnostic, "write-transition-journal", () =>
+            this.#writeState({
+              ...this.#state,
+              operation: "removing-active",
+              updatedAt: this.options.now().toISOString(),
+            }),
+          );
+
+          if (replacement === null) {
+            await this.#diagnosticStep(diagnostic, "remove-auth-file", () =>
+              this.options.removeFile(this.options.authPath),
+            );
+            await this.#diagnosticStep(diagnostic, "commit-mode-state", () =>
+              this.#writeState({
+                schemaVersion: STATE_SCHEMA_VERSION,
+                mode: "native-manual",
+                activeAccountId: null,
+                originalAuthCiphertext: null,
+                installedAuthSha256: null,
+                trustedVaultCredentialDigest: null,
+                operation: null,
+                updatedAt: this.options.now().toISOString(),
+              }),
+            );
+          } else {
+            // Preparation happened before the drain; an OAuth refresh may have
+            // committed a newer replacement credential in the meantime.
+            const latestReplacement = await this.options.vault.get(replacement.id);
+            if (latestReplacement?.accountId !== replacement.providerAccountId) {
+              throw new NativeAuthModeError(
+                "native-auth-drift",
+                "Replacement credential changed identity",
+              );
+            }
+            const nextAuth = nativeAuthDocument(latestReplacement);
+            await this.#diagnosticStep(diagnostic, "install-auth-file", () =>
+              this.options.writeFile(this.options.authPath, nextAuth, {
+                platform: this.options.platform,
+              }),
+            );
+            const originalAuthCiphertext = this.#diagnosticStepSync(
+              diagnostic,
+              "encrypt-baseline",
+              () => this.options.secureStorage.encryptString(nextAuth).toString("base64"),
+            );
+            await this.#diagnosticStep(diagnostic, "commit-mode-state", () =>
+              this.#writeState({
+                schemaVersion: STATE_SCHEMA_VERSION,
+                mode: "native-manual",
+                activeAccountId: replacement.id,
+                originalAuthCiphertext,
+                installedAuthSha256: sha256(nextAuth),
+                trustedVaultCredentialDigest: vaultCredentialDigest(latestReplacement),
+                operation: null,
+                updatedAt: this.options.now().toISOString(),
+              }),
+            );
+          }
+        } catch (error) {
+          if (beforeAuth !== null && this.#state.operation !== null) {
+            try {
+              await this.#diagnosticStep(diagnostic, "compensate-auth-file", () =>
+                this.options.writeFile(this.options.authPath, beforeAuth!, {
+                  platform: this.options.platform,
+                }),
+              );
+              await this.#diagnosticStep(diagnostic, "compensate-mode-state", () =>
+                this.#writeState(beforeState),
+              );
+            } catch (compensationError) {
+              throw new NativeAuthModeError(
+                "recovery-required",
+                "Active native account removal compensation failed",
+                {
+                  cause: new AggregateError(
+                    [
+                      error instanceof Error ? error : new Error("Active account removal failed"),
+                      compensationError instanceof Error
+                        ? compensationError
+                        : new Error("Active account removal compensation failed"),
+                    ],
+                    "Active account removal and compensation failed",
+                  ),
+                },
+              );
+            }
+          }
+          throw error;
+        }
+      });
     } finally {
       this.#resumeBackgroundAfterMutation();
     }
@@ -904,79 +1386,92 @@ export class NativeAuthModeManager {
     rawAccountId: string,
   ): Promise<boolean> {
     const id = accountId(rawAccountId);
-    if (this.#state.mode !== "native-manual") return false;
-    const prepared = await this.#prepareStoredCredential(id);
-    const beforeState = this.#state;
-    let beforeAuth: string | null = null;
+    if (this.nativeCredentialOwnerAccountId() !== id) return false;
+    await this.#prepareStoredCredential(id);
     await this.#pauseBackground();
     try {
-      beforeAuth = await this.#readAuthForReplacement();
-      if (beforeAuth !== null) {
-        let current: ReturnType<typeof parseNativeCredential> | null = null;
-        try {
-          current = parseNativeCredential(beforeAuth);
-        } catch {
-          // A logged-out or incomplete auth document is recoverable after an
-          // explicit successful OAuth flow for the same active account.
+      return await this.#credentialMutex.runExclusive(async () => {
+        if (this.nativeCredentialOwnerAccountId() !== id) return false;
+        const latest = await this.options.vault.get(id);
+        if (latest?.accountId === undefined) {
+          throw new NativeAuthModeError("credential-incomplete", "Account credential is missing");
         }
-        if (current !== null && current.providerAccountId !== prepared.providerAccountId) {
-          throw new NativeAuthModeError(
-            "native-auth-drift",
-            "Native auth belongs to a different account",
-          );
-        }
-        if (current === null && this.#state.activeAccountId !== id) return false;
-      }
-      await this.#writeState({
-        ...this.#state,
-        operation: "installing",
-        updatedAt: this.options.now().toISOString(),
-      });
-      await this.options.writeFile(this.options.authPath, prepared.nextAuth, {
-        platform: this.options.platform,
-      });
-      await this.#writeState({
-        ...beforeState,
-        activeAccountId: id,
-        installedAuthSha256: sha256(prepared.nextAuth),
-        operation: null,
-        updatedAt: this.options.now().toISOString(),
-      });
-      return true;
-    } catch (error) {
-      if (this.#state.operation !== null) {
+        const nextAuth = nativeAuthDocument(latest);
+        const beforeState = this.#state;
+        let beforeAuth: string | null = null;
         try {
-          if (beforeAuth === null) {
-            await this.options.removeFile(this.options.authPath).catch((removeError: unknown) => {
-              if ((removeError as NodeJS.ErrnoException).code !== "ENOENT") throw removeError;
-            });
-          } else {
-            await this.options.writeFile(this.options.authPath, beforeAuth, {
-              platform: this.options.platform,
-            });
+          beforeAuth = await this.#readAuthForReplacement();
+          if (beforeAuth !== null) {
+            let current: ReturnType<typeof parseNativeCredential> | null = null;
+            try {
+              current = parseNativeCredential(beforeAuth);
+            } catch {
+              // An explicit successful OAuth flow can restore a signed-out file.
+            }
+            if (current !== null && current.providerAccountId !== latest.accountId) {
+              throw new NativeAuthModeError(
+                "native-auth-drift",
+                "Native auth belongs to a different account",
+              );
+            }
           }
-          await this.#writeState(beforeState);
-        } catch (compensationError) {
-          throw new NativeAuthModeError(
-            "recovery-required",
-            "Authorized native credential compensation failed",
-            {
-              cause: new AggregateError(
-                [
-                  error instanceof Error
-                    ? error
-                    : new Error("Authorized native credential installation failed"),
-                  compensationError instanceof Error
-                    ? compensationError
-                    : new Error("Authorized native credential compensation failed"),
-                ],
-                "Authorized native credential installation and compensation failed",
-              ),
-            },
-          );
+          await this.#writeState({
+            ...this.#state,
+            operation: "installing",
+            updatedAt: this.options.now().toISOString(),
+          });
+          await this.options.writeFile(this.options.authPath, nextAuth, {
+            platform: this.options.platform,
+          });
+          await this.#writeState({
+            ...beforeState,
+            ...(beforeState.mode === "native-manual"
+              ? { activeAccountId: id }
+              : { interfaceAccountId: id }),
+            installedAuthSha256: sha256(nextAuth),
+            trustedVaultCredentialDigest: vaultCredentialDigest(latest),
+            operation: null,
+            updatedAt: this.options.now().toISOString(),
+          });
+          return true;
+        } catch (error) {
+          if (this.#state.operation !== null) {
+            try {
+              if (beforeAuth === null) {
+                await this.options
+                  .removeFile(this.options.authPath)
+                  .catch((removeError: unknown) => {
+                    if ((removeError as NodeJS.ErrnoException).code !== "ENOENT") throw removeError;
+                  });
+              } else {
+                await this.options.writeFile(this.options.authPath, beforeAuth, {
+                  platform: this.options.platform,
+                });
+              }
+              await this.#writeState(beforeState);
+            } catch (compensationError) {
+              throw new NativeAuthModeError(
+                "recovery-required",
+                "Authorized native credential compensation failed",
+                {
+                  cause: new AggregateError(
+                    [
+                      error instanceof Error
+                        ? error
+                        : new Error("Authorized native credential installation failed"),
+                      compensationError instanceof Error
+                        ? compensationError
+                        : new Error("Authorized native credential compensation failed"),
+                    ],
+                    "Authorized native credential installation and compensation failed",
+                  ),
+                },
+              );
+            }
+          }
+          throw error;
         }
-      }
-      throw error;
+      });
     } finally {
       this.#resumeBackgroundAfterMutation();
     }
@@ -1028,7 +1523,8 @@ export class NativeAuthModeManager {
       throw new NativeAuthModeError("account-not-found", "Account was not found");
     }
     const ownedByRunningNativeCodex =
-      this.#state.mode === "native-manual" && this.#state.activeAccountId === id;
+      (this.#state.mode === "native-manual" && this.#state.activeAccountId === id) ||
+      this.interfaceAccountId() === id;
     if (
       !ownedByRunningNativeCodex &&
       this.options.ensureFreshCredential !== undefined &&
@@ -1067,8 +1563,32 @@ export class NativeAuthModeManager {
         this.#recoverOriginalCredentialBackup(backupError),
       );
     }
-    const beforeState = this.#state;
     await this.#diagnosticStep(diagnostic, "pause-background-work", () => this.#pauseBackground());
+    try {
+      // Freshness may route through interfaceCredential(), so it must stay
+      // outside the non-reentrant credential mutex even after the drain.
+      const originalAccountId =
+        this.#state.mode === "native-manual" && this.#state.operation === null
+          ? await this.#prepareFreshOriginalCredential(original)
+          : null;
+      await this.#credentialMutex.runExclusive(() =>
+        this.#restoreAutomaticUnderCredentialLock(original, originalAccountId, diagnostic),
+      );
+    } finally {
+      this.#resumeBackgroundAfterMutation();
+    }
+  }
+
+  async #restoreAutomaticUnderCredentialLock(
+    originalBackup: string,
+    originalAccountId: AccountId | null,
+    diagnostic?: NativeAuthModeDiagnosticContext,
+  ): Promise<void> {
+    if (this.#state.operation !== null) {
+      throw new NativeAuthModeError("recovery-required", "Native mode recovery is required");
+    }
+    const beforeState = this.#state;
+    let original = originalBackup;
     let beforeAuth: string | null | undefined;
     try {
       beforeAuth = await this.#diagnosticStep(diagnostic, "read-auth-file", () =>
@@ -1093,7 +1613,7 @@ export class NativeAuthModeManager {
             }
           }
         }
-        original = await this.#resolveFreshOriginalCredential(original);
+        original = await this.#readPreparedOriginalCredential(original, originalAccountId);
       }
       await this.#diagnosticStep(diagnostic, "write-transition-journal", () =>
         this.#writeState({
@@ -1145,6 +1665,190 @@ export class NativeAuthModeManager {
         }
       }
       throw error;
+    }
+  }
+
+  /** Install the UI login only while Codex is stopped; keep the prior baseline encrypted. */
+  public activateInterfaceAccountWhileStopped(rawAccountId: string): Promise<void> {
+    return this.#interfaceTransitionMutex.runExclusive(() =>
+      this.#activateInterfaceAccountWhileStopped(rawAccountId),
+    );
+  }
+
+  async #activateInterfaceAccountWhileStopped(rawAccountId: string): Promise<void> {
+    if (this.#state.mode !== "automatic-router" || this.#state.operation !== null) {
+      throw new NativeAuthModeError("recovery-required", "Automatic mode is not ready");
+    }
+    const id = accountId(rawAccountId);
+    if (this.interfaceAccountId() === id) await this.interfaceCredential(id);
+    const prepared = await this.#prepareStoredCredential(id);
+    await this.#pauseBackground();
+    try {
+      await this.#credentialMutex.runExclusive(async () => {
+        if (this.#state.mode !== "automatic-router" || this.#state.operation !== null) {
+          throw new NativeAuthModeError("recovery-required", "Automatic mode is not ready");
+        }
+        const beforeState = this.#state;
+        let beforeAuth: string | null | undefined;
+        try {
+          beforeAuth = await this.#readAuthForReplacement();
+          if (this.interfaceAccountId() !== null && beforeAuth !== null) {
+            const observed = await this.#observeCurrentCredential();
+            if (observed.accountId !== this.interfaceAccountId()) {
+              throw new NativeAuthModeError(
+                "native-auth-drift",
+                "Native interface account changed",
+              );
+            }
+            await this.#synchronizeObservedCredential(observed);
+          }
+          const selected = await this.options.vault.get(prepared.id);
+          if (selected === null) {
+            throw new NativeAuthModeError("credential-incomplete", "Account credential is missing");
+          }
+          const nextAuth = nativeAuthDocument(selected);
+          const originalAuthCiphertext =
+            this.#state.originalAuthCiphertext ??
+            (beforeAuth === null
+              ? null
+              : this.options.secureStorage.encryptString(beforeAuth).toString("base64"));
+          await this.#writeState({
+            ...this.#state,
+            originalAuthCiphertext,
+            operation: "installing",
+            updatedAt: this.options.now().toISOString(),
+          });
+          await this.options.writeFile(this.options.authPath, nextAuth, {
+            platform: this.options.platform,
+          });
+          await this.#writeState({
+            ...this.#state,
+            mode: "automatic-router",
+            activeAccountId: null,
+            interfaceAccountId: id,
+            installedAuthSha256: sha256(nextAuth),
+            trustedVaultCredentialDigest: vaultCredentialDigest(selected),
+            operation: null,
+            updatedAt: this.options.now().toISOString(),
+          });
+        } catch (error) {
+          if (this.#state.operation !== null && beforeAuth !== undefined) {
+            try {
+              if (beforeAuth === null) {
+                await this.options
+                  .removeFile(this.options.authPath)
+                  .catch((removeError: unknown) => {
+                    if ((removeError as NodeJS.ErrnoException).code !== "ENOENT") throw removeError;
+                  });
+              } else {
+                await this.options.writeFile(this.options.authPath, beforeAuth, {
+                  platform: this.options.platform,
+                });
+              }
+              await this.#writeState(beforeState);
+            } catch (compensationError) {
+              throw new NativeAuthModeError(
+                "recovery-required",
+                "Interface auth compensation failed",
+                {
+                  cause: new AggregateError(
+                    [error, compensationError],
+                    "Interface auth transition failed",
+                  ),
+                },
+              );
+            }
+          }
+          throw error;
+        }
+      });
+    } finally {
+      this.#resumeBackgroundAfterMutation();
+    }
+  }
+
+  public restoreAutomaticBaselineWhileStopped(): Promise<void> {
+    return this.#interfaceTransitionMutex.runExclusive(() =>
+      this.#restoreAutomaticBaselineWhileStopped(),
+    );
+  }
+
+  async #restoreAutomaticBaselineWhileStopped(): Promise<void> {
+    if (this.#state.mode !== "automatic-router" || this.#state.operation !== null) {
+      throw new NativeAuthModeError("recovery-required", "Automatic mode is not ready");
+    }
+    if (this.interfaceAccountId() === null) return;
+    const interfaceIdBefore = this.interfaceAccountId();
+    const originalBefore =
+      this.#state.originalAuthCiphertext === null ? null : this.#readOriginalCredentialBackup();
+    await this.#pauseBackground();
+    try {
+      // ensureFreshCredential may call interfaceCredential through the router
+      // credential port, so it must run before the non-reentrant mutex.
+      const originalAccountId =
+        originalBefore === null ? null : await this.#prepareFreshOriginalCredential(originalBefore);
+      await this.#credentialMutex.runExclusive(async () => {
+        if (this.#state.mode !== "automatic-router" || this.#state.operation !== null) {
+          throw new NativeAuthModeError("recovery-required", "Automatic mode is not ready");
+        }
+        if (this.interfaceAccountId() !== interfaceIdBefore) {
+          throw new NativeAuthModeError("native-auth-drift", "Native interface account changed");
+        }
+        const original =
+          this.#state.originalAuthCiphertext === null ? null : this.#readOriginalCredentialBackup();
+        if (original !== originalBefore) {
+          throw new NativeAuthModeError("native-auth-drift", "Native auth baseline changed");
+        }
+        const beforeState = this.#state;
+        let beforeAuth: string | null | undefined;
+        try {
+          beforeAuth = await this.#readAuthForReplacement();
+          const interfaceId = this.interfaceAccountId();
+          if (interfaceId !== null) await this.#interfaceCredential(interfaceId);
+          const freshOriginal =
+            original === null
+              ? null
+              : await this.#readPreparedOriginalCredential(original, originalAccountId);
+          await this.#writeState({
+            ...this.#state,
+            operation: "restoring",
+            updatedAt: this.options.now().toISOString(),
+          });
+          if (freshOriginal === null) {
+            await this.options.removeFile(this.options.authPath).catch((removeError: unknown) => {
+              if ((removeError as NodeJS.ErrnoException).code !== "ENOENT") throw removeError;
+            });
+          } else {
+            await this.options.writeFile(this.options.authPath, freshOriginal, {
+              platform: this.options.platform,
+            });
+          }
+          await this.#writeState(initialState(this.options.now));
+        } catch (error) {
+          if (this.#state.operation !== null && beforeAuth !== undefined) {
+            try {
+              if (beforeAuth === null) await this.options.removeFile(this.options.authPath);
+              else
+                await this.options.writeFile(this.options.authPath, beforeAuth, {
+                  platform: this.options.platform,
+                });
+              await this.#writeState(beforeState);
+            } catch (compensationError) {
+              throw new NativeAuthModeError(
+                "recovery-required",
+                "Interface baseline compensation failed",
+                {
+                  cause: new AggregateError(
+                    [error, compensationError],
+                    "Interface baseline restore failed",
+                  ),
+                },
+              );
+            }
+          }
+          throw error;
+        }
+      });
     } finally {
       this.#resumeBackgroundAfterMutation();
     }
@@ -1156,7 +1860,7 @@ export class NativeAuthModeManager {
    * recovery identity/last-known value; restoring it verbatim can resurrect a
    * refresh token that was rotated while Codex was using another account.
    */
-  async #resolveFreshOriginalCredential(original: string): Promise<string> {
+  async #prepareFreshOriginalCredential(original: string): Promise<AccountId | null> {
     const observed = parseNativeCredential(original);
     const matched = await this.#matchStoredAccount(
       observed,
@@ -1165,7 +1869,7 @@ export class NativeAuthModeManager {
       false,
     );
     if (matched === null || this.options.ensureFreshCredential === undefined) {
-      return original;
+      return null;
     }
     if (!(await this.options.ensureFreshCredential(matched))) {
       throw new NativeAuthModeError(
@@ -1173,6 +1877,15 @@ export class NativeAuthModeManager {
         "The original native Codex credential could not be refreshed",
       );
     }
+    return matched;
+  }
+
+  async #readPreparedOriginalCredential(
+    original: string,
+    matched: AccountId | null,
+  ): Promise<string> {
+    if (matched === null) return original;
+    const observed = parseNativeCredential(original);
     const fresh = await this.options.vault.get(matched);
     if (fresh === null || fresh.accountId !== observed.providerAccountId) {
       throw new NativeAuthModeError(
@@ -1431,7 +2144,10 @@ export class NativeAuthModeManager {
     const active = allowInstalledTieBreak
       ? best.find(
           (candidate) =>
-            candidate.accountId === this.#state.activeAccountId &&
+            candidate.accountId ===
+              (this.#state.mode === "native-manual"
+                ? this.#state.activeAccountId
+                : this.#state.interfaceAccountId) &&
             this.#state.installedAuthSha256 === sha256(raw),
         )
       : undefined;
@@ -1446,6 +2162,14 @@ export class NativeAuthModeManager {
     if (observed.accountId === null) {
       throw new NativeAuthModeError("account-not-found", "Observed account was not found");
     }
+    if (
+      this.#state.mode === "automatic-router" &&
+      this.#state.interfaceAccountId !== null &&
+      this.#state.interfaceAccountId !== undefined &&
+      observed.accountId !== this.#state.interfaceAccountId
+    ) {
+      throw new NativeAuthModeError("native-auth-drift", "Native interface account changed");
+    }
     const stored = await this.options.vault.get(observed.accountId);
     if (
       stored === null ||
@@ -1454,25 +2178,45 @@ export class NativeAuthModeManager {
     ) {
       throw new NativeAuthModeError("native-auth-drift", "Native auth identity changed");
     }
-    if (
-      this.#state.activeAccountId === observed.accountId &&
-      this.#state.installedAuthSha256 === observed.digest
-    ) {
-      return;
-    }
+    const installedAccountId =
+      this.#state.mode === "native-manual"
+        ? this.#state.activeAccountId
+        : this.#state.interfaceAccountId;
+    const trustedDigest =
+      installedAccountId === observed.accountId
+        ? this.#state.trustedVaultCredentialDigest
+        : undefined;
+    const storedDigest = vaultCredentialDigest(stored);
     const credentialChanged =
       stored.accessToken !== observed.credential.accessToken ||
       stored.refreshToken !== observed.credential.refreshToken ||
       stored.idToken !== observed.credential.idToken;
+    if (trustedDigest === undefined || trustedDigest === null) {
+      // Legacy state has no proof that a newer vault credential was not
+      // enrolled while this auth.json was installed. It can be adopted only
+      // when the complete native token bundle already equals the vault.
+      if (credentialChanged) {
+        throw new NativeAuthModeError(
+          "native-auth-drift",
+          "Native auth is not the trusted vault credential",
+        );
+      }
+    } else if (trustedDigest !== storedDigest && credentialChanged) {
+      throw new NativeAuthModeError(
+        "native-auth-drift",
+        "Stored credential changed outside native auth",
+      );
+    }
+    if (
+      installedAccountId === observed.accountId &&
+      this.#state.installedAuthSha256 === observed.digest &&
+      trustedDigest === storedDigest
+    )
+      return;
+    let nextDigest = storedDigest;
     if (credentialChanged) {
       const expiresAt = jwtExpiry(observed.credential.accessToken) ?? stored.expiresAt;
-      const identityCredential: AccountIdentityCredential = {
-        accessToken: observed.credential.accessToken,
-        idToken: observed.credential.idToken,
-        accountId: observed.credential.providerAccountId,
-      };
-      await this.options.metadata?.reconcileAccount(observed.accountId, identityCredential);
-      await this.options.vault.put(observed.accountId, {
+      const next: OAuthCredentialSecret = {
         accessToken: observed.credential.accessToken,
         refreshToken: observed.credential.refreshToken,
         idToken: observed.credential.idToken,
@@ -1480,14 +2224,32 @@ export class NativeAuthModeManager {
         accountId: stored.accountId,
         ...(stored.workspaceId === undefined ? {} : { workspaceId: stored.workspaceId }),
         tokenVersion: stored.tokenVersion + 1,
-      });
+      };
+      if (!(await this.options.vault.putIfUnchanged(observed.accountId, stored, next))) {
+        throw new NativeAuthModeError(
+          "native-auth-drift",
+          "Stored credential changed during native synchronization",
+        );
+      }
+      nextDigest = vaultCredentialDigest(next);
     }
     await this.#writeState({
       ...this.#state,
-      activeAccountId: observed.accountId,
+      ...(this.#state.mode === "native-manual"
+        ? { activeAccountId: observed.accountId }
+        : { interfaceAccountId: observed.accountId }),
       installedAuthSha256: observed.digest,
+      trustedVaultCredentialDigest: nextDigest,
       updatedAt: this.options.now().toISOString(),
     });
+    if (credentialChanged) {
+      const identityCredential: AccountIdentityCredential = {
+        accessToken: observed.credential.accessToken,
+        idToken: observed.credential.idToken,
+        accountId: observed.credential.providerAccountId,
+      };
+      await this.options.metadata?.reconcileAccount(observed.accountId, identityCredential);
+    }
   }
 
   async #fileCredentialStoreSupported(): Promise<boolean> {

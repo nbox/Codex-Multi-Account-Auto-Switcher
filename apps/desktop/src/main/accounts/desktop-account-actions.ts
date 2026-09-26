@@ -184,6 +184,17 @@ function toQuotaSummary(
                 .map((credit) => credit.expiresAt)
                 .filter((value): value is string => value !== undefined)
                 .sort()[0] ?? null,
+            ...(snapshot.resetCredits.credits === undefined
+              ? {}
+              : {
+                  availableExpirations: snapshot.resetCredits.credits
+                    .filter((credit) => credit.status === "available")
+                    .map((credit) => credit.expiresAt ?? null)
+                    .sort((left, right) =>
+                      left === null ? 1 : right === null ? -1 : left.localeCompare(right),
+                    )
+                    .slice(0, snapshot.resetCredits.availableCount),
+                }),
           },
   };
 }
@@ -792,6 +803,9 @@ export class DesktopAccountActions implements AccountActions {
     try {
       const result = await resultPromise;
       this.#accountInsights.invalidate(result.account.entity.id);
+      nativeSyncStarted = true;
+      await this.#onCredentialAuthorized(result.account.entity.id);
+      nativeSyncStarted = false;
       const quotaResult = await this.#quotaRefresh
         .refresh(result.account.entity.id, undefined, "account-change")
         .catch(() => null);
@@ -805,8 +819,6 @@ export class DesktopAccountActions implements AccountActions {
           current.revision,
         );
       }
-      nativeSyncStarted = true;
-      await this.#onCredentialAuthorized(result.account.entity.id);
       session.response = {
         apiVersion: IPC_API_VERSION,
         account: toDto(

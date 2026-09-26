@@ -586,6 +586,8 @@ async function startDesktopApplication(): Promise<void> {
         queued: event.queued,
         maxActive: event.maxActive,
         maxQueued: event.maxQueued,
+        ...(event.connections === undefined ? {} : { connections: event.connections }),
+        ...(event.maxConnections === undefined ? {} : { maxConnections: event.maxConnections }),
       });
     },
   });

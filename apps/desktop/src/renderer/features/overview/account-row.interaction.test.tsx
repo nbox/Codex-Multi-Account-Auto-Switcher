@@ -445,6 +445,155 @@ describe("OverviewAccountRow interactions", () => {
     expect(document.querySelector(".account-action-button__badge")?.textContent).toBe("3");
   });
 
+  it("shows a single reset expiry and an urgent indicator within 24 hours", () => {
+    render(
+      <OverviewAccountRow
+        {...props({
+          account: {
+            ...ACCOUNT,
+            quota: {
+              assessment: "fresh",
+              availability: "available",
+              capturedAt: "2026-09-03T00:00:00.000Z",
+              resetCredits: {
+                availableCount: 1,
+                nextExpiresAt: "2026-09-04T00:00:00.000Z",
+                availableExpirations: ["2026-09-04T00:00:00.000Z"],
+              },
+              staleAfter: "2026-09-03T01:00:00.000Z",
+              windows: [],
+            },
+          },
+        })}
+      />,
+    );
+    expect(document.querySelector(".account-action-button__badge")).toBeNull();
+    expect(document.querySelector(".account-action-button__urgent")?.textContent).toBe("🔥");
+    expect(
+      document.querySelector(".account-reset-expiries summary .account-action-button__urgent"),
+    ).not.toBeNull();
+    expect(document.querySelector(".account-action-tooltip__content--reset")?.textContent).toMatch(
+      /Sep 4, 2026/u,
+    );
+  });
+
+  it("lists known reset expiries, reports missing dates, and keeps the count authoritative", () => {
+    render(
+      <OverviewAccountRow
+        {...props({
+          account: {
+            ...ACCOUNT,
+            quota: {
+              assessment: "fresh",
+              availability: "available",
+              capturedAt: "2026-09-03T00:00:00.000Z",
+              resetCredits: {
+                availableCount: 4,
+                nextExpiresAt: "2026-09-03T12:00:00.000Z",
+                availableExpirations: [
+                  "2026-09-06T00:00:00.000Z",
+                  null,
+                  "2026-09-03T12:00:00.000Z",
+                ],
+              },
+              staleAfter: "2026-09-03T01:00:00.000Z",
+              windows: [],
+            },
+          },
+        })}
+      />,
+    );
+    expect(document.querySelector(".account-action-button__badge")?.textContent).toBe("4");
+    expect(
+      document.querySelector(".account-reset-expiries summary .account-action-button__badge"),
+    ).not.toBeNull();
+    expect(document.querySelector(".account-action-button__urgent")).not.toBeNull();
+    const popup = document.querySelector(".account-action-tooltip__content--reset");
+    expect(popup?.querySelectorAll("li")).toHaveLength(3);
+    expect(popup?.textContent).toContain("Expiration date unavailable");
+    expect(popup?.textContent).toContain("Remaining without dates: 1");
+    expect(popup?.querySelector("li")?.textContent).toMatch(/Sep 3, 2026/u);
+  });
+
+  it("opens long reset expiry lists without activating a reset and lets keyboard users close them", async () => {
+    const user = userEvent.setup();
+    const onResetQuota = vi.fn();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const expirations = Array.from({ length: 30 }, (_, index) =>
+      new Date(Date.UTC(2026, 8, 4 + index)).toISOString(),
+    );
+    render(
+      <OverviewAccountRow
+        {...props({
+          account: {
+            ...ACCOUNT,
+            quota: {
+              assessment: "fresh",
+              availability: "available",
+              capturedAt: "2026-09-03T00:00:00.000Z",
+              resetCredits: {
+                availableCount: expirations.length,
+                nextExpiresAt: expirations[0] ?? null,
+                availableExpirations: expirations,
+              },
+              staleAfter: "2026-09-03T01:00:00.000Z",
+              windows: [],
+            },
+          },
+          onResetQuota,
+        })}
+      />,
+    );
+
+    const disclosure = document.querySelector<HTMLDetailsElement>(".account-reset-expiries");
+    const trigger = disclosure?.querySelector<HTMLElement>("summary");
+    const panel = disclosure?.querySelector<HTMLElement>(".account-reset-expiries__panel");
+    expect(trigger?.getAttribute("aria-label")).toBe("30 resets available");
+    expect(disclosure?.open).toBe(false);
+    await user.click(trigger!);
+    expect(disclosure?.open).toBe(true);
+    expect(panel?.querySelectorAll("li")).toHaveLength(30);
+    expect(panel?.tabIndex).toBe(0);
+    panel?.focus();
+    expect(document.activeElement).toBe(panel);
+    await user.keyboard("{Escape}");
+    expect(disclosure?.open).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(onResetQuota).not.toHaveBeenCalled();
+
+    await user.click(trigger!);
+    await user.click(screen.getByRole("button", { name: "Use reset credit" }));
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(onResetQuota).toHaveBeenCalledOnce();
+  });
+
+  it("does not mark a reset urgent after expiration or more than 24 hours ahead", () => {
+    const withExpiry = (expiry: string | null): AccountDto => ({
+      ...ACCOUNT,
+      quota: {
+        assessment: "fresh",
+        availability: "available",
+        capturedAt: "2026-09-03T00:00:00.000Z",
+        resetCredits: { availableCount: 1, nextExpiresAt: expiry },
+        staleAfter: "2026-09-03T01:00:00.000Z",
+        windows: [],
+      },
+    });
+    const { rerender } = render(
+      <OverviewAccountRow {...props({ account: withExpiry("2026-09-04T00:00:00.001Z") })} />,
+    );
+    expect(document.querySelector(".account-action-button__urgent")).toBeNull();
+    rerender(
+      <OverviewAccountRow {...props({ account: withExpiry("2026-09-02T23:59:59.999Z") })} />,
+    );
+    expect(document.querySelector(".account-action-button__urgent")).toBeNull();
+    rerender(<OverviewAccountRow {...props({ account: withExpiry(null) })} />);
+    expect(
+      document.querySelector(".account-action-tooltip__content--reset")?.textContent,
+    ).toContain("Expiration date unavailable");
+  });
+
   it("uses a subtle active-row state instead of an in-use badge", () => {
     render(
       <OverviewAccountRow

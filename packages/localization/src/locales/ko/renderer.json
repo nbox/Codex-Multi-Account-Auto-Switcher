@@ -242,6 +242,7 @@
     "removeActiveKicker": "활성 Codex 계정",
     "removeActiveTitle": "{{account}} 계정을 삭제하시겠습니까?",
     "removeActiveDescription": "먼저 Codex가 이 계정 사용을 중지해야 합니다. 다른 저장된 계정으로 전환하거나(권장) Codex에서 로그아웃하세요. Codex가 자동으로 다시 시작됩니다.",
+    "removeInterfaceDescription": "이 계정을 삭제하기 전에 Codex 인터페이스에 사용할 다른 저장된 계정을 선택하세요. Codex가 다시 시작됩니다. 대체 계정이 없다면 먼저 기본 수동 모드로 전환하세요.",
     "removeActiveChoiceLegend": "Codex에서 다음에 사용할 계정",
     "removeActiveReplacementDetail": "{{email}} · {{percent}}% 남음",
     "removeActiveSignOut": "삭제하고 Codex에서 로그아웃",
@@ -346,7 +347,10 @@
       "contradictory": "불일치",
       "missing": "누락"
     },
-    "resetCredits_other": "사용 가능한 재설정: {{count}}"
+    "resetCredits_other": "사용 가능한 재설정: {{count}}",
+    "resetCreditExpires": "유효 기간: {{date}}까지",
+    "resetCreditExpiryUnknown": "만료일을 알 수 없습니다",
+    "resetCreditMoreWithoutDates": "날짜가 없는 나머지: {{count}}"
   },
   "routing": {
     "strategy": {
@@ -488,6 +492,12 @@
       "operationFailed": "연동 모드를 변경하지 못했습니다. 이전 구성이 유지되었거나 복구 대상으로 표시되었습니다.",
       "unknownNativeAccount": "현재 Codex 계정",
       "unmanagedAccountTitle": "Codex에 {{account}} 계정으로 로그인되어 있습니다",
+      "credentialConflictTitle": "Codex에 {{account}} 계정의 다른 세션으로 로그인되어 있습니다",
+      "credentialConflictDescription": "유지할 로그인을 선택하세요. Codex 로그인을 사용하면 Switcher에 저장된 이 계정의 토큰이 교체됩니다. 저장된 로그인을 복원하면 Codex가 다시 시작됩니다.",
+      "useCodexSignIn": "Codex 로그인 사용",
+      "restoreSavedSignIn": "저장된 로그인 복원 후 Codex 다시 시작",
+      "credentialConflictResolved": "선택한 로그인이 활성화되었습니다.",
+      "credentialConflictFailed": "로그인이 변경되었거나 확인할 수 없습니다. 상태를 새로 고치고 다시 선택하세요.",
       "unmanagedAccountDescription": "이 계정은 아직 Switcher에서 관리되지 않습니다. 브라우저에서 다시 로그인하지 않고 현재 인증을 가져오세요.",
       "importUnavailable": "이 Codex 로그인에는 안전하게 가져오기에 충분한 일관된 계정 정보가 없습니다. Switcher를 통해 로그인하세요.",
       "importAccount": "Codex에서 가져오기",

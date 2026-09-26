@@ -244,6 +244,7 @@
     "removeActiveKicker": "Aktives Codex-Konto",
     "removeActiveTitle": "{{account}} entfernen?",
     "removeActiveDescription": "Codex muss dieses Konto zuerst freigeben. Wechseln Sie zu einem anderen gespeicherten Konto (empfohlen) oder melden Sie sich von Codex ab. Codex wird automatisch neu gestartet.",
+    "removeInterfaceDescription": "Wählen Sie vor dem Entfernen ein anderes gespeichertes Konto für die Codex-Oberfläche. Codex wird neu gestartet. Ist kein Ersatz verfügbar, wechseln Sie zuerst in den nativen manuellen Modus.",
     "removeActiveChoiceLegend": "Was soll Codex danach verwenden?",
     "removeActiveReplacementDetail": "{{email}} · {{percent}} % verbleibend",
     "removeActiveSignOut": "Entfernen und von Codex abmelden",
@@ -349,7 +350,10 @@
       "missing": "Fehlend"
     },
     "resetCredits_one": "{{count}} Zurücksetzung verfügbar",
-    "resetCredits_other": "{{count}} Zurücksetzungen verfügbar"
+    "resetCredits_other": "{{count}} Zurücksetzungen verfügbar",
+    "resetCreditExpires": "Gültig bis {{date}}",
+    "resetCreditExpiryUnknown": "Ablaufdatum nicht verfügbar",
+    "resetCreditMoreWithoutDates": "Weitere ohne Datum: {{count}}"
   },
   "routing": {
     "strategy": {
@@ -494,6 +498,12 @@
       "operationFailed": "Der Integrationsmodus konnte nicht geändert werden. Die vorherige Konfiguration wurde beibehalten oder zur Wiederherstellung markiert.",
       "unknownNativeAccount": "Aktuelles Codex-Konto",
       "unmanagedAccountTitle": "Codex ist als {{account}} angemeldet",
+      "credentialConflictTitle": "Codex ist als {{account}} mit einer anderen Sitzung angemeldet",
+      "credentialConflictDescription": "Wählen Sie, welche Anmeldung erhalten bleiben soll. Die Codex-Anmeldung ersetzt die gespeicherten Tokens dieses Kontos in Switcher; die Wiederherstellung startet Codex neu.",
+      "useCodexSignIn": "Codex-Anmeldung verwenden",
+      "restoreSavedSignIn": "Gespeicherte Anmeldung wiederherstellen und Codex neu starten",
+      "credentialConflictResolved": "Die gewählte Anmeldung ist jetzt aktiv.",
+      "credentialConflictFailed": "Die Anmeldung hat sich geändert oder konnte nicht geprüft werden. Aktualisieren Sie den Status und wählen Sie erneut.",
       "unmanagedAccountDescription": "Dieses Konto wird noch nicht von Switcher verwaltet. Importieren Sie die bestehende Anmeldung, ohne den Browser erneut zu öffnen.",
       "importUnavailable": "Diese Codex-Anmeldung enthält nicht genügend konsistente Kontodaten für einen sicheren Import. Melden Sie sich stattdessen über Switcher an.",
       "importAccount": "Aus Codex importieren",

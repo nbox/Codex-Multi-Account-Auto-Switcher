@@ -9,6 +9,7 @@ import {
   integrationModeStatusRequestSchema,
   integrationModeStatusResponseSchema,
   importNativeAccountRequestSchema,
+  resolveNativeCredentialConflictRequestSchema,
   integrationStatusRequestSchema,
   integrationStatusResponseSchema,
   ipcChannels,
@@ -41,6 +42,12 @@ export interface IntegrationActions {
   restartCodex(migrateChats: boolean): Promise<RestartCodexResponse>;
   modeStatus(): Promise<IntegrationModeStatusResponse>;
   importNativeAccount(): Promise<IntegrationModeMutationResponse>;
+  resolveNativeCredentialConflict(input: {
+    accountId: string;
+    observedAuthSha256: string;
+    savedCredentialSha256: string;
+    choice: "codex" | "saved";
+  }): Promise<IntegrationModeMutationResponse>;
   activateNativeAccount(accountId: string): Promise<IntegrationModeMutationResponse>;
   removeActiveNativeAccount(
     accountId: string,
@@ -101,6 +108,12 @@ export class IpcIntegrationService implements LifecycleService {
       importNativeAccountRequestSchema.parse(request);
       return integrationModeMutationResponseSchema.parse(await this.actions.importNativeAccount());
     });
+    this.endpoint.register(ipcChannels.resolveNativeCredentialConflict, async (request) => {
+      const parsed = resolveNativeCredentialConflictRequestSchema.parse(request);
+      return integrationModeMutationResponseSchema.parse(
+        await this.actions.resolveNativeCredentialConflict(parsed),
+      );
+    });
     this.endpoint.register(ipcChannels.activateNativeAccount, async (request) => {
       const parsed = activateNativeAccountRequestSchema.parse(request);
       return integrationModeMutationResponseSchema.parse(
@@ -133,6 +146,7 @@ export class IpcIntegrationService implements LifecycleService {
     this.endpoint.unregister(ipcChannels.removeActiveNativeAccount);
     this.endpoint.unregister(ipcChannels.activateNativeAccount);
     this.endpoint.unregister(ipcChannels.importNativeAccount);
+    this.endpoint.unregister(ipcChannels.resolveNativeCredentialConflict);
     this.endpoint.unregister(ipcChannels.getIntegrationMode);
     this.endpoint.unregister(ipcChannels.restartCodex);
     this.endpoint.unregister(ipcChannels.restoreSessionHistory);

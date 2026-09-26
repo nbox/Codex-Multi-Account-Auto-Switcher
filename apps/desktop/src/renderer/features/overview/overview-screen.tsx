@@ -11,6 +11,7 @@ import type {
 
 import { ActivityIndicator, LoadingState } from "../../components/activity-indicator.js";
 import { NativeAccountImportBanner } from "../../components/native-account-import-banner.js";
+import { NativeCredentialConflictBanner } from "../../components/native-credential-conflict-banner.js";
 import { notifyAppSummaryChanged } from "../../app-summary-events.js";
 import { useAppLocalization } from "../../localization.js";
 import { ROUTING_STRATEGY_TITLE_KEYS } from "../routing/automatic-routing-settings.js";
@@ -365,6 +366,36 @@ export function OverviewScreen({
       });
     } catch {
       setNotice({ kind: "error", text: t("renderer:integration.mode.importFailed") });
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const resolveNativeConflict = async (choice: "codex" | "saved") => {
+    const conflict = integrationMode?.credentialConflict;
+    if (conflict === null || conflict === undefined) return;
+    setPending(`native-conflict:${choice}`);
+    setNotice(null);
+    try {
+      const result = await window.codexSwitcher.resolveNativeCredentialConflict({
+        accountId: conflict.accountId,
+        observedAuthSha256: conflict.observedAuthSha256,
+        savedCredentialSha256: conflict.savedCredentialSha256,
+        choice,
+      });
+      setIntegrationMode(result.status);
+      await loadAccounts();
+      notifyAppSummaryChanged();
+      setNotice({
+        kind: result.errorCode === null ? "success" : "error",
+        text: t(
+          result.errorCode === null
+            ? "renderer:integration.mode.credentialConflictResolved"
+            : "renderer:integration.mode.credentialConflictFailed",
+        ),
+      });
+    } catch {
+      setNotice({ kind: "error", text: t("renderer:integration.mode.credentialConflictFailed") });
     } finally {
       setPending(null);
     }
@@ -849,6 +880,21 @@ export function OverviewScreen({
                 onImport={() => void importNativeAccount()}
               />
             )}
+            {integrationMode?.credentialConflict === null ||
+            integrationMode?.credentialConflict === undefined ? null : (
+              <NativeCredentialConflictBanner
+                conflict={integrationMode.credentialConflict}
+                disabled={busy}
+                pending={
+                  pending === "native-conflict:codex"
+                    ? "codex"
+                    : pending === "native-conflict:saved"
+                      ? "saved"
+                      : null
+                }
+                onResolve={(choice) => void resolveNativeConflict(choice)}
+              />
+            )}
 
             {authorization === null ? null : (
               <section className="authorization-panel" aria-labelledby="authorization-title">
@@ -1097,7 +1143,13 @@ export function OverviewScreen({
                     activeAccountRemovalAccount.displayName ?? activeAccountRemovalAccount.email,
                 })}
               </h2>
-              <p>{t("renderer:accounts.removeActiveDescription")}</p>
+              <p>
+                {t(
+                  integrationMode?.mode === "automatic-router"
+                    ? "renderer:accounts.removeInterfaceDescription"
+                    : "renderer:accounts.removeActiveDescription",
+                )}
+              </p>
             </div>
             <fieldset className="confirmation-dialog__choices">
               <legend>{t("renderer:accounts.removeActiveChoiceLegend")}</legend>
@@ -1130,23 +1182,25 @@ export function OverviewScreen({
                   </label>
                 );
               })}
-              <label className="confirmation-dialog__choice confirmation-dialog__choice--warning">
-                <input
-                  checked={activeAccountRemoval.replacementAccountId === null}
-                  name="active-account-removal"
-                  onChange={() =>
-                    setActiveAccountRemoval({
-                      ...activeAccountRemoval,
-                      replacementAccountId: null,
-                    })
-                  }
-                  type="radio"
-                />
-                <span>
-                  <strong>{t("renderer:accounts.removeActiveSignOut")}</strong>
-                  <small>{t("renderer:accounts.removeActiveSignOutDescription")}</small>
-                </span>
-              </label>
+              {integrationMode?.mode === "native-manual" ? (
+                <label className="confirmation-dialog__choice confirmation-dialog__choice--warning">
+                  <input
+                    checked={activeAccountRemoval.replacementAccountId === null}
+                    name="active-account-removal"
+                    onChange={() =>
+                      setActiveAccountRemoval({
+                        ...activeAccountRemoval,
+                        replacementAccountId: null,
+                      })
+                    }
+                    type="radio"
+                  />
+                  <span>
+                    <strong>{t("renderer:accounts.removeActiveSignOut")}</strong>
+                    <small>{t("renderer:accounts.removeActiveSignOutDescription")}</small>
+                  </span>
+                </label>
+              ) : null}
             </fieldset>
             <div className="confirmation-dialog__actions">
               <button
@@ -1160,7 +1214,11 @@ export function OverviewScreen({
               <button
                 aria-busy={pending === `remove:${activeAccountRemoval.accountId}`}
                 className="button button--danger"
-                disabled={busy}
+                disabled={
+                  busy ||
+                  (integrationMode?.mode === "automatic-router" &&
+                    activeAccountRemoval.replacementAccountId === null)
+                }
                 onClick={() =>
                   void run(`remove:${activeAccountRemoval.accountId}`, async () => {
                     const result = await window.codexSwitcher.removeActiveNativeAccount(

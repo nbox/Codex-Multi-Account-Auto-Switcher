@@ -180,9 +180,9 @@ function providerBlock(options: CodexConfigBindingOptions, ending: "\n" | "\r\n"
     `name = ${tomlStringLiteral(CODEX_SWITCHER_PROVIDER_NAME)}`,
     `base_url = ${tomlStringLiteral(options.baseUrl)}`,
     'wire_api = "responses"',
-    // Do not let Codex apply the native account's usage gate before a request
-    // reaches the router. The router supplies account-scoped auth and failover.
-    "requires_openai_auth = false",
+    // Native authentication keeps Codex dictation and account-dependent UI
+    // available. Switcher installs a real low-use interface account first.
+    "requires_openai_auth = true",
     `supports_websockets = ${String(options.supportsWebSockets ?? true)}`,
     "supports_standalone_web_search = true",
     // Unary Codex operations include non-idempotent image generation. The

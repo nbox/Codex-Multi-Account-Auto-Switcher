@@ -2270,9 +2270,14 @@ export function createAccountAwareResponsesHandler(options: {
         hasAlternateAccount: alternate !== null,
         allowPoolRetry:
           canReplayOnAnotherAccount &&
-          ["empty-response", "network", "server", "timeout", "model-capacity", "rate-limit"].includes(
-            failure.kind,
-          ),
+          [
+            "empty-response",
+            "network",
+            "server",
+            "timeout",
+            "model-capacity",
+            "rate-limit",
+          ].includes(failure.kind),
         allowAuthenticationReplay,
         sameAccountRetriesUsed: retriesOnCurrentAccount,
         maxSameAccountRetries: retryPolicy.maxAttemptsPerAccount - 1,

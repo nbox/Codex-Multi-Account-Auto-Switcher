@@ -45,6 +45,93 @@ function managedAccount(
 }
 
 describe("account runtime protocol features", () => {
+  it("uses the native interface account last, but preserves pins and its capacity reserve", async () => {
+    const records = [managedAccount(ACCOUNT_A, "plus", 1), managedAccount(ACCOUNT_B, "plus", 5)];
+    let globalPin: AccountId | null = null;
+    let remaining = 50;
+    const selector = new DesktopRouterAccountSelector(
+      {
+        list: () => Promise.resolve(records.map((entity) => ({ entity, revision: 0 }))),
+        findById: () => Promise.resolve(null),
+        findByNormalizedEmail: () => Promise.resolve(null),
+        create: () => Promise.reject(new Error("not used")),
+        update: () => Promise.reject(new Error("not used")),
+        remove: () => Promise.reject(new Error("not used")),
+      },
+      {
+        getGlobalManualPin: () => Promise.resolve(globalPin),
+        setGlobalManualPin: () => Promise.resolve(),
+      },
+      {
+        latestForAccount: (id) =>
+          Promise.resolve({
+            accountId: id,
+            modelFamily: "gpt-5",
+            windows: [
+              {
+                kind: "weekly",
+                usedPercent: 100 - remaining,
+                remainingPercent: remaining,
+                observedAt: "2026-07-23T00:00:00.000Z",
+                source: "upstream",
+                confidence: "exact",
+              },
+            ],
+            capturedAt: "2026-07-23T00:00:00.000Z",
+            staleAfter: "2026-07-23T01:00:00.000Z",
+          }),
+        save: () => Promise.resolve(),
+      },
+      {
+        get: () =>
+          Promise.resolve({
+            strategy: "active-first",
+            activeAccountId: ACCOUNT_B,
+            roundRobinCursorAccountId: null,
+            updatedAt: "2026-07-23T00:00:00.000Z",
+          }),
+        save: () => Promise.resolve(),
+      },
+      { append: () => Promise.resolve() },
+      { now: () => new Date("2026-07-23T00:00:00.000Z") },
+      undefined,
+      undefined,
+      undefined,
+      () => ACCOUNT_B,
+    );
+    const signal = new AbortController().signal;
+    await expect(
+      selector.select({ requestId: "new", model: "gpt-5", signal }),
+    ).resolves.toMatchObject({ accountId: ACCOUNT_A });
+    selector.recordFailure({
+      requestId: "new",
+      accountId: ACCOUNT_A,
+      reason: "rate-limit",
+      cooldownMs: 60_000,
+    });
+    await expect(
+      selector.select({ requestId: "fallback", model: "gpt-5", signal }),
+    ).resolves.toMatchObject({ accountId: ACCOUNT_B });
+    remaining = 8;
+    await expect(
+      selector.select({ requestId: "reserve", model: "gpt-5", signal }),
+    ).resolves.toBeNull();
+    expect(selector.takeUnavailableReason("reserve")).toBe("interface-capacity-reserve");
+    globalPin = ACCOUNT_B;
+    await expect(
+      selector.select({ requestId: "pin", model: "gpt-5", signal }),
+    ).resolves.toMatchObject({ accountId: ACCOUNT_B });
+    globalPin = null;
+    remaining = 50;
+    records.splice(0, 1);
+    await expect(
+      selector.select({ requestId: "single-account", model: "gpt-5", signal }),
+    ).resolves.toMatchObject({ accountId: ACCOUNT_B });
+    remaining = 8;
+    await expect(
+      selector.select({ requestId: "single-account-low", model: "gpt-5", signal }),
+    ).resolves.toMatchObject({ accountId: ACCOUNT_B });
+  });
   it("disables the fragile quota endpoint without touching a credential", async () => {
     const clock: Clock = { now: () => new Date("2026-07-23T00:00:00.000Z") };
     const probe = createQuotaRefreshProbe(clock, false);

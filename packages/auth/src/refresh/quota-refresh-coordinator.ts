@@ -105,6 +105,7 @@ export interface QuotaRefreshCoordinatorOptions {
   readonly sleep?: (delayMs: number, signal: AbortSignal) => Promise<void>;
   readonly jitter?: (maxExclusiveMs: number) => number;
   readonly beforeAutomaticCycle?: () => Promise<void>;
+  readonly beforeCredentialRead?: (accountId: AccountId) => Promise<void>;
   readonly onOutcome?: (observation: QuotaRefreshObservation) => void;
 }
 
@@ -225,6 +226,7 @@ export class QuotaRefreshCoordinator {
   readonly #sleep: (delayMs: number, signal: AbortSignal) => Promise<void>;
   readonly #jitter: (maxExclusiveMs: number) => number;
   readonly #beforeAutomaticCycle: () => Promise<void>;
+  readonly #beforeCredentialRead: (accountId: AccountId) => Promise<void>;
   readonly #onOutcome: (observation: QuotaRefreshObservation) => void;
   readonly #tasks = new Map<AccountId, QuotaRefreshTask>();
   readonly #queue: QuotaRefreshTask[] = [];
@@ -270,6 +272,7 @@ export class QuotaRefreshCoordinator {
     this.#sleep = options.sleep ?? defaultSleep;
     this.#jitter = options.jitter ?? ((maximum) => Math.floor(Math.random() * maximum));
     this.#beforeAutomaticCycle = options.beforeAutomaticCycle ?? (() => Promise.resolve());
+    this.#beforeCredentialRead = options.beforeCredentialRead ?? (() => Promise.resolve());
     this.#onOutcome = options.onOutcome ?? (() => undefined);
   }
 
@@ -487,6 +490,7 @@ export class QuotaRefreshCoordinator {
     if (signal.aborted) {
       return { accountId, status: "cancelled", attempts: 0, reason: "cancelled" };
     }
+    await this.#beforeCredentialRead(accountId);
     const credential = await this.#vault.get(accountId);
     if (signal.aborted) {
       return { accountId, status: "cancelled", attempts: 0, reason: "cancelled" };

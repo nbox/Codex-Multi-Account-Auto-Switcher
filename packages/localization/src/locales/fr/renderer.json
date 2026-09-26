@@ -246,6 +246,7 @@
     "removeActiveKicker": "Compte Codex actif",
     "removeActiveTitle": "Supprimer {{account}} ?",
     "removeActiveDescription": "Codex doit d’abord cesser d’utiliser ce compte. Passez à un autre compte enregistré (recommandé) ou déconnectez-vous de Codex. Codex redémarrera automatiquement.",
+    "removeInterfaceDescription": "Choisissez un autre compte enregistré pour l’interface Codex avant de supprimer celui-ci. Codex redémarrera. Si aucun compte de remplacement n’est disponible, passez d’abord en mode manuel natif.",
     "removeActiveChoiceLegend": "Quel compte Codex doit-il utiliser ensuite ?",
     "removeActiveReplacementDetail": "{{email}} · {{percent}} % restant",
     "removeActiveSignOut": "Supprimer et se déconnecter de Codex",
@@ -352,7 +353,10 @@
     },
     "resetCredits_one": "{{count}} réinitialisation disponible",
     "resetCredits_many": "{{count}} réinitialisations disponibles",
-    "resetCredits_other": "{{count}} réinitialisations disponibles"
+    "resetCredits_other": "{{count}} réinitialisations disponibles",
+    "resetCreditExpires": "Valable jusqu’au {{date}}",
+    "resetCreditExpiryUnknown": "Date d'expiration indisponible",
+    "resetCreditMoreWithoutDates": "Autres sans date : {{count}}"
   },
   "routing": {
     "strategy": {
@@ -500,6 +504,12 @@
       "operationFailed": "Le mode d’intégration n’a pas pu être modifié. La configuration précédente a été conservée ou marquée pour récupération.",
       "unknownNativeAccount": "Compte Codex actuel",
       "unmanagedAccountTitle": "Codex est connecté avec {{account}}",
+      "credentialConflictTitle": "Codex est connecté à {{account}} avec une autre session",
+      "credentialConflictDescription": "Choisissez la connexion à conserver. La connexion Codex remplacera les jetons enregistrés de ce compte dans Switcher ; restaurer la connexion enregistrée redémarrera Codex.",
+      "useCodexSignIn": "Utiliser la connexion Codex",
+      "restoreSavedSignIn": "Restaurer la connexion enregistrée et redémarrer Codex",
+      "credentialConflictResolved": "La connexion choisie est maintenant active.",
+      "credentialConflictFailed": "La connexion a changé ou n'a pas pu être vérifiée. Actualisez l'état et réessayez.",
       "unmanagedAccountDescription": "Ce compte n’est pas encore géré par Switcher. Importez la connexion existante sans rouvrir le navigateur.",
       "importUnavailable": "Cette connexion Codex ne contient pas assez de données cohérentes pour un import sûr. Connectez-vous plutôt via Switcher.",
       "importAccount": "Importer depuis Codex",

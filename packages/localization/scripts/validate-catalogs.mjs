@@ -45,6 +45,7 @@ const countNeutralKeys = new Set([
   "main:notifications.quotaResetBody",
   "renderer:quota.resetsHours",
   "renderer:quota.resetsMinutes",
+  "renderer:quota.resetCreditMoreWithoutDates",
   "renderer:storage.backupCountAndSize",
   "renderer:storage.selected",
   "renderer:settings.usageHistoryLimitOption",

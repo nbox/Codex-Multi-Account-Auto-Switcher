@@ -244,6 +244,7 @@
     "removeActiveKicker": "सक्रिय Codex खाता",
     "removeActiveTitle": "{{account}} को हटाएँ?",
     "removeActiveDescription": "Codex को पहले इस खाते का उपयोग बंद करना होगा। किसी दूसरे सहेजे गए खाते पर जाएँ (अनुशंसित), या Codex से साइन आउट करें। Codex अपने आप पुनः शुरू होगा।",
+    "removeInterfaceDescription": "इस खाते को हटाने से पहले Codex इंटरफ़ेस के लिए दूसरा सहेजा गया खाता चुनें। Codex फिर से शुरू होगा। यदि दूसरा खाता उपलब्ध नहीं है, तो पहले नेटिव मैनुअल मोड में जाएँ।",
     "removeActiveChoiceLegend": "इसके बाद Codex किस खाते का उपयोग करे?",
     "removeActiveReplacementDetail": "{{email}} · {{percent}}% शेष",
     "removeActiveSignOut": "हटाएँ और Codex से साइन आउट करें",
@@ -349,7 +350,10 @@
       "missing": "अनुपलब्ध"
     },
     "resetCredits_one": "{{count}} रीसेट उपलब्ध",
-    "resetCredits_other": "{{count}} रीसेट उपलब्ध"
+    "resetCredits_other": "{{count}} रीसेट उपलब्ध",
+    "resetCreditExpires": "{{date}} तक मान्य",
+    "resetCreditExpiryUnknown": "समाप्ति तिथि उपलब्ध नहीं है",
+    "resetCreditMoreWithoutDates": "बिना तिथि वाले शेष: {{count}}"
   },
   "routing": {
     "strategy": {
@@ -494,6 +498,12 @@
       "operationFailed": "एकीकरण मोड नहीं बदला जा सका। पिछली कॉन्फ़िगरेशन सुरक्षित रही या रिकवरी के लिए चिह्नित हुई।",
       "unknownNativeAccount": "मौजूदा Codex खाता",
       "unmanagedAccountTitle": "Codex में {{account}} के रूप में साइन इन है",
+      "credentialConflictTitle": "Codex में {{account}} की अलग सत्र से साइन इन है",
+      "credentialConflictDescription": "कौन-सा साइन-इन रखना है, चुनें। Codex का साइन-इन Switcher में इस खाते के सहेजे गए टोकन बदल देगा; सहेजा गया साइन-इन बहाल करने पर Codex पुनः शुरू होगा।",
+      "useCodexSignIn": "Codex साइन-इन उपयोग करें",
+      "restoreSavedSignIn": "सहेजा गया साइन-इन बहाल करें और Codex पुनः शुरू करें",
+      "credentialConflictResolved": "चुना गया साइन-इन अब सक्रिय है।",
+      "credentialConflictFailed": "साइन-इन बदल गया या सत्यापित नहीं हो सका। स्थिति ताज़ा करें और फिर चुनें।",
       "unmanagedAccountDescription": "यह खाता अभी Switcher द्वारा प्रबंधित नहीं है। ब्राउज़र दोबारा खोले बिना मौजूदा साइन-इन आयात करें।",
       "importUnavailable": "इस Codex साइन-इन में सुरक्षित आयात के लिए पर्याप्त संगत खाता डेटा नहीं है। इसके बजाय Switcher के माध्यम से साइन इन करें।",
       "importAccount": "Codex से आयात करें",

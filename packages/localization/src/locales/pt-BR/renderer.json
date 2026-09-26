@@ -246,6 +246,7 @@
     "removeActiveKicker": "Conta ativa do Codex",
     "removeActiveTitle": "Remover {{account}}?",
     "removeActiveDescription": "Primeiro, o Codex precisa deixar de usar esta conta. Mude para outra conta salva (recomendado) ou saia do Codex. O Codex será reiniciado automaticamente.",
+    "removeInterfaceDescription": "Escolha outra conta salva para a interface do Codex antes de remover esta. O Codex será reiniciado. Se não houver outra conta, mude primeiro para o modo manual nativo.",
     "removeActiveChoiceLegend": "Qual conta o Codex deve usar em seguida?",
     "removeActiveReplacementDetail": "{{email}} · {{percent}}% restante",
     "removeActiveSignOut": "Remover e sair do Codex",
@@ -352,7 +353,10 @@
     },
     "resetCredits_one": "{{count}} redefinição disponível",
     "resetCredits_many": "{{count}} redefinições disponíveis",
-    "resetCredits_other": "{{count}} redefinições disponíveis"
+    "resetCredits_other": "{{count}} redefinições disponíveis",
+    "resetCreditExpires": "Válido até {{date}}",
+    "resetCreditExpiryUnknown": "Data de expiração indisponível",
+    "resetCreditMoreWithoutDates": "Restantes sem data: {{count}}"
   },
   "routing": {
     "strategy": {
@@ -500,6 +504,12 @@
       "operationFailed": "Não foi possível alterar o modo de integração. A configuração anterior foi preservada ou marcada para recuperação.",
       "unknownNativeAccount": "Conta atual do Codex",
       "unmanagedAccountTitle": "O Codex está conectado como {{account}}",
+      "credentialConflictTitle": "O Codex está conectado como {{account}} com outra sessão",
+      "credentialConflictDescription": "Escolha qual login manter. O login do Codex substituirá os tokens salvos desta conta no Switcher; restaurar o login salvo reiniciará o Codex.",
+      "useCodexSignIn": "Usar login do Codex",
+      "restoreSavedSignIn": "Restaurar login salvo e reiniciar o Codex",
+      "credentialConflictResolved": "O login escolhido está ativo.",
+      "credentialConflictFailed": "O login mudou ou não pôde ser verificado. Atualize o status e escolha novamente.",
       "unmanagedAccountDescription": "Esta conta ainda não é gerenciada pelo Switcher. Importe o login existente sem abrir o navegador novamente.",
       "importUnavailable": "Este login do Codex não contém dados de conta consistentes o suficiente para uma importação segura. Entre pelo Switcher.",
       "importAccount": "Importar do Codex",

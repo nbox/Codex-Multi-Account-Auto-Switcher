@@ -133,6 +133,87 @@ describe("encrypted credential vault", () => {
     expect(Object.keys(store.document?.records ?? {})).toHaveLength(2);
   });
 
+  it("does not overwrite a newer concurrent put with a stale conditional write", async () => {
+    const store = new MemoryVaultStore();
+    const vault = await openReady(store);
+    await vault.put(ACCOUNT_A, CREDENTIAL);
+
+    const newer = { ...CREDENTIAL, accessToken: "newer-access-token", tokenVersion: 2 };
+    const staleReplacement = { ...CREDENTIAL, accessToken: "stale-access-token" };
+    const newerPut = vault.put(ACCOUNT_A, newer);
+    const staleWrite = vault.putIfUnchanged(ACCOUNT_A, CREDENTIAL, staleReplacement);
+
+    await expect(newerPut).resolves.toBeUndefined();
+    await expect(staleWrite).resolves.toBe(false);
+    await expect(vault.get(ACCOUNT_A)).resolves.toEqual(newer);
+  });
+
+  it.each([
+    ["access token", { accessToken: "changed-access-token" }],
+    ["refresh token", { refreshToken: "changed-refresh-token" }],
+    ["ID token", { idToken: "changed-id-token" }],
+    ["expiry", { expiresAt: "2026-07-22T12:00:00.000Z" }],
+    ["provider account ID", { accountId: "changed-upstream-account" }],
+    ["workspace ID", { workspaceId: "changed-workspace" }],
+    ["token version", { tokenVersion: 2 }],
+  ] as const)("compares the full persisted credential, including %s", async (_field, change) => {
+    const store = new MemoryVaultStore();
+    const vault = await openReady(store);
+    const current = { ...CREDENTIAL, ...change };
+    await vault.put(ACCOUNT_A, current);
+    const originalEnvelope = store.document?.records[ACCOUNT_A];
+
+    await expect(
+      vault.putIfUnchanged(ACCOUNT_A, CREDENTIAL, {
+        ...CREDENTIAL,
+        accessToken: "replacement-access-token",
+      }),
+    ).resolves.toBe(false);
+    await expect(vault.get(ACCOUNT_A)).resolves.toEqual(current);
+    expect(store.document?.records[ACCOUNT_A]).toEqual(originalEnvelope);
+  });
+
+  it("snapshots both conditional-write inputs before waiting for an earlier write", async () => {
+    const vault = await openReady(new MemoryVaultStore());
+    await vault.put(ACCOUNT_A, CREDENTIAL);
+    const expected = { ...CREDENTIAL };
+    const next = { ...CREDENTIAL, accessToken: "replacement-access-token" };
+
+    const otherWrite = vault.put(ACCOUNT_B, CREDENTIAL);
+    const conditionalWrite = vault.putIfUnchanged(ACCOUNT_A, expected, next);
+    expected.accessToken = "mutated-expected-token";
+    next.accessToken = "mutated-replacement-token";
+
+    await otherWrite;
+    await expect(conditionalWrite).resolves.toBe(true);
+    await expect(vault.get(ACCOUNT_A)).resolves.toEqual({
+      ...CREDENTIAL,
+      accessToken: "replacement-access-token",
+    });
+  });
+
+  it("returns false without writing when a conditional-write record is missing", async () => {
+    const store = new MemoryVaultStore();
+    const vault = await openReady(store);
+    const originalDocument = structuredClone(store.document);
+
+    await expect(vault.putIfUnchanged(ACCOUNT_A, CREDENTIAL, CREDENTIAL)).resolves.toBe(false);
+    expect(store.document).toEqual(originalDocument);
+  });
+
+  it("rejects invalid conditional-write inputs", async () => {
+    const vault = await openReady(new MemoryVaultStore());
+    await vault.put(ACCOUNT_A, CREDENTIAL);
+
+    await expect(
+      vault.putIfUnchanged(ACCOUNT_A, { ...CREDENTIAL, tokenVersion: 0 }, CREDENTIAL),
+    ).rejects.toMatchObject({ code: "INVALID_CREDENTIAL" });
+    await expect(
+      vault.putIfUnchanged(ACCOUNT_A, CREDENTIAL, { ...CREDENTIAL, accessToken: "" }),
+    ).rejects.toMatchObject({ code: "INVALID_CREDENTIAL" });
+    await expect(vault.get(ACCOUNT_A)).resolves.toEqual(CREDENTIAL);
+  });
+
   it("does not mutate committed state when persistence fails", async () => {
     const store = new MemoryVaultStore();
     const vault = await openReady(store);

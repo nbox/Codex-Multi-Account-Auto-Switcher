@@ -248,6 +248,7 @@
     "removeActiveKicker": "Активный аккаунт Codex",
     "removeActiveTitle": "Удалить {{account}}?",
     "removeActiveDescription": "Сначала Codex должен перестать использовать этот аккаунт. Переключитесь на другой сохранённый аккаунт (рекомендуется) или выйдите из Codex. Приложение перезапустится автоматически.",
+    "removeInterfaceDescription": "Перед удалением выберите другой сохранённый аккаунт для интерфейса Codex. Codex перезапустится. Если замены нет, сначала перейдите в нативный ручной режим.",
     "removeActiveChoiceLegend": "Какой аккаунт использовать дальше?",
     "removeActiveReplacementDetail": "{{email}} · осталось {{percent}}%",
     "removeActiveSignOut": "Удалить и выйти из Codex",
@@ -355,7 +356,10 @@
     "resetCredits_one": "Доступен {{count}} сброс",
     "resetCredits_few": "Доступно {{count}} сброса",
     "resetCredits_many": "Доступно {{count}} сбросов",
-    "resetCredits_other": "Доступно {{count}} сброса"
+    "resetCredits_other": "Доступно {{count}} сброса",
+    "resetCreditExpires": "Действует до {{date}}",
+    "resetCreditExpiryUnknown": "Дата истечения недоступна",
+    "resetCreditMoreWithoutDates": "Остальные без даты: {{count}}"
   },
   "routing": {
     "strategy": {
@@ -506,6 +510,12 @@
       "operationFailed": "Не удалось изменить режим интеграции. Предыдущая конфигурация сохранена либо помечена для восстановления.",
       "unknownNativeAccount": "Текущий аккаунт Codex",
       "unmanagedAccountTitle": "В Codex выполнен вход как {{account}}",
+      "credentialConflictTitle": "В Codex выполнен вход как {{account}} с другой сессией",
+      "credentialConflictDescription": "Выберите, какой вход сохранить. Вход из Codex заменит сохранённые токены этого аккаунта в Switcher; восстановление сохранённого входа перезапустит Codex.",
+      "useCodexSignIn": "Использовать вход из Codex",
+      "restoreSavedSignIn": "Восстановить сохранённый вход и перезапустить Codex",
+      "credentialConflictResolved": "Выбранный вход активирован.",
+      "credentialConflictFailed": "Данные входа изменились или их не удалось проверить. Обновите статус и выберите снова.",
       "unmanagedAccountDescription": "Этот аккаунт ещё не добавлен в Switcher. Импортируйте текущую авторизацию без повторного входа через браузер.",
       "importUnavailable": "В текущей авторизации Codex недостаточно согласованных данных для безопасного импорта. Добавьте аккаунт через Switcher.",
       "importAccount": "Импортировать из Codex",

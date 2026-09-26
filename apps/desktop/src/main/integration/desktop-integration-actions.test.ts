@@ -79,6 +79,140 @@ function restarter(restart = vi.fn().mockResolvedValue("restarted" as const)) {
 }
 
 describe("DesktopIntegrationActions", () => {
+  it("accepts a confirmed Codex login without restart and restores a saved login only with Codex stopped", async () => {
+    const id = accountId("00000000-0000-4000-8000-000000000081");
+    const nativeAuthMode = {
+      status: vi.fn().mockResolvedValue({
+        mode: "native-manual" as const,
+        activeAccountId: id,
+        observedAccount: null,
+        available: true,
+        errorCode: null,
+      }),
+      importCurrentAccount: vi.fn(),
+      adoptNativeCredentialConflict: vi.fn().mockResolvedValue(undefined),
+      restoreSavedNativeCredentialWhileStopped: vi.fn().mockResolvedValue(undefined),
+      preflightAccount: vi.fn(),
+      preflightActiveAccountRemoval: vi.fn(),
+      preflightAutomaticRestore: vi.fn(),
+      activateAccountWhileStopped: vi.fn(),
+      removeActiveAccountWhileStopped: vi.fn(),
+      restoreAutomaticWhileStopped: vi.fn(),
+      interfaceAccountId: vi.fn().mockReturnValue(null),
+      selectInterfaceAccount: vi.fn(),
+      activateInterfaceAccountWhileStopped: vi.fn(),
+      restoreAutomaticBaselineWhileStopped: vi.fn(),
+    };
+    const desktopRestarter = restarter();
+    const actions = new DesktopIntegrationActions({
+      service: {
+        inspect: vi.fn(),
+        verify: vi.fn(),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+        repair: vi.fn(),
+      },
+      discover: () => ({ status: "not-found", searchedPaths: [] }),
+      router: { connection: () => null },
+      desktopRestarter,
+      sessionRetag: sessionRetag(),
+      nativeAuthMode,
+    });
+    const input = {
+      accountId: id,
+      observedAuthSha256: "a".repeat(64),
+      savedCredentialSha256: "b".repeat(64),
+    };
+
+    await expect(
+      actions.resolveNativeCredentialConflict({ ...input, choice: "codex" }),
+    ).resolves.toMatchObject({
+      errorCode: null,
+      outcome: null,
+    });
+    expect(nativeAuthMode.adoptNativeCredentialConflict).toHaveBeenCalledWith(
+      id,
+      input.observedAuthSha256,
+      input.savedCredentialSha256,
+    );
+    expect(desktopRestarter.restartWithCodexStopped).not.toHaveBeenCalled();
+
+    await expect(
+      actions.resolveNativeCredentialConflict({ ...input, choice: "saved" }),
+    ).resolves.toMatchObject({
+      errorCode: null,
+      outcome: "restarted",
+    });
+    expect(nativeAuthMode.restoreSavedNativeCredentialWhileStopped).toHaveBeenCalledWith(
+      id,
+      input.observedAuthSha256,
+      input.savedCredentialSha256,
+    );
+    expect(desktopRestarter.restartWithCodexStopped).toHaveBeenCalledOnce();
+  });
+
+  it("replaces an automatic interface account before removing its profile", async () => {
+    const oldId = accountId("00000000-0000-4000-8000-000000000081");
+    const replacementId = accountId("00000000-0000-4000-8000-000000000082");
+    let activeId = oldId;
+    const order: string[] = [];
+    const nativeAuthMode = {
+      status: vi.fn(() =>
+        Promise.resolve({
+          mode: "automatic-router" as const,
+          activeAccountId: activeId,
+          observedAccount: null,
+          available: true,
+          errorCode: null,
+        }),
+      ),
+      importCurrentAccount: vi.fn(),
+      preflightAccount: vi.fn().mockResolvedValue(undefined),
+      preflightActiveAccountRemoval: vi.fn(),
+      preflightAutomaticRestore: vi.fn(),
+      activateAccountWhileStopped: vi.fn(),
+      removeActiveAccountWhileStopped: vi.fn(),
+      restoreAutomaticWhileStopped: vi.fn(),
+      interfaceAccountId: vi.fn().mockReturnValue(oldId),
+      selectInterfaceAccount: vi.fn().mockResolvedValue(replacementId),
+      activateInterfaceAccountWhileStopped: vi.fn(() => {
+        order.push("replace-login");
+        activeId = replacementId;
+        return Promise.resolve();
+      }),
+      restoreAutomaticBaselineWhileStopped: vi.fn(),
+    };
+    const removeAccount = vi.fn(() => {
+      order.push("remove-profile");
+      return Promise.resolve({ apiVersion: 1 as const, accountId: oldId, removed: true });
+    });
+    const actions = new DesktopIntegrationActions({
+      service: {
+        inspect: vi.fn(),
+        verify: vi.fn(),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+        repair: vi.fn(),
+      },
+      discover: () => ({ status: "not-found", searchedPaths: [] }),
+      router: { connection: () => null },
+      desktopRestarter: restarter(),
+      sessionRetag: sessionRetag(),
+      nativeAuthMode,
+      removeAccount,
+    });
+    await expect(actions.removeActiveNativeAccount(oldId, null)).resolves.toMatchObject({
+      errorCode: "operation-failed",
+      failurePhase: "preflight",
+    });
+    expect(removeAccount).not.toHaveBeenCalled();
+    await expect(actions.removeActiveNativeAccount(oldId, replacementId)).resolves.toMatchObject({
+      errorCode: null,
+      outcome: "restarted",
+      status: { activeAccountId: replacementId },
+    });
+    expect(order).toEqual(["replace-login", "remove-profile"]);
+  });
   it("relinquishes the active native credential before deleting its stored profile", async () => {
     const order: string[] = [];
     let activeAccountId: ReturnType<typeof accountId> | null = accountId(
@@ -105,6 +239,10 @@ describe("DesktopIntegrationActions", () => {
         return Promise.resolve();
       }),
       restoreAutomaticWhileStopped: vi.fn(),
+      interfaceAccountId: vi.fn().mockReturnValue(null),
+      selectInterfaceAccount: vi.fn().mockResolvedValue("00000000-0000-4000-8000-000000000071"),
+      activateInterfaceAccountWhileStopped: vi.fn(),
+      restoreAutomaticBaselineWhileStopped: vi.fn(),
     };
     const removeAccount = vi.fn(() => {
       order.push("profile-removed");
@@ -336,6 +474,10 @@ describe("DesktopIntegrationActions", () => {
         activateAccountWhileStopped: vi.fn(),
         removeActiveAccountWhileStopped: vi.fn(),
         restoreAutomaticWhileStopped: vi.fn(),
+        interfaceAccountId: vi.fn().mockReturnValue(null),
+        selectInterfaceAccount: vi.fn().mockResolvedValue("00000000-0000-4000-8000-000000000071"),
+        activateInterfaceAccountWhileStopped: vi.fn(),
+        restoreAutomaticBaselineWhileStopped: vi.fn(),
       },
     });
 
@@ -402,6 +544,10 @@ describe("DesktopIntegrationActions", () => {
         activateAccountWhileStopped: vi.fn(),
         removeActiveAccountWhileStopped: vi.fn(),
         restoreAutomaticWhileStopped,
+        interfaceAccountId: vi.fn().mockReturnValue(null),
+        selectInterfaceAccount: vi.fn().mockResolvedValue("00000000-0000-4000-8000-000000000071"),
+        activateInterfaceAccountWhileStopped: vi.fn(),
+        restoreAutomaticBaselineWhileStopped: vi.fn(),
       },
     });
 
@@ -448,6 +594,10 @@ describe("DesktopIntegrationActions", () => {
         activateAccountWhileStopped: vi.fn(),
         removeActiveAccountWhileStopped: vi.fn(),
         restoreAutomaticWhileStopped: vi.fn(),
+        interfaceAccountId: vi.fn().mockReturnValue(null),
+        selectInterfaceAccount: vi.fn().mockResolvedValue("00000000-0000-4000-8000-000000000071"),
+        activateInterfaceAccountWhileStopped: vi.fn(),
+        restoreAutomaticBaselineWhileStopped: vi.fn(),
       },
     });
 
@@ -511,6 +661,10 @@ describe("DesktopIntegrationActions", () => {
           recoveryRequired = false;
           return Promise.resolve();
         }),
+        interfaceAccountId: vi.fn().mockReturnValue(null),
+        selectInterfaceAccount: vi.fn().mockResolvedValue("00000000-0000-4000-8000-000000000071"),
+        activateInterfaceAccountWhileStopped: vi.fn(),
+        restoreAutomaticBaselineWhileStopped: vi.fn(),
       },
     });
 
@@ -581,6 +735,10 @@ describe("DesktopIntegrationActions", () => {
         removeActiveAccountWhileStopped: vi.fn(),
         preflightAutomaticRestore: vi.fn(),
         restoreAutomaticWhileStopped: vi.fn(),
+        interfaceAccountId: vi.fn().mockReturnValue(null),
+        selectInterfaceAccount: vi.fn().mockResolvedValue("00000000-0000-4000-8000-000000000071"),
+        activateInterfaceAccountWhileStopped: vi.fn(),
+        restoreAutomaticBaselineWhileStopped: vi.fn(),
       },
     });
 

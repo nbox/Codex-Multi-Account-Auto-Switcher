@@ -54,6 +54,7 @@ export type IntegrationModeTransitionStep =
   | "native-account-activate"
   | "native-account-remove"
   | "native-automatic-restore"
+  | "interface-account-install"
   | "compensation-binding-connect"
   | "compensation-binding-disconnect"
   | "compensation-history-apply"
@@ -154,6 +155,10 @@ export class IntegrationModeTransitionCoordinator {
         | "removeActiveAccountWhileStopped"
         | "preflightAutomaticRestore"
         | "restoreAutomaticWhileStopped"
+        | "selectInterfaceAccount"
+        | "interfaceAccountId"
+        | "activateInterfaceAccountWhileStopped"
+        | "restoreAutomaticBaselineWhileStopped"
       >;
       readonly onFailure?: (failure: IntegrationModeTransitionFailureDiagnostic) => void;
       readonly onStep?: (event: IntegrationModeTransitionStepDiagnostic) => void;
@@ -453,12 +458,17 @@ export class IntegrationModeTransitionCoordinator {
       });
     }
     let previousMode: Awaited<ReturnType<NativeAuthModeManager["status"]>>;
+    let selectedInterfaceAccount: Awaited<
+      ReturnType<NativeAuthModeManager["selectInterfaceAccount"]>
+    >;
+    const previousInterfaceAccount = this.options.nativeAuthMode.interfaceAccountId();
     try {
       previousMode = await this.#step(transitionId, operation, "native-preflight", async () => {
         const status = await this.options.nativeAuthMode.status();
         await this.options.nativeAuthMode.preflightAutomaticRestore({ transitionId, operation });
         return status;
       });
+      selectedInterfaceAccount = await this.options.nativeAuthMode.selectInterfaceAccount();
     } catch (error) {
       const preflight = failure(error, "preflight", "operation-failed");
       this.#reportFailure(transitionId, operation, preflight);
@@ -497,6 +507,7 @@ export class IntegrationModeTransitionCoordinator {
 
     const workflowFailure: { current: TransitionFailureError | null } = { current: null };
     let nativeRestored = false;
+    let interfaceInstalled = false;
     let bindingConnected = false;
     const outcome = await this.#step(transitionId, operation, "restart-codex", () =>
       this.options.desktopRestarter.restartWithCodexStopped(async () => {
@@ -506,6 +517,16 @@ export class IntegrationModeTransitionCoordinator {
               this.options.nativeAuthMode.restoreAutomaticWhileStopped({ transitionId, operation }),
             );
             nativeRestored = true;
+          } catch (error) {
+            throw failure(error, "credential", "operation-failed");
+          }
+          try {
+            await this.#step(transitionId, operation, "interface-account-install", () =>
+              this.options.nativeAuthMode.activateInterfaceAccountWhileStopped(
+                selectedInterfaceAccount,
+              ),
+            );
+            interfaceInstalled = true;
           } catch (error) {
             throw failure(error, "credential", "operation-failed");
           }
@@ -547,6 +568,15 @@ export class IntegrationModeTransitionCoordinator {
               await this.#step(transitionId, operation, "compensation-binding-disconnect", () =>
                 this.options.service.disconnect(),
               );
+            }
+            if (interfaceInstalled && previousMode.mode === "automatic-router") {
+              if (previousInterfaceAccount === null) {
+                await this.options.nativeAuthMode.restoreAutomaticBaselineWhileStopped();
+              } else {
+                await this.options.nativeAuthMode.activateInterfaceAccountWhileStopped(
+                  previousInterfaceAccount,
+                );
+              }
             }
             if (
               nativeRestored &&

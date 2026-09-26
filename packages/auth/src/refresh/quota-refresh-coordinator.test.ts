@@ -206,6 +206,24 @@ function service(
 }
 
 describe("QuotaRefreshCoordinator", () => {
+  it("synchronizes a Codex-owned token before every quota probe", async () => {
+    const probe = vi.fn<QuotaRefreshProbe["probe"]>(({ accountId: id }) =>
+      Promise.resolve({ snapshot: snapshot(id), httpStatus: 200 }),
+    );
+    const holder: { vault?: FakeVault } = {};
+    const beforeCredentialRead = vi.fn((id: AccountId) => {
+      holder.vault!.records.set(id, { ...credential(id), accessToken: "native-rotated-token" });
+      return Promise.resolve();
+    });
+    const state = service([account(IDS[0])], { probe }, { beforeCredentialRead });
+    holder.vault = state.vault;
+    await expect(state.coordinator.refresh(IDS[0])).resolves.toMatchObject({ status: "refreshed" });
+    expect(beforeCredentialRead).toHaveBeenCalledWith(IDS[0]);
+    expect(probe).toHaveBeenCalledWith(
+      expect.objectContaining({ accessToken: "native-rotated-token" }),
+    );
+    await state.coordinator.dispose();
+  });
   it("persists a normalized observation, updates availability, and schedules reset refresh", async () => {
     const probeMock = vi.fn<QuotaRefreshProbe["probe"]>(({ accountId: id }) =>
       Promise.resolve({ snapshot: snapshot(id), httpStatus: 200 }),

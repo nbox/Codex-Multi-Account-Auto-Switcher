@@ -46,6 +46,8 @@ const DEFAULT_MAX_BUFFERED_BYTES = 16 * 1024 * 1024;
 const DEFAULT_PREPARE_TIMEOUT_MS = 10_000;
 const DEFAULT_KEEPALIVE_INTERVAL_MS = 15_000;
 const DEFAULT_IDLE_TIMEOUT_MS = 45_000;
+const DEFAULT_MAX_CONNECTIONS = 64;
+const MAX_CONNECTIONS = 1_024;
 const MAX_REASON_BYTES = 123;
 const MAX_PENDING_MESSAGES = 32;
 const WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -83,6 +85,8 @@ export interface LoopbackWebSocketServerOptions {
   readonly prepareTimeoutMs?: number;
   readonly keepAliveIntervalMs?: number;
   readonly idleTimeoutMs?: number;
+  /** Open sockets are bounded separately from work running on those sockets. */
+  readonly maxConnections?: number;
   readonly timers?: WebSocketTimerPort;
   readonly admission?: WorkAdmissionController;
   readonly clientTokenVerifier: LocalClientTokenVerifier;
@@ -156,6 +160,14 @@ function boundedTimeout(value: number | undefined, fallback: number, name: strin
   const selected = value ?? fallback;
   if (!Number.isSafeInteger(selected) || selected < 1 || selected > 120_000) {
     throw new RangeError(`${name} must be an integer from 1ms through 120s`);
+  }
+  return selected;
+}
+
+function boundedConnections(value: number | undefined): number {
+  const selected = value ?? DEFAULT_MAX_CONNECTIONS;
+  if (!Number.isSafeInteger(selected) || selected < 1 || selected > MAX_CONNECTIONS) {
+    throw new RangeError(`WebSocket connection limit must be from 1 through ${MAX_CONNECTIONS}`);
   }
   return selected;
 }
@@ -810,6 +822,7 @@ export class LoopbackWebSocketServer {
   readonly #idleTimeoutMs: number;
   readonly #timers: WebSocketTimerPort;
   readonly #admission: WorkAdmissionController;
+  readonly #maxConnections: number;
   readonly #clientTokenVerifier: LocalClientTokenVerifier;
   readonly #clientTokenHeader: string | undefined;
   readonly #oneRunAccountPinResolver: OneRunAccountPinResolver | undefined;
@@ -817,8 +830,7 @@ export class LoopbackWebSocketServer {
   readonly #supportedProtocols: readonly string[];
   readonly #onMessage: LoopbackWebSocketServerOptions["onMessage"];
   readonly #onRequestBodyEvent: LoopbackWebSocketServerOptions["onRequestBodyEvent"];
-  readonly #onLocalAdmissionRejection:
-    LoopbackWebSocketServerOptions["onLocalAdmissionRejection"];
+  readonly #onLocalAdmissionRejection: LoopbackWebSocketServerOptions["onLocalAdmissionRejection"];
   readonly #providedServer: Server | undefined;
   readonly #connections = new Map<string, WebSocketConnection>();
   #server: Server | undefined;
@@ -867,6 +879,7 @@ export class LoopbackWebSocketServer {
     }
     this.#timers = options.timers ?? SYSTEM_TIMER_PORT;
     this.#admission = options.admission ?? new WorkAdmissionController();
+    this.#maxConnections = boundedConnections(options.maxConnections);
     this.#clientTokenVerifier = options.clientTokenVerifier;
     if (options.clientTokenHeader !== undefined) {
       validateClientTokenHeader(options.clientTokenHeader);
@@ -875,7 +888,11 @@ export class LoopbackWebSocketServer {
     this.#oneRunAccountPinResolver = options.oneRunAccountPinResolver;
     this.#allowedOrigins = new Set(options.allowedOrigins ?? []);
     this.#supportedProtocols = options.supportedProtocols ?? [];
-    this.#onMessage = options.onMessage;
+    const onMessage = options.onMessage;
+    this.#onMessage =
+      onMessage === undefined
+        ? undefined
+        : (connection, payload) => this.#handleAdmittedMessage(connection, payload, onMessage);
     this.#onRequestBodyEvent = options.onRequestBodyEvent;
     this.#onLocalAdmissionRejection = options.onLocalAdmissionRejection;
     this.#providedServer = options.server;
@@ -894,6 +911,55 @@ export class LoopbackWebSocketServer {
 
   get admissionMetrics(): AdmissionMetrics {
     return this.#admission.metrics;
+  }
+
+  async #handleAdmittedMessage(
+    connection: LoopbackWebSocketConnection,
+    payload: string | ReplayableJsonBody,
+    handler: NonNullable<LoopbackWebSocketServerOptions["onMessage"]>,
+  ): Promise<void> {
+    let lease: AdmissionLease;
+    try {
+      lease = await this.#admission.acquire({ requestId: randomUUID(), signal: connection.signal });
+    } catch (error) {
+      if (typeof payload !== "string") await payload.dispose().catch(() => undefined);
+      if (!(error instanceof AdmissionRejectedError)) throw error;
+      if (error.code === "cancelled" || connection.signal.aborted) return;
+      const metrics = this.#admission.metrics;
+      try {
+        this.#onLocalAdmissionRejection?.({
+          transport: "websocket",
+          route: connection.route ?? "unknown",
+          status: error.code === "shutting-down" ? 503 : 429,
+          reasonCode: error.code,
+          active: metrics.active,
+          queued: metrics.queued,
+          maxActive: metrics.maxActive,
+          maxQueued: metrics.maxQueued,
+        });
+      } catch {
+        // Diagnostics must not replace the admission rejection.
+      }
+      await connection
+        .sendText(
+          requestErrorPayload(
+            error.code === "shutting-down" ? 503 : 429,
+            error.code === "shutting-down" ? "router_stopping" : "admission_timeout",
+          ),
+        )
+        .catch(() => undefined);
+      await connection.close(1013, "router overloaded").catch(() => undefined);
+      return;
+    }
+    const release = () => lease.release();
+    connection.signal.addEventListener("abort", release, { once: true });
+    try {
+      if (!connection.signal.aborted) await handler(connection, payload);
+      else if (typeof payload !== "string") await payload.dispose();
+    } finally {
+      connection.signal.removeEventListener("abort", release);
+      release();
+    }
   }
 
   async start(): Promise<void> {
@@ -1046,51 +1112,32 @@ export class LoopbackWebSocketServer {
       rejectUpgrade(socket, 426, "Upgrade Required");
       return;
     }
-    const id = randomUUID();
-    const acquisitionAbort = new AbortController();
-    const abortAcquisition = () => acquisitionAbort.abort();
-    socket.once("close", abortAcquisition);
-    socket.once("error", abortAcquisition);
-    socket.once("end", abortAcquisition);
-    let lease: AdmissionLease;
-    try {
-      lease = await this.#admission.acquire({ requestId: id, signal: acquisitionAbort.signal });
-    } catch (error: unknown) {
-      if (error instanceof AdmissionRejectedError && error.code !== "cancelled") {
-        const metrics = this.#admission.metrics;
-        try {
-          this.#onLocalAdmissionRejection?.({
-            transport: "websocket",
-            route,
-            status: error.code === "shutting-down" ? 503 : 429,
-            reasonCode: error.code,
-            active: metrics.active,
-            queued: metrics.queued,
-            maxActive: metrics.maxActive,
-            maxQueued: metrics.maxQueued,
-          });
-        } catch {
-          // Diagnostics must not replace the upgrade rejection.
-        }
-        rejectUpgrade(
-          socket,
-          error.code === "shutting-down" ? 503 : 429,
-          error.code === "shutting-down" ? "Service Unavailable" : "Too Many Requests",
-        );
-      } else if (!socket.destroyed) {
-        socket.destroy();
-      }
-      return;
-    } finally {
-      socket.off("close", abortAcquisition);
-      socket.off("error", abortAcquisition);
-      socket.off("end", abortAcquisition);
-    }
     if (socket.destroyed || this.#state !== "running") {
-      lease.release();
       if (!socket.destroyed) rejectUpgrade(socket, 503, "Service Unavailable");
       return;
     }
+    if (this.#connections.size >= this.#maxConnections) {
+      const metrics = this.#admission.metrics;
+      try {
+        this.#onLocalAdmissionRejection?.({
+          transport: "websocket",
+          route,
+          status: 503,
+          reasonCode: "connection-limit",
+          active: metrics.active,
+          queued: metrics.queued,
+          maxActive: metrics.maxActive,
+          maxQueued: metrics.maxQueued,
+          connections: this.#connections.size,
+          maxConnections: this.#maxConnections,
+        });
+      } catch {
+        // Diagnostics must not affect the connection limit.
+      }
+      rejectUpgrade(socket, 503, "Service Unavailable");
+      return;
+    }
+    const id = randomUUID();
     try {
       const response = `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${websocketAccept(key)}${selectedProtocol === undefined ? "" : `\r\nSec-WebSocket-Protocol: ${selectedProtocol}`}\r\n\r\n`;
       socket.write(response);
@@ -1112,7 +1159,6 @@ export class LoopbackWebSocketServer {
       this.#connections.set(id, client);
       const release = () => {
         this.#connections.delete(id);
-        lease.release();
       };
       socket.once("close", release);
       socket.once("error", release);
@@ -1121,7 +1167,6 @@ export class LoopbackWebSocketServer {
       client.acceptInitialData(head);
       socket.resume();
     } catch {
-      lease.release();
       socket.destroy();
     }
   }

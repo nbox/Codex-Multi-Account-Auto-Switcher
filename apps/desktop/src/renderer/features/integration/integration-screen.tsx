@@ -16,6 +16,7 @@ import type { TranslationKey } from "@codex-switcher/localization";
 import { effectiveQuotaRemainingPercent } from "@codex-switcher/core";
 import { ActivityIndicator, LoadingState } from "../../components/activity-indicator.js";
 import { NativeAccountImportBanner } from "../../components/native-account-import-banner.js";
+import { NativeCredentialConflictBanner } from "../../components/native-credential-conflict-banner.js";
 import { useAppLocalization } from "../../localization.js";
 import { notifyAppSummaryChanged } from "../../app-summary-events.js";
 import { AutomaticRoutingSettings } from "../routing/automatic-routing-settings.js";
@@ -986,6 +987,33 @@ export function IntegrationScreen() {
     }
   };
 
+  const resolveNativeConflict = async (choice: "codex" | "saved") => {
+    const conflict = mode?.credentialConflict;
+    if (conflict === null || conflict === undefined) return;
+    setPending(`native-conflict:${choice}`);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await window.codexSwitcher.resolveNativeCredentialConflict({
+        accountId: conflict.accountId,
+        observedAuthSha256: conflict.observedAuthSha256,
+        savedCredentialSha256: conflict.savedCredentialSha256,
+        choice,
+      });
+      setMode(result.status);
+      if (result.errorCode !== null) {
+        setError(t("renderer:integration.mode.credentialConflictFailed"));
+      } else {
+        setMessage(t("renderer:integration.mode.credentialConflictResolved"));
+        notifyAppSummaryChanged();
+      }
+    } catch {
+      setError(t("renderer:integration.mode.credentialConflictFailed"));
+    } finally {
+      setPending(null);
+    }
+  };
+
   if (status === null || mode === null || routing === null) {
     return (
       <section className="integration-panel integration-panel--loading">
@@ -1219,6 +1247,20 @@ export function IntegrationScreen() {
             disabled={pending !== null}
             importing={pending === "import-native-account"}
             onImport={() => void importNativeAccount()}
+          />
+        )}
+        {mode.credentialConflict === null || mode.credentialConflict === undefined ? null : (
+          <NativeCredentialConflictBanner
+            conflict={mode.credentialConflict}
+            disabled={pending !== null}
+            pending={
+              pending === "native-conflict:codex"
+                ? "codex"
+                : pending === "native-conflict:saved"
+                  ? "saved"
+                  : null
+            }
+            onResolve={(choice) => void resolveNativeConflict(choice)}
           />
         )}
         {nativeTransitionHistoryFailed ? (

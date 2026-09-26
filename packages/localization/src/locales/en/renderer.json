@@ -244,6 +244,7 @@
     "removeActiveKicker": "Active Codex account",
     "removeActiveTitle": "Remove {{account}}?",
     "removeActiveDescription": "Codex must stop using this account first. Switch to another saved account (recommended), or sign out of Codex. Codex will restart automatically.",
+    "removeInterfaceDescription": "Choose another saved account for the Codex interface before removing this one. Codex will restart. If no replacement is available, switch to native manual mode first.",
     "removeActiveChoiceLegend": "What should Codex use next?",
     "removeActiveReplacementDetail": "{{email}} · {{percent}}% remaining",
     "removeActiveSignOut": "Remove and sign out of Codex",
@@ -349,7 +350,10 @@
       "missing": "Missing"
     },
     "resetCredits_one": "{{count}} reset available",
-    "resetCredits_other": "{{count}} resets available"
+    "resetCredits_other": "{{count}} resets available",
+    "resetCreditExpires": "Valid until {{date}}",
+    "resetCreditExpiryUnknown": "Expiration date unavailable",
+    "resetCreditMoreWithoutDates": "Remaining without dates: {{count}}"
   },
   "routing": {
     "strategy": {
@@ -494,6 +498,12 @@
       "operationFailed": "The integration mode could not be changed. The previous configuration was preserved or marked for recovery.",
       "unknownNativeAccount": "Current Codex account",
       "unmanagedAccountTitle": "Codex is signed in as {{account}}",
+      "credentialConflictTitle": "Codex is signed in as {{account}} with a different session",
+      "credentialConflictDescription": "Choose which sign-in to keep. Using the Codex sign-in replaces this account's saved tokens in Switcher; restoring the saved sign-in restarts Codex.",
+      "useCodexSignIn": "Use Codex sign-in",
+      "restoreSavedSignIn": "Restore saved sign-in and restart Codex",
+      "credentialConflictResolved": "The selected sign-in is now active.",
+      "credentialConflictFailed": "The sign-in changed or could not be verified. Refresh the status and choose again.",
       "unmanagedAccountDescription": "This account is not managed by Switcher yet. Import its existing sign-in without opening the browser again.",
       "importUnavailable": "This Codex sign-in does not contain enough consistent account data for a safe import. Sign in through Switcher instead.",
       "importAccount": "Import from Codex",

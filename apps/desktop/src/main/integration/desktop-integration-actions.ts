@@ -62,7 +62,17 @@ export interface DesktopIntegrationActionsOptions {
     | "activateAccountWhileStopped"
     | "removeActiveAccountWhileStopped"
     | "restoreAutomaticWhileStopped"
-  >;
+    | "selectInterfaceAccount"
+    | "interfaceAccountId"
+    | "activateInterfaceAccountWhileStopped"
+    | "restoreAutomaticBaselineWhileStopped"
+  > &
+    Partial<
+      Pick<
+        NativeAuthModeManager,
+        "adoptNativeCredentialConflict" | "restoreSavedNativeCredentialWhileStopped"
+      >
+    >;
   readonly removeAccount?: (accountId: string) => Promise<RemoveAccountResponse>;
   readonly onModeTransitionFailure?: (failure: IntegrationModeTransitionFailureDiagnostic) => void;
   readonly onModeTransitionStep?: (event: IntegrationModeTransitionStepDiagnostic) => void;
@@ -174,9 +184,17 @@ export class DesktopIntegrationActions implements IntegrationActions {
   > {
     const nativeStatus = await this.options.nativeAuthMode?.status();
     if (nativeStatus?.errorCode === "recovery-required") return "recovery-required";
+    if (nativeStatus !== undefined && !nativeStatus.available) return "not-managed";
     if (nativeStatus?.mode === "native-manual") {
       return "not-managed";
     }
+    // A legacy no-auth binding must not silently become a native-auth binding
+    // until a real interface account has been installed with Codex stopped.
+    if (
+      this.options.nativeAuthMode !== undefined &&
+      this.options.nativeAuthMode.interfaceAccountId() === null
+    )
+      return "not-managed";
     const status = await this.options.service.inspect();
     if (!status.managed) return "not-managed";
     const connection = this.options.router.connection();
@@ -251,6 +269,70 @@ export class DesktopIntegrationActions implements IntegrationActions {
         failurePhase: "preflight",
       };
     }
+    const currentMode = await this.options.nativeAuthMode!.status();
+    if (currentMode.mode === "automatic-router" && currentMode.activeAccountId === rawAccountId) {
+      if (replacementAccountId === null || replacementAccountId === rawAccountId) {
+        return {
+          apiVersion: IPC_API_VERSION,
+          status: await this.modeStatus(),
+          outcome: null,
+          errorCode: "operation-failed",
+          failurePhase: "preflight",
+        };
+      }
+      try {
+        await this.options.nativeAuthMode!.preflightAccount(replacementAccountId);
+      } catch (error) {
+        return {
+          apiVersion: IPC_API_VERSION,
+          status: await this.modeStatus(),
+          outcome: null,
+          errorCode: error instanceof NativeAuthModeError ? error.code : "operation-failed",
+          failurePhase: "preflight",
+        };
+      }
+      let credentialError: unknown;
+      const outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
+        try {
+          await this.options.nativeAuthMode!.activateInterfaceAccountWhileStopped(
+            replacementAccountId,
+          );
+        } catch (error) {
+          credentialError = error;
+          throw error;
+        }
+      });
+      if (!restartSucceeded(outcome)) {
+        return {
+          apiVersion: IPC_API_VERSION,
+          status: await this.modeStatus(),
+          outcome,
+          errorCode:
+            credentialError instanceof NativeAuthModeError
+              ? credentialError.code
+              : "operation-failed",
+          failurePhase: credentialError === undefined ? "preflight" : "credential",
+        };
+      }
+      try {
+        await this.options.removeAccount(rawAccountId);
+      } catch {
+        return {
+          apiVersion: IPC_API_VERSION,
+          status: await this.modeStatus(),
+          outcome,
+          errorCode: "operation-failed",
+          failurePhase: "credential",
+        };
+      }
+      return {
+        apiVersion: IPC_API_VERSION,
+        status: await this.modeStatus(),
+        outcome,
+        errorCode: null,
+        failurePhase: null,
+      };
+    }
     const result = await this.#modeTransitions.removeActiveNativeAccount(
       rawAccountId,
       replacementAccountId,
@@ -307,6 +389,78 @@ export class DesktopIntegrationActions implements IntegrationActions {
     }
   }
 
+  public async resolveNativeCredentialConflict(input: {
+    accountId: string;
+    observedAuthSha256: string;
+    savedCredentialSha256: string;
+    choice: "codex" | "saved";
+  }): Promise<IntegrationModeMutationResponse> {
+    const native = this.options.nativeAuthMode;
+    if (
+      native === undefined ||
+      native.adoptNativeCredentialConflict === undefined ||
+      native.restoreSavedNativeCredentialWhileStopped === undefined
+    ) {
+      return {
+        apiVersion: IPC_API_VERSION,
+        status: await this.modeStatus(),
+        outcome: null,
+        errorCode: "operation-failed",
+        failurePhase: "preflight",
+      };
+    }
+    const restoreSavedNativeCredentialWhileStopped =
+      native.restoreSavedNativeCredentialWhileStopped.bind(native);
+    let outcome: CodexDesktopRestartOutcome | null = null;
+    let failure: unknown;
+    try {
+      if (input.choice === "codex") {
+        await native.adoptNativeCredentialConflict(
+          input.accountId,
+          input.observedAuthSha256,
+          input.savedCredentialSha256,
+        );
+      } else {
+        outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
+          try {
+            await restoreSavedNativeCredentialWhileStopped(
+              input.accountId,
+              input.observedAuthSha256,
+              input.savedCredentialSha256,
+            );
+          } catch (error) {
+            failure = error;
+            throw error;
+          }
+        });
+        if (!restartSucceeded(outcome)) {
+          return {
+            apiVersion: IPC_API_VERSION,
+            status: await this.modeStatus(),
+            outcome,
+            errorCode: failure instanceof NativeAuthModeError ? failure.code : "operation-failed",
+            failurePhase: failure === undefined ? "preflight" : "credential",
+          };
+        }
+      }
+      return {
+        apiVersion: IPC_API_VERSION,
+        status: await this.modeStatus(),
+        outcome,
+        errorCode: null,
+        failurePhase: null,
+      };
+    } catch (error) {
+      return {
+        apiVersion: IPC_API_VERSION,
+        status: await this.modeStatus(),
+        outcome,
+        errorCode: error instanceof NativeAuthModeError ? error.code : "operation-failed",
+        failurePhase: "credential",
+      };
+    }
+  }
+
   public async activateAutomaticIntegration(): Promise<IntegrationModeMutationResponse> {
     if (this.#modeTransitions === null) {
       return {
@@ -328,6 +482,22 @@ export class DesktopIntegrationActions implements IntegrationActions {
   }
 
   public async connect(): Promise<IntegrationMutationResponse> {
+    if (this.#modeTransitions !== null) {
+      const transition = await this.#modeTransitions.activateAutomaticIntegration();
+      return {
+        apiVersion: IPC_API_VERSION,
+        changed: transition.errorCode === null && restartSucceeded(transition.outcome!),
+        status: await this.status(),
+        errorCode:
+          transition.errorCode === null
+            ? null
+            : transition.errorCode === "router-unavailable"
+              ? "router-unavailable"
+              : transition.errorCode === "history-operation-failed"
+                ? "history-operation-failed"
+                : "unknown",
+      };
+    }
     const connection = this.options.router.connection();
     if (connection === null) {
       return {
@@ -516,6 +686,13 @@ export class DesktopIntegrationActions implements IntegrationActions {
   public async repair(
     strategy: "restore-native" | "reconnect",
   ): Promise<IntegrationMutationResponse> {
+    if (
+      strategy === "reconnect" &&
+      this.#modeTransitions !== null &&
+      this.options.nativeAuthMode?.interfaceAccountId() === null
+    ) {
+      return this.connect();
+    }
     const connection = this.options.router.connection();
     try {
       const result = await this.options.service.repair(
@@ -597,6 +774,8 @@ export class DesktopIntegrationActions implements IntegrationActions {
       outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
         try {
           await this.options.nativeAuthMode!.restoreAutomaticWhileStopped();
+          const interfaceAccount = await this.options.nativeAuthMode!.selectInterfaceAccount();
+          await this.options.nativeAuthMode!.activateInterfaceAccountWhileStopped(interfaceAccount);
         } catch (error) {
           workflowErrorCode =
             error instanceof NativeAuthModeError ? error.code : "operation-failed";
@@ -755,6 +934,12 @@ export class DesktopIntegrationActions implements IntegrationActions {
       } else {
         outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
           if (automaticMode) {
+            if (this.options.nativeAuthMode !== undefined) {
+              const interfaceAccount = await this.options.nativeAuthMode.selectInterfaceAccount();
+              await this.options.nativeAuthMode.activateInterfaceAccountWhileStopped(
+                interfaceAccount,
+              );
+            }
             const connection = this.options.router.connection();
             if (connection === null) {
               throw new CodexIntegrationError(

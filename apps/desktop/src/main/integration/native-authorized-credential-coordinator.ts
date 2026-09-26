@@ -20,15 +20,14 @@ export class NativeAuthorizedCredentialCoordinator {
     private readonly options: {
       readonly nativeAuthMode: Pick<
         NativeAuthModeManager,
-        "status" | "replaceAuthorizedActiveCredentialWhileStopped"
+        "nativeCredentialOwnerAccountId" | "replaceAuthorizedActiveCredentialWhileStopped"
       >;
       readonly desktopRestarter: Pick<CodexDesktopRestarter, "restartWithCodexStopped">;
     },
   ) {}
 
   public async reconcile(accountId: AccountId): Promise<"not-active" | CodexDesktopRestartOutcome> {
-    const status = await this.options.nativeAuthMode.status();
-    if (status.mode !== "native-manual" || status.activeAccountId !== accountId) {
+    if (this.options.nativeAuthMode.nativeCredentialOwnerAccountId() !== accountId) {
       return "not-active";
     }
 

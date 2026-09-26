@@ -242,6 +242,7 @@
     "removeActiveKicker": "Codex 当前账户",
     "removeActiveTitle": "移除 {{account}}？",
     "removeActiveDescription": "Codex 必须先停止使用此账户。请切换到其他已保存账户（推荐），或退出 Codex。Codex 将自动重启。",
+    "removeInterfaceDescription": "删除此账户前，请为 Codex 界面选择另一个已保存账户。Codex 将重新启动。如果没有可用的替代账户，请先切换到原生手动模式。",
     "removeActiveChoiceLegend": "Codex 接下来应使用哪个账户？",
     "removeActiveReplacementDetail": "{{email}} · 剩余 {{percent}}%",
     "removeActiveSignOut": "移除并退出 Codex",
@@ -346,7 +347,10 @@
       "contradictory": "数据不一致",
       "missing": "缺失"
     },
-    "resetCredits_other": "可用重置：{{count}}"
+    "resetCredits_other": "可用重置：{{count}}",
+    "resetCreditExpires": "到期时间：{{date}}",
+    "resetCreditExpiryUnknown": "到期时间未知",
+    "resetCreditMoreWithoutDates": "其余无日期：{{count}}"
   },
   "routing": {
     "strategy": {
@@ -488,6 +492,12 @@
       "operationFailed": "无法更改集成模式。已保留先前配置或将其标记为需要恢复。",
       "unknownNativeAccount": "当前 Codex 账户",
       "unmanagedAccountTitle": "Codex 当前登录为 {{account}}",
+      "credentialConflictTitle": "Codex 当前以 {{account}} 的另一会话登录",
+      "credentialConflictDescription": "请选择保留哪个登录。使用 Codex 登录会替换 Switcher 中保存的此账户令牌；恢复已保存的登录将重启 Codex。",
+      "useCodexSignIn": "使用 Codex 登录",
+      "restoreSavedSignIn": "恢复已保存的登录并重启 Codex",
+      "credentialConflictResolved": "所选登录现已生效。",
+      "credentialConflictFailed": "登录已更改或无法验证。请刷新状态后重新选择。",
       "unmanagedAccountDescription": "此账户尚未由 Switcher 管理。无需再次打开浏览器，即可导入现有登录信息。",
       "importUnavailable": "此 Codex 登录信息缺少足够且一致的账户数据，无法安全导入。请改用 Switcher 登录。",
       "importAccount": "从 Codex 导入",

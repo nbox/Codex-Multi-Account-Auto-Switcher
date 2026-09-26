@@ -22,6 +22,11 @@ export class FreshAccountCredentialPort implements AccountCredentialPort {
     private readonly refresh: Pick<RefreshCoordinator, "refresh">,
     private readonly clock: Clock,
     private readonly expirySkewMs = DEFAULT_EXPIRY_SKEW_MS,
+    private readonly nativeCredential?: {
+      get(
+        accountId: AccountId,
+      ): Promise<{ accessToken: string; providerAccountId: string } | null | undefined>;
+    },
   ) {}
 
   public async get(
@@ -31,6 +36,12 @@ export class FreshAccountCredentialPort implements AccountCredentialPort {
     readonly accessToken: string;
     readonly providerAccountId: string;
   } | null> {
+    const native = await this.nativeCredential?.get(accountId);
+    if (native !== undefined) {
+      // Codex, not Switcher, owns this rotating token. A 401 does not prove
+      // Codex has refreshed it, so never replay with the same native token.
+      return options.forceRefresh === true ? null : native;
+    }
     const before = await this.vault.get(accountId);
     if (before === null || before.accessToken.length === 0) return null;
 

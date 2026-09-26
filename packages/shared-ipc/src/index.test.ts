@@ -18,6 +18,7 @@ import {
   integrationModeStatusResponseSchema,
   integrationStatusResponseSchema,
   importNativeAccountRequestSchema,
+  resolveNativeCredentialConflictRequestSchema,
   ipcChannels,
   restartCodexResponseSchema,
   notificationPreferencesResponseSchema,
@@ -227,6 +228,25 @@ describe("shared IPC contract", () => {
       ],
     });
     expect(quota.windows[0]).toMatchObject({ kind: "short", remainingPercent: 80 });
+    expect(
+      quotaSummaryDtoSchema.parse({
+        ...quota,
+        resetCredits: {
+          availableCount: 2,
+          nextExpiresAt: "2026-08-01T00:00:00.000Z",
+          availableExpirations: ["2026-08-01T00:00:00.000Z", null],
+        },
+      }).resetCredits,
+    ).toMatchObject({
+      availableCount: 2,
+      availableExpirations: ["2026-08-01T00:00:00.000Z", null],
+    });
+    expect(() =>
+      quotaSummaryDtoSchema.parse({
+        ...quota,
+        resetCredits: { availableCount: 1, nextExpiresAt: null, availableExpirations: ["invalid"] },
+      }),
+    ).toThrow();
     expect(JSON.stringify(quota)).not.toMatch(/authorization|credential|rawHeaders/i);
     expect(() =>
       quotaSummaryDtoSchema.parse({
@@ -690,6 +710,60 @@ describe("shared IPC contract", () => {
         },
         available: true,
         errorCode: null,
+      }),
+    ).toThrow();
+  });
+
+  it("exposes only a fingerprint for native credential conflicts and requires an explicit choice", () => {
+    const accountId = "00000000-0000-4000-8000-000000000081";
+    const observedAuthSha256 = "a".repeat(64);
+    const savedCredentialSha256 = "b".repeat(64);
+    expect(
+      integrationModeStatusResponseSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        mode: "native-manual",
+        activeAccountId: null,
+        observedAccount: null,
+        credentialConflict: {
+          accountId,
+          displayName: "Ayla Bell",
+          email: "ayla@example.com",
+          observedAuthSha256,
+          savedCredentialSha256,
+        },
+        available: false,
+        errorCode: "native-auth-drift",
+      }),
+    ).toMatchObject({ credentialConflict: { accountId, observedAuthSha256 } });
+    expect(
+      resolveNativeCredentialConflictRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        accountId,
+        observedAuthSha256,
+        savedCredentialSha256,
+        choice: "codex",
+        confirmed: true,
+      }),
+    ).toMatchObject({ choice: "codex" });
+    expect(() =>
+      resolveNativeCredentialConflictRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        accountId,
+        observedAuthSha256,
+        savedCredentialSha256,
+        choice: "codex",
+        confirmed: false,
+      }),
+    ).toThrow();
+    expect(() =>
+      resolveNativeCredentialConflictRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        accountId,
+        observedAuthSha256,
+        savedCredentialSha256,
+        choice: "codex",
+        confirmed: true,
+        refreshToken: "must-not-cross-ipc",
       }),
     ).toThrow();
   });

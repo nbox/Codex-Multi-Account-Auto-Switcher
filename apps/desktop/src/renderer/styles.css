@@ -1487,6 +1487,13 @@ h1 {
   flex: 0 0 auto;
 }
 
+.native-account-import > .native-credential-conflict__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .usage-collection-notice {
   display: grid;
   gap: 4px;
@@ -2340,6 +2347,19 @@ h1 {
   display: inline-grid;
 }
 
+.account-reset-expiries {
+  position: relative;
+  display: inline-grid;
+}
+
+.account-reset-expiries__trigger {
+  list-style: none;
+}
+
+.account-reset-expiries__trigger::-webkit-details-marker {
+  display: none;
+}
+
 .account-action-button__badge {
   position: absolute;
   z-index: 2;
@@ -2356,6 +2376,23 @@ h1 {
   background: #d95668;
   font-size: 0.5rem;
   font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.account-action-button__urgent {
+  position: absolute;
+  z-index: 2;
+  top: -7px;
+  left: -7px;
+  display: grid;
+  width: 17px;
+  height: 17px;
+  place-items: center;
+  border: 2px solid #10161f;
+  border-radius: 999px;
+  background: #573422;
+  font-size: 0.55rem;
   line-height: 1;
   pointer-events: none;
 }
@@ -2386,6 +2423,51 @@ h1 {
     transform 120ms ease;
   visibility: hidden;
   white-space: normal;
+}
+
+.account-action-tooltip__content--reset {
+  bottom: 100%;
+  width: max-content;
+  min-width: 190px;
+  max-width: min(320px, 80vw);
+  max-height: 300px;
+  overflow-y: auto;
+  pointer-events: auto;
+  text-align: left;
+}
+
+.account-reset-expiries__panel {
+  right: 0;
+  left: auto;
+  cursor: auto;
+  transform: translateY(3px);
+}
+
+.account-reset-expiries[open] > .account-reset-expiries__panel {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+  visibility: visible;
+}
+
+.account-reset-expiries__panel:focus-visible {
+  outline: 2px solid #4eb4dd;
+  outline-offset: 2px;
+}
+
+.account-reset-expiries__use {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.account-action-tooltip__expiry-list {
+  margin: 5px 0;
+  padding-left: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.account-action-tooltip__expiry-list:empty {
+  display: none;
 }
 
 .account-action-tooltip:hover .account-action-tooltip__content,

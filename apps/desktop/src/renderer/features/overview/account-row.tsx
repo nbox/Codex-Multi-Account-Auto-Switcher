@@ -409,9 +409,9 @@ export function OverviewAccountRow({
     | { readonly state: "ready"; readonly value: AccountInsightsResponse }
   >({ state: "idle" });
   const moreActionsRef = useRef<HTMLDetailsElement>(null);
+  const resetDetailsRef = useRef<HTMLDetailsElement>(null);
   const actionBusy = pending?.endsWith(account.id) ?? false;
-  const nativeActive =
-    integrationMode?.mode === "native-manual" && integrationMode.activeAccountId === account.id;
+  const nativeActive = integrationMode?.activeAccountId === account.id;
   const globallyPinned = automaticMode && routing?.globalPinAccountId === account.id;
   const automaticallyActive =
     automaticMode && routing?.globalPinAccountId === null && routing.activeAccountId === account.id;
@@ -424,6 +424,51 @@ export function OverviewAccountRow({
       : t("renderer:accounts.imported.sourceSub2Api");
   const resetCreditCount = account.quota?.resetCredits?.availableCount ?? 0;
   const resetAvailable = resetCreditCount > 0;
+  const resetCreditDates = (
+    account.quota?.resetCredits?.availableExpirations ??
+    (account.quota?.resetCredits?.nextExpiresAt === null ||
+    account.quota?.resetCredits?.nextExpiresAt === undefined
+      ? []
+      : [account.quota.resetCredits.nextExpiresAt])
+  )
+    .slice(0, resetCreditCount)
+    .toSorted((left, right) =>
+      left === null ? 1 : right === null ? -1 : left.localeCompare(right),
+    );
+  const resetCreditsWithoutDates = Math.max(0, resetCreditCount - resetCreditDates.length);
+  const urgentResetCredit = resetCreditDates.some((value) => {
+    if (value === null) return false;
+    const untilExpiry = Date.parse(value) - now.getTime();
+    return untilExpiry > 0 && untilExpiry <= 24 * 60 * 60 * 1_000;
+  });
+  const resetExpiryContent = (
+    <>
+      <strong>{t("renderer:quota.resetCredits", { count: resetCreditCount })}</strong>
+      <ol className="account-action-tooltip__expiry-list">
+        {resetCreditDates.map((value, index) => (
+          <li key={`${value ?? "unknown"}-${index}`}>
+            {value === null
+              ? t("renderer:quota.resetCreditExpiryUnknown")
+              : t("renderer:quota.resetCreditExpires", {
+                  date: formatDateTime(locale.formatLocale, new Date(value), {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  }),
+                })}
+          </li>
+        ))}
+      </ol>
+      {resetCreditsWithoutDates > 0 ? (
+        <span>
+          {resetCreditCount === 1
+            ? t("renderer:quota.resetCreditExpiryUnknown")
+            : t("renderer:quota.resetCreditMoreWithoutDates", {
+                count: resetCreditsWithoutDates,
+              })}
+        </span>
+      ) : null}
+    </>
+  );
   const blockingIssue = hasBlockingAccountIssue(account);
   const technicalCode =
     account.issue?.providerCode ??
@@ -906,21 +951,61 @@ export function OverviewAccountRow({
             />
           ) : null}
           {resetAvailable ? (
-            <AccountIconButton
-              {...(resetCreditCount > 1 ? { badgeCount: resetCreditCount } : {})}
-              disabled={actionBusy || busy}
-              icon="reset"
-              label={t("common:actions.useQuotaReset")}
-              onClick={() => {
-                if (
-                  window.confirm(t("renderer:accounts.resetQuotaConfirm", { email: account.email }))
-                ) {
-                  onResetQuota();
-                }
+            <details
+              className="account-reset-expiries"
+              ref={resetDetailsRef}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape" || !event.currentTarget.open) return;
+                event.preventDefault();
+                event.currentTarget.open = false;
+                event.currentTarget.querySelector("summary")?.focus();
               }}
-              pending={pending === `reset:${account.id}`}
-              reset
-            />
+            >
+              <summary
+                aria-label={t("renderer:quota.resetCredits", { count: resetCreditCount })}
+                aria-busy={pending === `reset:${account.id}`}
+                className="account-action-button account-action-button--reset account-reset-expiries__trigger"
+              >
+                {pending === `reset:${account.id}` ? (
+                  <ActivityIndicator />
+                ) : (
+                  <AccountActionIcon name="reset" />
+                )}
+                {resetCreditCount > 1 ? (
+                  <span aria-hidden="true" className="account-action-button__badge">
+                    {resetCreditCount > 99 ? "99+" : resetCreditCount}
+                  </span>
+                ) : null}
+                {urgentResetCredit ? (
+                  <span aria-hidden="true" className="account-action-button__urgent">
+                    🔥
+                  </span>
+                ) : null}
+              </summary>
+              <div
+                className="account-action-tooltip__content account-action-tooltip__content--reset account-reset-expiries__panel"
+                tabIndex={0}
+              >
+                {resetExpiryContent}
+                <button
+                  className="button button--reset account-reset-expiries__use"
+                  disabled={actionBusy || busy}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        t("renderer:accounts.resetQuotaConfirm", { email: account.email }),
+                      )
+                    ) {
+                      resetDetailsRef.current?.removeAttribute("open");
+                      onResetQuota();
+                    }
+                  }}
+                  type="button"
+                >
+                  {t("common:actions.useQuotaReset")}
+                </button>
+              </div>
+            </details>
           ) : null}
           {importedCredential ? (
             <AccountIconButton

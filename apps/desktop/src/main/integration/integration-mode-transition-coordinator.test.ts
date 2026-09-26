@@ -128,6 +128,16 @@ function harness(
       order.push("native-restore");
       return Promise.resolve();
     }),
+    interfaceAccountId: vi.fn().mockReturnValue(null),
+    selectInterfaceAccount: vi.fn().mockResolvedValue("00000000-0000-4000-8000-000000000071"),
+    activateInterfaceAccountWhileStopped: vi.fn(() => {
+      order.push("interface-install");
+      return Promise.resolve();
+    }),
+    restoreAutomaticBaselineWhileStopped: vi.fn(() => {
+      order.push("interface-rollback");
+      return Promise.resolve();
+    }),
   } as unknown as Pick<
     NativeAuthModeManager,
     | "status"
@@ -137,6 +147,10 @@ function harness(
     | "activateAccountWhileStopped"
     | "removeActiveAccountWhileStopped"
     | "restoreAutomaticWhileStopped"
+    | "interfaceAccountId"
+    | "selectInterfaceAccount"
+    | "activateInterfaceAccountWhileStopped"
+    | "restoreAutomaticBaselineWhileStopped"
   >;
   const desktopRestarter = {
     restartWithCodexStopped: vi.fn(
@@ -246,6 +260,7 @@ describe("IntegrationModeTransitionCoordinator", () => {
     expect(state.order).toEqual([
       "codex-stopped",
       "native-restore",
+      "interface-install",
       "connect",
       "history-apply",
       "disconnect",

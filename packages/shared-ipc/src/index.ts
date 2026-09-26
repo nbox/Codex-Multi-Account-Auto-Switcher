@@ -37,6 +37,7 @@ export const ipcChannels = {
   restartCodex: "codex-switcher:integration:restart-codex",
   getIntegrationMode: "codex-switcher:integration:mode:status",
   importNativeAccount: "codex-switcher:integration:mode:import-native-account",
+  resolveNativeCredentialConflict: "codex-switcher:integration:mode:resolve-native-conflict",
   activateNativeAccount: "codex-switcher:integration:mode:native-account",
   removeActiveNativeAccount: "codex-switcher:integration:mode:remove-active-native-account",
   activateAutomaticIntegration: "codex-switcher:integration:mode:automatic",
@@ -141,6 +142,8 @@ export const quotaSummaryDtoSchema = z
       .object({
         availableCount: z.number().int().nonnegative(),
         nextExpiresAt: timestampSchema.nullable(),
+        /** Available credit expiries only; details can be shorter than availableCount. */
+        availableExpirations: z.array(timestampSchema.nullable()).max(256).optional(),
       })
       .strict()
       .nullable()
@@ -1011,12 +1014,22 @@ const observedNativeAccountSchema = z
     importAvailable: z.boolean(),
   })
   .strict();
+const nativeCredentialConflictSchema = z
+  .object({
+    accountId: accountIdSchema,
+    displayName: z.string().max(256).nullable(),
+    email: z.string().max(320).nullable(),
+    observedAuthSha256: z.string().regex(/^[a-f0-9]{64}$/u),
+    savedCredentialSha256: z.string().regex(/^[a-f0-9]{64}$/u),
+  })
+  .strict();
 export const integrationModeStatusResponseSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
     mode: z.enum(["automatic-router", "native-manual"]),
     activeAccountId: accountIdSchema.nullable(),
     observedAccount: observedNativeAccountSchema.nullable().optional(),
+    credentialConflict: nativeCredentialConflictSchema.nullable().optional(),
     available: z.boolean(),
     errorCode: integrationModeErrorCodeSchema,
   })
@@ -1024,6 +1037,16 @@ export const integrationModeStatusResponseSchema = z
 export const importNativeAccountRequestSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
+    confirmed: z.literal(true),
+  })
+  .strict();
+export const resolveNativeCredentialConflictRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    accountId: accountIdSchema,
+    observedAuthSha256: z.string().regex(/^[a-f0-9]{64}$/u),
+    savedCredentialSha256: z.string().regex(/^[a-f0-9]{64}$/u),
+    choice: z.enum(["codex", "saved"]),
     confirmed: z.literal(true),
   })
   .strict();
@@ -1517,6 +1540,12 @@ export interface RendererApi {
   restartCodex(migrateChats: boolean): Promise<RestartCodexResponse>;
   getIntegrationMode(): Promise<IntegrationModeStatusResponse>;
   importNativeAccount(): Promise<IntegrationModeMutationResponse>;
+  resolveNativeCredentialConflict(input: {
+    accountId: string;
+    observedAuthSha256: string;
+    savedCredentialSha256: string;
+    choice: "codex" | "saved";
+  }): Promise<IntegrationModeMutationResponse>;
   activateNativeAccount(accountId: string): Promise<IntegrationModeMutationResponse>;
   removeActiveNativeAccount(
     accountId: string,

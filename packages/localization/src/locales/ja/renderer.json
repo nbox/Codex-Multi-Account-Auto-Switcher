@@ -242,6 +242,7 @@
     "removeActiveKicker": "Codex の使用中アカウント",
     "removeActiveTitle": "{{account}} を削除しますか？",
     "removeActiveDescription": "まず Codex でこのアカウントの使用を停止する必要があります。別の保存済みアカウントに切り替える（推奨）か、Codex からサインアウトしてください。Codex は自動的に再起動します。",
+    "removeInterfaceDescription": "このアカウントを削除する前に、Codex の画面用に別の保存済みアカウントを選んでください。Codex は再起動します。代わりのアカウントがない場合は、先にネイティブ手動モードに切り替えてください。",
     "removeActiveChoiceLegend": "次に Codex で使用するアカウント",
     "removeActiveReplacementDetail": "{{email}} · 残り {{percent}}%",
     "removeActiveSignOut": "削除して Codex からサインアウト",
@@ -346,7 +347,10 @@
       "contradictory": "不整合",
       "missing": "データなし"
     },
-    "resetCredits_other": "利用可能なリセット：{{count}}"
+    "resetCredits_other": "利用可能なリセット：{{count}}",
+    "resetCreditExpires": "有効期限：{{date}}",
+    "resetCreditExpiryUnknown": "有効期限は不明です",
+    "resetCreditMoreWithoutDates": "期限不明の残り：{{count}}"
   },
   "routing": {
     "strategy": {
@@ -488,6 +492,12 @@
       "operationFailed": "連携モードを変更できませんでした。以前の構成は保持されたか、復旧対象として記録されています。",
       "unknownNativeAccount": "現在の Codex アカウント",
       "unmanagedAccountTitle": "Codex は {{account}} でサインインしています",
+      "credentialConflictTitle": "Codex は {{account}} の別のセッションでサインインしています",
+      "credentialConflictDescription": "残すサインインを選択してください。Codex のサインインを使うと、Switcher に保存されたこのアカウントのトークンが置き換わります。保存済みのサインインを復元すると Codex が再起動します。",
+      "useCodexSignIn": "Codex のサインインを使用",
+      "restoreSavedSignIn": "保存済みのサインインを復元して Codex を再起動",
+      "credentialConflictResolved": "選択したサインインが有効になりました。",
+      "credentialConflictFailed": "サインインが変更されたか、確認できませんでした。状態を更新して再度選択してください。",
       "unmanagedAccountDescription": "このアカウントはまだ Switcher で管理されていません。ブラウザーで再認証せずに現在のサインインをインポートできます。",
       "importUnavailable": "この Codex サインインには、安全にインポートできるだけの整合したアカウント情報がありません。Switcher からサインインしてください。",
       "importAccount": "Codex からインポート",

@@ -581,18 +581,81 @@ describe("LoopbackWebSocketServer", () => {
     socket.destroy();
   });
 
-  it("holds one admission lease for the full WebSocket lifetime and releases it on close", async () => {
+  it("keeps idle sockets outside work admission and separately bounds connections", async () => {
     const admission = new WorkAdmissionController({ maxActive: 1, maxQueued: 0 });
     const onLocalAdmissionRejection = vi.fn();
-    const { server, port } = await start({ admission, onLocalAdmissionRejection });
+    const { server, port } = await start({
+      admission,
+      maxConnections: 2,
+      onLocalAdmissionRejection,
+    });
     const first = await handshake(port, { token: TOKEN });
     expect(first.response).toMatch(/^HTTP\/1\.1 101 Switching Protocols/u);
-    expect(server.admissionMetrics).toMatchObject({ active: 1, queued: 0 });
+    const second = await handshake(port, { token: TOKEN });
+    expect(second.response).toMatch(/^HTTP\/1\.1 101 Switching Protocols/u);
+    expect(server.admissionMetrics).toMatchObject({ active: 0, queued: 0 });
 
     const rejected = await handshake(port, { token: TOKEN });
-    expect(rejected.response).toMatch(/^HTTP\/1\.1 429 Too Many Requests/u);
+    expect(rejected.response).toMatch(/^HTTP\/1\.1 503 Service Unavailable/u);
+    expect(onLocalAdmissionRejection).toHaveBeenCalledWith({
+      transport: "websocket",
+      route: "responses",
+      status: 503,
+      reasonCode: "connection-limit",
+      active: 0,
+      queued: 0,
+      maxActive: 1,
+      maxQueued: 0,
+      connections: 2,
+      maxConnections: 2,
+    });
     rejected.socket.destroy();
-    expect(server.admissionMetrics.rejectedTotal["queue-full"]).toBe(1);
+    first.socket.destroy();
+    second.socket.destroy();
+    await waitUntil(() => server.status.connections === 0);
+  });
+
+  it("accepts more than sixteen idle connections without consuming work slots", async () => {
+    const admission = new WorkAdmissionController({ maxActive: 16, maxQueued: 0 });
+    const { server, port } = await start({ admission });
+    const sockets: Socket[] = [];
+    try {
+      for (let index = 0; index < 17; index += 1) {
+        const opened = await handshake(port, { token: TOKEN });
+        expect(opened.response).toMatch(/^HTTP\/1\.1 101 Switching Protocols/u);
+        sockets.push(opened.socket);
+      }
+      expect(server.status.connections).toBe(17);
+      expect(server.admissionMetrics).toMatchObject({ active: 0, queued: 0 });
+    } finally {
+      for (const socket of sockets) socket.destroy();
+    }
+  });
+
+  it("admits work per message and releases it after completion or socket cancellation", async () => {
+    const admission = new WorkAdmissionController({ maxActive: 1, maxQueued: 0 });
+    const onLocalAdmissionRejection = vi.fn();
+    let finishFirst: (() => void) | undefined;
+    let calls = 0;
+    const { server, port } = await start({
+      admission,
+      onLocalAdmissionRejection,
+      onMessage: () => {
+        calls += 1;
+        if (calls === 1)
+          return new Promise<void>((resolve) => {
+            finishFirst = resolve;
+          });
+        return undefined;
+      },
+    });
+    const first = await handshake(port, { token: TOKEN });
+    const second = await handshake(port, { token: TOKEN });
+    first.socket.write(clientFrame("{}"));
+    await waitUntil(() => server.admissionMetrics.active === 1 && calls === 1);
+    second.socket.write(clientFrame("{}"));
+    const rejected = (await readChunk(second.socket)).toString("utf8");
+    expect(rejected).toContain("admission_timeout");
     expect(onLocalAdmissionRejection).toHaveBeenCalledWith({
       transport: "websocket",
       route: "responses",
@@ -604,52 +667,71 @@ describe("LoopbackWebSocketServer", () => {
       maxQueued: 0,
     });
     expect(JSON.stringify(onLocalAdmissionRejection.mock.calls)).not.toContain(TOKEN);
-
-    const closePayload = Buffer.allocUnsafe(2);
-    closePayload.writeUInt16BE(1000, 0);
-    first.socket.write(clientFrame(closePayload, { opcode: 0x8 }));
-    expect(frameCloseCode(await readChunk(first.socket))).toBe(1000);
+    finishFirst?.();
     await waitUntil(() => server.admissionMetrics.active === 0);
     expect(server.admissionMetrics.releasedTotal).toBe(1);
+    first.socket.destroy();
+    second.socket.destroy();
   });
 
-  it("cancels or times out queued upgrades without leaking admission ownership", async () => {
+  it("times out queued messages and drains a running message on shutdown", async () => {
+    const admission = new WorkAdmissionController({
+      maxActive: 1,
+      maxQueued: 1,
+      acquisitionTimeoutMs: 20,
+    });
+    const onMessage = vi.fn(
+      (connection: { readonly signal: AbortSignal }) =>
+        new Promise<void>((resolve) => {
+          connection.signal.addEventListener("abort", () => resolve(), { once: true });
+        }),
+    );
+    const { server, port } = await start({ admission, onMessage });
+    const active = await handshake(port, { token: TOKEN });
+    const queued = await handshake(port, { token: TOKEN });
+    active.socket.write(clientFrame("{}"));
+    await waitUntil(() => server.admissionMetrics.active === 1);
+    queued.socket.write(clientFrame("{}"));
+    await waitUntil(() => server.admissionMetrics.queued === 1);
+    expect((await readChunk(queued.socket)).toString("utf8")).toContain("admission_timeout");
+    await waitUntil(() => server.admissionMetrics.queued === 0);
+    expect(server.admissionMetrics.rejectedTotal["timed-out"]).toBe(1);
+    expect(onMessage).toHaveBeenCalledTimes(1);
+    await server.stop();
+    active.socket.destroy();
+    queued.socket.destroy();
+    expect(server.admissionMetrics).toMatchObject({
+      state: "closed",
+      active: 0,
+      queued: 0,
+    });
+  });
+
+  it("cancels queued work when its socket closes without leaking a lease", async () => {
     const admission = new WorkAdmissionController({
       maxActive: 1,
       maxQueued: 1,
       acquisitionTimeoutMs: 1_000,
     });
-    const { server, port } = await start({ admission });
+    const { server, port } = await start({
+      admission,
+      onMessage: (connection) =>
+        new Promise<void>((resolve) => {
+          connection.signal.addEventListener("abort", () => resolve(), { once: true });
+        }),
+    });
     const active = await handshake(port, { token: TOKEN });
-    const cancelled = await beginHandshake(port, { token: TOKEN });
+    const queued = await handshake(port, { token: TOKEN });
+    active.socket.write(clientFrame("{}"));
+    await waitUntil(() => server.admissionMetrics.active === 1);
+    queued.socket.write(clientFrame("{}"));
     await waitUntil(() => server.admissionMetrics.queued === 1);
-    cancelled.destroy();
+    queued.socket.destroy();
     await waitUntil(() => server.admissionMetrics.queued === 0);
     expect(server.admissionMetrics.rejectedTotal.cancelled).toBe(1);
-
-    const timeoutAdmission = new WorkAdmissionController({
-      maxActive: 1,
-      maxQueued: 1,
-      acquisitionTimeoutMs: 20,
-    });
-    await server.stop();
     active.socket.destroy();
-
-    const timedServer = await start({ admission: timeoutAdmission });
-    const timedActive = await handshake(timedServer.port, { token: TOKEN });
-    const timedOut = await handshake(timedServer.port, { token: TOKEN });
-    expect(timedOut.response).toMatch(/^HTTP\/1\.1 429 Too Many Requests/u);
-    timedOut.socket.destroy();
-    expect(timedServer.server.admissionMetrics).toMatchObject({ active: 1, queued: 0 });
-    expect(timedServer.server.admissionMetrics.rejectedTotal["timed-out"]).toBe(1);
-
-    await timedServer.server.stop();
-    expect(timedServer.server.admissionMetrics).toMatchObject({
-      state: "closed",
-      active: 0,
-      queued: 0,
-    });
-    timedActive.socket.destroy();
+    await waitUntil(() => server.admissionMetrics.active === 0);
+    expect(server.admissionMetrics.releasedTotal).toBe(1);
   });
 
   it("returns upgrade required for ordinary HTTP requests", async () => {

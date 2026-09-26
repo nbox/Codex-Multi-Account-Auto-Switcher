@@ -20,6 +20,11 @@ export interface CredentialVault {
   has(accountId: AccountId): boolean;
   get(accountId: AccountId): Promise<OAuthCredentialSecret | null>;
   put(accountId: AccountId, secret: OAuthCredentialSecret): Promise<void>;
+  putIfUnchanged(
+    accountId: AccountId,
+    expectedFullSecret: OAuthCredentialSecret,
+    next: OAuthCredentialSecret,
+  ): Promise<boolean>;
   remove(accountId: AccountId): Promise<boolean>;
   close(): Promise<void>;
 }

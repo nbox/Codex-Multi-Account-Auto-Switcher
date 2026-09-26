@@ -129,7 +129,9 @@ describe("HTTP failure policy", () => {
       hasAlternateAccount: false,
       allowPoolRetry: true,
     };
-    expect(evaluateHttpFailover({ ...input, failure: classifyHttpFailure(429, 5_000)! })).toMatchObject({
+    expect(
+      evaluateHttpFailover({ ...input, failure: classifyHttpFailure(429, 5_000)! }),
+    ).toMatchObject({
       action: "retry-pool",
       cooldownMs: 5_000,
     });

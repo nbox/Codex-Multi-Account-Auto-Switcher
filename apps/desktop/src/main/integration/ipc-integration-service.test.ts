@@ -60,6 +60,8 @@ describe("IpcIntegrationService", () => {
     const activateNativeAccount = vi.fn<IntegrationActions["activateNativeAccount"]>();
     const removeActiveNativeAccount = vi.fn<IntegrationActions["removeActiveNativeAccount"]>();
     const importNativeAccount = vi.fn<IntegrationActions["importNativeAccount"]>();
+    const resolveNativeCredentialConflict =
+      vi.fn<IntegrationActions["resolveNativeCredentialConflict"]>();
     const activateAutomaticIntegration =
       vi.fn<IntegrationActions["activateAutomaticIntegration"]>();
     const recoverNativeIntegration = vi.fn<IntegrationActions["recoverNativeIntegration"]>();
@@ -94,6 +96,18 @@ describe("IpcIntegrationService", () => {
         errorCode: null,
       }),
       importNativeAccount: importNativeAccount.mockResolvedValue({
+        apiVersion: 1,
+        status: {
+          apiVersion: 1,
+          mode: "native-manual",
+          activeAccountId: "00000000-0000-4000-8000-000000000081",
+          available: true,
+          errorCode: null,
+        },
+        outcome: null,
+        errorCode: null,
+      }),
+      resolveNativeCredentialConflict: resolveNativeCredentialConflict.mockResolvedValue({
         apiVersion: 1,
         status: {
           apiVersion: 1,
@@ -209,6 +223,24 @@ describe("IpcIntegrationService", () => {
       }),
     ).resolves.toMatchObject({ status: { mode: "native-manual" } });
     expect(importNativeAccount).toHaveBeenCalledWith();
+    const conflictRequest = {
+      apiVersion: IPC_API_VERSION,
+      accountId: "00000000-0000-4000-8000-000000000081",
+      observedAuthSha256: "a".repeat(64),
+      savedCredentialSha256: "b".repeat(64),
+      choice: "codex" as const,
+      confirmed: true,
+    };
+    await expect(
+      endpoint.handlers.get(ipcChannels.resolveNativeCredentialConflict)?.(conflictRequest),
+    ).resolves.toMatchObject({ status: { mode: "native-manual" } });
+    expect(resolveNativeCredentialConflict).toHaveBeenCalledWith(conflictRequest);
+    await expect(
+      endpoint.handlers.get(ipcChannels.resolveNativeCredentialConflict)?.({
+        ...conflictRequest,
+        confirmed: false,
+      }),
+    ).rejects.toThrow();
     await expect(
       endpoint.handlers.get(ipcChannels.activateNativeAccount)?.({
         apiVersion: 1,

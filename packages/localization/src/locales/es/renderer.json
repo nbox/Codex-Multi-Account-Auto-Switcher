@@ -246,6 +246,7 @@
     "removeActiveKicker": "Cuenta activa de Codex",
     "removeActiveTitle": "¿Eliminar {{account}}?",
     "removeActiveDescription": "Primero, Codex debe dejar de usar esta cuenta. Cambia a otra cuenta guardada (recomendado) o cierra sesión en Codex. Codex se reiniciará automáticamente.",
+    "removeInterfaceDescription": "Antes de eliminar esta cuenta, elige otra cuenta guardada para la interfaz de Codex. Codex se reiniciará. Si no hay otra cuenta, cambia primero al modo manual nativo.",
     "removeActiveChoiceLegend": "¿Qué debe usar Codex después?",
     "removeActiveReplacementDetail": "{{email}} · {{percent}} % restante",
     "removeActiveSignOut": "Eliminar y cerrar sesión en Codex",
@@ -352,7 +353,10 @@
     },
     "resetCredits_one": "{{count}} reinicio disponible",
     "resetCredits_many": "{{count}} reinicios disponibles",
-    "resetCredits_other": "{{count}} reinicios disponibles"
+    "resetCredits_other": "{{count}} reinicios disponibles",
+    "resetCreditExpires": "Válido hasta {{date}}",
+    "resetCreditExpiryUnknown": "Fecha de caducidad no disponible",
+    "resetCreditMoreWithoutDates": "Restantes sin fecha: {{count}}"
   },
   "routing": {
     "strategy": {
@@ -500,6 +504,12 @@
       "operationFailed": "No se pudo cambiar el modo de integración. Se conservó la configuración anterior o se marcó para recuperación.",
       "unknownNativeAccount": "Cuenta actual de Codex",
       "unmanagedAccountTitle": "Codex ha iniciado sesión como {{account}}",
+      "credentialConflictTitle": "Codex ha iniciado sesión como {{account}} con otra sesión",
+      "credentialConflictDescription": "Elige qué inicio de sesión conservar. El de Codex reemplazará los tokens guardados de esta cuenta en Switcher; restaurar el guardado reiniciará Codex.",
+      "useCodexSignIn": "Usar inicio de sesión de Codex",
+      "restoreSavedSignIn": "Restaurar inicio guardado y reiniciar Codex",
+      "credentialConflictResolved": "El inicio de sesión elegido está activo.",
+      "credentialConflictFailed": "El inicio de sesión cambió o no pudo verificarse. Actualiza el estado y vuelve a elegir.",
       "unmanagedAccountDescription": "Switcher aún no administra esta cuenta. Importa la sesión existente sin volver a abrir el navegador.",
       "importUnavailable": "Esta sesión de Codex no contiene datos de cuenta suficientemente coherentes para importarla de forma segura. Inicia sesión mediante Switcher.",
       "importAccount": "Importar desde Codex",

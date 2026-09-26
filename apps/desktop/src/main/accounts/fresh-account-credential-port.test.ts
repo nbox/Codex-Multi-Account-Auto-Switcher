@@ -35,6 +35,14 @@ function vaultWith(initial: OAuthCredentialSecret): {
         values.set(id, value);
         return Promise.resolve();
       },
+      putIfUnchanged: (id, expected, value) => {
+        const current = values.get(id);
+        if (current === undefined || JSON.stringify(current) !== JSON.stringify(expected)) {
+          return Promise.resolve(false);
+        }
+        values.set(id, value);
+        return Promise.resolve(true);
+      },
       remove: (id) => Promise.resolve(values.delete(id)),
       close: () => Promise.resolve(),
     },
@@ -89,5 +97,24 @@ describe("FreshAccountCredentialPort", () => {
       port.get(ACCOUNT_ID, { forceRefresh: true, trigger: "upstream-unauthorized" }),
     ).resolves.toBeNull();
     expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("reads the Codex-owned interface token without rotating or replaying it after 401", async () => {
+    const state = vaultWith(credential("stale-vault-token", "2026-08-04T00:01:00.000Z"));
+    const refresh = vi.fn();
+    const native = vi.fn().mockResolvedValue({
+      accessToken: "native-token",
+      providerAccountId: "native-provider-account",
+    });
+    const port = new FreshAccountCredentialPort(state.vault, { refresh }, clock, undefined, {
+      get: native,
+    });
+
+    await expect(port.get(ACCOUNT_ID)).resolves.toEqual({
+      accessToken: "native-token",
+      providerAccountId: "native-provider-account",
+    });
+    await expect(port.get(ACCOUNT_ID, { forceRefresh: true })).resolves.toBeNull();
+    expect(refresh).not.toHaveBeenCalled();
   });
 });

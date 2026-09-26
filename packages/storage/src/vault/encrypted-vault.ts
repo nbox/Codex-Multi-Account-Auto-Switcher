@@ -237,6 +237,26 @@ function parseCredential(value: unknown): OAuthCredentialSecret | null {
   return value as unknown as OAuthCredentialSecret;
 }
 
+function snapshotCredential(secret: OAuthCredentialSecret): OAuthCredentialSecret {
+  const credential = parseCredential({ ...secret });
+  if (credential === null) {
+    throw new VaultError("INVALID_CREDENTIAL", "Credential payload is invalid");
+  }
+  return credential;
+}
+
+function credentialsEqual(left: OAuthCredentialSecret, right: OAuthCredentialSecret): boolean {
+  return (
+    left.accessToken === right.accessToken &&
+    left.refreshToken === right.refreshToken &&
+    left.idToken === right.idToken &&
+    left.expiresAt === right.expiresAt &&
+    left.accountId === right.accountId &&
+    left.workspaceId === right.workspaceId &&
+    left.tokenVersion === right.tokenVersion
+  );
+}
+
 class EncryptedCredentialVault implements CredentialVault {
   #document: VaultDocument;
   readonly #masterKey: Buffer;
@@ -265,19 +285,7 @@ class EncryptedCredentialVault implements CredentialVault {
   public get(id: AccountId): Promise<OAuthCredentialSecret | null> {
     try {
       this.#assertOpen();
-      const envelope = this.#document.records[id];
-      if (envelope === undefined) return Promise.resolve(null);
-
-      let plaintext: Buffer | undefined;
-      try {
-        plaintext = decryptEnvelope(this.#masterKey, envelope, credentialAad(id));
-        const parsed: unknown = JSON.parse(plaintext.toString("utf8"));
-        const credential = parseCredential(parsed);
-        if (credential === null) throw new TypeError("Credential payload is invalid");
-        return Promise.resolve(credential);
-      } finally {
-        plaintext?.fill(0);
-      }
+      return Promise.resolve(this.#readCredential(id));
     } catch (error) {
       return Promise.reject(
         error instanceof VaultError
@@ -291,28 +299,27 @@ class EncryptedCredentialVault implements CredentialVault {
 
   public async put(id: AccountId, secret: OAuthCredentialSecret): Promise<void> {
     this.#assertOpen();
-    const validated = parseCredential(secret);
-    if (validated === null) {
-      throw new VaultError("INVALID_CREDENTIAL", "Credential payload is invalid");
-    }
-    const credential = { ...validated };
+    const credential = snapshotCredential(secret);
 
     await this.#enqueueWrite(async () => {
-      const plaintext = Buffer.from(JSON.stringify(credential), "utf8");
-      try {
-        const envelope = encryptEnvelope(
-          this.#masterKey,
-          plaintext,
-          credentialAad(id),
-          this.#random,
-        );
-        await this.#persist({
-          ...this.#document,
-          records: { ...this.#document.records, [id]: envelope },
-        });
-      } finally {
-        plaintext.fill(0);
-      }
+      await this.#persistCredential(id, credential);
+    });
+  }
+
+  public async putIfUnchanged(
+    id: AccountId,
+    expectedFullSecret: OAuthCredentialSecret,
+    next: OAuthCredentialSecret,
+  ): Promise<boolean> {
+    this.#assertOpen();
+    const expected = snapshotCredential(expectedFullSecret);
+    const replacement = snapshotCredential(next);
+
+    return this.#enqueueWrite(async () => {
+      const current = this.#readCredential(id);
+      if (current === null || !credentialsEqual(current, expected)) return false;
+      await this.#persistCredential(id, replacement);
+      return true;
     });
   }
 
@@ -332,6 +339,39 @@ class EncryptedCredentialVault implements CredentialVault {
     this.#closed = true;
     await this.#writeTail;
     this.#masterKey.fill(0);
+  }
+
+  #readCredential(id: AccountId): OAuthCredentialSecret | null {
+    const envelope = this.#document.records[id];
+    if (envelope === undefined) return null;
+
+    let plaintext: Buffer | undefined;
+    try {
+      plaintext = decryptEnvelope(this.#masterKey, envelope, credentialAad(id));
+      const parsed: unknown = JSON.parse(plaintext.toString("utf8"));
+      const credential = parseCredential(parsed);
+      if (credential === null) throw new TypeError("Credential payload is invalid");
+      return credential;
+    } catch (error) {
+      throw new VaultError("CORRUPT_RECORD", "Credential record could not be authenticated", {
+        cause: error,
+      });
+    } finally {
+      plaintext?.fill(0);
+    }
+  }
+
+  async #persistCredential(id: AccountId, credential: OAuthCredentialSecret): Promise<void> {
+    const plaintext = Buffer.from(JSON.stringify(credential), "utf8");
+    try {
+      const envelope = encryptEnvelope(this.#masterKey, plaintext, credentialAad(id), this.#random);
+      await this.#persist({
+        ...this.#document,
+        records: { ...this.#document.records, [id]: envelope },
+      });
+    } finally {
+      plaintext.fill(0);
+    }
   }
 
   async #persist(document: VaultDocument): Promise<void> {

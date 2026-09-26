@@ -166,7 +166,9 @@ function restartOutcomeMessage(
     case "switcher-dependent":
       return { kind: "error", message: translate("renderer:integration.restartDependent") };
     case "not-found":
+      return { kind: "error", message: translate("renderer:integration.restartNotFound") };
     case "ambiguous":
+      return { kind: "error", message: translate("renderer:integration.restartAmbiguous") };
     case "unsupported":
       return { kind: "error", message: translate("renderer:integration.restartUnavailable") };
     case "process-check-failed":
@@ -499,6 +501,12 @@ export function IntegrationPanel({
                   ? t("renderer:integration.restartingCodex")
                   : t("renderer:integration.migrateHistory")}
               </button>
+            ) : null}
+            {connected &&
+            !status.restartRequired &&
+            nativeHistoryFound &&
+            !history.repairRequired ? (
+              <small>{t("renderer:integration.restartWarning")}</small>
             ) : null}
           </div>
         ) : null}
@@ -1138,6 +1146,9 @@ export function IntegrationScreen() {
               {t("renderer:integration.mode.automaticConfirmTitle")}
             </h2>
             <p>{t("renderer:integration.mode.automaticConfirmDescription")}</p>
+            <p className="integration-restart__warning">
+              {t("renderer:integration.restartWarning")}
+            </p>
           </div>
 
           {historyCheckFailed ? (
@@ -1299,6 +1310,9 @@ export function IntegrationScreen() {
             <p className="section-kicker">{t("renderer:integration.mode.native")}</p>
             <h2>{t("renderer:integration.mode.chooseAccount")}</h2>
             <p>{t("renderer:integration.mode.nativeWarning")}</p>
+            <p className="integration-restart__warning">
+              {t("renderer:integration.restartWarning")}
+            </p>
           </div>
           <ul className="routing-account-list">
             {accounts.map((account) => {

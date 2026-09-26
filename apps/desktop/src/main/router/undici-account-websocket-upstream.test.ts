@@ -100,4 +100,41 @@ describe("UndiciAccountWebSocketUpstream", () => {
       text: '{"type":"response.created"}',
     });
   });
+
+  it.each(["timeout", "error", "abort"] as const)(
+    "closes a connecting socket after a %s failure",
+    async (failure) => {
+      const socket = new FakeWebSocket();
+      const controller = new AbortController();
+      const upstream = new UndiciAccountWebSocketUpstream(
+        "https://chatgpt.com/backend-api/codex/responses",
+        10,
+        1_000,
+        () => socket as unknown as InstanceType<typeof WebSocket>,
+      );
+      const pending = upstream.connect({
+        requestId: "request-2",
+        accountId: accountId("00000000-0000-4000-8000-000000000702"),
+        providerAccountId: "provider-account",
+        accessToken: "selected-account-token",
+        headers: {},
+        signal: controller.signal,
+      });
+
+      if (failure === "error") socket.dispatchEvent(new Event("error"));
+      if (failure === "abort") controller.abort();
+
+      await expect(pending).rejects.toThrow(
+        failure === "timeout"
+          ? "upstream-connect-timeout"
+          : failure === "error"
+            ? "upstream-connect-failed"
+            : "request-cancelled",
+      );
+      expect(socket.readyState).toBe(WebSocket.CLOSED);
+      expect(socket.closed).toEqual([
+        { code: 1000, reason: failure === "abort" ? "request cancelled" : "exchange complete" },
+      ]);
+    },
+  );
 });

@@ -70,6 +70,10 @@ export interface DesktopAccountActionsOptions {
   readonly bulkQuotaRefreshDelayMs?: number;
   readonly bulkQuotaRefreshSleep?: (delayMs: number) => Promise<void>;
   readonly activeNativeAccountId?: () => Promise<AccountId | null>;
+  readonly withInactiveNativeCredentialMutation?: <T>(
+    accountId: AccountId,
+    mutation: () => Promise<T>,
+  ) => Promise<T>;
   readonly onCredentialAuthorized?: (accountId: AccountId) => Promise<void>;
   readonly onAuthorizationSessionError?: (
     error: unknown,
@@ -256,6 +260,10 @@ export class DesktopAccountActions implements AccountActions {
   readonly #bulkQuotaRefreshDelayMs: number;
   readonly #bulkQuotaRefreshSleep: (delayMs: number) => Promise<void>;
   readonly #activeNativeAccountId: () => Promise<AccountId | null>;
+  readonly #withInactiveNativeCredentialMutation: <T>(
+    accountId: AccountId,
+    mutation: () => Promise<T>,
+  ) => Promise<T>;
   readonly #onCredentialAuthorized: (accountId: AccountId) => Promise<void>;
   readonly #onAuthorizationSessionError: (
     error: unknown,
@@ -292,6 +300,15 @@ export class DesktopAccountActions implements AccountActions {
     this.#bulkQuotaRefreshDelayMs = bulkRefreshDelay(options.bulkQuotaRefreshDelayMs);
     this.#bulkQuotaRefreshSleep = options.bulkQuotaRefreshSleep ?? sleep;
     this.#activeNativeAccountId = options.activeNativeAccountId ?? (() => Promise.resolve(null));
+    this.#withInactiveNativeCredentialMutation =
+      options.withInactiveNativeCredentialMutation ??
+      (() =>
+        Promise.reject(
+          new AccountEnrollmentError(
+            "NATIVE_STATUS_UNAVAILABLE",
+            "Native Codex credential ownership guard is unavailable",
+          ),
+        ));
     this.#onCredentialAuthorized = options.onCredentialAuthorized ?? (() => Promise.resolve());
     this.#onAuthorizationSessionError = options.onAuthorizationSessionError ?? (() => undefined);
     this.#selectCredentialFile = options.selectCredentialFile;
@@ -344,6 +361,8 @@ export class DesktopAccountActions implements AccountActions {
     let updated = 0;
     let failed = 0;
     let unresolvedConflicts = 0;
+    let blockedNative = 0;
+    let blockedNativeUnavailable = 0;
     let source: ImportCredentialFileResponse["source"];
     for (const [index, candidate] of candidates.entries()) {
       source = candidate.source;
@@ -358,6 +377,7 @@ export class DesktopAccountActions implements AccountActions {
           identity: candidate.identity,
           credentialSource: candidate.source,
           allowCredentialReplacement: replaceExisting,
+          withExistingCredentialMutation: this.#withInactiveNativeCredentialMutation,
         });
         if (result.kind === "created") imported += 1;
         else updated += 1;
@@ -365,7 +385,16 @@ export class DesktopAccountActions implements AccountActions {
           .refresh(result.account.entity.id, undefined, "account-change")
           .catch(() => undefined);
       } catch (error) {
-        if (
+        if (error instanceof AccountEnrollmentError && error.code === "ACTIVE_NATIVE_ACCOUNT") {
+          blockedNative += 1;
+          failed += 1;
+        } else if (
+          error instanceof AccountEnrollmentError &&
+          error.code === "NATIVE_STATUS_UNAVAILABLE"
+        ) {
+          blockedNativeUnavailable += 1;
+          failed += 1;
+        } else if (
           error instanceof AccountEnrollmentError &&
           error.code === "CREDENTIAL_REPLACEMENT_REQUIRED"
         ) {
@@ -382,15 +411,21 @@ export class DesktopAccountActions implements AccountActions {
       result:
         total === 0
           ? "failed"
-          : unresolvedConflicts === total
-            ? "conflict"
-            : failed > 0 || unresolvedConflicts > 0
-              ? "partial"
-              : "imported",
+          : blockedNative === total
+            ? "native-blocked"
+            : blockedNativeUnavailable === total
+              ? "native-status-blocked"
+              : unresolvedConflicts === total
+                ? "conflict"
+                : failed > 0 || unresolvedConflicts > 0
+                  ? "partial"
+                  : "imported",
       imported,
       updated,
       failed,
       conflicts: unresolvedConflicts,
+      blockedNative,
+      blockedNativeUnavailable,
       ...(source === undefined ? {} : { source }),
     };
   }

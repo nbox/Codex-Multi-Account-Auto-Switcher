@@ -936,6 +936,8 @@ export async function createAccountRuntime(
       const status = await nativeAuthMode.status();
       return status.activeAccountId;
     },
+    withInactiveNativeCredentialMutation: (id, mutation) =>
+      nativeAuthMode.withInactiveNativeCredentialMutation(id, mutation),
     onCredentialAuthorized: async (id) => {
       await nativeAuthorizedCredentials?.reconcile(id);
     },

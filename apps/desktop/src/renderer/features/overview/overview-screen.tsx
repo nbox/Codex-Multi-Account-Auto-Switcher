@@ -410,17 +410,34 @@ export function OverviewScreen({
       await loadAccounts();
       notifyAppSummaryChanged();
       setNotice({
-        kind: result.result === "failed" ? "error" : "success",
+        kind:
+          result.result === "failed" ||
+          (result.blockedNative ?? 0) > 0 ||
+          (result.blockedNativeUnavailable ?? 0) > 0
+            ? "error"
+            : "success",
         text:
-          result.result === "conflict"
-            ? t("renderer:accounts.credentialImportConflict", { count: result.conflicts })
-            : result.result === "failed"
-              ? t("renderer:accounts.credentialImportFailed")
-              : result.result === "partial"
-                ? t("renderer:accounts.credentialImportPartial", { failed: result.failed })
-                : t("renderer:accounts.credentialImportSucceeded", {
-                    count: result.imported + result.updated,
-                  }),
+          (result.blockedNativeUnavailable ?? 0) > 0
+            ? t("renderer:accounts.credentialImportNativeStatusBlocked", {
+                blocked: result.blockedNativeUnavailable,
+                failed: result.failed,
+                imported: result.imported + result.updated,
+              })
+            : (result.blockedNative ?? 0) > 0
+              ? t("renderer:accounts.credentialImportNativeBlocked", {
+                  blocked: result.blockedNative,
+                  failed: result.failed,
+                  imported: result.imported + result.updated,
+                })
+              : result.result === "conflict"
+                ? t("renderer:accounts.credentialImportConflict", { count: result.conflicts })
+                : result.result === "failed"
+                  ? t("renderer:accounts.credentialImportFailed")
+                  : result.result === "partial"
+                    ? t("renderer:accounts.credentialImportPartial", { failed: result.failed })
+                    : t("renderer:accounts.credentialImportSucceeded", {
+                        count: result.imported + result.updated,
+                      }),
       });
     } catch {
       setNotice({ kind: "error", text: t("renderer:accounts.credentialImportFailed") });
@@ -451,21 +468,24 @@ export function OverviewScreen({
         const message =
           result.outcome === "switcher-dependent"
             ? t("renderer:integration.restartDependent")
-            : result.outcome === "not-found" ||
-                result.outcome === "ambiguous" ||
-                result.outcome === "unsupported"
-              ? t("renderer:integration.restartUnavailable")
-              : result.outcome === "busy"
-                ? t("renderer:integration.restartBusy")
-                : result.outcome === "quit-failed" || result.outcome === "quit-timeout"
-                  ? t("renderer:integration.restartQuitFailed")
-                  : result.outcome === "codex-cli-running"
-                    ? t("renderer:integration.restartCliRunning")
-                    : result.outcome === "stopped-action-failed"
-                      ? t("renderer:integration.restartStoppedActionFailed")
-                      : result.outcome === "launch-failed" || result.outcome === "launch-timeout"
-                        ? t("renderer:integration.restartLaunchFailed")
-                        : t("renderer:integration.restartCheckFailed");
+            : result.outcome === "not-found"
+              ? t("renderer:integration.restartNotFound")
+              : result.outcome === "ambiguous"
+                ? t("renderer:integration.restartAmbiguous")
+                : result.outcome === "unsupported"
+                  ? t("renderer:integration.restartUnavailable")
+                  : result.outcome === "busy"
+                    ? t("renderer:integration.restartBusy")
+                    : result.outcome === "quit-failed" || result.outcome === "quit-timeout"
+                      ? t("renderer:integration.restartQuitFailed")
+                      : result.outcome === "codex-cli-running"
+                        ? t("renderer:integration.restartCliRunning")
+                        : result.outcome === "stopped-action-failed"
+                          ? t("renderer:integration.restartStoppedActionFailed")
+                          : result.outcome === "launch-failed" ||
+                              result.outcome === "launch-timeout"
+                            ? t("renderer:integration.restartLaunchFailed")
+                            : t("renderer:integration.restartCheckFailed");
         return { message, success: false };
       },
       false,
@@ -990,6 +1010,11 @@ export function OverviewScreen({
                   {automaticConnected ? (
                     <small className="accounts-routing-state__profile-hint">
                       {t("renderer:accounts.routing.nativeProfileHint")}
+                    </small>
+                  ) : null}
+                  {automaticMode ? (
+                    <small className="accounts-routing-state__profile-hint">
+                      {t("renderer:integration.restartWarning")}
                     </small>
                   ) : null}
                 </div>

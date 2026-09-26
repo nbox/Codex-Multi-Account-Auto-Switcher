@@ -3,6 +3,10 @@ import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 
 import type { CodexCliDiscoveryResult } from "@codex-switcher/codex-integration";
+import {
+  discoverMacCodexDesktopApp,
+  type MacCodexDesktopDiscoveryResult,
+} from "./codex-desktop-app-discovery.js";
 
 export type CodexDesktopRestartOutcome =
   | "restarted"
@@ -31,6 +35,7 @@ export type CodexDesktopStoppedActionPreflightOutcome =
 interface CodexDesktopTarget {
   readonly applicationPath: string;
   readonly executablePath: string;
+  readonly auxiliaryExecutablePath?: string | null;
 }
 
 export interface CodexDesktopProcessRuntime {
@@ -44,6 +49,7 @@ export interface CodexDesktopProcessRuntime {
 
 export interface CodexDesktopRestarterOptions {
   readonly discover: () => CodexCliDiscoveryResult;
+  readonly discoverDesktop?: () => MacCodexDesktopDiscoveryResult;
   readonly platform: NodeJS.Platform;
   readonly runtime: CodexDesktopProcessRuntime;
   readonly isFile?: (candidate: string) => boolean;
@@ -91,7 +97,7 @@ function validDuration(value: number | undefined, fallback: number, minimum: num
   return value !== undefined && Number.isInteger(value) && value >= minimum ? value : fallback;
 }
 
-export function resolveCodexDesktopTarget(
+export function resolveWindowsCodexDesktopTarget(
   discovery: CodexCliDiscoveryResult,
   platform: NodeJS.Platform,
   options: {
@@ -101,55 +107,36 @@ export function resolveCodexDesktopTarget(
 ):
   | { readonly target: CodexDesktopTarget }
   | { readonly error: "not-found" | "ambiguous" | "unsupported" } {
-  if (platform !== "darwin" && platform !== "win32") return { error: "unsupported" };
+  if (platform !== "win32") return { error: "unsupported" };
   if (discovery.status === "ambiguous") return { error: "ambiguous" };
   if (discovery.status !== "found" || discovery.candidate.source !== "desktop-bundle") {
     return { error: "not-found" };
   }
 
-  const pathApi = platform === "win32" ? path.win32 : path.posix;
+  const pathApi = path.win32;
   const isFile = options.isFile ?? defaultIsFile;
   const realpath = options.realpath ?? defaultRealpath;
   const cliPath = pathApi.normalize(discovery.candidate.path);
-  let applicationPath: string;
-  let executablePath: string;
-
-  if (platform === "darwin") {
-    const resourcesDirectory = pathApi.dirname(cliPath);
-    const contentsDirectory = pathApi.dirname(resourcesDirectory);
-    applicationPath = pathApi.dirname(contentsDirectory);
-    const bundleName = pathApi.basename(applicationPath);
-    if (
-      pathApi.basename(cliPath) !== "codex" ||
-      pathApi.basename(resourcesDirectory) !== "Resources" ||
-      pathApi.basename(contentsDirectory) !== "Contents" ||
-      !/^(?:ChatGPT|Codex)\.app$/u.test(bundleName)
-    ) {
-      return { error: "not-found" };
-    }
-    executablePath = pathApi.join(contentsDirectory, "MacOS", bundleName.slice(0, -".app".length));
-  } else {
-    const resourcesDirectory = pathApi.dirname(cliPath);
-    applicationPath = pathApi.dirname(resourcesDirectory);
-    if (
-      pathApi.basename(cliPath).toLowerCase() !== "codex.exe" ||
-      pathApi.basename(resourcesDirectory).toLowerCase() !== "resources"
-    ) {
-      return { error: "not-found" };
-    }
-    const executableRoots = [
-      applicationPath,
-      ...(pathApi.basename(applicationPath).toLowerCase() === "app"
-        ? [pathApi.dirname(applicationPath)]
-        : []),
-    ];
-    const executableCandidates = executableRoots
-      .flatMap((root) => ["ChatGPT.exe", "Codex.exe"].map((name) => pathApi.join(root, name)))
-      .filter(isFile);
-    if (executableCandidates.length !== 1) return { error: "not-found" };
-    executablePath = executableCandidates[0]!;
-    applicationPath = pathApi.dirname(executablePath);
+  const resourcesDirectory = pathApi.dirname(cliPath);
+  let applicationPath = pathApi.dirname(resourcesDirectory);
+  if (
+    pathApi.basename(cliPath).toLowerCase() !== "codex.exe" ||
+    pathApi.basename(resourcesDirectory).toLowerCase() !== "resources"
+  ) {
+    return { error: "not-found" };
   }
+  const executableRoots = [
+    applicationPath,
+    ...(pathApi.basename(applicationPath).toLowerCase() === "app"
+      ? [pathApi.dirname(applicationPath)]
+      : []),
+  ];
+  const executableCandidates = executableRoots
+    .flatMap((root) => ["ChatGPT.exe", "Codex.exe"].map((name) => pathApi.join(root, name)))
+    .filter(isFile);
+  if (executableCandidates.length !== 1) return { error: "not-found" };
+  const executablePath = executableCandidates[0]!;
+  applicationPath = pathApi.dirname(executablePath);
 
   if (!isFile(executablePath)) return { error: "not-found" };
   return {
@@ -191,10 +178,7 @@ export class CodexDesktopRestarter {
 
   public async preflightStoppedAction(): Promise<CodexDesktopStoppedActionPreflightOutcome> {
     const discovery = this.#options.discover();
-    const resolved = resolveCodexDesktopTarget(discovery, this.#options.platform, {
-      ...(this.#options.isFile === undefined ? {} : { isFile: this.#options.isFile }),
-      ...(this.#options.realpath === undefined ? {} : { realpath: this.#options.realpath }),
-    });
+    const resolved = this.#resolveTarget(discovery);
     if ("error" in resolved) return resolved.error;
     const inventory = await this.#processInventory(discovery, resolved.target, true);
     return "error" in inventory ? inventory.error : "ready";
@@ -219,10 +203,7 @@ export class CodexDesktopRestarter {
 
   async #restart(action?: () => Promise<void>): Promise<CodexDesktopRestartOutcome> {
     const discovery = this.#options.discover();
-    const resolved = resolveCodexDesktopTarget(discovery, this.#options.platform, {
-      ...(this.#options.isFile === undefined ? {} : { isFile: this.#options.isFile }),
-      ...(this.#options.realpath === undefined ? {} : { realpath: this.#options.realpath }),
-    });
+    const resolved = this.#resolveTarget(discovery);
     if ("error" in resolved) return resolved.error;
 
     const inventory = await this.#processInventory(
@@ -301,9 +282,27 @@ export class CodexDesktopRestarter {
       this.#report(error, "process-inventory");
       return { error: "process-check-failed" };
     }
-    const auxiliaryExecutablePath = defaultRealpath(
-      discovery.status === "found" ? discovery.candidate.path : "",
-    );
+    if (inspectAuxiliaryProcesses && this.#options.platform === "darwin") {
+      const resourcesPath = path.posix.join(target.applicationPath, "Contents", "Resources");
+      const supportedCliPaths = [
+        path.posix.join(resourcesPath, "codex"),
+        path.posix.join(resourcesPath, "codex-cli", "bin", "codex"),
+        target.auxiliaryExecutablePath,
+      ];
+      if (
+        discovery.status !== "found" ||
+        discovery.candidate.source !== "desktop-bundle" ||
+        !supportedCliPaths.includes(discovery.candidate.path)
+      ) {
+        return { error: "process-check-failed" };
+      }
+    }
+    if (inspectAuxiliaryProcesses && target.auxiliaryExecutablePath === null) {
+      return { error: "process-check-failed" };
+    }
+    const auxiliaryExecutablePath =
+      target.auxiliaryExecutablePath ??
+      defaultRealpath(discovery.status === "found" ? discovery.candidate.path : "");
     if (!inspectAuxiliaryProcesses || this.#options.runtime.listAuxiliaryProcessIds === undefined) {
       return { running, auxiliaryExecutablePath, desktopOwnedAuxiliaryProcesses: [] };
     }
@@ -333,6 +332,21 @@ export class CodexDesktopRestarter {
       return { error: "codex-cli-running" };
     }
     return { running, auxiliaryExecutablePath, desktopOwnedAuxiliaryProcesses };
+  }
+
+  #resolveTarget(
+    discovery: CodexCliDiscoveryResult,
+  ):
+    | { readonly target: CodexDesktopTarget }
+    | { readonly error: "not-found" | "ambiguous" | "unsupported" } {
+    if (this.#options.platform === "darwin") {
+      const result = (this.#options.discoverDesktop ?? discoverMacCodexDesktopApp)();
+      return result.status === "found" ? { target: result.target } : { error: result.status };
+    }
+    return resolveWindowsCodexDesktopTarget(discovery, this.#options.platform, {
+      ...(this.#options.isFile === undefined ? {} : { isFile: this.#options.isFile }),
+      ...(this.#options.realpath === undefined ? {} : { realpath: this.#options.realpath }),
+    });
   }
 
   async #waitForTrackedProcessesToExit(

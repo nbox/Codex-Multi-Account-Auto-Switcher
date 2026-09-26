@@ -60,6 +60,27 @@ function ports(): {
   };
 }
 
+function stalledFailureBody() {
+  let signalReadStarted: () => void = () => undefined;
+  const readStarted = new Promise<void>((resolve) => {
+    signalReadStarted = resolve;
+  });
+  const returned = vi.fn(() => new Promise<IteratorResult<Uint8Array | string>>(() => undefined));
+  const body: AsyncIterable<Uint8Array | string> = {
+    [Symbol.asyncIterator]() {
+      return {
+        next: () => {
+          signalReadStarted();
+          return new Promise<IteratorResult<Uint8Array | string>>(() => undefined);
+        },
+        return: returned,
+      };
+    },
+  };
+  const cancel = vi.fn(() => new Promise<void>(() => undefined));
+  return { body, cancel, readStarted, returned };
+}
+
 describe("account-aware response handler", () => {
   it("injects the selected account credential only into the upstream port", async () => {
     const state = ports();
@@ -1023,6 +1044,135 @@ describe("account-aware response handler", () => {
     });
     expect(cancelled).toBe(true);
     expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("bounds a stalled HTTP failure body by the remaining recovery deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const state = ports();
+      const stalled = stalledFailureBody();
+      let time = Date.parse("2026-09-26T00:00:00.000Z");
+      state.upstreamMock.mockImplementationOnce(() => {
+        time += 29_975;
+        return Promise.resolve({
+          status: 400,
+          headers: { "content-type": "application/json" },
+          body: stalled.body,
+          cancel: stalled.cancel,
+        });
+      });
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        now: () => new Date(time),
+        retryPolicy: () =>
+          Promise.resolve({
+            retryTransientErrors: true,
+            retryCapacityErrors: true,
+            maxAttempts: 1,
+            recoveryTimeoutMs: 30_000,
+          }),
+      });
+
+      const pending = handler(request());
+      let settled = false;
+      void pending.then(
+        () => (settled = true),
+        () => (settled = true),
+      );
+      await stalled.readStarted;
+      await vi.advanceTimersByTimeAsync(25);
+
+      expect(settled).toBe(true);
+      const response = await pending;
+      expect(response.status).toBe(400);
+      expect(response.body).toContain("upstream_error");
+      expect(stalled.cancel).toHaveBeenCalledOnce();
+      expect(stalled.returned).toHaveBeenCalledOnce();
+      expect(state.upstreamMock).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("retains status-based failover when a 503 failure body never completes", async () => {
+    vi.useFakeTimers();
+    try {
+      const state = ports();
+      const stalled = stalledFailureBody();
+      state.upstreamMock
+        .mockResolvedValueOnce({
+          status: 503,
+          headers: { "content-type": "application/json" },
+          body: stalled.body,
+          cancel: stalled.cancel,
+        })
+        .mockResolvedValueOnce({
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+          body: "data: recovered\n\n",
+        });
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        retryPolicy: () =>
+          Promise.resolve({
+            retryTransientErrors: true,
+            retryCapacityErrors: true,
+            maxAttempts: 2,
+            maxAttemptsPerAccount: 2,
+            recoveryTimeoutMs: 90_000,
+          }),
+        retryDelay: () => Promise.resolve(),
+      });
+
+      const pending = handler(request());
+      await stalled.readStarted;
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      await expect(pending).resolves.toMatchObject({
+        status: 200,
+        body: "data: recovered\n\n",
+      });
+      expect(stalled.cancel).toHaveBeenCalledOnce();
+      expect(stalled.returned).toHaveBeenCalledOnce();
+      expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancels a stalled HTTP failure body when the downstream request aborts", async () => {
+    const state = ports();
+    const stalled = stalledFailureBody();
+    const controller = new AbortController();
+    state.upstreamMock.mockResolvedValueOnce({
+      status: 400,
+      headers: { "content-type": "application/json" },
+      body: stalled.body,
+      cancel: stalled.cancel,
+    });
+    const handler = createAccountAwareResponsesHandler(state);
+
+    const pending = handler(request({ signal: controller.signal }));
+    await stalled.readStarted;
+    controller.abort();
+
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const response = await Promise.race([
+        pending,
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(
+            () => reject(new Error("Failure-body cancellation did not settle")),
+            250,
+          );
+        }),
+      ]);
+      expect(response.status).toBe(499);
+      expect(stalled.cancel).toHaveBeenCalled();
+      expect(stalled.returned).toHaveBeenCalled();
+    } finally {
+      if (timeout !== undefined) clearTimeout(timeout);
+    }
   });
 
   it("uses the per-account budget for transient failures before selecting the next account", async () => {

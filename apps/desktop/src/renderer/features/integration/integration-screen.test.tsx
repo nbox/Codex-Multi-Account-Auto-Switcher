@@ -99,7 +99,7 @@ describe("IntegrationPanel", () => {
     expect(markup).toContain("Restart Codex");
     expect(markup).toContain("configuration just changed");
     expect(markup).toContain(">Restart Codex</button>");
-    expect(markup).toContain("Any active Codex task will be interrupted");
+    expect(markup).toContain("closes the entire ChatGPT desktop app");
   });
 
   it("requires consent before an initial connection", () => {

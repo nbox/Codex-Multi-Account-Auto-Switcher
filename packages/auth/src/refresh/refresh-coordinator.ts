@@ -18,6 +18,10 @@ import type {
   OAuthStoredCredential,
 } from "../accounts/account-enrollment.js";
 import { mergeAccountIdentityMetadata } from "../accounts/account-metadata-reconciler.js";
+import {
+  credentialUnchanged,
+  withCredentialMutationLock,
+} from "../accounts/credential-mutation-lock.js";
 import { extractOAuthIdentity } from "../identity/identity-extractor.js";
 
 const DEFAULT_MAX_CONCURRENT = 2;
@@ -477,7 +481,9 @@ export class RefreshCoordinator {
         if (signal.aborted)
           return { accountId: id, status: "cancelled", attempts, reason: "cancelled" };
         const nextExpiresAt = expiresAt(this.#clock, refreshed.expiresInSeconds);
-        await this.#commit(account, previous, refreshed, nextExpiresAt, signal);
+        if (!(await this.#commit(account, previous, refreshed, nextExpiresAt, signal))) {
+          return { accountId: id, status: "cancelled", attempts, reason: "credential-changed" };
+        }
         return {
           accountId: id,
           status: "refreshed",
@@ -572,7 +578,7 @@ export class RefreshCoordinator {
     refreshed: OAuthTokenCredential,
     nextExpiresAt: string,
     signal: AbortSignal,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const id = versioned.entity.id;
     if (signal.aborted) throw new Error("Refresh cancelled");
     const replacement = credentialWithRefresh(refreshed, previous, nextExpiresAt);
@@ -581,7 +587,18 @@ export class RefreshCoordinator {
     // mutable account metadata and never compensate by restoring `previous`.
     // Restoring it after a metadata conflict would put an already-consumed
     // refresh token back in the vault and make the next request unauthentic.
-    await this.#vault.put(id, replacement);
+    const committed = await withCredentialMutationLock(
+      this.#vault,
+      id,
+      async () => {
+        if (signal.aborted) throw new Error("Refresh cancelled");
+        if (!credentialUnchanged(previous, await this.#vault.get(id))) return false;
+        await this.#vault.put(id, replacement);
+        return true;
+      },
+      signal,
+    );
+    if (!committed) return false;
 
     // Metadata is secondary to the credential chain. Re-read it after the
     // vault commit so a concurrent quota/status update does not cause a
@@ -590,14 +607,14 @@ export class RefreshCoordinator {
     // later without invalidating the rotated token.
     const refreshedIdentity = extractOAuthIdentity(replacement.accessToken, replacement.idToken);
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      if (signal.aborted) return;
+      if (signal.aborted) return true;
       let current: VersionedEntity<ManagedAccount> | null;
       try {
         current = await this.#repository.findById(id);
       } catch {
-        return;
+        return true;
       }
-      if (current === null) return;
+      if (current === null) return true;
       const enriched =
         mergeAccountIdentityMetadata(current.entity, refreshedIdentity, replacement.accountId) ??
         current.entity;
@@ -607,12 +624,13 @@ export class RefreshCoordinator {
       };
       try {
         await this.#repository.update(updated, current.revision);
-        return;
+        return true;
       } catch {
         // Re-read and retry. This covers optimistic revision conflicts and
         // harmlessly bounds other transient metadata failures as well.
       }
     }
+    return true;
   }
 
   async #setStatus(

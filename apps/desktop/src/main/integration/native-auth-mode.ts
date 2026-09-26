@@ -470,6 +470,48 @@ export class NativeAuthModeManager {
       : this.interfaceAccountId();
   }
 
+  /**
+   * Keep a generic credential import outside the native login's commit window.
+   * The mutation includes vault write, metadata commit and possible rollback.
+   * Do not call public status() here: it reacquires this non-reentrant mutex.
+   */
+  public withInactiveNativeCredentialMutation<T>(
+    id: AccountId,
+    mutation: () => Promise<T>,
+  ): Promise<T> {
+    return this.#credentialMutex.runExclusive(async () => {
+      if (this.#state.operation !== null) {
+        throw new AccountEnrollmentError(
+          "NATIVE_STATUS_UNAVAILABLE",
+          "Native Codex credential recovery is required before replacing saved credentials",
+        );
+      }
+      const status = await this.#readStatus();
+      if (
+        !status.available ||
+        status.errorCode !== null ||
+        status.observedAccount?.state === "unmanaged" ||
+        (this.#state.mode === "automatic-router" && this.interfaceAccountId() === null)
+      ) {
+        throw new AccountEnrollmentError(
+          "NATIVE_STATUS_UNAVAILABLE",
+          "Native Codex credential ownership could not be verified",
+        );
+      }
+      if (
+        status.activeAccountId === id ||
+        this.#state.activeAccountId === id ||
+        this.#state.interfaceAccountId === id
+      ) {
+        throw new AccountEnrollmentError(
+          "ACTIVE_NATIVE_ACCOUNT",
+          "A credential file cannot replace the account currently used by Codex",
+        );
+      }
+      return mutation();
+    });
+  }
+
   /** Codex owns this credential while it is the native interface login. */
   public interfaceCredential(id: AccountId): Promise<
     | {
@@ -2113,12 +2155,17 @@ export class NativeAuthModeManager {
       const subjectMatch =
         identity.providerSubject !== undefined &&
         storedIdentity?.providerSubject === identity.providerSubject;
+      // When old tokens are opaque, the persisted email is still evidence
+      // against assigning a different person's native login to this row.
+      const savedEmail =
+        storedIdentity?.normalizedEmail ??
+        (entity.normalizedEmail.length > 0 ? entity.normalizedEmail : undefined);
       if (
         !exactCredential &&
         !subjectMatch &&
         identity.normalizedEmail !== undefined &&
-        storedIdentity?.normalizedEmail !== undefined &&
-        storedIdentity.normalizedEmail !== identity.normalizedEmail
+        savedEmail !== undefined &&
+        savedEmail !== identity.normalizedEmail
       ) {
         continue;
       }

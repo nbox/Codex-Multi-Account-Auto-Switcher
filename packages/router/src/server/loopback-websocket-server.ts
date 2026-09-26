@@ -50,6 +50,7 @@ const DEFAULT_MAX_CONNECTIONS = 64;
 const MAX_CONNECTIONS = 1_024;
 const MAX_REASON_BYTES = 123;
 const MAX_PENDING_MESSAGES = 32;
+const CLOSE_FRAME_FLUSH_TIMEOUT_MS = 1_000;
 const WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
 class WebSocketFrameViolation extends Error {
@@ -380,11 +381,21 @@ class WebSocketConnection implements LoopbackWebSocketConnection {
     }
     const reasonBytes = Buffer.byteLength(reason, "utf8");
     if (reasonBytes > MAX_REASON_BYTES) throw new RangeError("WebSocket close reason is too long");
+    await this.#closeWithFrame(encodeFrame(0x8, closePayload(code, reason)), abortCode);
+  }
+
+  async #closeWithFrame(frame: Buffer, abortCode: RequestAbortCode): Promise<void> {
     this.#closed = true;
     this.#cancelTimers();
-    await this.#enqueue(encodeFrame(0x8, closePayload(code, reason)));
-    this.#endSocket();
+    const flushed = this.#enqueue(frame);
     this.#abortController.abort(requestAbortReason(abortCode));
+    const flushTimer = this.#timers.schedule(CLOSE_FRAME_FLUSH_TIMEOUT_MS, () => this.shutdown());
+    try {
+      await flushed;
+    } finally {
+      flushTimer.cancel();
+      if (!this.#socket.destroyed && !this.#socket.writableEnded) this.#endSocket();
+    }
   }
 
   shutdown(): void {
@@ -715,11 +726,7 @@ class WebSocketConnection implements LoopbackWebSocketConnection {
       return;
     }
     if (!this.#closed) {
-      this.#closed = true;
-      this.#cancelTimers();
-      await this.#enqueue(encodeFrame(0x8, payload));
-      this.#endSocket();
-      this.#abortController.abort(requestAbortReason("downstream-websocket-close"));
+      await this.#closeWithFrame(encodeFrame(0x8, payload), "downstream-websocket-close");
     }
   }
 
@@ -766,12 +773,18 @@ class WebSocketConnection implements LoopbackWebSocketConnection {
                 cleanup();
                 reject(new Error("WebSocket write failed"));
               };
+              const onClose = () => {
+                cleanup();
+                reject(new Error("WebSocket closed before write drained"));
+              };
               const cleanup = () => {
                 this.#socket.off("drain", onDrain);
                 this.#socket.off("error", onError);
+                this.#socket.off("close", onClose);
               };
               this.#socket.once("drain", onDrain);
               this.#socket.once("error", onError);
+              this.#socket.once("close", onClose);
             });
           }
           this.#outgoingBytes -= queued.frame.byteLength;

@@ -4,12 +4,20 @@ import {
   CodexDesktopRestarter,
   isProcessDescendantOf,
   NodeCodexDesktopProcessRuntime,
-  resolveCodexDesktopTarget,
+  resolveWindowsCodexDesktopTarget,
   type CodexDesktopProcessRuntime,
 } from "./codex-desktop-restarter.js";
 
 const MAC_CLI = "/Applications/ChatGPT.app/Contents/Resources/codex";
 const MAC_EXECUTABLE = "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT";
+const NESTED_MAC_CLI =
+  "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex";
+const MAC_TARGET = {
+  applicationPath: "/Applications/ChatGPT.app",
+  executablePath: MAC_EXECUTABLE,
+  auxiliaryExecutablePath: MAC_CLI,
+};
+const discoverMacDesktop = () => ({ status: "found" as const, target: MAC_TARGET });
 const WINDOWS_CLI = "C:\\Program Files\\Codex\\resources\\codex.exe";
 const WINDOWS_EXECUTABLE = "C:\\Program Files\\Codex\\Codex.exe";
 const DISCOVERY = {
@@ -41,6 +49,7 @@ function setup(processStates: readonly (readonly number[])[]) {
   const onDiagnosticError = vi.fn();
   const restarter = new CodexDesktopRestarter({
     discover: () => DISCOVERY,
+    discoverDesktop: discoverMacDesktop,
     platform: "darwin",
     runtime,
     isFile: (candidate) => candidate === MAC_EXECUTABLE,
@@ -63,6 +72,15 @@ function setup(processStates: readonly (readonly number[])[]) {
 }
 
 describe("Codex desktop restart", () => {
+  it("matches the merged macOS main process and nested CLI by executable path", async () => {
+    const runtime = new NodeCodexDesktopProcessRuntime("darwin", () =>
+      Promise.resolve(`41 ${MAC_EXECUTABLE}\n81 ${NESTED_MAC_CLI}\n82 /usr/local/bin/codex\n`),
+    );
+
+    await expect(runtime.listProcessIds(MAC_EXECUTABLE)).resolves.toEqual([41]);
+    await expect(runtime.listAuxiliaryProcessIds(NESTED_MAC_CLI)).resolves.toEqual([81]);
+  });
+
   it("targets the Windows main process while tracking Electron helpers separately", async () => {
     const commands: Array<{
       readonly args: readonly string[];
@@ -84,23 +102,13 @@ describe("Codex desktop restart", () => {
     expect(commands[2]?.environment?.["CODEX_SWITCHER_TARGET_PIDS"]).toBe("41");
   });
 
-  it("derives only a validated desktop application target", () => {
-    expect(
-      resolveCodexDesktopTarget(DISCOVERY, "darwin", {
-        isFile: (candidate) => candidate === MAC_EXECUTABLE,
-      }),
-    ).toEqual({
-      target: {
-        applicationPath: "/Applications/ChatGPT.app",
-        executablePath: MAC_EXECUTABLE,
-      },
-    });
+  it("derives only a validated Windows desktop application target", () => {
     const versionedCli =
       "C:\\Users\\User\\AppData\\Local\\Programs\\ChatGPT\\app-1.2.3\\resources\\codex.exe";
     const versionedExecutable =
       "C:\\Users\\User\\AppData\\Local\\Programs\\ChatGPT\\app-1.2.3\\ChatGPT.exe";
     expect(
-      resolveCodexDesktopTarget(
+      resolveWindowsCodexDesktopTarget(
         {
           status: "found",
           candidate: { path: versionedCli, source: "desktop-bundle", launchMode: "direct" },
@@ -119,7 +127,7 @@ describe("Codex desktop restart", () => {
     const storeExecutable =
       "C:\\Program Files\\WindowsApps\\OpenAI.Codex_1.2.3.0_x64__abc\\Codex.exe";
     expect(
-      resolveCodexDesktopTarget(
+      resolveWindowsCodexDesktopTarget(
         {
           status: "found",
           candidate: { path: storeCli, source: "desktop-bundle", launchMode: "direct" },
@@ -134,17 +142,17 @@ describe("Codex desktop restart", () => {
       },
     });
     expect(
-      resolveCodexDesktopTarget(
+      resolveWindowsCodexDesktopTarget(
         {
           status: "found",
-          candidate: { path: "/usr/local/bin/codex", source: "path", launchMode: "direct" },
+          candidate: { path: "C:\\Tools\\codex.exe", source: "path", launchMode: "direct" },
         },
-        "darwin",
+        "win32",
         { isFile: () => true },
       ),
     ).toEqual({ error: "not-found" });
     expect(
-      resolveCodexDesktopTarget(
+      resolveWindowsCodexDesktopTarget(
         {
           status: "found",
           candidate: {
@@ -184,6 +192,114 @@ describe("Codex desktop restart", () => {
     expect(launch).toHaveBeenCalledOnce();
   });
 
+  it("restarts the new desktop bundle even when CLI discovery uses PATH", async () => {
+    const state = setup([[], [72]]);
+    const restarter = new CodexDesktopRestarter({
+      discover: () => ({
+        status: "found",
+        candidate: { path: "/opt/tools/codex", source: "path", launchMode: "direct" },
+      }),
+      discoverDesktop: () => ({
+        status: "found",
+        target: { ...MAC_TARGET, auxiliaryExecutablePath: NESTED_MAC_CLI },
+      }),
+      platform: "darwin",
+      runtime: {
+        listProcessIds: state.listProcessIds,
+        isCurrentProcessDescendantOf: state.isCurrentProcessDescendantOf,
+        requestGracefulQuit: state.requestGracefulQuit,
+        launch: state.launch,
+      },
+      delay: () => Promise.resolve(),
+      pollIntervalMs: 10,
+    });
+
+    await expect(restarter.restart()).resolves.toBe("started");
+    expect(state.launch).toHaveBeenCalledWith("/Applications/ChatGPT.app");
+  });
+
+  it("uses the nested binary, not the CLI shell wrapper, for stopped-state checks", async () => {
+    const state = setup([[41]]);
+    const listAuxiliaryProcessIds = vi.fn().mockResolvedValue([81]);
+    const action = vi.fn().mockResolvedValue(undefined);
+    const restarter = new CodexDesktopRestarter({
+      discover: () => DISCOVERY,
+      discoverDesktop: () => ({
+        status: "found",
+        target: { ...MAC_TARGET, auxiliaryExecutablePath: NESTED_MAC_CLI },
+      }),
+      platform: "darwin",
+      runtime: {
+        listProcessIds: state.listProcessIds,
+        listAuxiliaryProcessIds,
+        listProcessParents: vi.fn().mockResolvedValue([{ processId: 81, parentProcessId: 1 }]),
+        isCurrentProcessDescendantOf: state.isCurrentProcessDescendantOf,
+        requestGracefulQuit: state.requestGracefulQuit,
+        launch: state.launch,
+      },
+    });
+
+    await expect(restarter.restartWithCodexStopped(action)).resolves.toBe("codex-cli-running");
+    expect(listAuxiliaryProcessIds).toHaveBeenCalledWith(NESTED_MAC_CLI);
+    expect(state.requestGracefulQuit).not.toHaveBeenCalled();
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("rejects stopped-state mutations when CLI discovery is overridden outside the selected app", async () => {
+    const state = setup([[41]]);
+    const action = vi.fn();
+    const restarter = new CodexDesktopRestarter({
+      discover: () => ({
+        status: "found",
+        candidate: { path: "/opt/tools/codex", source: "override", launchMode: "direct" },
+      }),
+      discoverDesktop: () => ({
+        status: "found",
+        target: { ...MAC_TARGET, auxiliaryExecutablePath: NESTED_MAC_CLI },
+      }),
+      platform: "darwin",
+      runtime: {
+        listProcessIds: state.listProcessIds,
+        listAuxiliaryProcessIds: vi.fn(),
+        isCurrentProcessDescendantOf: state.isCurrentProcessDescendantOf,
+        requestGracefulQuit: state.requestGracefulQuit,
+        launch: state.launch,
+      },
+    });
+
+    await expect(restarter.restartWithCodexStopped(action)).resolves.toBe("process-check-failed");
+    expect(action).not.toHaveBeenCalled();
+    expect(state.requestGracefulQuit).not.toHaveBeenCalled();
+  });
+
+  it("allows a plain restart but blocks stopped-state mutations when the embedded CLI is absent", async () => {
+    const state = setup([[], [72]]);
+    const action = vi.fn();
+    const restarter = new CodexDesktopRestarter({
+      discover: () => ({ status: "not-found", searchedPaths: [] }),
+      discoverDesktop: () => ({
+        status: "found",
+        target: { ...MAC_TARGET, auxiliaryExecutablePath: null },
+      }),
+      platform: "darwin",
+      runtime: {
+        listProcessIds: state.listProcessIds,
+        listAuxiliaryProcessIds: vi.fn(),
+        isCurrentProcessDescendantOf: state.isCurrentProcessDescendantOf,
+        requestGracefulQuit: state.requestGracefulQuit,
+        launch: state.launch,
+      },
+      delay: () => Promise.resolve(),
+      pollIntervalMs: 10,
+    });
+
+    await expect(restarter.preflightStoppedAction()).resolves.toBe("process-check-failed");
+    await expect(restarter.restartWithCodexStopped(action)).resolves.toBe("process-check-failed");
+    expect(action).not.toHaveBeenCalled();
+    state.listProcessIds.mockReset().mockResolvedValueOnce([]).mockResolvedValueOnce([72]);
+    await expect(restarter.restart()).resolves.toBe("started");
+  });
+
   it("passes bounded UI integration arguments only through the launch boundary", async () => {
     const { launch } = setup([[], [72]]);
     const launchArguments = [
@@ -192,6 +308,7 @@ describe("Codex desktop restart", () => {
     ];
     const configured = new CodexDesktopRestarter({
       discover: () => DISCOVERY,
+      discoverDesktop: discoverMacDesktop,
       platform: "darwin",
       runtime: {
         listProcessIds: vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([72]),
@@ -297,6 +414,7 @@ describe("Codex desktop restart", () => {
     };
     const restarter = new CodexDesktopRestarter({
       discover: () => DISCOVERY,
+      discoverDesktop: discoverMacDesktop,
       platform: "darwin",
       runtime: runtimeWithCli,
       isFile: (candidate) => candidate === MAC_EXECUTABLE,
@@ -315,6 +433,7 @@ describe("Codex desktop restart", () => {
     const action = vi.fn().mockResolvedValue(undefined);
     const restarter = new CodexDesktopRestarter({
       discover: () => DISCOVERY,
+      discoverDesktop: discoverMacDesktop,
       platform: "darwin",
       runtime: {
         listProcessIds: state.listProcessIds,
@@ -347,6 +466,7 @@ describe("Codex desktop restart", () => {
     const action = vi.fn().mockResolvedValue(undefined);
     const restarter = new CodexDesktopRestarter({
       discover: () => DISCOVERY,
+      discoverDesktop: discoverMacDesktop,
       platform: "darwin",
       runtime: {
         listProcessIds: state.listProcessIds,
@@ -378,6 +498,7 @@ describe("Codex desktop restart", () => {
     const listAuxiliaryProcessIds = vi.fn().mockResolvedValue([81]);
     const restarter = new CodexDesktopRestarter({
       discover: () => DISCOVERY,
+      discoverDesktop: discoverMacDesktop,
       platform: "darwin",
       runtime: {
         listProcessIds: state.listProcessIds,
@@ -425,6 +546,7 @@ describe("Codex desktop restart", () => {
     };
     const restarter = new CodexDesktopRestarter({
       discover: () => DISCOVERY,
+      discoverDesktop: discoverMacDesktop,
       platform: "darwin",
       runtime,
       isFile: (candidate) => candidate === MAC_EXECUTABLE,

@@ -642,6 +642,7 @@ function releaseFailedResponse(response: ResponsesProxyResponse, reason?: unknow
 }
 
 const MAX_FAILURE_BODY_BYTES = 64 * 1024;
+const FAILURE_BODY_INSPECTION_TIMEOUT_MS = 10_000;
 // A response.created envelope mirrors provider response metadata and can be
 // substantially larger than an error body when Codex advertises many tools.
 // Keep the pre-visible parser aligned with the router's accepted SSE event
@@ -682,7 +683,8 @@ interface MaterializedFailureResponse {
     | "sse-error-no-code"
     | "sse-unclassified"
     | "text"
-    | "oversized";
+    | "oversized"
+    | "incomplete";
 }
 
 interface TypedUpstreamFailure {
@@ -1312,6 +1314,11 @@ function upstreamFailureReason(status: number, failureCode: string | null): stri
 
 async function materializeFailureResponse(
   response: ResponsesProxyResponse,
+  options: {
+    readonly recoveryDeadline: number;
+    readonly now: () => number;
+    readonly signal: AbortSignal;
+  },
 ): Promise<MaterializedFailureResponse> {
   const body = response.body;
   if (body === undefined) {
@@ -1362,37 +1369,85 @@ async function materializeFailureResponse(
     buffered.push(bytes);
     return true;
   };
+  const stream = body as ReadableStream<Uint8Array>;
+  const reader = typeof stream.getReader === "function" ? stream.getReader() : null;
+  const iterator =
+    reader === null ? (body as AsyncIterable<Uint8Array | string>)[Symbol.asyncIterator]() : null;
+  const next = () => (reader === null ? iterator!.next() : reader.read());
+  const inspectionDeadline = Math.min(
+    options.recoveryDeadline,
+    options.now() + FAILURE_BODY_INSPECTION_TIMEOUT_MS,
+  );
+  const timeoutError = () => new DOMException("Upstream failure body timed out", "TimeoutError");
+  const readNext = async () => {
+    if (options.signal.aborted) throw new DOMException("Request cancelled", "AbortError");
+    const remainingMs = inspectionDeadline - options.now();
+    if (remainingMs <= 0) throw timeoutError();
+    const pending = Promise.resolve(next());
+    // The provider read may settle after the deadline or cancellation wins.
+    pending.catch(() => undefined);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onAbort = () => rejectAbort?.(new DOMException("Request cancelled", "AbortError"));
+    let rejectAbort: ((error: DOMException) => void) | undefined;
+    try {
+      const result = await Promise.race([
+        pending,
+        new Promise<Awaited<ReturnType<typeof next>>>((_, reject) => {
+          timer = setTimeout(() => reject(timeoutError()), remainingMs);
+          timer.unref?.();
+        }),
+        new Promise<Awaited<ReturnType<typeof next>>>((_, reject) => {
+          rejectAbort = reject;
+          options.signal.addEventListener("abort", onAbort, { once: true });
+          if (options.signal.aborted) onAbort();
+        }),
+      ]);
+      if (options.now() >= inspectionDeadline) throw timeoutError();
+      if (options.signal.aborted) throw new DOMException("Request cancelled", "AbortError");
+      return result;
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      options.signal.removeEventListener("abort", onAbort);
+    }
+  };
+  const cancel = (reason?: unknown) => {
+    if (response.cancel !== undefined) ignoreCancellation(() => response.cancel?.(reason));
+    if (reader !== null) ignoreCancellation(() => reader.cancel(reason));
+    else {
+      const returnIterator = iterator?.return?.bind(iterator);
+      if (returnIterator !== undefined) ignoreCancellation(() => returnIterator());
+    }
+  };
+  const release = () => reader?.releaseLock();
   let bounded = true;
-  if (typeof (body as ReadableStream<Uint8Array>).getReader === "function") {
-    const reader = (body as ReadableStream<Uint8Array>).getReader();
-    try {
-      while (true) {
-        const next = await reader.read();
-        if (next.done) break;
-        if (!append(next.value)) {
-          bounded = false;
-          await reader.cancel().catch(() => undefined);
-          break;
-        }
+  try {
+    while (true) {
+      const item = await readNext();
+      if (item.done) break;
+      if (!append(item.value)) {
+        bounded = false;
+        cancel(new Error("Upstream failure body exceeded limit"));
+        break;
       }
-    } finally {
-      reader.releaseLock();
     }
-  } else {
-    const iterator = (body as AsyncIterable<Uint8Array | string>)[Symbol.asyncIterator]();
-    try {
-      while (true) {
-        const next = await iterator.next();
-        if (next.done) break;
-        if (!append(next.value)) {
-          bounded = false;
-          await Promise.resolve(iterator.return?.()).catch(() => undefined);
-          break;
-        }
-      }
-    } finally {
-      if (!bounded) await Promise.resolve(iterator.return?.()).catch(() => undefined);
+    release();
+  } catch (error) {
+    cancel(error);
+    if (reader !== null) {
+      void Promise.resolve(reader.closed)
+        .finally(release)
+        .catch(() => undefined);
     }
+    if (options.signal.aborted) throw new DOMException("Request cancelled", "AbortError");
+    // Body timeout or transport interruption must not erase the provider's
+    // already-known failure status (notably 429 and 5xx retry decisions).
+    return {
+      response: errorResponse(response.status, "upstream_error"),
+      staleAnchorFailure: null,
+      failureCode: null,
+      failureShape: null,
+      failureEnvelope: "incomplete",
+    };
   }
   if (!bounded) {
     return {
@@ -1844,7 +1899,11 @@ export function createAccountAwareResponsesHandler(options: {
           });
         };
         const inspect = async (failedResponse: ResponsesProxyResponse) => {
-          const inspected = await materializeFailureResponse(failedResponse);
+          const inspected = await materializeFailureResponse(failedResponse, {
+            recoveryDeadline,
+            now: () => now().getTime(),
+            signal: request.signal,
+          });
           trace("upstream-response", {
             attempt,
             upstreamStatus: inspected.response.status,

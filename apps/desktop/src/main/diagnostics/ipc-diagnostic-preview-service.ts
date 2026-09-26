@@ -38,6 +38,7 @@ export interface DiagnosticPreviewActions {
 export interface DesktopDiagnosticPreviewActionsOptions {
   readonly appVersion: string;
   readonly platform: NodeJS.Platform;
+  readonly homeDirectory: string;
   readonly router: { readonly status: LoopbackServerStatus };
   readonly integrationStatus: () => Promise<IntegrationStatusResponse>;
   readonly integrationModeStatus?: () => Promise<IntegrationModeStatusResponse>;
@@ -207,6 +208,7 @@ export class DesktopDiagnosticPreviewActions implements DiagnosticPreviewActions
     return createDiagnosticPreview({
       generatedAt: (this.options.now ?? (() => new Date()))().toISOString(),
       applicationVersion: this.options.appVersion,
+      homeDirectory: this.options.homeDirectory,
       system: {
         platform: this.options.platform,
         architecture: os.arch(),

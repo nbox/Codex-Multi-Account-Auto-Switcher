@@ -4,6 +4,10 @@ import { promisify } from "node:util";
 
 import type { CodexCliDiscoveryResult } from "@codex-switcher/codex-integration";
 import {
+  discoverMacCodexDesktopApp,
+  type MacCodexDesktopDiscoveryResult,
+} from "../integration/codex-desktop-app-discovery.js";
+import {
   IPC_API_VERSION,
   type CodexVersionRelease,
   type CodexVersionsResponse,
@@ -297,6 +301,7 @@ export class CodexVersionActions {
 export interface InstalledCodexVersionReaderOptions {
   readonly platform: NodeJS.Platform;
   readonly discover: () => CodexCliDiscoveryResult;
+  readonly discoverDesktop?: () => MacCodexDesktopDiscoveryResult;
   readonly run?: (executable: string, arguments_: readonly string[]) => Promise<string>;
 }
 
@@ -317,12 +322,11 @@ export function createInstalledCodexVersionReader(
 ): () => Promise<string | null> {
   const run = options.run ?? runVersionCommand;
   return async () => {
-    const discovery = options.discover();
-    if (discovery.status !== "found" || discovery.candidate.source !== "desktop-bundle")
-      return null;
     try {
       if (options.platform === "darwin") {
-        const infoPlist = path.join(path.dirname(discovery.candidate.path), "..", "Info.plist");
+        const desktop = (options.discoverDesktop ?? discoverMacCodexDesktopApp)();
+        if (desktop.status !== "found") return null;
+        const infoPlist = path.join(desktop.target.applicationPath, "Contents", "Info.plist");
         const version = await run("/usr/bin/plutil", [
           "-extract",
           "CFBundleShortVersionString",
@@ -334,6 +338,10 @@ export function createInstalledCodexVersionReader(
         return version.length > 0 && version.length <= 64 ? version : null;
       }
       if (options.platform === "win32") {
+        const discovery = options.discover();
+        if (discovery.status !== "found" || discovery.candidate.source !== "desktop-bundle") {
+          return null;
+        }
         const applicationDirectory = path.win32.dirname(
           path.win32.dirname(discovery.candidate.path),
         );

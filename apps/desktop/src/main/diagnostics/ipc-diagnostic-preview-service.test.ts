@@ -28,6 +28,7 @@ describe("IpcDiagnosticPreviewService", () => {
     const actions = new DesktopDiagnosticPreviewActions({
       appVersion: "0.1.0",
       platform: "darwin",
+      homeDirectory: "/Users/private-user",
       router: {
         status: {
           state: "running",
@@ -62,7 +63,7 @@ describe("IpcDiagnosticPreviewService", () => {
     const logs = new BoundedLogStore();
     new RedactedLogger(logs, () => "2026-07-23T10:00:00.000Z").error(
       "APP_FAILURE",
-      "Bearer access-token-secret",
+      "Bearer access-token-secret at /Users/private-user/Library/state.json",
     );
     new RedactedLogger(logs, () => "2026-07-23T10:01:00.000Z").info(
       "DEV_ROUTER_REQUEST",
@@ -106,6 +107,7 @@ describe("IpcDiagnosticPreviewService", () => {
       new DesktopDiagnosticPreviewActions({
         appVersion: "0.1.0",
         platform: "darwin",
+        homeDirectory: "/Users/private-user",
         router: {
           status: {
             state: "running",
@@ -141,6 +143,8 @@ describe("IpcDiagnosticPreviewService", () => {
     expect(response.apiVersion).toBe(1);
     expect(response.byteLength).toBeGreaterThan(0);
     expect(JSON.stringify(response)).not.toContain("access-token-secret");
+    expect(response.json).toContain("<home>/Library/state.json");
+    expect(response.json).not.toContain("/Users/private-user");
     expect(JSON.stringify(response)).toContain("APP_FAILURE");
     expect(response.json).toContain('"profileVersion": "1"');
     expect(response.json).toContain('"mode": "compatibility"');
@@ -162,11 +166,14 @@ describe("IpcDiagnosticPreviewService", () => {
     const target = path.join(directory, "diagnostics.json");
     const endpoint = new Endpoint();
     let selectedTarget: string | null = target;
+    const logs = new BoundedLogStore();
+    new RedactedLogger(logs).error("APP_FAILURE", "at /Users/private-user/Library/state.json");
     const service = new IpcDiagnosticPreviewService(
       endpoint,
       new DesktopDiagnosticPreviewActions({
         appVersion: "0.1.0",
         platform: "darwin",
+        homeDirectory: "/Users/private-user",
         router: {
           status: {
             state: "running",
@@ -186,7 +193,7 @@ describe("IpcDiagnosticPreviewService", () => {
             restartRequired: false,
           }),
         storage: { databaseSchemaVersion: 4, vaultSchemaVersion: 1 },
-        logs: new BoundedLogStore(),
+        logs,
         selectExportTarget: () => Promise.resolve(selectedTarget),
         now: () => new Date("2026-07-23T10:00:00.000Z"),
       }),
@@ -197,6 +204,8 @@ describe("IpcDiagnosticPreviewService", () => {
         endpoint.handlers.get(ipcChannels.exportDiagnosticBundle)?.({ apiVersion: 1 }),
       ).resolves.toEqual({ apiVersion: 1, result: "saved" });
       expect(await readFile(target, "utf8")).toContain('"version": "0.1.0"');
+      expect(await readFile(target, "utf8")).toContain("<home>/Library/state.json");
+      expect(await readFile(target, "utf8")).not.toContain("/Users/private-user");
 
       selectedTarget = null;
       await expect(

@@ -7,9 +7,11 @@ import {
   type ManagedAccount,
   type VersionedEntity,
 } from "@codex-switcher/core";
+import { AccountEnrollmentError } from "@codex-switcher/auth";
 import type {
   AccountAuthorizationResult,
   AccountAuthorizationService,
+  ImportOAuthAccountInput,
   OAuthCredentialVaultPort,
   OAuthStoredCredential,
   QuotaRefreshOutcome,
@@ -142,6 +144,10 @@ function setup(
     readonly delayMs?: number;
     readonly sleep?: (delayMs: number) => Promise<void>;
     readonly activeNativeAccountId?: () => Promise<AccountId | null>;
+    readonly withInactiveNativeCredentialMutation?: <T>(
+      id: AccountId,
+      mutation: () => Promise<T>,
+    ) => Promise<T>;
     readonly onCredentialAuthorized?: (accountId: AccountId) => Promise<void>;
     readonly onAuthorizationSessionError?: (error: unknown, code: string) => void;
     readonly accountInsights?: () => Promise<{
@@ -218,6 +224,14 @@ function setup(
     ...(bulkOptions.activeNativeAccountId === undefined
       ? {}
       : { activeNativeAccountId: bulkOptions.activeNativeAccountId }),
+    withInactiveNativeCredentialMutation:
+      bulkOptions.withInactiveNativeCredentialMutation ??
+      (async (id, mutation) => {
+        if ((await bulkOptions.activeNativeAccountId?.()) === id) {
+          throw new AccountEnrollmentError("ACTIVE_NATIVE_ACCOUNT", "active Codex account");
+        }
+        return mutation();
+      }),
     ...(bulkOptions.onCredentialAuthorized === undefined
       ? {}
       : { onCredentialAuthorized: bulkOptions.onCredentialAuthorized }),
@@ -327,6 +341,149 @@ describe("DesktopAccountActions", () => {
 
     expect(response).toMatchObject({ result: "conflict", conflicts: 1, imported: 0, updated: 0 });
     expect(state.enrollmentImportMock).not.toHaveBeenCalled();
+    expect(state.vault.credential).toEqual(CREDENTIAL);
+  });
+
+  it("reports an active Codex account as blocked without changing its saved credential", async () => {
+    const accessToken = `${Buffer.from('{"alg":"none"}').toString("base64url")}.${Buffer.from(
+      JSON.stringify({
+        email: "user@example.com",
+        sub: "provider-subject",
+        chatgpt_account_id: "workspace-a",
+      }),
+    ).toString("base64url")}.signature`;
+    const state = setup(result("refreshed"), {
+      activeNativeAccountId: () => Promise.resolve(ID),
+      confirmCredentialReplacement: () => Promise.resolve(true),
+      selectCredentialFile: () =>
+        Promise.resolve(
+          JSON.stringify({
+            auth_mode: "chatgpt",
+            tokens: {
+              access_token: accessToken,
+              refresh_token: "imported-active-refresh",
+              account_id: "workspace-a",
+            },
+          }),
+        ),
+    });
+    state.enrollmentImportMock.mockImplementation(async (input: ImportOAuthAccountInput) => {
+      return input.withExistingCredentialMutation!(ID, async () => {
+        await state.vault.put(ID, CREDENTIAL);
+        return { account: state.repository.record, kind: "updated" as const };
+      });
+    });
+
+    const response = await state.actions.importCredentialFile();
+
+    expect(response).toMatchObject({
+      result: "native-blocked",
+      imported: 0,
+      updated: 0,
+      failed: 1,
+      blockedNative: 1,
+    });
+    expect(state.vault.putCalls).toBe(0);
+    expect(state.vault.credential).toEqual(CREDENTIAL);
+    expect(state.quotaRefreshMock).not.toHaveBeenCalled();
+  });
+
+  it("distinguishes uncertain native ownership from a known active account", async () => {
+    const accessToken = `${Buffer.from('{"alg":"none"}').toString("base64url")}.${Buffer.from(
+      JSON.stringify({ email: "user@example.com", chatgpt_account_id: "workspace-a" }),
+    ).toString("base64url")}.signature`;
+    const state = setup(result("refreshed"), {
+      activeNativeAccountId: () => Promise.resolve(null),
+      withInactiveNativeCredentialMutation: () =>
+        Promise.reject(
+          new AccountEnrollmentError(
+            "NATIVE_STATUS_UNAVAILABLE",
+            "native account ownership is uncertain",
+          ),
+        ),
+      confirmCredentialReplacement: () => Promise.resolve(true),
+      selectCredentialFile: () =>
+        Promise.resolve(
+          JSON.stringify({
+            auth_mode: "chatgpt",
+            tokens: {
+              access_token: accessToken,
+              refresh_token: "replacement-refresh",
+              account_id: "workspace-a",
+            },
+          }),
+        ),
+    });
+    state.enrollmentImportMock.mockImplementation((input: ImportOAuthAccountInput) =>
+      input.withExistingCredentialMutation!(ID, async () => {
+        await state.vault.put(ID, CREDENTIAL);
+        return { account: state.repository.record, kind: "updated" as const };
+      }),
+    );
+
+    await expect(state.actions.importCredentialFile()).resolves.toMatchObject({
+      result: "native-status-blocked",
+      imported: 0,
+      updated: 0,
+      failed: 1,
+      blockedNative: 0,
+      blockedNativeUnavailable: 1,
+    });
+    expect(state.vault.putCalls).toBe(0);
+    expect(state.quotaRefreshMock).not.toHaveBeenCalled();
+  });
+
+  it("continues importing unrelated accounts when a file also contains the active Codex account", async () => {
+    const token = (email: string, scope: string) =>
+      `${Buffer.from('{"alg":"none"}').toString("base64url")}.${Buffer.from(
+        JSON.stringify({ email, sub: `subject-${scope}`, chatgpt_account_id: scope }),
+      ).toString("base64url")}.signature`;
+    const state = setup(result("refreshed"), {
+      activeNativeAccountId: () => Promise.resolve(ID),
+      confirmCredentialReplacement: () => Promise.resolve(true),
+      selectCredentialFile: () =>
+        Promise.resolve(
+          JSON.stringify({
+            accounts: [
+              {
+                account_id: "workspace-a",
+                access_token: token("user@example.com", "workspace-a"),
+                refresh_token: "imported-active-refresh",
+              },
+              {
+                account_id: "workspace-b",
+                access_token: token("other@example.com", "workspace-b"),
+                refresh_token: "imported-other-refresh",
+              },
+            ],
+          }),
+        ),
+    });
+    state.enrollmentImportMock.mockImplementation(async (input: ImportOAuthAccountInput) => {
+      const target = input.identity.normalizedEmail === "user@example.com" ? ID : ID_B;
+      return input.withExistingCredentialMutation!(target, () =>
+        Promise.resolve({
+          account: {
+            entity: { ...state.repository.record.entity, id: ID_B },
+            revision: 1,
+          },
+          kind: "created" as const,
+        }),
+      );
+    });
+
+    const response = await state.actions.importCredentialFile();
+
+    expect(response).toMatchObject({
+      result: "partial",
+      imported: 1,
+      updated: 0,
+      failed: 1,
+      blockedNative: 1,
+    });
+    expect(state.enrollmentImportMock).toHaveBeenCalledTimes(2);
+    expect(state.quotaRefreshMock).toHaveBeenCalledOnce();
+    expect(state.quotaRefreshMock).toHaveBeenCalledWith(ID_B, undefined, "account-change");
     expect(state.vault.credential).toEqual(CREDENTIAL);
   });
 

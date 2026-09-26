@@ -790,6 +790,7 @@ async function startDesktopApplication(): Promise<void> {
     diagnosticPreviewActions: new DesktopDiagnosticPreviewActions({
       appVersion: app.getVersion(),
       platform: process.platform,
+      homeDirectory,
       router,
       integrationStatus: () => integrationActions.status(),
       integrationModeStatus: () => integrationActions.modeStatus(),

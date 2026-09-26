@@ -176,6 +176,7 @@ async function interfaceRaceFixture(
     readonly accountRepository?: AccountRepository;
     readonly beforeStateWrite?: (raw: string) => Promise<void>;
     readonly beforeAuthWrite?: (raw: string) => Promise<void>;
+    readonly secureStorage?: NativeAuthSecureStorage;
   },
 ) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-interface-race-"));
@@ -224,7 +225,7 @@ async function interfaceRaceFixture(
       ? {}
       : { ensureFreshCredential: options.ensureFreshCredential }),
     background,
-    secureStorage,
+    secureStorage: options?.secureStorage ?? secureStorage,
     platform: "darwin",
     now: () => new Date("2026-07-26T00:00:00.000Z"),
     writeFile: async (target, data, writeOptions) => {
@@ -252,6 +253,150 @@ afterEach(async () => {
 });
 
 describe("NativeAuthModeManager", () => {
+  it("does not treat an untracked but parseable automatic-mode auth.json as no native owner", async () => {
+    const { manager } = await interfaceRaceFixture({
+      reconcileAccount: () => Promise.resolve("unchanged"),
+    });
+    await expect(manager.status()).resolves.toMatchObject({
+      mode: "automatic-router",
+      activeAccountId: null,
+      observedAccount: null,
+      available: true,
+      errorCode: null,
+    });
+    const mutation = vi.fn().mockResolvedValue(undefined);
+    await expect(
+      manager.withInactiveNativeCredentialMutation(ACCOUNT_A, mutation),
+    ).rejects.toMatchObject({ code: "NATIVE_STATUS_UNAVAILABLE" });
+    expect(mutation).not.toHaveBeenCalled();
+  });
+
+  it("blocks an active native login but permits an unrelated existing credential", async () => {
+    const { manager } = await interfaceRaceFixture({
+      reconcileAccount: () => Promise.resolve("unchanged"),
+    });
+    await manager.activateInterfaceAccountWhileStopped(ACCOUNT_A);
+    const replaceActive = vi.fn().mockResolvedValue(undefined);
+    await expect(
+      manager.withInactiveNativeCredentialMutation(ACCOUNT_A, replaceActive),
+    ).rejects.toMatchObject({ code: "ACTIVE_NATIVE_ACCOUNT" });
+    expect(replaceActive).not.toHaveBeenCalled();
+
+    const replaceOther = vi.fn().mockResolvedValue("updated");
+    await expect(
+      manager.withInactiveNativeCredentialMutation(ACCOUNT_B, replaceOther),
+    ).resolves.toBe("updated");
+    expect(replaceOther).toHaveBeenCalledOnce();
+  });
+
+  it("blocks credential replacement when native status loses its active ID", async () => {
+    let encryptionAvailable = true;
+    const { manager } = await interfaceRaceFixture(
+      { reconcileAccount: () => Promise.resolve("unchanged") },
+      undefined,
+      undefined,
+      {
+        secureStorage: {
+          ...secureStorage,
+          isEncryptionAvailable: () => encryptionAvailable,
+        },
+      },
+    );
+    await manager.activateInterfaceAccountWhileStopped(ACCOUNT_A);
+    encryptionAvailable = false;
+    await expect(manager.status()).resolves.toMatchObject({
+      activeAccountId: null,
+      available: false,
+      errorCode: "secure-storage-unavailable",
+    });
+    const mutation = vi.fn().mockResolvedValue(undefined);
+    await expect(
+      manager.withInactiveNativeCredentialMutation(ACCOUNT_B, mutation),
+    ).rejects.toMatchObject({ code: "NATIVE_STATUS_UNAVAILABLE" });
+    expect(mutation).not.toHaveBeenCalled();
+  });
+
+  it("blocks existing-account replacement while a native transition journal needs recovery", async () => {
+    const { manager, vault, codexHome, dataDirectory } = await interfaceRaceFixture({
+      reconcileAccount: () => Promise.resolve("unchanged"),
+    });
+    await manager.activateInterfaceAccountWhileStopped(ACCOUNT_A);
+    const statePath = path.join(dataDirectory, "native-auth-mode.json");
+    const state = JSON.parse(await fs.readFile(statePath, "utf8")) as Record<string, unknown>;
+    await fs.writeFile(statePath, `${JSON.stringify({ ...state, operation: "installing" })}\n`);
+    const reopened = await NativeAuthModeManager.open({
+      dataDirectory,
+      codexHome,
+      accounts: accounts(),
+      vault,
+      background: {
+        pause: vi.fn().mockResolvedValue(undefined),
+        resume: vi.fn(),
+        resumeQuota: vi.fn(),
+      },
+      secureStorage,
+      platform: "darwin",
+    });
+    await expect(reopened.status()).resolves.toMatchObject({
+      available: false,
+      errorCode: "recovery-required",
+    });
+    const mutation = vi.fn().mockResolvedValue(undefined);
+    await expect(
+      reopened.withInactiveNativeCredentialMutation(ACCOUNT_B, mutation),
+    ).rejects.toMatchObject({ code: "NATIVE_STATUS_UNAVAILABLE" });
+    expect(mutation).not.toHaveBeenCalled();
+  });
+
+  it("holds a credential import ahead of a native transition, which installs the new secret", async () => {
+    const entered = deferred();
+    const release = deferred();
+    const { manager, vault, codexHome } = await interfaceRaceFixture({
+      reconcileAccount: () => Promise.resolve("unchanged"),
+    });
+    await manager.activateInterfaceAccountWhileStopped(ACCOUNT_A);
+    const importCredential = manager.withInactiveNativeCredentialMutation(ACCOUNT_B, async () => {
+      entered.resolve();
+      await release.promise;
+      await vault.put(ACCOUNT_B, credential("provider-b", "imported"));
+    });
+    await entered.promise;
+    const transition = manager.activateInterfaceAccountWhileStopped(ACCOUNT_B);
+    expect(await fs.readFile(path.join(codexHome, "auth.json"), "utf8")).toContain("refresh-a");
+    release.resolve();
+    await importCredential;
+    await transition;
+    expect(await fs.readFile(path.join(codexHome, "auth.json"), "utf8")).toContain(
+      "refresh-imported",
+    );
+  });
+
+  it("rejects an import queued behind a transition that makes its account native", async () => {
+    const entered = deferred();
+    const release = deferred();
+    const { manager } = await interfaceRaceFixture(
+      { reconcileAccount: () => Promise.resolve("unchanged") },
+      undefined,
+      undefined,
+      {
+        beforeAuthWrite: async (raw) => {
+          if (!raw.includes("refresh-b")) return;
+          entered.resolve();
+          await release.promise;
+        },
+      },
+    );
+    await manager.activateInterfaceAccountWhileStopped(ACCOUNT_A);
+    const transition = manager.activateInterfaceAccountWhileStopped(ACCOUNT_B);
+    await entered.promise;
+    const mutation = vi.fn().mockResolvedValue(undefined);
+    const importCredential = manager.withInactiveNativeCredentialMutation(ACCOUNT_B, mutation);
+    release.resolve();
+    await transition;
+    await expect(importCredential).rejects.toMatchObject({ code: "ACTIVE_NATIVE_ACCOUNT" });
+    expect(mutation).not.toHaveBeenCalled();
+  });
+
   it("offers an explicit choice for a conflicting saved account and adopts Codex only after confirmation", async () => {
     const { manager, vault, codexHome } = await interfaceRaceFixture({
       reconcileAccount: () => Promise.resolve("updated"),
@@ -1309,6 +1454,92 @@ describe("NativeAuthModeManager", () => {
         email: secondEmail,
       },
     });
+  });
+
+  it("does not match a different native user to the sole opaque saved credential in a shared context", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-opaque-context-"));
+    tempDirectories.push(root);
+    const codexHome = path.join(root, ".codex");
+    await fs.mkdir(codexHome, { recursive: true });
+    const providerAccountId = "shared-provider-context";
+    const savedEmail = "saved-k12@example.com";
+    const otherEmail = "other-k12@example.com";
+    const savedCredential = credential(providerAccountId, "opaque-old");
+    const values = new Map<AccountId, OAuthCredentialSecret>([[ACCOUNT_A, savedCredential]]);
+    const reconcileAccount = vi.fn().mockResolvedValue("updated");
+    const vault: CredentialVault = {
+      has: (id) => values.has(id),
+      get: (id) => Promise.resolve(values.get(id) ?? null),
+      put: (id, value) => {
+        values.set(id, value);
+        return Promise.resolve();
+      },
+      putIfUnchanged: testVaultCas,
+      remove: (id) => Promise.resolve(values.delete(id)),
+      close: () => Promise.resolve(),
+    };
+    await fs.writeFile(path.join(codexHome, "auth.json"), auth(providerAccountId, "opaque-old"), {
+      mode: 0o600,
+    });
+    const manager = await NativeAuthModeManager.open({
+      dataDirectory: path.join(root, "data"),
+      codexHome,
+      accounts: sharedContextAccounts(providerAccountId, [{ id: ACCOUNT_A, email: savedEmail }]),
+      vault,
+      metadata: { reconcileAccount },
+      background: {
+        pause: vi.fn().mockResolvedValue(undefined),
+        resume: vi.fn(),
+        resumeQuota: vi.fn(),
+      },
+      secureStorage,
+      platform: "darwin",
+    });
+    await manager.activateAccountWhileStopped(ACCOUNT_A);
+    await expect(manager.status()).resolves.toMatchObject({
+      activeAccountId: ACCOUNT_A,
+      observedAccount: { state: "matched", accountId: ACCOUNT_A },
+    });
+    await fs.writeFile(
+      path.join(codexHome, "auth.json"),
+      auth(providerAccountId, "opaque-rotated"),
+      { mode: 0o600 },
+    );
+    await expect(manager.status()).resolves.toMatchObject({
+      activeAccountId: ACCOUNT_A,
+      observedAccount: { state: "matched", accountId: ACCOUNT_A },
+    });
+    const lastTrustedCredential = await vault.get(ACCOUNT_A);
+    expect(lastTrustedCredential?.refreshToken).toBe("refresh-opaque-rotated");
+    reconcileAccount.mockClear();
+
+    const otherToken = jwt({
+      email: otherEmail,
+      sub: "subject-other",
+      "https://api.openai.com/auth": { chatgpt_account_id: providerAccountId },
+    });
+    await fs.writeFile(
+      path.join(codexHome, "auth.json"),
+      `${JSON.stringify({
+        OPENAI_API_KEY: null,
+        auth_mode: "chatgpt",
+        tokens: {
+          access_token: otherToken,
+          refresh_token: "refresh-other",
+          id_token: otherToken,
+          account_id: providerAccountId,
+        },
+      })}\n`,
+      { mode: 0o600 },
+    );
+
+    await expect(manager.status()).resolves.toMatchObject({
+      mode: "native-manual",
+      activeAccountId: null,
+      observedAccount: { state: "unmanaged", accountId: null, email: otherEmail },
+    });
+    expect(await vault.get(ACCOUNT_A)).toEqual(lastTrustedCredential);
+    expect(reconcileAccount).not.toHaveBeenCalled();
   });
 
   it("rejects an observed account switch whose native tokens do not match the vault", async () => {
@@ -2613,4 +2844,73 @@ describe("NativeAuthModeManager", () => {
       errorCode: "recovery-required",
     });
   });
+
+  it.each([
+    ["installing", "automatic-router", null],
+    ["restoring", "native-manual", ACCOUNT_A],
+  ] as const)(
+    "leaves an interrupted %s journal and valid backup untouched when restoration cannot be verified",
+    async (operation, mode, activeAccountId) => {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-interrupted-"));
+      tempDirectories.push(root);
+      const dataDirectory = path.join(root, "data");
+      const codexHome = path.join(root, ".codex");
+      await fs.mkdir(dataDirectory, { recursive: true });
+      await fs.mkdir(codexHome, { recursive: true });
+      const baseline = auth("native-original", "baseline");
+      const current = auth("provider-a", "a");
+      const state = `${JSON.stringify({
+        schemaVersion: 1,
+        mode,
+        activeAccountId,
+        interfaceAccountId: null,
+        originalAuthCiphertext: secureStorage.encryptString(baseline).toString("base64"),
+        installedAuthSha256: null,
+        trustedVaultCredentialDigest: null,
+        operation,
+        updatedAt: "2026-07-26T00:00:00.000Z",
+      })}\n`;
+      const statePath = path.join(dataDirectory, "native-auth-mode.json");
+      const authPath = path.join(codexHome, "auth.json");
+      await fs.writeFile(statePath, state, { mode: 0o600 });
+      await fs.writeFile(authPath, current, { mode: 0o600 });
+      const savedCredential = credential("provider-a", "a");
+      const put = vi.fn().mockResolvedValue(undefined);
+      const putIfUnchanged = vi.fn().mockResolvedValue(false);
+      const remove = vi.fn().mockResolvedValue(false);
+      const background = {
+        pause: vi.fn().mockResolvedValue(undefined),
+        resume: vi.fn(),
+        resumeQuota: vi.fn(),
+      };
+      const manager = await NativeAuthModeManager.open({
+        dataDirectory,
+        codexHome,
+        accounts: accounts(undefined, [account(ACCOUNT_A)]),
+        vault: {
+          has: () => true,
+          get: () => Promise.resolve(savedCredential),
+          put,
+          putIfUnchanged,
+          remove,
+          close: () => Promise.resolve(),
+        },
+        background,
+        secureStorage,
+        platform: "darwin",
+      });
+
+      await expect(manager.status()).resolves.toMatchObject({ errorCode: "recovery-required" });
+      await expect(manager.restoreAutomaticWhileStopped()).rejects.toMatchObject({
+        code: "recovery-required",
+      });
+      expect(await fs.readFile(statePath, "utf8")).toBe(state);
+      expect(await fs.readFile(authPath, "utf8")).toBe(current);
+      expect(put).not.toHaveBeenCalled();
+      expect(putIfUnchanged).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+      expect(background.resume).not.toHaveBeenCalled();
+      expect(background.resumeQuota).not.toHaveBeenCalled();
+    },
+  );
 });

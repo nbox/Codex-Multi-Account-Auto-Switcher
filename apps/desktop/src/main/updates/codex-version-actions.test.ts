@@ -111,14 +111,15 @@ describe("Codex version actions", () => {
     const run = vi.fn().mockResolvedValue("26.825.41651");
     const readVersion = createInstalledCodexVersionReader({
       platform: "darwin",
-      discover: () => ({
+      discoverDesktop: () => ({
         status: "found",
-        candidate: {
-          path: "/Applications/ChatGPT.app/Contents/Resources/codex",
-          source: "desktop-bundle",
-          launchMode: "direct",
+        target: {
+          applicationPath: "/Applications/ChatGPT.app",
+          executablePath: "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT",
+          auxiliaryExecutablePath: "/Applications/ChatGPT.app/Contents/Resources/codex",
         },
       }),
+      discover: () => ({ status: "not-found", searchedPaths: [] }),
       run,
     });
 

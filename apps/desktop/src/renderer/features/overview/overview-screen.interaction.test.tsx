@@ -70,6 +70,80 @@ describe("OverviewScreen interactions", () => {
     ).toEqual(["Add account", "Import credential file", "Refresh all limits"]);
   });
 
+  it.each([
+    {
+      caseName: "all blocked",
+      response: {
+        apiVersion: 1,
+        result: "native-blocked",
+        imported: 0,
+        updated: 0,
+        failed: 1,
+        conflicts: 0,
+        blockedNative: 1,
+      } as const,
+      text: /Imported or updated 0 account\(s\); 1 failed, including 1 currently used by Codex/u,
+    },
+    {
+      caseName: "mixed import",
+      response: {
+        apiVersion: 1,
+        result: "partial",
+        imported: 1,
+        updated: 0,
+        failed: 1,
+        conflicts: 0,
+        blockedNative: 1,
+      } as const,
+      text: /Imported or updated 1 account\(s\); 1 failed, including 1 currently used by Codex/u,
+    },
+    {
+      caseName: "unavailable native state",
+      response: {
+        apiVersion: 1,
+        result: "native-status-blocked",
+        imported: 0,
+        updated: 0,
+        failed: 1,
+        conflicts: 0,
+        blockedNativeUnavailable: 1,
+      } as const,
+      text: /native Codex session could not be verified.*Check or recover/u,
+    },
+  ])("explains $caseName credential-file imports", async ({ response, text }) => {
+    const importCredentialFile = vi
+      .fn<RendererApi["importCredentialFile"]>()
+      .mockResolvedValue(response);
+    installRendererApi({
+      getIntegrationMode: vi.fn().mockResolvedValue(nativeMode(null)),
+      getIntegrationStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        bound: false,
+        cli: "found",
+        code: "not-connected",
+        configExists: false,
+        managed: false,
+        restartRequired: false,
+        router: "not-checked",
+      }),
+      getRoutingStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        activeAccountId: null,
+        automaticStrategy: "active-first",
+        globalPinAccountId: null,
+        mode: "automatic",
+      }),
+      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: [] }),
+      importCredentialFile,
+    });
+    render(<OverviewScreen />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Import credential file" }));
+
+    expect(await screen.findByText(text)).toBeInstanceOf(HTMLElement);
+    expect(importCredentialFile).toHaveBeenCalledOnce();
+  });
+
   it("offers explicit automatic recovery and native transition when integration is offline", async () => {
     const account: AccountDto = {
       createdAt: "2026-08-01T00:00:00.000Z",
@@ -179,6 +253,7 @@ describe("OverviewScreen interactions", () => {
     const user = userEvent.setup();
     render(<OverviewScreen />);
     const button = await screen.findByRole("button", { name: "Restart Codex" });
+    expect(screen.getByText(/closes the entire ChatGPT desktop app/u)).toBeTruthy();
     await user.click(button);
 
     await waitFor(() => expect(restartCodex).toHaveBeenCalledWith(false));

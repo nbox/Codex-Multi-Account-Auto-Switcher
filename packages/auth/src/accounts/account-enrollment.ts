@@ -16,24 +16,14 @@ import { randomUUID } from "node:crypto";
 
 import { extractOAuthIdentity, type OAuthIdentity } from "../identity/identity-extractor.js";
 import type { OAuthTokenCredential } from "../oauth/token-exchange.js";
+import { withCredentialMutationLock } from "./credential-mutation-lock.js";
+import type { OAuthCredentialVaultPort, OAuthStoredCredential } from "./credential-vault-port.js";
 
-export interface OAuthStoredCredential {
-  readonly accessToken: string;
-  readonly refreshToken: string;
-  readonly idToken?: string;
-  readonly expiresAt: string;
-  readonly accountId?: string;
-  readonly workspaceId?: string;
-  readonly tokenVersion: number;
-}
-
-export interface OAuthCredentialVaultPort {
-  get(accountId: AccountId): Promise<OAuthStoredCredential | null>;
-  put(accountId: AccountId, credential: OAuthStoredCredential): Promise<void>;
-  remove(accountId: AccountId): Promise<boolean>;
-}
+export type { OAuthCredentialVaultPort, OAuthStoredCredential } from "./credential-vault-port.js";
 
 export type AccountEnrollmentErrorCode =
+  | "ACTIVE_NATIVE_ACCOUNT"
+  | "NATIVE_STATUS_UNAVAILABLE"
   | "CREDENTIAL_REPLACEMENT_REQUIRED"
   | "DUPLICATE_IDENTITY_AMBIGUOUS"
   | "IDENTITY_CONFLICT"
@@ -73,6 +63,11 @@ export interface ImportOAuthAccountInput {
   readonly credentialSource?: AccountCredentialSource;
   /** Allows a user-confirmed replacement of an existing refresh-token chain. */
   readonly allowCredentialReplacement?: boolean;
+  /** Holds an external ownership guard through the complete existing-account commit or rollback. */
+  readonly withExistingCredentialMutation?: <T>(
+    accountId: AccountId,
+    mutation: () => Promise<T>,
+  ) => Promise<T>;
 }
 
 export interface AccountEnrollmentResult {
@@ -93,6 +88,10 @@ interface PreparedEnrollmentInput {
   readonly targetAccountId?: AccountId;
   readonly credentialSource?: AccountCredentialSource;
   readonly allowCredentialReplacement?: boolean;
+  readonly withExistingCredentialMutation?: <T>(
+    accountId: AccountId,
+    mutation: () => Promise<T>,
+  ) => Promise<T>;
   readonly storedCredential: (
     previous: OAuthStoredCredential | null,
     now: string,
@@ -167,6 +166,9 @@ export class AccountEnrollmentService {
             ? {}
             : { credentialSource: input.credentialSource }),
           allowCredentialReplacement: input.allowCredentialReplacement === true,
+          ...(input.withExistingCredentialMutation === undefined
+            ? {}
+            : { withExistingCredentialMutation: input.withExistingCredentialMutation }),
           storedCredential: (previous) => this.#importedStoredCredential(input, previous),
         }),
       signal,
@@ -290,6 +292,19 @@ export class AccountEnrollmentService {
   }
 
   async #updateExisting(
+    existing: VersionedEntity<ManagedAccount>,
+    input: PreparedEnrollmentInput,
+  ): Promise<AccountEnrollmentResult> {
+    const mutate = () =>
+      withCredentialMutationLock(this.#vault, existing.entity.id, () =>
+        this.#updateExistingUnderCredentialLock(existing, input),
+      );
+    return input.withExistingCredentialMutation === undefined
+      ? mutate()
+      : input.withExistingCredentialMutation(existing.entity.id, mutate);
+  }
+
+  async #updateExistingUnderCredentialLock(
     existing: VersionedEntity<ManagedAccount>,
     input: PreparedEnrollmentInput,
   ): Promise<AccountEnrollmentResult> {

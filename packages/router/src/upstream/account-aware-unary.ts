@@ -353,6 +353,8 @@ export function createAccountAwareUnaryHandler(options: {
     readonly maxAttempts: number;
     readonly recoveryTimeoutMs?: number;
     readonly retryIntervalMs?: number;
+    readonly retryTransientErrors?: boolean;
+    readonly retryCapacityErrors?: boolean;
   }>;
   readonly retryDelay?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
 }): (request: UnaryProxyRequest) => Promise<ResponsesProxyResponse> {
@@ -460,6 +462,13 @@ export function createAccountAwareUnaryHandler(options: {
       failure: HttpFailure | null,
     ): Promise<boolean> => {
       if (route.replayPolicy !== "bounded-transient" || attempt >= maxAttempts) return false;
+      if (
+        (failure?.kind === "model-capacity"
+          ? configured?.retryCapacityErrors
+          : configured?.retryTransientErrors) === false
+      ) {
+        return false;
+      }
       const remainingMs = recoveryDeadline - Date.now();
       if (remainingMs <= 0) return false;
       const retryAfterMs = failure?.retryAfterMs ?? 0;

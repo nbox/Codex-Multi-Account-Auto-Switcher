@@ -310,7 +310,7 @@ describe("createAccountAwareUnaryHandler", () => {
               : Promise.resolve({
                   status: 503,
                   headers: { "content-type": "application/json" },
-                  body: JSON.stringify({ error: { code: "server_overloaded" } }),
+                  body: JSON.stringify({ error: { code: "service_unavailable" } }),
                 }),
           )
           .mockResolvedValueOnce({
@@ -343,6 +343,80 @@ describe("createAccountAwareUnaryHandler", () => {
       ]);
     },
   );
+
+  it.each(["transport", "server"] as const)(
+    "does not replay a transient %s failure when transient retries are disabled",
+    async (failureKind) => {
+      const upstream = {
+        send: vi.fn<AccountUnaryUpstreamPort["send"]>().mockImplementation(() =>
+          failureKind === "transport"
+            ? Promise.reject(new Error("socket reset"))
+            : Promise.resolve({
+                status: 503,
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ error: { code: "service_unavailable" } }),
+              }),
+        ),
+      };
+      const retryDelay = vi.fn().mockResolvedValue(undefined);
+      const handler = createAccountAwareUnaryHandler({
+        selector: selectorFor([FIRST_ACCOUNT]),
+        credentials: credentials(),
+        upstream,
+        retryPolicy: () =>
+          Promise.resolve({ maxAttempts: 3, retryIntervalMs: 1_000, retryTransientErrors: false }),
+        retryDelay,
+      });
+
+      const response = await handler(
+        request({
+          route: "responses-compact",
+          requestKind: "remote-compaction",
+          body: { model: "gpt-5.6-sol", input: [] },
+        }),
+      );
+
+      expect(response.status).toBe(failureKind === "transport" ? 502 : 503);
+      expect(upstream.send).toHaveBeenCalledOnce();
+      expect(retryDelay).not.toHaveBeenCalled();
+    },
+  );
+
+  it("uses the separate capacity retry setting for replay-safe unary routes", async () => {
+    const upstream = {
+      send: vi.fn<AccountUnaryUpstreamPort["send"]>().mockResolvedValue({
+        status: 503,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ error: { code: "model_at_capacity" } }),
+      }),
+    };
+    const retryDelay = vi.fn().mockResolvedValue(undefined);
+    const handler = createAccountAwareUnaryHandler({
+      selector: selectorFor([FIRST_ACCOUNT]),
+      credentials: credentials(),
+      upstream,
+      retryPolicy: () =>
+        Promise.resolve({
+          maxAttempts: 3,
+          retryIntervalMs: 1_000,
+          retryTransientErrors: true,
+          retryCapacityErrors: false,
+        }),
+      retryDelay,
+    });
+
+    const response = await handler(
+      request({
+        route: "responses-compact",
+        requestKind: "remote-compaction",
+        body: { model: "gpt-5.6-sol", input: [] },
+      }),
+    );
+
+    expect(response.status).toBe(503);
+    expect(upstream.send).toHaveBeenCalledOnce();
+    expect(retryDelay).not.toHaveBeenCalled();
+  });
 
   it("stops replay-safe unary retries when the request is cancelled", async () => {
     const controller = new AbortController();

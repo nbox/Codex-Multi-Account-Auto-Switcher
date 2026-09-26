@@ -371,11 +371,21 @@ export const importCredentialFileRequestSchema = appStatusRequestSchema;
 export const importCredentialFileResponseSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
-    result: z.enum(["cancelled", "imported", "partial", "conflict", "failed"]),
+    result: z.enum([
+      "cancelled",
+      "imported",
+      "partial",
+      "conflict",
+      "native-blocked",
+      "native-status-blocked",
+      "failed",
+    ]),
     imported: z.number().int().nonnegative().max(1_024),
     updated: z.number().int().nonnegative().max(1_024),
     failed: z.number().int().nonnegative().max(1_024),
     conflicts: z.number().int().nonnegative().max(1_024),
+    blockedNative: z.number().int().nonnegative().max(1_024).optional(),
+    blockedNativeUnavailable: z.number().int().nonnegative().max(1_024).optional(),
     source: z.enum(["codex-auth-file", "sub2api-oauth"]).optional(),
   })
   .strict();

@@ -1,4 +1,5 @@
 import { readdirSync, realpathSync, statSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 import type { SupportedCodexPlatform } from "../config/codex-home.js";
@@ -113,17 +114,33 @@ function defaultPackagedCandidates(
   environment: Readonly<Record<string, string | undefined>>,
   homeDirectory: string | undefined,
   listDirectories: (directory: string) => readonly string[],
+  isFile: (candidate: string) => boolean,
 ): readonly string[] {
   const pathApi = pathApiFor(platform);
   if (platform === "darwin") {
+    const bundledCli = (root: string, bundle: string): string => {
+      const resources = pathApi.join(root, bundle, "Contents", "Resources");
+      const current = pathApi.join(resources, "codex-cli", "bin", "codex");
+      const currentExecutable = pathApi.join(
+        resources,
+        "codex-cli",
+        "CodexCLI.app",
+        "Contents",
+        "MacOS",
+        "codex",
+      );
+      return isFile(current) && isFile(currentExecutable)
+        ? current
+        : pathApi.join(resources, "codex");
+    };
     const systemApplications = ["ChatGPT.app", "Codex.app"].map((bundle) =>
-      pathApi.join("/Applications", bundle, "Contents", "Resources", "codex"),
+      bundledCli("/Applications", bundle),
     );
     const userApplications =
       homeDirectory === undefined
         ? []
         : ["ChatGPT.app", "Codex.app"].map((bundle) =>
-            pathApi.join(homeDirectory, "Applications", bundle, "Contents", "Resources", "codex"),
+            bundledCli(pathApi.join(homeDirectory, "Applications"), bundle),
           );
     return [...systemApplications, ...userApplications];
   }
@@ -309,7 +326,13 @@ export function discoverCodexCli(input: DiscoverCodexCliInput = {}): CodexCliDis
     [
       "desktop-bundle",
       input.packagedCandidates ??
-        defaultPackagedCandidates(platform, environment, input.homeDirectory, listDirectories),
+        defaultPackagedCandidates(
+          platform,
+          environment,
+          input.homeDirectory ?? os.homedir(),
+          listDirectories,
+          isFile,
+        ),
     ],
     ["npm-prefix", npmPrefixCandidates(platform, environment)],
     ["path", pathCandidates(platform, environment)],

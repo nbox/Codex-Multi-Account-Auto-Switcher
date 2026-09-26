@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 import type { OAuthIdentity } from "../identity/identity-extractor.js";
 import type { OAuthTokenCredential } from "../oauth/token-exchange.js";
 import {
+  AccountEnrollmentError,
   AccountEnrollmentService,
   type OAuthCredentialVaultPort,
   type OAuthStoredCredential,
@@ -271,6 +272,104 @@ describe("OAuth account enrollment and deduplication", () => {
       refreshToken: "native-refresh",
       tokenVersion: 1,
     });
+  });
+
+  it("checks an existing import target before vault mutation and still imports unrelated accounts", async () => {
+    const repository = new MemoryAccountRepository();
+    const vault = new MemoryVault();
+    const enrollment = service(repository, vault);
+    await enrollment.enroll({
+      credential: credential("active"),
+      identity: identity("active@example.com"),
+    });
+    await enrollment.enroll({
+      credential: credential("other"),
+      identity: identity("other@example.com", "workspace-b"),
+    });
+    const original = vault.records.get(ACCOUNT_A);
+    const reviewed: AccountId[] = [];
+    const withExistingCredentialMutation = async <T>(id: AccountId, mutation: () => Promise<T>) => {
+      reviewed.push(id);
+      if (id === ACCOUNT_A) {
+        throw new AccountEnrollmentError("ACTIVE_NATIVE_ACCOUNT", "active Codex account");
+      }
+      return mutation();
+    };
+
+    await expect(
+      enrollment.importCredential({
+        credential: {
+          accessToken: "imported-active",
+          refreshToken: "imported-active-refresh",
+          expiresAt: "2026-07-22T01:00:00.000Z",
+          accountId: "workspace-a",
+        },
+        identity: identity("active@example.com"),
+        allowCredentialReplacement: true,
+        withExistingCredentialMutation,
+      }),
+    ).rejects.toMatchObject({ code: "ACTIVE_NATIVE_ACCOUNT" });
+    expect(vault.records.get(ACCOUNT_A)).toEqual(original);
+
+    await expect(
+      enrollment.importCredential({
+        credential: {
+          accessToken: "imported-other",
+          refreshToken: "imported-other-refresh",
+          expiresAt: "2026-07-22T01:00:00.000Z",
+          accountId: "workspace-b",
+        },
+        identity: identity("other@example.com", "workspace-b"),
+        allowCredentialReplacement: true,
+        withExistingCredentialMutation,
+      }),
+    ).resolves.toMatchObject({ kind: "updated" });
+    expect(vault.records.get(ACCOUNT_B)?.refreshToken).toBe("imported-other-refresh");
+    expect(reviewed).toEqual([ACCOUNT_A, ACCOUNT_B]);
+  });
+
+  it("holds an external existing-account guard through metadata failure and credential rollback", async () => {
+    const repository = new MemoryAccountRepository();
+    const vault = new MemoryVault();
+    const enrollment = service(repository, vault);
+    await enrollment.enroll({
+      credential: credential("initial"),
+      identity: identity("user@example.com"),
+    });
+    const before = vault.records.get(ACCOUNT_A);
+    repository.failUpdate = true;
+    let insideGuard = false;
+    let guardedWrites = 0;
+    const originalPut = vault.put.bind(vault);
+    vault.put = (id, value) => {
+      expect(insideGuard).toBe(true);
+      guardedWrites += 1;
+      return originalPut(id, value);
+    };
+
+    await expect(
+      enrollment.importCredential({
+        credential: {
+          accessToken: "imported-access",
+          refreshToken: "imported-refresh",
+          expiresAt: "2026-07-22T01:00:00.000Z",
+          accountId: "workspace-a",
+        },
+        identity: identity("user@example.com"),
+        allowCredentialReplacement: true,
+        withExistingCredentialMutation: async (_id, mutation) => {
+          insideGuard = true;
+          try {
+            return await mutation();
+          } finally {
+            insideGuard = false;
+          }
+        },
+      }),
+    ).rejects.toThrow("update failed");
+    expect(guardedWrites).toBe(2);
+    expect(vault.records.get(ACCOUNT_A)).toEqual(before);
+    expect(insideGuard).toBe(false);
   });
 
   it("treats importing the exact same credential as an idempotent update", async () => {

@@ -73,6 +73,24 @@ describe("discoverCodexCli", () => {
     });
   });
 
+  it("prefers the merged desktop CLI wrapper over a legacy file in the same bundle", () => {
+    const bundled = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex";
+    const nested =
+      "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex";
+    const legacy = "/Applications/ChatGPT.app/Contents/Resources/codex";
+    expect(
+      discoverCodexCli({
+        platform: "darwin",
+        environment: { PATH: "/usr/local/bin" },
+        homeDirectory: "/Users/alice",
+        ...fixture([bundled, nested, legacy, "/usr/local/bin/codex"]),
+      }),
+    ).toEqual({
+      status: "found",
+      candidate: { path: bundled, source: "desktop-bundle", launchMode: "direct" },
+    });
+  });
+
   it("detects a packaged Windows CLI with win32 path semantics", () => {
     const bundled = "C:\\Users\\alice\\AppData\\Local\\Programs\\ChatGPT\\resources\\codex.exe";
     const probe = fixture([bundled]);

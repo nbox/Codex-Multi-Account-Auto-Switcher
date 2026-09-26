@@ -8,7 +8,12 @@ import {
   type VersionedEntity,
 } from "@codex-switcher/core";
 
-import { OAuthRefreshClientError, RefreshCoordinator, type OAuthRefreshClient } from "../index.js";
+import {
+  AccountEnrollmentService,
+  OAuthRefreshClientError,
+  RefreshCoordinator,
+  type OAuthRefreshClient,
+} from "../index.js";
 import type {
   OAuthCredentialVaultPort,
   OAuthStoredCredential,
@@ -221,6 +226,138 @@ describe("RefreshCoordinator", () => {
     });
     expect(repository.records.get(IDS[0])?.entity.status).toBe("ready");
     await service.dispose();
+  });
+
+  it("does not overwrite an imported credential while an old refresh is in flight", async () => {
+    const existing = { ...account(IDS[0]), providerAccountId: "provider-0" };
+    const repository = new FakeRepository([existing]);
+    const vault = new FakeVault();
+    vault.records.set(IDS[0], { ...credential("R0"), accountId: "provider-0" });
+    let refreshStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      refreshStarted = resolve;
+    });
+    let releaseRefresh!: () => void;
+    const response = new Promise<ReturnType<typeof success>>((resolve) => {
+      releaseRefresh = () => resolve(success("R0"));
+    });
+    const service = coordinator(repository, vault, {
+      refresh: vi.fn(() => {
+        refreshStarted();
+        return response;
+      }),
+    });
+    const enrollment = new AccountEnrollmentService({
+      repository,
+      vault,
+      clock: new TestClock(),
+    });
+
+    const inFlight = service.refresh(IDS[0]);
+    await started;
+    await enrollment.importCredential({
+      credential: {
+        accessToken: "access-Rnew",
+        refreshToken: "Rnew",
+        expiresAt: "2026-07-22T01:00:00.000Z",
+        accountId: "provider-0",
+      },
+      identity: {
+        email: existing.email,
+        normalizedEmail: existing.normalizedEmail,
+        providerAccountId: "provider-0",
+        confidence: "high",
+        claimsVerified: false,
+        source: "access-token",
+        workspaces: [],
+      },
+      allowCredentialReplacement: true,
+    });
+    releaseRefresh();
+
+    await expect(inFlight).resolves.toMatchObject({
+      status: "cancelled",
+      reason: "credential-changed",
+    });
+    expect(vault.records.get(IDS[0])).toMatchObject({
+      accessToken: "access-Rnew",
+      refreshToken: "Rnew",
+      tokenVersion: 2,
+    });
+    await service.dispose();
+    await enrollment.dispose();
+  });
+
+  it("does not let enrollment rollback restore a consumed refresh token", async () => {
+    const existing = { ...account(IDS[0]), providerAccountId: "provider-0" };
+    const repository = new FakeRepository([existing]);
+    const vault = new FakeVault();
+    vault.records.set(IDS[0], { ...credential("R0"), accountId: "provider-0" });
+    let refreshStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      refreshStarted = resolve;
+    });
+    let releaseRefresh!: () => void;
+    const response = new Promise<ReturnType<typeof success>>((resolve) => {
+      releaseRefresh = () => resolve(success("R0"));
+    });
+    const service = coordinator(repository, vault, {
+      refresh: vi.fn(() => {
+        refreshStarted();
+        return response;
+      }),
+    });
+    const enrollment = new AccountEnrollmentService({
+      repository,
+      vault,
+      clock: new TestClock(),
+    });
+    let updateEntered!: () => void;
+    const updating = new Promise<void>((resolve) => {
+      updateEntered = resolve;
+    });
+    let releaseUpdate!: () => void;
+    const updateGate = new Promise<void>((resolve) => {
+      releaseUpdate = resolve;
+    });
+    repository.update = async () => {
+      updateEntered();
+      await updateGate;
+      throw new Error("injected metadata failure");
+    };
+
+    const inFlight = service.refresh(IDS[0]);
+    await started;
+    const importing = enrollment.importCredential({
+      credential: {
+        accessToken: "access-Rnew",
+        refreshToken: "Rnew",
+        expiresAt: "2026-07-22T01:00:00.000Z",
+        accountId: "provider-0",
+      },
+      identity: {
+        email: existing.email,
+        normalizedEmail: existing.normalizedEmail,
+        providerAccountId: "provider-0",
+        confidence: "high",
+        claimsVerified: false,
+        source: "access-token",
+        workspaces: [],
+      },
+      allowCredentialReplacement: true,
+    });
+    const importFailure = expect(importing).rejects.toThrow("injected metadata failure");
+    await updating;
+    releaseRefresh();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(vault.records.get(IDS[0])?.refreshToken).toBe("Rnew");
+    releaseUpdate();
+
+    await importFailure;
+    await expect(inFlight).resolves.toMatchObject({ status: "refreshed" });
+    expect(vault.records.get(IDS[0])?.refreshToken).toBe("R0-rotated");
+    await service.dispose();
+    await enrollment.dispose();
   });
 
   it("commits profile metadata carried by refreshed credentials", async () => {

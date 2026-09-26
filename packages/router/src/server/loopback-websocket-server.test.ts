@@ -1,4 +1,4 @@
-import { connect, type Socket } from "node:net";
+import { connect, Socket } from "node:net";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -126,6 +126,17 @@ async function waitUntil(predicate: () => boolean): Promise<void> {
     await new Promise<void>((resolve) => setTimeout(resolve, 1));
   }
   throw new Error("Timed out waiting for condition");
+}
+
+function stallServerCloseFrames() {
+  const originalWrite = Reflect.get(Socket.prototype, "write");
+  return vi.spyOn(Socket.prototype, "write").mockImplementation(function (this: Socket, ...args) {
+    const chunk: unknown = args[0];
+    if (Buffer.isBuffer(chunk) && chunk[0] === 0x88 && ((chunk[1] ?? 0) & 0x80) === 0) {
+      return false;
+    }
+    return Reflect.apply(originalWrite, this, args) === true;
+  });
 }
 
 async function handshake(
@@ -528,6 +539,70 @@ describe("LoopbackWebSocketServer", () => {
     expect(abortEvents).toBe(1);
     expect(observedSignal?.reason).toMatchObject({ code: "downstream-websocket-close" });
     socket.destroy();
+  });
+
+  it("releases admitted work before a peer close frame waits for drain", async () => {
+    const timers = new ManualTimerPort();
+    const admission = new WorkAdmissionController({ maxActive: 1, maxQueued: 0 });
+    let observedSignal: AbortSignal | undefined;
+    const { server, port } = await start({
+      admission,
+      timers,
+      onMessage: (connection) => {
+        observedSignal = connection.signal;
+        return new Promise<void>((resolve) => {
+          connection.signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+      },
+    });
+    const { socket } = await handshake(port, { token: TOKEN });
+    socket.write(clientFrame("{}"));
+    await waitUntil(() => server.admissionMetrics.active === 1);
+
+    const stalledWrite = stallServerCloseFrames();
+    try {
+      const payload = Buffer.allocUnsafe(2);
+      payload.writeUInt16BE(1000, 0);
+      socket.write(clientFrame(payload, { opcode: 0x8 }));
+
+      await waitUntil(
+        () => observedSignal?.aborted === true && server.admissionMetrics.active === 0,
+      );
+      expect(observedSignal?.reason).toMatchObject({ code: "downstream-websocket-close" });
+      await waitForTimer(timers, 1_000);
+      timers.runNext(1_000);
+      await waitUntil(() => server.status.connections === 0);
+    } finally {
+      stalledWrite.mockRestore();
+      socket.destroy();
+    }
+  });
+
+  it("settles a server close when its pending write loses the socket", async () => {
+    const timers = new ManualTimerPort();
+    let observedSignal: AbortSignal | undefined;
+    let closePromise: Promise<void> | undefined;
+    const { server, port } = await start({
+      timers,
+      onMessage: (connection) => {
+        observedSignal = connection.signal;
+        closePromise = connection.close(1000, "complete");
+        return closePromise;
+      },
+    });
+    const { socket } = await handshake(port, { token: TOKEN });
+    const stalledWrite = stallServerCloseFrames();
+    try {
+      socket.write(clientFrame("{}"));
+      await waitUntil(() => closePromise !== undefined && observedSignal?.aborted === true);
+      expect(server.admissionMetrics.active).toBe(0);
+      socket.destroy();
+      await expect(closePromise).rejects.toThrow("WebSocket closed before write drained");
+      await waitUntil(() => server.status.connections === 0);
+    } finally {
+      stalledWrite.mockRestore();
+      socket.destroy();
+    }
   });
 
   it("fully closes a peer-initiated session before server shutdown", async () => {

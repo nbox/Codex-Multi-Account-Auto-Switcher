@@ -217,7 +217,16 @@ export class UndiciAccountWebSocketUpstream implements AccountWebSocketUpstreamP
       this.#connectTimeoutMs,
       this.#receiveTimeoutMs,
     );
-    await connection.opened();
-    return connection;
+    try {
+      await connection.opened();
+      return connection;
+    } catch (error) {
+      try {
+        await connection.close();
+      } catch {
+        // Keep the connect failure; closing a failed handshake is best effort.
+      }
+      throw error;
+    }
   }
 }

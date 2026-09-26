@@ -9,6 +9,14 @@
     "remainingQuota": "Verbleibendes Kontingent",
     "activeAccountLastSelected": "Zuletzt ausgewählt",
     "activeAccountNative": "Natives Konto",
+    "nativeSwitchGuard": {
+      "refreshDraining": "Vor dem Kontowechsel wird auf den Abschluss der Token-Aktualisierung gewartet…",
+      "switching": "Konto wird gewechselt und Codex neu gestartet…",
+      "ownershipUnverified": "Die Sicherheit von Änderungen an den Anmeldedaten konnte nicht bestätigt werden. Prüfen Sie den Grund auf der Integrationsseite.",
+      "interfaceAccountUnset": "Das Codex-Oberflächenkonto ist keinem gespeicherten Konto zugeordnet. Einige Aktionen für gespeicherte Konten sind eingeschränkt; ein Kontowechsel ist weiterhin möglich.",
+      "statusUnavailable": "Die Sicherheit des Kontowechsels konnte nicht geprüft werden. Bitte vor einer Änderung der Codex-Anmeldung erneut prüfen.",
+      "retry": "Erneut prüfen"
+    },
     "integrationMode": {
       "automatic-router": "Automatische Integration",
       "native-manual": "Nativer manueller Modus"
@@ -498,6 +506,7 @@
       "retryHistory": "Chats erneut prüfen",
       "nativeHistoryRequired": "Vor dem Beenden des automatischen Wechsels muss der Chatverlauf analysiert werden. Prüfen Sie die Chats erneut, um fortzufahren.",
       "operationFailed": "Der Integrationsmodus konnte nicht geändert werden. Die vorherige Konfiguration wurde beibehalten oder zur Wiederherstellung markiert.",
+      "backgroundWorkTimeout": "Die Token-Aktualisierung wurde nicht rechtzeitig abgeschlossen. Das Konto wurde nicht gewechselt; versuchen Sie es danach erneut.",
       "unknownNativeAccount": "Aktuelles Codex-Konto",
       "unmanagedAccountTitle": "Codex ist als {{account}} angemeldet",
       "credentialConflictTitle": "Codex ist als {{account}} mit einer anderen Sitzung angemeldet",

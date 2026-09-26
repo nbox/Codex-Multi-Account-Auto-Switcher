@@ -1,4 +1,4 @@
-import { AccountEnrollmentError } from "@codex-switcher/auth";
+import { AccountEnrollmentError, withCredentialMutationLock } from "@codex-switcher/auth";
 import type {
   AccountAuthorizationError,
   AccountAuthorizationService,
@@ -69,7 +69,6 @@ export interface DesktopAccountActionsOptions {
   readonly confirmCredentialReplacement?: (conflictCount: number) => Promise<boolean>;
   readonly bulkQuotaRefreshDelayMs?: number;
   readonly bulkQuotaRefreshSleep?: (delayMs: number) => Promise<void>;
-  readonly activeNativeAccountId?: () => Promise<AccountId | null>;
   readonly withInactiveNativeCredentialMutation?: <T>(
     accountId: AccountId,
     mutation: () => Promise<T>,
@@ -115,7 +114,7 @@ type PendingAuthorizationSessionErrorCode =
 
 class AccountActionError extends Error {
   public constructor(
-    public readonly code: "ACCOUNT_ACTIVE_IN_NATIVE_MODE",
+    public readonly code: "ACCOUNT_ACTIVE_IN_NATIVE_MODE" | "NATIVE_STATUS_UNAVAILABLE",
     message: string,
   ) {
     super(message);
@@ -259,7 +258,6 @@ export class DesktopAccountActions implements AccountActions {
   readonly #confirmCredentialReplacement: ((conflictCount: number) => Promise<boolean>) | undefined;
   readonly #bulkQuotaRefreshDelayMs: number;
   readonly #bulkQuotaRefreshSleep: (delayMs: number) => Promise<void>;
-  readonly #activeNativeAccountId: () => Promise<AccountId | null>;
   readonly #withInactiveNativeCredentialMutation: <T>(
     accountId: AccountId,
     mutation: () => Promise<T>,
@@ -299,7 +297,6 @@ export class DesktopAccountActions implements AccountActions {
     this.#clock = options.clock;
     this.#bulkQuotaRefreshDelayMs = bulkRefreshDelay(options.bulkQuotaRefreshDelayMs);
     this.#bulkQuotaRefreshSleep = options.bulkQuotaRefreshSleep ?? sleep;
-    this.#activeNativeAccountId = options.activeNativeAccountId ?? (() => Promise.resolve(null));
     this.#withInactiveNativeCredentialMutation =
       options.withInactiveNativeCredentialMutation ??
       (() =>
@@ -457,13 +454,17 @@ export class DesktopAccountActions implements AccountActions {
 
   public async rotateAccountTokens(rawAccountId: string): Promise<RotateAccountTokensResponse> {
     const id = accountId(rawAccountId);
-    await this.#assertAccountMutationAllowed(id);
-    const current = await this.#requireAccount(id);
-    if (current.entity.credentialSource === undefined) {
-      throw new Error("Token rotation is available only for imported credential accounts");
-    }
-    const before = await this.#vault.get(id);
-    const outcome = await this.#refresh.refresh(id);
+    const admitted = await this.#withInactiveNativeAccount(id, async () => {
+      const current = await this.#requireAccount(id);
+      if (current.entity.credentialSource === undefined) {
+        throw new Error("Token rotation is available only for imported credential accounts");
+      }
+      const before = await this.#vault.get(id);
+      // Admission happens under the native mutex; the network request does not.
+      return { before, pending: this.#refresh.refresh(id) };
+    });
+    const outcome = await admitted.pending;
+    const { before } = admitted;
     const after = await this.#vault.get(id);
     const latest = await this.#requireAccount(id);
     const mapped =
@@ -604,16 +605,17 @@ export class DesktopAccountActions implements AccountActions {
     enabled: boolean,
   ): Promise<AccountMutationResponse> {
     const id = accountId(rawAccountId);
-    await this.#assertAccountMutationAllowed(id);
-    const current = await this.#requireAccount(id);
-    const now = this.#clock.now().toISOString();
-    const updated: ManagedAccount = {
-      ...withAccountAvailability(current.entity, enabled ? "unknown" : "disabled"),
-      enabled,
-      updatedAt: now,
-    };
-    await this.#repository.update(updated, current.revision);
-    if (!enabled) this.#quotaRefresh.cancel(id);
+    await this.#withInactiveNativeAccount(id, async () => {
+      const current = await this.#requireAccount(id);
+      const now = this.#clock.now().toISOString();
+      const updated: ManagedAccount = {
+        ...withAccountAvailability(current.entity, enabled ? "unknown" : "disabled"),
+        enabled,
+        updatedAt: now,
+      };
+      await this.#repository.update(updated, current.revision);
+      if (!enabled) this.#quotaRefresh.cancel(id);
+    });
     if (enabled) {
       await this.#refresh.refresh(id).catch(() => undefined);
       await this.#quotaRefresh.refresh(id, undefined, "account-change").catch(() => undefined);
@@ -662,8 +664,13 @@ export class DesktopAccountActions implements AccountActions {
 
   public async test(rawAccountId: string): Promise<TestAccountResponse> {
     const id = accountId(rawAccountId);
-    await this.#assertAccountMutationAllowed(id);
-    const result = await this.#refresh.refresh(id);
+    let pending!: ReturnType<RefreshCoordinator["refresh"]>;
+    await this.#withInactiveNativeAccount(id, () => {
+      // The transition barrier drains an admitted refresh after this lock releases.
+      pending = this.#refresh.refresh(id);
+      return Promise.resolve();
+    });
+    const result = await pending;
     const current = await this.#requireAccount(id);
     const mapped =
       result.status === "refreshed" ||
@@ -766,34 +773,50 @@ export class DesktopAccountActions implements AccountActions {
 
   public async remove(rawAccountId: string): Promise<RemoveAccountResponse> {
     const id = accountId(rawAccountId);
-    await this.#assertAccountMutationAllowed(id);
-    const current = await this.#requireAccount(id);
-    const previousCredential = await this.#vault.get(id);
-    this.#quotaRefresh.cancel(id);
-    await this.#vault.remove(id);
-    try {
-      const removed = await this.#repository.remove(id, current.revision);
-      if (!removed) throw new Error("Account metadata removal did not commit");
-      this.#accountInsights.invalidate(id);
-      return { apiVersion: IPC_API_VERSION, accountId: id, removed: true };
-    } catch (error) {
-      if (previousCredential !== null) {
-        try {
-          await this.#vault.put(id, previousCredential);
-        } catch {
-          throw new Error("Account removal failed and credential rollback is required");
-        }
-      }
-      throw error;
-    }
+    return this.#withInactiveNativeAccount(id, () => this.#remove(id));
   }
 
-  async #assertAccountMutationAllowed(id: AccountId): Promise<void> {
-    if ((await this.#activeNativeAccountId()) === id) {
-      throw new AccountActionError(
-        "ACCOUNT_ACTIVE_IN_NATIVE_MODE",
-        "The active native account must be switched before this credential operation",
-      );
+  async #remove(id: AccountId): Promise<RemoveAccountResponse> {
+    this.#quotaRefresh.cancel(id);
+    return withCredentialMutationLock(this.#vault, id, async () => {
+      const current = await this.#requireAccount(id);
+      const previousCredential = await this.#vault.get(id);
+      await this.#vault.remove(id);
+      try {
+        const removed = await this.#repository.remove(id, current.revision);
+        if (!removed) throw new Error("Account metadata removal did not commit");
+        this.#accountInsights.invalidate(id);
+        return { apiVersion: IPC_API_VERSION, accountId: id, removed: true };
+      } catch (error) {
+        if (previousCredential !== null) {
+          try {
+            await this.#vault.put(id, previousCredential);
+          } catch {
+            throw new Error("Account removal failed and credential rollback is required");
+          }
+        }
+        throw error;
+      }
+    });
+  }
+
+  async #withInactiveNativeAccount<T>(id: AccountId, action: () => Promise<T>): Promise<T> {
+    try {
+      return await this.#withInactiveNativeCredentialMutation(id, action);
+    } catch (error) {
+      if (error instanceof AccountEnrollmentError && error.code === "ACTIVE_NATIVE_ACCOUNT") {
+        throw new AccountActionError(
+          "ACCOUNT_ACTIVE_IN_NATIVE_MODE",
+          "The active native account must be switched before this credential operation",
+        );
+      }
+      if (error instanceof AccountEnrollmentError && error.code === "NATIVE_STATUS_UNAVAILABLE") {
+        throw new AccountActionError(
+          "NATIVE_STATUS_UNAVAILABLE",
+          "Native Codex credential ownership could not be verified. Check native mode status before retrying.",
+        );
+      }
+      throw error;
     }
   }
 

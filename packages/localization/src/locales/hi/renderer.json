@@ -9,6 +9,14 @@
     "remainingQuota": "शेष सीमा",
     "activeAccountLastSelected": "अंतिम चयनित",
     "activeAccountNative": "नेटिव खाता",
+    "nativeSwitchGuard": {
+      "refreshDraining": "खाता बदलने से पहले टोकन अपडेट पूरे होने की प्रतीक्षा की जा रही है…",
+      "switching": "खाता बदला जा रहा है और Codex फिर से शुरू हो रहा है…",
+      "ownershipUnverified": "साइन-इन डेटा बदलना सुरक्षित है या नहीं, इसकी पुष्टि नहीं हो सकी। कारण जानने के लिए एकीकरण स्क्रीन देखें।",
+      "interfaceAccountUnset": "Codex इंटरफ़ेस खाता किसी सहेजे गए खाते से जुड़ा नहीं है। सहेजे गए खातों पर कुछ कार्रवाइयाँ सीमित हैं; खाता बदलना उपलब्ध है।",
+      "statusUnavailable": "खाता बदलना सुरक्षित है या नहीं, यह जाँचा नहीं जा सका। Codex साइन-इन बदलने से पहले फिर से जाँचें।",
+      "retry": "फिर से जाँचें"
+    },
     "integrationMode": {
       "automatic-router": "स्वचालित एकीकरण",
       "native-manual": "नेटिव मैन्युअल मोड"
@@ -498,6 +506,7 @@
       "retryHistory": "चैट फिर से जाँचें",
       "nativeHistoryRequired": "ऑटोमैटिक स्विचिंग से बाहर निकलने से पहले चैट इतिहास का विश्लेषण करना आवश्यक है। जारी रखने के लिए चैट फिर से जाँचें।",
       "operationFailed": "एकीकरण मोड नहीं बदला जा सका। पिछली कॉन्फ़िगरेशन सुरक्षित रही या रिकवरी के लिए चिह्नित हुई।",
+      "backgroundWorkTimeout": "टोकन अपडेट समय पर पूरे नहीं हुए। खाता नहीं बदला गया; अपडेट पूरे होने के बाद फिर कोशिश करें।",
       "unknownNativeAccount": "मौजूदा Codex खाता",
       "unmanagedAccountTitle": "Codex में {{account}} के रूप में साइन इन है",
       "credentialConflictTitle": "Codex में {{account}} की अलग सत्र से साइन इन है",

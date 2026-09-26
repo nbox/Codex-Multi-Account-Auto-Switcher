@@ -30,6 +30,7 @@ const DEFAULT_BASE_BACKOFF_MS = 1_000;
 const DEFAULT_MAX_BACKOFF_MS = 30_000;
 const DEFAULT_EXPIRY_SKEW_MS = 5 * 60_000;
 const DEFAULT_SHUTDOWN_GRACE_MS = 10_000;
+const DEFAULT_TRANSITION_DRAIN_TIMEOUT_MS = 45_000;
 
 export type RefreshOutcome =
   | {
@@ -58,7 +59,9 @@ export type RefreshOutcome =
     };
 
 export type RefreshCoordinatorErrorCode =
-  "DISPOSED" | "INVALID_CONFIGURATION" | "ROLLBACK_REQUIRED";
+  "DISPOSED" | "INVALID_CONFIGURATION" | "ROLLBACK_REQUIRED" | "TRANSITION_DRAIN_TIMEOUT";
+
+export type RefreshTransitionBarrierState = "idle" | "draining" | "frozen";
 
 export class RefreshCoordinatorError extends Error {
   public constructor(
@@ -87,6 +90,7 @@ export interface RefreshCoordinatorOptions {
   readonly jitter?: (maxExclusiveMs: number) => number;
   /** A native Codex session may own a rotating refresh token instead. */
   readonly mayRefresh?: (accountId: AccountId) => boolean;
+  readonly onTransitionBarrierStateChanged?: (state: RefreshTransitionBarrierState) => void;
 }
 
 interface RefreshTask {
@@ -216,12 +220,18 @@ export class RefreshCoordinator {
   readonly #sleep: (delayMs: number, signal: AbortSignal) => Promise<void>;
   readonly #jitter: (maxExclusiveMs: number) => number;
   readonly #mayRefresh: (accountId: AccountId) => boolean;
+  readonly #onTransitionBarrierStateChanged:
+    ((state: RefreshTransitionBarrierState) => void) | undefined;
   readonly #tasks = new Map<AccountId, RefreshTask>();
+  readonly #temporaryAdmissions = new Map<AccountId, number>();
   readonly #queue: RefreshTask[] = [];
   readonly #active = new Set<AccountId>();
+  readonly #idleWaiters = new Set<() => void>();
   #timer: ReturnType<typeof setInterval> | undefined;
   #cycleRunning = false;
   #disposed = false;
+  #admissionFreezeCount = 0;
+  #publishedTransitionBarrierState: RefreshTransitionBarrierState = "idle";
 
   public constructor(options: RefreshCoordinatorOptions) {
     if (
@@ -256,6 +266,7 @@ export class RefreshCoordinator {
       options.jitter ??
       ((maxExclusiveMs) => (maxExclusiveMs <= 0 ? 0 : Math.floor(Math.random() * maxExclusiveMs)));
     this.#mayRefresh = options.mayRefresh ?? (() => true);
+    this.#onTransitionBarrierStateChanged = options.onTransitionBarrierStateChanged;
   }
 
   public refresh(id: AccountId, signal?: AbortSignal): Promise<RefreshOutcome> {
@@ -264,7 +275,15 @@ export class RefreshCoordinator {
         new RefreshCoordinatorError("DISPOSED", "Refresh coordinator is disposed"),
       );
     }
-    if (!this.#mayRefresh(id)) {
+    if (this.#admissionFreezeCount > 0) {
+      return Promise.resolve({
+        accountId: id,
+        status: "cancelled",
+        attempts: 0,
+        reason: "transition-in-progress",
+      });
+    }
+    if (!this.#mayRefresh(id) && !this.#temporaryAdmissions.has(id)) {
       return Promise.resolve({
         accountId: id,
         status: "cancelled",
@@ -304,19 +323,115 @@ export class RefreshCoordinator {
   }
 
   public async refreshExpiring(signal?: AbortSignal): Promise<readonly Promise<RefreshOutcome>[]> {
+    if (this.#admissionFreezeCount > 0) return [];
     const accounts = await this.#repository.list();
     const now = this.#clock.now().getTime();
     const jobs: Promise<RefreshOutcome>[] = [];
     for (const versioned of accounts) {
+      if (this.#admissionFreezeCount > 0) break;
       if (!versioned.entity.enabled) continue;
       if (!this.#mayRefresh(versioned.entity.id)) continue;
       const credential = await this.#vault.get(versioned.entity.id);
+      if (this.#admissionFreezeCount > 0) break;
       if (credential === null || credential.expiresAt === undefined) continue;
       const expiry = Date.parse(credential.expiresAt);
       if (!Number.isFinite(expiry) || expiry > now + this.#expirySkewMs) continue;
       jobs.push(this.refresh(versioned.entity.id, signal));
     }
     return jobs;
+  }
+
+  /** Freeze new admissions and wait for accepted work, including timed-out executions, to settle. */
+  public async acquireTransitionBarrier(
+    timeoutMs = DEFAULT_TRANSITION_DRAIN_TIMEOUT_MS,
+  ): Promise<() => void> {
+    if (this.#disposed) {
+      throw new RefreshCoordinatorError("DISPOSED", "Refresh coordinator is disposed");
+    }
+    if (!Number.isFinite(timeoutMs) || timeoutMs < 1) {
+      throw new RefreshCoordinatorError(
+        "INVALID_CONFIGURATION",
+        "Transition drain timeout must be positive and finite",
+      );
+    }
+    this.#admissionFreezeCount += 1;
+    this.#publishTransitionBarrierState();
+    let released = false;
+    const release = (): void => {
+      if (released) return;
+      released = true;
+      this.#admissionFreezeCount -= 1;
+      this.#publishTransitionBarrierState();
+    };
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    let notifyIdle: (() => void) | undefined;
+    try {
+      if (this.#tasks.size > 0) {
+        await Promise.race([
+          new Promise<void>((resolve) => {
+            notifyIdle = resolve;
+            this.#idleWaiters.add(resolve);
+          }),
+          new Promise<never>((_, reject) => {
+            timeoutId = setTimeout(
+              () =>
+                reject(
+                  new RefreshCoordinatorError(
+                    "TRANSITION_DRAIN_TIMEOUT",
+                    "Credential refresh did not settle before the mode transition deadline",
+                  ),
+                ),
+              timeoutMs,
+            );
+          }),
+        ]);
+      }
+      return release;
+    } catch (error) {
+      release();
+      throw error;
+    } finally {
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
+      if (notifyIdle !== undefined) this.#idleWaiters.delete(notifyIdle);
+    }
+  }
+
+  public get admissionFrozen(): boolean {
+    return this.#admissionFreezeCount > 0;
+  }
+
+  /** One-account permit for a caller that has independently verified native ownership. */
+  public async withNativeRestoreRefreshAdmission<T>(
+    id: AccountId,
+    action: () => Promise<T>,
+  ): Promise<T> {
+    if (this.#disposed) {
+      throw new RefreshCoordinatorError("DISPOSED", "Refresh coordinator is disposed");
+    }
+    this.#temporaryAdmissions.set(id, (this.#temporaryAdmissions.get(id) ?? 0) + 1);
+    try {
+      return await action();
+    } finally {
+      const count = this.#temporaryAdmissions.get(id);
+      if (count === 1) this.#temporaryAdmissions.delete(id);
+      else if (count !== undefined) this.#temporaryAdmissions.set(id, count - 1);
+    }
+  }
+
+  public get transitionBarrierState(): RefreshTransitionBarrierState {
+    if (this.#admissionFreezeCount === 0) return "idle";
+    return this.#tasks.size > 0 ? "draining" : "frozen";
+  }
+
+  #publishTransitionBarrierState(): void {
+    const state = this.transitionBarrierState;
+    if (state === this.#publishedTransitionBarrierState) return;
+    this.#publishedTransitionBarrierState = state;
+    try {
+      this.#onTransitionBarrierStateChanged?.(state);
+    } catch {
+      // Presentation observers cannot alter refresh or transition safety.
+    }
   }
 
   public cancel(id: AccountId): boolean {
@@ -414,8 +529,9 @@ export class RefreshCoordinator {
   }
 
   async #run(task: RefreshTask): Promise<void> {
+    const execution = this.#refreshAccount(task.accountId, task.controller.signal);
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     try {
-      let timeoutId: ReturnType<typeof setTimeout> | undefined;
       const timedOut = new Promise<RefreshOutcome>((resolve) => {
         timeoutId = setTimeout(() => {
           resolve({
@@ -427,17 +543,23 @@ export class RefreshCoordinator {
           task.controller.abort();
         }, this.#refreshTimeoutMs);
       });
-      const execution = this.#refreshAccount(task.accountId, task.controller.signal);
       const outcome = await Promise.race([execution, timedOut]);
-      if (timeoutId !== undefined) clearTimeout(timeoutId);
-      void execution.catch(() => undefined);
       task.resolve(outcome);
     } catch (error) {
       task.reject(error);
     } finally {
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
+      // A timeout resolves the caller, not the underlying async operation. Keep
+      // it active until any late provider response or vault write has settled.
+      await execution.catch(() => undefined);
       task.state = "done";
       this.#active.delete(task.accountId);
       this.#tasks.delete(task.accountId);
+      if (this.#tasks.size === 0) {
+        this.#publishTransitionBarrierState();
+        for (const notify of this.#idleWaiters) notify();
+        this.#idleWaiters.clear();
+      }
       this.#pump();
     }
   }
@@ -580,24 +702,19 @@ export class RefreshCoordinator {
     signal: AbortSignal,
   ): Promise<boolean> {
     const id = versioned.entity.id;
-    if (signal.aborted) throw new Error("Refresh cancelled");
     const replacement = credentialWithRefresh(refreshed, previous, nextExpiresAt);
     // A rotating refresh token is consumed by the provider as soon as the
     // refresh response is issued. Persist the replacement before touching
     // mutable account metadata and never compensate by restoring `previous`.
     // Restoring it after a metadata conflict would put an already-consumed
     // refresh token back in the vault and make the next request unauthentic.
-    const committed = await withCredentialMutationLock(
-      this.#vault,
-      id,
-      async () => {
-        if (signal.aborted) throw new Error("Refresh cancelled");
-        if (!credentialUnchanged(previous, await this.#vault.get(id))) return false;
-        await this.#vault.put(id, replacement);
-        return true;
-      },
-      signal,
-    );
+    // Once a successful response has arrived, cancellation must not discard
+    // its replacement while waiting for the credential mutation lock.
+    const committed = await withCredentialMutationLock(this.#vault, id, async () => {
+      if (!credentialUnchanged(previous, await this.#vault.get(id))) return false;
+      await this.#vault.put(id, replacement);
+      return true;
+    });
     if (!committed) return false;
 
     // Metadata is secondary to the credential chain. Re-read it after the

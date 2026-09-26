@@ -95,6 +95,10 @@ describe("IpcIntegrationService", () => {
         available: true,
         errorCode: null,
       }),
+      nativeSwitchGuardStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        state: "ready",
+      }),
       importNativeAccount: importNativeAccount.mockResolvedValue({
         apiVersion: 1,
         status: {
@@ -216,6 +220,9 @@ describe("IpcIntegrationService", () => {
     await expect(
       endpoint.handlers.get(ipcChannels.getIntegrationMode)?.({ apiVersion: 1 }),
     ).resolves.toMatchObject({ mode: "automatic-router" });
+    await expect(
+      endpoint.handlers.get(ipcChannels.getNativeSwitchGuardStatus)?.({ apiVersion: 1 }),
+    ).resolves.toEqual({ apiVersion: 1, state: "ready" });
     await expect(
       endpoint.handlers.get(ipcChannels.importNativeAccount)?.({
         apiVersion: 1,

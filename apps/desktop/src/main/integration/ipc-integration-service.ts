@@ -8,6 +8,8 @@ import {
   integrationModeMutationResponseSchema,
   integrationModeStatusRequestSchema,
   integrationModeStatusResponseSchema,
+  nativeSwitchGuardStatusRequestSchema,
+  nativeSwitchGuardStatusResponseSchema,
   importNativeAccountRequestSchema,
   resolveNativeCredentialConflictRequestSchema,
   integrationStatusRequestSchema,
@@ -23,6 +25,7 @@ import {
   type IntegrationMutationResponse,
   type IntegrationModeMutationResponse,
   type IntegrationModeStatusResponse,
+  type NativeSwitchGuardStatusResponse,
   type IntegrationStatusResponse,
   type RestartCodexResponse,
   type SessionHistoryStatusResponse,
@@ -41,6 +44,7 @@ export interface IntegrationActions {
   restoreSessionHistory(): Promise<RestartCodexResponse>;
   restartCodex(migrateChats: boolean): Promise<RestartCodexResponse>;
   modeStatus(): Promise<IntegrationModeStatusResponse>;
+  nativeSwitchGuardStatus(): Promise<NativeSwitchGuardStatusResponse>;
   importNativeAccount(): Promise<IntegrationModeMutationResponse>;
   resolveNativeCredentialConflict(input: {
     accountId: string;
@@ -104,6 +108,12 @@ export class IpcIntegrationService implements LifecycleService {
       integrationModeStatusRequestSchema.parse(request);
       return integrationModeStatusResponseSchema.parse(await this.actions.modeStatus());
     });
+    this.endpoint.register(ipcChannels.getNativeSwitchGuardStatus, async (request) => {
+      nativeSwitchGuardStatusRequestSchema.parse(request);
+      return nativeSwitchGuardStatusResponseSchema.parse(
+        await this.actions.nativeSwitchGuardStatus(),
+      );
+    });
     this.endpoint.register(ipcChannels.importNativeAccount, async (request) => {
       importNativeAccountRequestSchema.parse(request);
       return integrationModeMutationResponseSchema.parse(await this.actions.importNativeAccount());
@@ -148,6 +158,7 @@ export class IpcIntegrationService implements LifecycleService {
     this.endpoint.unregister(ipcChannels.importNativeAccount);
     this.endpoint.unregister(ipcChannels.resolveNativeCredentialConflict);
     this.endpoint.unregister(ipcChannels.getIntegrationMode);
+    this.endpoint.unregister(ipcChannels.getNativeSwitchGuardStatus);
     this.endpoint.unregister(ipcChannels.restartCodex);
     this.endpoint.unregister(ipcChannels.restoreSessionHistory);
     this.endpoint.unregister(ipcChannels.adoptSessionHistory);

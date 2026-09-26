@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { effectiveQuotaRemainingPercent } from "@codex-switcher/core";
 
 import { ActivityIndicator } from "./components/activity-indicator.js";
+import { NativeSwitchGuardStatus } from "./components/native-switch-guard-banner.js";
 import { navigationItems, readRouteFromHash, routeToHash, type AppRoute } from "./navigation.js";
 import { OverviewScreen } from "./features/overview/overview-screen.js";
 import { markSetupGuideSeen, readSetupGuideFirstLaunch } from "./features/overview/setup-guide.js";
@@ -311,6 +312,8 @@ export function App() {
         <h1 className="visually-hidden" ref={pageTitle} tabIndex={-1}>
           {t(`${screenKey}.title`)}
         </h1>
+
+        <NativeSwitchGuardStatus />
 
         {activeRoute === "dashboard" ? (
           <OverviewScreen

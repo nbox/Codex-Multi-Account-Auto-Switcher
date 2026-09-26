@@ -10,6 +10,14 @@
     "remainingQuota": "Límite restante",
     "activeAccountLastSelected": "Última seleccionada",
     "activeAccountNative": "Cuenta nativa",
+    "nativeSwitchGuard": {
+      "refreshDraining": "Esperando a que terminen las actualizaciones de tokens antes de cambiar de cuenta…",
+      "switching": "Cambiando de cuenta y reiniciando Codex…",
+      "ownershipUnverified": "No se pudo confirmar que sea seguro cambiar los datos de inicio de sesión. Consulta el motivo en la pantalla Integración.",
+      "interfaceAccountUnset": "La cuenta de la interfaz de Codex no está vinculada a una cuenta guardada. Algunas acciones de cuentas guardadas están limitadas; aún puedes cambiar de cuenta.",
+      "statusUnavailable": "No se pudo comprobar si es seguro cambiar de cuenta. Vuelve a intentarlo antes de cambiar el inicio de sesión de Codex.",
+      "retry": "Comprobar de nuevo"
+    },
     "integrationMode": {
       "automatic-router": "Integración automática",
       "native-manual": "Modo nativo manual"
@@ -504,6 +512,7 @@
       "retryHistory": "Comprobar los chats de nuevo",
       "nativeHistoryRequired": "Es necesario analizar el historial de chats antes de salir del cambio automático. Vuelve a comprobar los chats para continuar.",
       "operationFailed": "No se pudo cambiar el modo de integración. Se conservó la configuración anterior o se marcó para recuperación.",
+      "backgroundWorkTimeout": "Las actualizaciones de tokens no terminaron a tiempo. No se cambió de cuenta; inténtalo de nuevo cuando terminen.",
       "unknownNativeAccount": "Cuenta actual de Codex",
       "unmanagedAccountTitle": "Codex ha iniciado sesión como {{account}}",
       "credentialConflictTitle": "Codex ha iniciado sesión como {{account}} con otra sesión",

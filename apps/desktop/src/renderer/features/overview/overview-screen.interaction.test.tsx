@@ -144,6 +144,102 @@ describe("OverviewScreen interactions", () => {
     expect(importCredentialFile).toHaveBeenCalledOnce();
   });
 
+  it("explains a token-update timeout after a native account switch attempt", async () => {
+    const account: AccountDto = {
+      createdAt: "2026-08-01T00:00:00.000Z",
+      email: "candidate@example.com",
+      enabled: true,
+      id: FLOW_ID,
+      status: "ready",
+      updatedAt: "2026-08-01T00:00:00.000Z",
+    };
+    const activateNativeAccount = vi.fn<RendererApi["activateNativeAccount"]>().mockResolvedValue({
+      apiVersion: 1,
+      errorCode: "background-work-timeout",
+      failurePhase: "preflight",
+      outcome: null,
+      status: nativeMode(null),
+    });
+    installRendererApi({
+      activateNativeAccount,
+      getIntegrationMode: vi.fn().mockResolvedValue(nativeMode(null)),
+      getIntegrationStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        bound: false,
+        cli: "found",
+        code: "not-connected",
+        configExists: false,
+        managed: false,
+        restartRequired: false,
+        router: "not-checked",
+      }),
+      getRoutingStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        activeAccountId: null,
+        automaticStrategy: "active-first",
+        globalPinAccountId: null,
+        mode: "automatic",
+      }),
+      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: [account] }),
+    });
+
+    const user = userEvent.setup();
+    render(<OverviewScreen />);
+    await user.click(await screen.findByRole("button", { name: "Use and restart Codex" }));
+
+    expect(await screen.findByText(/Token updates did not finish in time/u)).toBeTruthy();
+    expect(activateNativeAccount).toHaveBeenCalledWith(FLOW_ID);
+  });
+
+  it("reads the native guard to explain a rejected switch action", async () => {
+    const account: AccountDto = {
+      createdAt: "2026-08-01T00:00:00.000Z",
+      email: "candidate@example.com",
+      enabled: true,
+      id: FLOW_ID,
+      status: "ready",
+      updatedAt: "2026-08-01T00:00:00.000Z",
+    };
+    const activateNativeAccount = vi
+      .fn<RendererApi["activateNativeAccount"]>()
+      .mockRejectedValue(new Error("Native credential ownership could not be verified"));
+    const getNativeSwitchGuardStatus = vi
+      .fn<RendererApi["getNativeSwitchGuardStatus"]>()
+      .mockResolvedValue({ apiVersion: 1, state: "ownership-unverified" });
+    installRendererApi({
+      activateNativeAccount,
+      getNativeSwitchGuardStatus,
+      getIntegrationMode: vi.fn().mockResolvedValue(nativeMode(null)),
+      getIntegrationStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        bound: false,
+        cli: "found",
+        code: "not-connected",
+        configExists: false,
+        managed: false,
+        restartRequired: false,
+        router: "not-checked",
+      }),
+      getRoutingStatus: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        activeAccountId: null,
+        automaticStrategy: "active-first",
+        globalPinAccountId: null,
+        mode: "automatic",
+      }),
+      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: [account] }),
+    });
+
+    const user = userEvent.setup();
+    render(<OverviewScreen />);
+    await user.click(await screen.findByRole("button", { name: "Use and restart Codex" }));
+
+    expect(
+      await screen.findByText(/safety of changing sign-in data could not be verified/u),
+    ).toBeTruthy();
+    expect(getNativeSwitchGuardStatus).toHaveBeenCalledOnce();
+  });
+
   it("offers explicit automatic recovery and native transition when integration is offline", async () => {
     const account: AccountDto = {
       createdAt: "2026-08-01T00:00:00.000Z",

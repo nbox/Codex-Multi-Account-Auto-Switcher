@@ -88,6 +88,7 @@ export {
   type OAuthCredentialVaultPort,
   type OAuthStoredCredential,
 } from "./accounts/account-enrollment.js";
+export { withCredentialMutationLock } from "./accounts/credential-mutation-lock.js";
 export {
   AccountMetadataReconciler,
   mergeAccountIdentityMetadata,
@@ -110,6 +111,7 @@ export {
   type RefreshCoordinatorErrorCode,
   type RefreshCoordinatorOptions,
   type RefreshOutcome,
+  type RefreshTransitionBarrierState,
 } from "./refresh/refresh-coordinator.js";
 export {
   QuotaRefreshCoordinator,

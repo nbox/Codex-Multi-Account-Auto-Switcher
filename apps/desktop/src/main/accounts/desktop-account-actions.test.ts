@@ -7,7 +7,7 @@ import {
   type ManagedAccount,
   type VersionedEntity,
 } from "@codex-switcher/core";
-import { AccountEnrollmentError } from "@codex-switcher/auth";
+import { AccountEnrollmentError, withCredentialMutationLock } from "@codex-switcher/auth";
 import type {
   AccountAuthorizationResult,
   AccountAuthorizationService,
@@ -221,9 +221,6 @@ function setup(
       : { confirmCredentialReplacement: bulkOptions.confirmCredentialReplacement }),
     ...(bulkOptions.delayMs === undefined ? {} : { bulkQuotaRefreshDelayMs: bulkOptions.delayMs }),
     ...(bulkOptions.sleep === undefined ? {} : { bulkQuotaRefreshSleep: bulkOptions.sleep }),
-    ...(bulkOptions.activeNativeAccountId === undefined
-      ? {}
-      : { activeNativeAccountId: bulkOptions.activeNativeAccountId }),
     withInactiveNativeCredentialMutation:
       bulkOptions.withInactiveNativeCredentialMutation ??
       (async (id, mutation) => {
@@ -813,6 +810,62 @@ describe("DesktopAccountActions", () => {
     });
   });
 
+  it("fails closed when native ownership is unavailable while keeping reads available", async () => {
+    const state = setup(result("refreshed"), {
+      withInactiveNativeCredentialMutation: () =>
+        Promise.reject(
+          new AccountEnrollmentError(
+            "NATIVE_STATUS_UNAVAILABLE",
+            "native account ownership is uncertain",
+          ),
+        ),
+    });
+
+    await expect(state.actions.list()).resolves.toMatchObject({ accounts: [{ id: ID }] });
+    await expect(state.actions.insights(ID)).resolves.toMatchObject({ accountId: ID });
+    await expect(state.actions.refreshQuota(ID)).resolves.toMatchObject({ result: "refreshed" });
+    await expect(state.actions.setEnabled(ID, false)).rejects.toMatchObject({
+      code: "NATIVE_STATUS_UNAVAILABLE",
+    });
+    await expect(state.actions.remove(ID)).rejects.toMatchObject({
+      code: "NATIVE_STATUS_UNAVAILABLE",
+    });
+    await expect(state.actions.test(ID)).rejects.toMatchObject({
+      code: "NATIVE_STATUS_UNAVAILABLE",
+    });
+    await expect(state.actions.rotateAccountTokens(ID)).rejects.toMatchObject({
+      code: "NATIVE_STATUS_UNAVAILABLE",
+    });
+    expect(state.repository.record.entity.enabled).toBe(true);
+    expect(state.vault.removed).toBe(false);
+    expect(state.refreshMock).not.toHaveBeenCalled();
+    expect(state.quotaCancelMock).not.toHaveBeenCalled();
+  });
+
+  it("releases native ownership guard after refresh admission, before the network response", async () => {
+    let releaseRefresh!: (value: RefreshOutcome) => void;
+    let guardReleased = false;
+    const state = setup(result("refreshed"), {
+      withInactiveNativeCredentialMutation: async (_id, mutation) => {
+        const result = await mutation();
+        guardReleased = true;
+        return result;
+      },
+    });
+    state.refreshMock.mockImplementation(
+      () =>
+        new Promise<RefreshOutcome>((resolve) => {
+          releaseRefresh = resolve;
+        }),
+    );
+
+    const probe = state.actions.test(ID);
+    await vi.waitFor(() => expect(guardReleased).toBe(true));
+    expect(state.refreshMock).toHaveBeenCalledWith(ID);
+    releaseRefresh(result("refreshed"));
+    await expect(probe).resolves.toMatchObject({ result: "refreshed" });
+  });
+
   it("reports a native credential reconciliation failure with its original error", async () => {
     const failure = Object.assign(new Error("Codex restart failed"), {
       code: "operation-failed",
@@ -926,5 +979,32 @@ describe("DesktopAccountActions", () => {
     expect(failed.vault.removed).toBe(true);
     expect(failed.vault.credential).toEqual(CREDENTIAL);
     expect(failed.vault.putCalls).toBe(1);
+  });
+
+  it("waits for an accepted credential commit before removing its account", async () => {
+    const state = setup();
+    let releaseCommit!: () => void;
+    const commitGate = new Promise<void>((resolve) => {
+      releaseCommit = resolve;
+    });
+    let enteredCommit!: () => void;
+    const commitEntered = new Promise<void>((resolve) => {
+      enteredCommit = resolve;
+    });
+    const rotated = { ...CREDENTIAL, refreshToken: "rotated-secret", tokenVersion: 2 };
+    const commit = withCredentialMutationLock(state.vault, ID, async () => {
+      enteredCommit();
+      await commitGate;
+      await state.vault.put(ID, rotated);
+    });
+    await commitEntered;
+
+    const remove = state.actions.remove(ID);
+    await Promise.resolve();
+    expect(state.vault.removed).toBe(false);
+    releaseCommit();
+    await commit;
+    await expect(remove).resolves.toMatchObject({ removed: true });
+    expect(state.vault.credential).toBeNull();
   });
 });

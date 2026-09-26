@@ -10,6 +10,14 @@
     "remainingQuota": "Quota restant",
     "activeAccountLastSelected": "Dernier sélectionné",
     "activeAccountNative": "Compte natif",
+    "nativeSwitchGuard": {
+      "refreshDraining": "Attente de la fin de la mise à jour des jetons avant le changement de compte…",
+      "switching": "Changement de compte et redémarrage de Codex…",
+      "ownershipUnverified": "La sécurité des modifications des données de connexion n’a pas pu être confirmée. Vérifiez la raison sur l’écran Intégration.",
+      "interfaceAccountUnset": "Le compte de l’interface Codex n’est pas lié à un compte enregistré. Certaines actions sur les comptes enregistrés sont limitées ; le changement de compte reste possible.",
+      "statusUnavailable": "Impossible de vérifier si le changement de compte est sûr. Réessayez avant de modifier la connexion à Codex.",
+      "retry": "Vérifier à nouveau"
+    },
     "integrationMode": {
       "automatic-router": "Intégration automatique",
       "native-manual": "Mode natif manuel"
@@ -504,6 +512,7 @@
       "retryHistory": "Vérifier à nouveau les chats",
       "nativeHistoryRequired": "L’historique des chats doit être analysé avant de quitter le basculement automatique. Vérifiez à nouveau les chats pour continuer.",
       "operationFailed": "Le mode d’intégration n’a pas pu être modifié. La configuration précédente a été conservée ou marquée pour récupération.",
+      "backgroundWorkTimeout": "La mise à jour des jetons n’a pas été terminée à temps. Le compte n’a pas changé ; réessayez une fois celle-ci terminée.",
       "unknownNativeAccount": "Compte Codex actuel",
       "unmanagedAccountTitle": "Codex est connecté avec {{account}}",
       "credentialConflictTitle": "Codex est connecté à {{account}} avec une autre session",

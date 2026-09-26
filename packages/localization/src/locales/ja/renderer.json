@@ -8,6 +8,14 @@
     "remainingQuota": "残り上限",
     "activeAccountLastSelected": "最後に選択",
     "activeAccountNative": "ネイティブアカウント",
+    "nativeSwitchGuard": {
+      "refreshDraining": "アカウントを切り替える前に、トークンの更新完了を待っています…",
+      "switching": "アカウントを切り替え、Codex を再起動しています…",
+      "ownershipUnverified": "サインイン情報の変更が安全か確認できませんでした。理由は「連携」画面で確認してください。",
+      "interfaceAccountUnset": "Codex のインターフェースアカウントは保存済みアカウントに関連付けられていません。一部の操作は制限されますが、アカウントの切り替えは可能です。",
+      "statusUnavailable": "アカウント切り替えの安全性を確認できませんでした。Codex のサインイン情報を変更する前に再確認してください。",
+      "retry": "再確認"
+    },
     "integrationMode": {
       "automatic-router": "自動連携",
       "native-manual": "ネイティブ手動モード"
@@ -492,6 +500,7 @@
       "retryHistory": "チャットを再確認",
       "nativeHistoryRequired": "自動切り替えを終了する前に、チャット履歴の解析が必要です。続行するにはチャットを再確認してください。",
       "operationFailed": "連携モードを変更できませんでした。以前の構成は保持されたか、復旧対象として記録されています。",
+      "backgroundWorkTimeout": "トークンの更新が時間内に完了しませんでした。アカウントは切り替わっていません。更新完了後に再試行してください。",
       "unknownNativeAccount": "現在の Codex アカウント",
       "unmanagedAccountTitle": "Codex は {{account}} でサインインしています",
       "credentialConflictTitle": "Codex は {{account}} の別のセッションでサインインしています",

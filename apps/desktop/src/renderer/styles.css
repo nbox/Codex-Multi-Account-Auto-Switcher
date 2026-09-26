@@ -1466,6 +1466,27 @@ h1 {
   background: #12251e;
 }
 
+.native-switch-guard {
+  position: sticky;
+  z-index: 9;
+  top: 12px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 20px;
+  box-shadow: 0 8px 22px rgb(0 0 0 / 22%);
+}
+
+.native-switch-guard > span:not(.activity-indicator) {
+  flex: 1 1 auto;
+  line-height: 1.5;
+}
+
+.native-switch-guard > .button {
+  flex: 0 0 auto;
+}
+
 .native-account-import {
   display: flex;
   align-items: center;

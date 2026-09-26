@@ -289,6 +289,23 @@ describe("NativeAuthModeManager", () => {
     expect(replaceOther).toHaveBeenCalledOnce();
   });
 
+  it("treats a manual native login as Codex-owned and reads its rotated access token", async () => {
+    const { manager, vault, codexHome } = await interfaceRaceFixture({
+      reconcileAccount: () => Promise.resolve("unchanged"),
+    });
+    await manager.activateAccountWhileStopped(ACCOUNT_A);
+    expect(manager.ownsNativeRefreshToken(ACCOUNT_A)).toBe(true);
+    expect(manager.ownsNativeRefreshToken(ACCOUNT_B)).toBe(false);
+    await fs.writeFile(path.join(codexHome, "auth.json"), auth("provider-a", "native-rotated"));
+
+    await expect(manager.interfaceCredential(ACCOUNT_A)).resolves.toMatchObject({
+      accessToken: "access.native-rotated.token",
+      providerAccountId: "provider-a",
+    });
+    expect((await vault.get(ACCOUNT_A))?.refreshToken).toBe("refresh-native-rotated");
+    await expect(manager.interfaceCredential(ACCOUNT_B)).resolves.toBeUndefined();
+  });
+
   it("blocks credential replacement when native status loses its active ID", async () => {
     let encryptionAvailable = true;
     const { manager } = await interfaceRaceFixture(
@@ -1353,6 +1370,47 @@ describe("NativeAuthModeManager", () => {
       tokens: { account_id: "provider-a", refresh_token: "refresh-a" },
     });
   }, 3_000);
+
+  it("refreshes an expired automatic baseline before pausing refresh admission", async () => {
+    let paused = false;
+    const fixtureVault: { current?: CredentialVault } = {};
+    const ensureFreshCredential = vi.fn(async (id: AccountId) => {
+      if (id !== ACCOUNT_A) return true;
+      if (paused) return false;
+      if (fixtureVault.current === undefined) throw new Error("Vault not ready");
+      await fixtureVault.current.put(ACCOUNT_A, credential("provider-a", "fresh-baseline"));
+      return true;
+    });
+    const { manager, vault, background, codexHome } = await interfaceRaceFixture(
+      { reconcileAccount: () => Promise.resolve("updated") },
+      undefined,
+      undefined,
+      {
+        baselineAuth: auth("provider-a", "old-baseline"),
+        ensureFreshCredential,
+      },
+    );
+    fixtureVault.current = vault;
+    await vault.put(ACCOUNT_A, {
+      ...credential("provider-a", "old-baseline"),
+      expiresAt: "2026-07-25T00:00:00.000Z",
+    });
+    await manager.activateInterfaceAccountWhileStopped(ACCOUNT_B);
+    background.pause.mockImplementation(() => {
+      paused = true;
+      return Promise.resolve();
+    });
+    background.resume.mockImplementation(() => {
+      paused = false;
+    });
+
+    await manager.restoreAutomaticBaselineWhileStopped();
+
+    expect(ensureFreshCredential).toHaveBeenCalledWith(ACCOUNT_A);
+    expect(JSON.parse(await fs.readFile(path.join(codexHome, "auth.json"), "utf8"))).toMatchObject({
+      tokens: { account_id: "provider-a", refresh_token: "refresh-fresh-baseline" },
+    });
+  });
   it("matches a shared provider context by user identity instead of disabling native mode", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-shared-context-"));
     tempDirectories.push(root);
@@ -1952,7 +2010,7 @@ describe("NativeAuthModeManager", () => {
     });
     const values = new Map<AccountId, OAuthCredentialSecret>([
       [ACCOUNT_A, credential("provider-a", "a")],
-      [ACCOUNT_B, credential("provider-b", "old")],
+      [ACCOUNT_B, { ...credential("provider-b", "old"), expiresAt: "2026-07-25T00:00:00.000Z" }],
     ]);
     const vault: CredentialVault = {
       has: (id) => values.has(id),
@@ -1965,8 +2023,25 @@ describe("NativeAuthModeManager", () => {
       remove: (id) => Promise.resolve(values.delete(id)),
       close: () => Promise.resolve(),
     };
-    const ensureFreshCredential = vi.fn((id: AccountId): Promise<boolean> => {
-      if (id === ACCOUNT_B) values.set(ACCOUNT_B, credential("provider-b", "fresh"));
+    let paused = false;
+    const background = {
+      pause: vi.fn(() => {
+        paused = true;
+        return Promise.resolve();
+      }),
+      resume: vi.fn(() => {
+        paused = false;
+      }),
+      resumeQuota: vi.fn(() => {
+        paused = false;
+      }),
+    };
+    const ensureFreshCredential = vi.fn().mockResolvedValue(true);
+    const ensureFreshNativeRestoreCredential = vi.fn((id: AccountId): Promise<boolean> => {
+      if (id === ACCOUNT_B) {
+        if (paused) return Promise.resolve(false);
+        values.set(ACCOUNT_B, credential("provider-b", "fresh"));
+      }
       return Promise.resolve(true);
     });
     const manager = await NativeAuthModeManager.open({
@@ -1975,11 +2050,8 @@ describe("NativeAuthModeManager", () => {
       accounts: accounts(),
       vault,
       ensureFreshCredential,
-      background: {
-        pause: vi.fn().mockResolvedValue(undefined),
-        resume: vi.fn(),
-        resumeQuota: vi.fn(),
-      },
+      ensureFreshNativeRestoreCredential,
+      background,
       secureStorage,
       platform: "darwin",
     });
@@ -1987,12 +2059,89 @@ describe("NativeAuthModeManager", () => {
     await manager.activateAccountWhileStopped(ACCOUNT_A);
     await manager.restoreAutomaticWhileStopped();
 
-    expect(ensureFreshCredential).toHaveBeenCalledWith(ACCOUNT_B);
+    expect(ensureFreshNativeRestoreCredential).toHaveBeenCalledExactlyOnceWith(ACCOUNT_B);
+    expect(ensureFreshCredential).not.toHaveBeenCalledWith(ACCOUNT_B);
+    expect(background.pause).toHaveBeenCalledTimes(2);
     expect(JSON.parse(await fs.readFile(path.join(codexHome, "auth.json"), "utf8"))).toMatchObject({
       tokens: {
         account_id: "provider-b",
         refresh_token: "refresh-fresh",
       },
+    });
+  });
+
+  it("defers an inactive native switch refresh until Codex is stopped", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-inactive-switch-"));
+    tempDirectories.push(root);
+    const dataDirectory = path.join(root, "data");
+    const codexHome = path.join(root, ".codex");
+    await fs.mkdir(codexHome, { recursive: true });
+    await fs.writeFile(path.join(codexHome, "auth.json"), auth("provider-a", "a"), {
+      mode: 0o600,
+    });
+    const values = new Map<AccountId, OAuthCredentialSecret>([
+      [ACCOUNT_A, credential("provider-a", "a")],
+      [
+        ACCOUNT_B,
+        { ...credential("provider-b", "expired"), expiresAt: "2026-07-25T00:00:00.000Z" },
+      ],
+    ]);
+    const vault: CredentialVault = {
+      has: (id) => values.has(id),
+      get: (id) => Promise.resolve(values.get(id) ?? null),
+      put: (id, value) => {
+        values.set(id, value);
+        return Promise.resolve();
+      },
+      putIfUnchanged: testVaultCas,
+      remove: (id) => Promise.resolve(values.delete(id)),
+      close: () => Promise.resolve(),
+    };
+    let paused = false;
+    const background = {
+      pause: vi.fn(() => {
+        paused = true;
+        return Promise.resolve();
+      }),
+      resume: vi.fn(() => {
+        paused = false;
+      }),
+      resumeQuota: vi.fn(() => {
+        paused = false;
+      }),
+    };
+    const ensureFreshCredential = vi.fn((id: AccountId) => Promise.resolve(id !== ACCOUNT_B));
+    const ensureFreshNativeRestoreCredential = vi.fn((id: AccountId) => {
+      if (id !== ACCOUNT_B || paused) return Promise.resolve(false);
+      values.set(ACCOUNT_B, credential("provider-b", "fresh"));
+      return Promise.resolve(true);
+    });
+    const manager = await NativeAuthModeManager.open({
+      dataDirectory,
+      codexHome,
+      accounts: accounts(),
+      vault,
+      ensureFreshCredential,
+      ensureFreshNativeRestoreCredential,
+      background,
+      secureStorage,
+      platform: "darwin",
+    });
+    await manager.activateAccountWhileStopped(ACCOUNT_A);
+
+    await expect(manager.preflightAccount(ACCOUNT_B)).resolves.toBeUndefined();
+    expect(ensureFreshCredential).not.toHaveBeenCalledWith(ACCOUNT_B);
+    expect(ensureFreshNativeRestoreCredential).not.toHaveBeenCalled();
+    await manager.activateAccountWhileStopped(ACCOUNT_B);
+
+    expect(ensureFreshNativeRestoreCredential).toHaveBeenCalledExactlyOnceWith(ACCOUNT_B);
+    expect(JSON.parse(await fs.readFile(path.join(codexHome, "auth.json"), "utf8"))).toMatchObject({
+      tokens: { account_id: "provider-b", refresh_token: "refresh-fresh" },
+    });
+    await expect(manager.status()).resolves.toMatchObject({
+      mode: "native-manual",
+      activeAccountId: ACCOUNT_B,
+      available: true,
     });
   });
 
@@ -2224,7 +2373,7 @@ describe("NativeAuthModeManager", () => {
     });
     const values = new Map<AccountId, OAuthCredentialSecret>([
       [ACCOUNT_A, credential("provider-a", "a")],
-      [ACCOUNT_B, credential("provider-b", "b")],
+      [ACCOUNT_B, { ...credential("provider-b", "b"), expiresAt: "2026-07-25T00:00:00.000Z" }],
     ]);
     const vault: CredentialVault = {
       has: (id) => values.has(id),
@@ -2242,6 +2391,12 @@ describe("NativeAuthModeManager", () => {
       codexHome,
       accounts: accounts(),
       vault,
+      ensureFreshCredential: (id) => Promise.resolve(id !== ACCOUNT_B),
+      ensureFreshNativeRestoreCredential: async (id) => {
+        if (id !== ACCOUNT_B) return false;
+        await vault.put(id, credential("provider-b", "fresh-removal"));
+        return true;
+      },
       background: {
         pause: vi.fn().mockResolvedValue(undefined),
         resume: vi.fn(),
@@ -2259,6 +2414,9 @@ describe("NativeAuthModeManager", () => {
       mode: "native-manual",
       activeAccountId: ACCOUNT_B,
       errorCode: null,
+    });
+    expect(JSON.parse(await fs.readFile(path.join(codexHome, "auth.json"), "utf8"))).toMatchObject({
+      tokens: { account_id: "provider-b", refresh_token: "refresh-fresh-removal" },
     });
     await manager.restoreAutomaticWhileStopped();
     expect(JSON.parse(await fs.readFile(path.join(codexHome, "auth.json"), "utf8"))).toMatchObject({

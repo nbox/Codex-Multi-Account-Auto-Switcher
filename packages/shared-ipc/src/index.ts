@@ -36,6 +36,8 @@ export const ipcChannels = {
   restoreSessionHistory: "codex-switcher:integration:session-history:restore",
   restartCodex: "codex-switcher:integration:restart-codex",
   getIntegrationMode: "codex-switcher:integration:mode:status",
+  getNativeSwitchGuardStatus: "codex-switcher:integration:native-switch-guard:status",
+  nativeSwitchGuardChanged: "codex-switcher:integration:native-switch-guard:changed",
   importNativeAccount: "codex-switcher:integration:mode:import-native-account",
   resolveNativeCredentialConflict: "codex-switcher:integration:mode:resolve-native-conflict",
   activateNativeAccount: "codex-switcher:integration:mode:native-account",
@@ -1015,6 +1017,21 @@ const integrationModeFailurePhaseSchema = z.enum([
   "compensation",
 ]);
 export const integrationModeStatusRequestSchema = appStatusRequestSchema;
+export const nativeSwitchGuardStatusRequestSchema = appStatusRequestSchema;
+export const nativeSwitchGuardChangedEventSchema = appStatusRequestSchema;
+export const nativeSwitchGuardStatusResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    state: z.enum([
+      "ready",
+      "refresh-draining",
+      "switching",
+      "ownership-unverified",
+      "interface-account-unset",
+    ]),
+  })
+  .strict();
+export type NativeSwitchGuardStatusResponse = z.infer<typeof nativeSwitchGuardStatusResponseSchema>;
 const observedNativeAccountSchema = z
   .object({
     state: z.enum(["matched", "unmanaged"]),
@@ -1549,6 +1566,8 @@ export interface RendererApi {
   restoreSessionHistory(): Promise<RestartCodexResponse>;
   restartCodex(migrateChats: boolean): Promise<RestartCodexResponse>;
   getIntegrationMode(): Promise<IntegrationModeStatusResponse>;
+  getNativeSwitchGuardStatus(): Promise<NativeSwitchGuardStatusResponse>;
+  onNativeSwitchGuardChanged(listener: () => void): () => void;
   importNativeAccount(): Promise<IntegrationModeMutationResponse>;
   resolveNativeCredentialConflict(input: {
     accountId: string;

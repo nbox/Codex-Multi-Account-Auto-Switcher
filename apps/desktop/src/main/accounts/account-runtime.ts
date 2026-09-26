@@ -6,10 +6,12 @@ import {
   QuotaRefreshCoordinator,
   QuotaRefreshProbeError,
   RefreshCoordinator,
+  RefreshCoordinatorError,
   type OAuthCredentialVaultPort,
   type OAuthStoredCredential,
   type QuotaRefreshObservation,
   type QuotaRefreshProbe,
+  type RefreshTransitionBarrierState,
 } from "@codex-switcher/auth";
 import {
   consumeCodexQuotaReset,
@@ -97,6 +99,7 @@ import type { ResetNotificationSource } from "../notifications/reset-notificatio
 import { RoutingHistoryAccountSwitchSource } from "../notifications/account-switch-notification-service.js";
 import type { AccountSwitchNotificationSource } from "../notifications/account-switch-notification-service.js";
 import {
+  NativeAuthModeError,
   NativeAuthModeManager,
   type AccountBackgroundWorkControl,
   type NativeAuthModeStepDiagnostic,
@@ -178,8 +181,48 @@ class AccountRuntimeLifecycle implements LifecycleService {
   }
 }
 
-class AccountBackgroundWorkController implements AccountBackgroundWorkControl {
+/** Allows one verified inactive credential to be refreshed before restoring native mode. */
+export function createNativeRestoreCredentialRefresher(options: {
+  readonly nativeAuthMode: () =>
+    Pick<NativeAuthModeManager, "status" | "interfaceCredential"> | undefined;
+  readonly refresh: Pick<RefreshCoordinator, "withNativeRestoreRefreshAdmission">;
+  readonly credentials: Pick<FreshAccountCredentialPort, "get">;
+}): (id: AccountId) => Promise<boolean> {
+  return async (id) => {
+    const native = options.nativeAuthMode();
+    const status = await native?.status();
+    if (
+      native === undefined ||
+      status?.mode !== "native-manual" ||
+      !status.available ||
+      status.errorCode !== null ||
+      status.activeAccountId === null ||
+      status.observedAccount?.state !== "matched" ||
+      status.observedAccount.accountId !== status.activeAccountId
+    ) {
+      throw new NativeAuthModeError(
+        "native-auth-drift",
+        "Native Codex account ownership could not be confirmed before restoration",
+      );
+    }
+    // If the original is already native-owned, read Codex's current token;
+    // never grant Switcher permission to rotate that account's refresh token.
+    if (status.activeAccountId === id) {
+      return (await native.interfaceCredential(id)) != null;
+    }
+    return options.refresh.withNativeRestoreRefreshAdmission(
+      id,
+      async () => (await options.credentials.get(id, { trigger: "native-switch" })) !== null,
+    );
+  };
+}
+
+export class AccountBackgroundWorkController implements AccountBackgroundWorkControl {
   #disposed = false;
+  #mode: "stopped" | "automatic" | "quota-only" | "paused" = "stopped";
+  #pauseInFlight: Promise<void> | undefined;
+  #releaseRefreshBarrier: (() => void) | undefined;
+  #pauseLeaseCount = 0;
 
   public constructor(
     private readonly accounts: SqliteAccountRepository,
@@ -190,48 +233,97 @@ class AccountBackgroundWorkController implements AccountBackgroundWorkControl {
 
   public resume(): void {
     if (this.#disposed) return;
-    this.refresh.start();
-    this.quotaRefresh.start();
+    if (this.#releasePauseLease()) return;
+    this.#resume("automatic");
   }
 
   public resumeQuota(): void {
     if (this.#disposed) return;
+    if (this.#releasePauseLease()) return;
+    this.#resume("quota-only");
+  }
+
+  #releasePauseLease(): boolean {
+    if (this.#pauseLeaseCount === 0) return false;
+    this.#pauseLeaseCount -= 1;
+    return this.#pauseLeaseCount > 0;
+  }
+
+  #resume(mode: "automatic" | "quota-only"): void {
+    this.#releaseRefreshBarrier?.();
+    this.#releaseRefreshBarrier = undefined;
+    this.#mode = mode;
+    if (mode === "automatic") this.refresh.start();
     this.quotaRefresh.start();
   }
 
-  public async pause(): Promise<void> {
+  public pause(): Promise<void> {
+    if (this.#disposed) return Promise.resolve();
+    this.#pauseLeaseCount += 1;
+    if (this.#mode === "paused") return Promise.resolve();
+    if (this.#pauseInFlight !== undefined) return this.#pauseInFlight;
+    const operation = this.#pause();
+    this.#pauseInFlight = operation;
+    void operation.then(
+      () => {
+        if (this.#pauseInFlight === operation) this.#pauseInFlight = undefined;
+      },
+      () => {
+        if (this.#pauseInFlight === operation) this.#pauseInFlight = undefined;
+      },
+    );
+    return operation;
+  }
+
+  async #pause(): Promise<void> {
+    const previousMode = this.#mode;
     this.authorization.cancelAll();
     this.refresh.stop();
     this.quotaRefresh.stop();
-    for (const { entity } of await this.accounts.list()) {
-      this.refresh.cancel(entity.id);
-      this.quotaRefresh.cancel(entity.id);
-    }
-    const deadline = Date.now() + 10_000;
-    while (
-      (this.refresh.activeCount > 0 ||
-        this.refresh.pendingCount > 0 ||
-        this.quotaRefresh.activeCount > 0 ||
-        this.quotaRefresh.pendingCount > 0) &&
-      Date.now() < deadline
-    ) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 25));
-    }
-    if (
-      this.refresh.activeCount > 0 ||
-      this.refresh.pendingCount > 0 ||
-      this.quotaRefresh.activeCount > 0 ||
-      this.quotaRefresh.pendingCount > 0
-    ) {
-      throw new Error("Account background work did not stop in time");
+    // Freeze admissions before the first await. A rotating provider response
+    // must be allowed to finish and persist before native auth is touched.
+    const barrier = this.refresh.acquireTransitionBarrier();
+    try {
+      this.#releaseRefreshBarrier = await barrier;
+      for (const { entity } of await this.accounts.list()) {
+        this.quotaRefresh.cancel(entity.id);
+      }
+      const deadline = Date.now() + 10_000;
+      while (
+        (this.quotaRefresh.activeCount > 0 || this.quotaRefresh.pendingCount > 0) &&
+        Date.now() < deadline
+      ) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 25));
+      }
+      if (this.quotaRefresh.activeCount > 0 || this.quotaRefresh.pendingCount > 0) {
+        throw new Error("Account background work did not stop in time");
+      }
+      this.#mode = "paused";
+    } catch (error) {
+      this.#pauseLeaseCount = 0;
+      this.#releaseRefreshBarrier?.();
+      this.#releaseRefreshBarrier = undefined;
+      if (previousMode === "automatic" || previousMode === "quota-only") {
+        this.#resume(previousMode);
+      }
+      if (error instanceof RefreshCoordinatorError && error.code === "TRANSITION_DRAIN_TIMEOUT") {
+        throw new Error("Account background work did not stop in time", { cause: error });
+      }
+      throw error;
     }
   }
 
   public async dispose(): Promise<void> {
     if (this.#disposed) return;
     this.#disposed = true;
-    await this.quotaRefresh.dispose();
-    await this.refresh.dispose();
+    try {
+      await this.quotaRefresh.dispose();
+      await this.refresh.dispose();
+    } finally {
+      this.#pauseLeaseCount = 0;
+      this.#releaseRefreshBarrier?.();
+      this.#releaseRefreshBarrier = undefined;
+    }
   }
 }
 
@@ -285,6 +377,7 @@ export interface AccountRuntime {
   readonly resetNotificationSource: ResetNotificationSource;
   readonly accountSwitchNotificationSource: AccountSwitchNotificationSource;
   readonly nativeAuthMode: NativeAuthModeManager;
+  readonly refreshTransitionBarrierState: () => RefreshTransitionBarrierState;
   readonly automaticPoolQuota: AutomaticPoolQuotaProjectionSource;
   readonly routerPorts: {
     readonly selector: AccountSelectionPort;
@@ -739,6 +832,9 @@ export async function createAccountRuntime(
     readonly desktopRestarter: Pick<CodexDesktopRestarter, "restartWithCodexStopped">;
     readonly onAuthorizationSessionError?: (error: unknown, code: string) => void;
     readonly onQuotaRefresh?: (observation: QuotaRefreshObservation) => void;
+    readonly onRefreshTransitionBarrierStateChanged?: (
+      state: RefreshTransitionBarrierState,
+    ) => void;
     readonly onNativeAuthModeStep?: (event: NativeAuthModeStepDiagnostic) => void;
     /** Notifies the renderer as soon as a live automatic route is committed. */
     readonly onActiveAccountChanged?: () => void;
@@ -818,7 +914,17 @@ export async function createAccountRuntime(
     vault,
     client: createOAuthRefreshClient(),
     clock,
-    mayRefresh: (id) => nativeAuthModeRef.current?.ownsNativeRefreshToken(id) !== true,
+    ...(nativeCredentialOptions?.onRefreshTransitionBarrierStateChanged === undefined
+      ? {}
+      : {
+          onTransitionBarrierStateChanged:
+            nativeCredentialOptions.onRefreshTransitionBarrierStateChanged,
+        }),
+    // In manual mode an external Codex login may have moved since the last
+    // observation. Do not rotate any saved token until automatic ownership is restored.
+    mayRefresh: (id) =>
+      nativeAuthModeRef.current?.isNativeManual() !== true &&
+      nativeAuthModeRef.current?.ownsNativeRefreshToken(id) !== true,
   });
   const automaticSelectorRef: { current?: DesktopRouterAccountSelector } = {};
   const quotaRefresh = new QuotaRefreshCoordinator({
@@ -833,6 +939,14 @@ export async function createAccountRuntime(
     beforeCredentialRead: async (id) => {
       if (nativeAuthModeRef.current?.interfaceAccountId() === id) {
         await nativeAuthModeRef.current.synchronizeInterfaceCredential();
+      } else if (
+        nativeAuthModeRef.current?.isNativeManual() &&
+        nativeAuthModeRef.current.ownsNativeRefreshToken(id)
+      ) {
+        // Manual native mode can adopt a Codex-rotated access token, but a
+        // quota read must never rotate Codex's refresh token itself.
+        const credential = await nativeAuthModeRef.current.interfaceCredential(id);
+        if (credential === null) throw new Error("Native Codex credential is unavailable");
       }
     },
     onOutcome: (observation) => {
@@ -894,6 +1008,11 @@ export async function createAccountRuntime(
     metadata,
     ensureFreshCredential: (id) =>
       routerCredentials.get(id, { trigger: "native-switch" }).then((value) => value !== null),
+    ensureFreshNativeRestoreCredential: createNativeRestoreCredentialRefresher({
+      nativeAuthMode: () => nativeAuthModeRef.current,
+      refresh,
+      credentials: routerCredentials,
+    }),
     ...(nativeCredentialOptions?.onNativeAuthModeStep === undefined
       ? {}
       : { onDiagnosticStep: nativeCredentialOptions.onNativeAuthModeStep }),
@@ -932,10 +1051,6 @@ export async function createAccountRuntime(
     },
     accountInsights,
     copyText: (value) => clipboard.writeText(value),
-    activeNativeAccountId: async () => {
-      const status = await nativeAuthMode.status();
-      return status.activeAccountId;
-    },
     withInactiveNativeCredentialMutation: (id, mutation) =>
       nativeAuthMode.withInactiveNativeCredentialMutation(id, mutation),
     onCredentialAuthorized: async (id) => {
@@ -991,6 +1106,7 @@ export async function createAccountRuntime(
     resetNotificationSource: new MetadataResetNotificationSource(repository, quotaSnapshots),
     accountSwitchNotificationSource: new RoutingHistoryAccountSwitchSource(routingHistory),
     nativeAuthMode,
+    refreshTransitionBarrierState: () => refresh.transitionBarrierState,
     automaticPoolQuota: new RepositoryAutomaticPoolQuotaProjectionSource({
       accounts: repository,
       manualPins: repository,

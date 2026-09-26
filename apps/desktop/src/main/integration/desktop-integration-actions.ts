@@ -14,6 +14,7 @@ import {
   type IntegrationMutationResponse,
   type IntegrationModeMutationResponse,
   type IntegrationModeStatusResponse,
+  type NativeSwitchGuardStatusResponse,
   type IntegrationStatusResponse,
   type RemoveAccountResponse,
   type RestartCodexResponse,
@@ -76,6 +77,7 @@ export interface DesktopIntegrationActionsOptions {
   readonly removeAccount?: (accountId: string) => Promise<RemoveAccountResponse>;
   readonly onModeTransitionFailure?: (failure: IntegrationModeTransitionFailureDiagnostic) => void;
   readonly onModeTransitionStep?: (event: IntegrationModeTransitionStepDiagnostic) => void;
+  readonly nativeSwitchGuardStatus?: () => Promise<NativeSwitchGuardStatusResponse>;
 }
 
 function cliStatus(result: CodexCliDiscoveryResult): IntegrationStatusResponse["cli"] {
@@ -232,6 +234,15 @@ export class DesktopIntegrationActions implements IntegrationActions {
     }
     const status = await this.options.nativeAuthMode.status();
     return { apiVersion: IPC_API_VERSION, ...status };
+  }
+
+  public async nativeSwitchGuardStatus(): Promise<NativeSwitchGuardStatusResponse> {
+    return (
+      this.options.nativeSwitchGuardStatus?.() ?? {
+        apiVersion: IPC_API_VERSION,
+        state: "ownership-unverified",
+      }
+    );
   }
 
   public async activateNativeAccount(

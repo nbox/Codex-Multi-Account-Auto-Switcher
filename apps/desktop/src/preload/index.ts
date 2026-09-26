@@ -46,6 +46,9 @@ import {
   integrationModeMutationResponseSchema,
   integrationModeStatusRequestSchema,
   integrationModeStatusResponseSchema,
+  nativeSwitchGuardStatusRequestSchema,
+  nativeSwitchGuardStatusResponseSchema,
+  nativeSwitchGuardChangedEventSchema,
   importNativeAccountRequestSchema,
   resolveNativeCredentialConflictRequestSchema,
   integrationStatusRequestSchema,
@@ -361,6 +364,26 @@ const rendererApi: RendererApi = Object.freeze({
     const request = integrationModeStatusRequestSchema.parse({ apiVersion: IPC_API_VERSION });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.getIntegrationMode, request);
     return integrationModeStatusResponseSchema.parse(response);
+  },
+  async getNativeSwitchGuardStatus() {
+    const request = nativeSwitchGuardStatusRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+    const response: unknown = await ipcRenderer.invoke(
+      ipcChannels.getNativeSwitchGuardStatus,
+      request,
+    );
+    return nativeSwitchGuardStatusResponseSchema.parse(response);
+  },
+  onNativeSwitchGuardChanged(listener: () => void) {
+    const handler = (_event: IpcRendererEvent, payload: unknown) => {
+      if (!nativeSwitchGuardChangedEventSchema.safeParse(payload).success) return;
+      try {
+        listener();
+      } catch {
+        // A renderer listener cannot affect the isolated preload event boundary.
+      }
+    };
+    ipcRenderer.on(ipcChannels.nativeSwitchGuardChanged, handler);
+    return () => ipcRenderer.removeListener(ipcChannels.nativeSwitchGuardChanged, handler);
   },
   async importNativeAccount() {
     const request = importNativeAccountRequestSchema.parse({

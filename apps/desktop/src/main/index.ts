@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 
 import { createDesktopApplication } from "./bootstrap/application.js";
 import { createAccountRuntime, type AccountRuntime } from "./accounts/account-runtime.js";
+import { nativeSwitchGuardStatus } from "./integration/native-switch-guard-status.js";
 import { createElectronIpcEndpoint } from "./bootstrap/ipc-endpoint.js";
 import { ShutdownCoordinator } from "./bootstrap/shutdown-coordinator.js";
 import {
@@ -351,6 +352,11 @@ async function startDesktopApplication(): Promise<void> {
     if (target === undefined || target.isDestroyed()) return;
     target.send(ipcChannels.usageChanged, { apiVersion: IPC_API_VERSION });
   };
+  const notifyNativeSwitchGuardChanged = () => {
+    const target = window?.webContents;
+    if (target === undefined || target.isDestroyed()) return;
+    target.send(ipcChannels.nativeSwitchGuardChanged, { apiVersion: IPC_API_VERSION });
+  };
   const cdpLaunchSession = new CodexCdpLaunchSession(
     path.join(applicationDataDirectory, "codex-ui", "cdp-session.json"),
   );
@@ -416,6 +422,7 @@ async function startDesktopApplication(): Promise<void> {
         }
       },
       onNativeAuthModeStep: (event) => {
+        notifyNativeSwitchGuardChanged();
         if (!detailedLogging.isEnabled()) return;
         logger.debug(
           "NATIVE_AUTH_MODE_STEP",
@@ -423,6 +430,7 @@ async function startDesktopApplication(): Promise<void> {
           event,
         );
       },
+      onRefreshTransitionBarrierStateChanged: notifyNativeSwitchGuardChanged,
       onActiveAccountChanged: notifyUsageChanged,
     },
     {
@@ -662,6 +670,11 @@ async function startDesktopApplication(): Promise<void> {
     router,
     sessionRetag,
     nativeAuthMode: accounts.nativeAuthMode,
+    nativeSwitchGuardStatus: () =>
+      nativeSwitchGuardStatus({
+        barrierState: accounts.refreshTransitionBarrierState,
+        nativeAuthMode: accounts.nativeAuthMode,
+      }),
     desktopRestarter,
     removeAccount: (accountId) => accounts.actions.remove(accountId),
     onModeTransitionFailure: ({ transitionId, operation, phase, code, error }) => {
@@ -672,6 +685,7 @@ async function startDesktopApplication(): Promise<void> {
       );
     },
     onModeTransitionStep: (event) => {
+      notifyNativeSwitchGuardChanged();
       if (!detailedLogging.isEnabled()) return;
       logger.debug(
         "INTEGRATION_MODE_TRANSITION_STEP",

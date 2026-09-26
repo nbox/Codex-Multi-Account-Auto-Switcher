@@ -58,6 +58,8 @@ function modeActionError(
   translate: (key: TranslationKey) => string,
 ): string {
   switch (errorCode) {
+    case "background-work-timeout":
+      return translate("renderer:integration.mode.backgroundWorkTimeout");
     case "router-unavailable":
       return translate("renderer:integration.error.router-unavailable");
     case "history-operation-failed":

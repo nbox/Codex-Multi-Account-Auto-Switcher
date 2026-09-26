@@ -255,7 +255,22 @@ export function OverviewScreen({
         });
       }
     } catch {
-      setNotice({ kind: "error", text: t("renderer:accounts.loadError") });
+      if (/^(?:native|rotate|test|toggle|remove):/u.test(key)) {
+        const guard = await window.codexSwitcher.getNativeSwitchGuardStatus().catch(() => null);
+        const guardMessage =
+          guard?.state === "refresh-draining"
+            ? t("renderer:app.nativeSwitchGuard.refreshDraining")
+            : guard?.state === "switching"
+              ? t("renderer:app.nativeSwitchGuard.switching")
+              : guard?.state === "ownership-unverified"
+                ? t("renderer:app.nativeSwitchGuard.ownershipUnverified")
+                : guard?.state === "interface-account-unset"
+                  ? t("renderer:app.nativeSwitchGuard.interfaceAccountUnset")
+                  : null;
+        setNotice({ kind: "error", text: guardMessage ?? t("renderer:accounts.loadError") });
+      } else {
+        setNotice({ kind: "error", text: t("renderer:accounts.loadError") });
+      }
     } finally {
       setPending(null);
     }
@@ -682,7 +697,9 @@ export function OverviewScreen({
             message:
               result.errorCode === null
                 ? t("renderer:integration.mode.changed")
-                : t("renderer:integration.mode.operationFailed"),
+                : result.errorCode === "background-work-timeout"
+                  ? t("renderer:integration.mode.backgroundWorkTimeout")
+                  : t("renderer:integration.mode.operationFailed"),
             success: result.errorCode === null,
           };
         })

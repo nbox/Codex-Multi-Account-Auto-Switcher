@@ -365,6 +365,7 @@ export class NativeAuthModeManager {
       readonly enrollment?: Pick<AccountEnrollmentService, "importCredential">;
       readonly onImported?: (accountId: AccountId) => Promise<void>;
       readonly ensureFreshCredential?: (accountId: AccountId) => Promise<boolean>;
+      readonly ensureFreshNativeRestoreCredential?: (accountId: AccountId) => Promise<boolean>;
       readonly background: AccountBackgroundWorkControl;
       readonly metadata?: Pick<AccountMetadataReconciler, "reconcileAccount">;
       readonly secureStorage: NativeAuthSecureStorage;
@@ -389,6 +390,7 @@ export class NativeAuthModeManager {
     readonly enrollment?: Pick<AccountEnrollmentService, "importCredential">;
     readonly onImported?: (accountId: AccountId) => Promise<void>;
     readonly ensureFreshCredential?: (accountId: AccountId) => Promise<boolean>;
+    readonly ensureFreshNativeRestoreCredential?: (accountId: AccountId) => Promise<boolean>;
     readonly background: AccountBackgroundWorkControl;
     readonly metadata?: Pick<AccountMetadataReconciler, "reconcileAccount">;
     readonly secureStorage?: NativeAuthSecureStorage;
@@ -428,6 +430,9 @@ export class NativeAuthModeManager {
         ...(options.ensureFreshCredential === undefined
           ? {}
           : { ensureFreshCredential: options.ensureFreshCredential }),
+        ...(options.ensureFreshNativeRestoreCredential === undefined
+          ? {}
+          : { ensureFreshNativeRestoreCredential: options.ensureFreshNativeRestoreCredential }),
         background: options.background,
         ...(options.metadata === undefined ? {} : { metadata: options.metadata }),
         secureStorage: options.secureStorage ?? safeStorage,
@@ -457,7 +462,10 @@ export class NativeAuthModeManager {
   }
 
   public ownsNativeRefreshToken(id: AccountId): boolean {
-    return this.#state.mode === "automatic-router" && this.#state.interfaceAccountId === id;
+    if (this.#state.operation !== null) return true;
+    return this.#state.mode === "native-manual"
+      ? this.#state.activeAccountId === null || this.#state.activeAccountId === id
+      : this.#state.interfaceAccountId === id;
   }
 
   /** Read state only: authorization has already committed a newer vault token. */
@@ -512,7 +520,7 @@ export class NativeAuthModeManager {
     });
   }
 
-  /** Codex owns this credential while it is the native interface login. */
+  /** Codex owns this credential while it is the native or interface login. */
   public interfaceCredential(id: AccountId): Promise<
     | {
         accessToken: string;
@@ -532,8 +540,15 @@ export class NativeAuthModeManager {
     | null
     | undefined
   > {
-    if (this.ownsNativeRefreshToken(id) && this.#state.operation !== null) return null;
-    if (this.interfaceAccountId() !== id) return undefined;
+    if (this.#state.operation !== null) return null;
+    const nativeId =
+      this.#state.mode === "native-manual"
+        ? this.#state.activeAccountId === null
+          ? null
+          : accountId(this.#state.activeAccountId)
+        : this.interfaceAccountId();
+    if (nativeId !== id)
+      return this.#state.mode === "native-manual" && nativeId === null ? null : undefined;
     const observed = await this.#observeCurrentCredential();
     if (observed.accountId !== id) {
       throw new NativeAuthModeError("native-auth-drift", "Native interface account changed");
@@ -1110,7 +1125,7 @@ export class NativeAuthModeManager {
     diagnostic?: NativeAuthModeDiagnosticContext,
   ): Promise<void> {
     const prepared = await this.#diagnosticStep(diagnostic, "prepare-account", () =>
-      this.#prepareAccount(rawAccountId),
+      this.#prepareAccount(rawAccountId, "stopped-native-mutation"),
     );
     const preparedState = this.#state;
     await this.#diagnosticStep(diagnostic, "pause-background-work", () => this.#pauseBackground());
@@ -1245,7 +1260,7 @@ export class NativeAuthModeManager {
   }
 
   public async preflightAccount(rawAccountId: string): Promise<void> {
-    await this.#prepareAccount(rawAccountId);
+    await this.#prepareAccount(rawAccountId, "preflight");
   }
 
   public async preflightActiveAccountRemoval(
@@ -1268,7 +1283,7 @@ export class NativeAuthModeManager {
           "The replacement account must be different",
         );
       }
-      await this.#prepareStoredCredential(replacementId);
+      await this.#prepareStoredCredential(replacementId, "preflight");
     }
   }
 
@@ -1286,7 +1301,10 @@ export class NativeAuthModeManager {
     const replacement =
       rawReplacementAccountId === null
         ? null
-        : await this.#prepareStoredCredential(accountId(rawReplacementAccountId));
+        : await this.#prepareStoredCredential(
+            accountId(rawReplacementAccountId),
+            "stopped-native-mutation",
+          );
     if (replacement?.id === id) {
       throw new NativeAuthModeError(
         "operation-failed",
@@ -1519,11 +1537,14 @@ export class NativeAuthModeManager {
     }
   }
 
-  async #prepareAccount(rawAccountId: string): Promise<{
+  async #prepareAccount(
+    rawAccountId: string,
+    purpose: "preflight" | "stopped-native-mutation",
+  ): Promise<{
     readonly id: AccountId;
     readonly nextAuth: string;
   }> {
-    const prepared = await this.#prepareStoredCredential(accountId(rawAccountId));
+    const prepared = await this.#prepareStoredCredential(accountId(rawAccountId), purpose);
     const current = await this.#readAuthForReplacement();
     if (current === null) {
       if (this.#state.mode !== "native-manual") {
@@ -1541,7 +1562,10 @@ export class NativeAuthModeManager {
     return { id: prepared.id, nextAuth: prepared.nextAuth };
   }
 
-  async #prepareStoredCredential(id: AccountId): Promise<{
+  async #prepareStoredCredential(
+    id: AccountId,
+    purpose: "preflight" | "stopped-native-mutation" | "normal" = "normal",
+  ): Promise<{
     readonly id: AccountId;
     readonly nextAuth: string;
     readonly providerAccountId: string;
@@ -1567,10 +1591,19 @@ export class NativeAuthModeManager {
     const ownedByRunningNativeCodex =
       (this.#state.mode === "native-manual" && this.#state.activeAccountId === id) ||
       this.interfaceAccountId() === id;
+    const nativeInactive = this.#state.mode === "native-manual" && !ownedByRunningNativeCodex;
+    // Preflight runs while Codex may still be live. The stopped action verifies
+    // native ownership again and refreshes this one inactive account there.
+    const skipRefreshUntilStopped = nativeInactive && purpose === "preflight";
+    const ensureFresh =
+      nativeInactive && purpose === "stopped-native-mutation"
+        ? (this.options.ensureFreshNativeRestoreCredential ?? this.options.ensureFreshCredential)
+        : this.options.ensureFreshCredential;
     if (
       !ownedByRunningNativeCodex &&
-      this.options.ensureFreshCredential !== undefined &&
-      !(await this.options.ensureFreshCredential(id))
+      !skipRefreshUntilStopped &&
+      ensureFresh !== undefined &&
+      !(await ensureFresh(id))
     ) {
       throw new NativeAuthModeError(
         "credential-incomplete",
@@ -1605,16 +1638,22 @@ export class NativeAuthModeManager {
         this.#recoverOriginalCredentialBackup(backupError),
       );
     }
+    // A stale original credential may need a provider refresh. Finish that
+    // refresh before pause() closes refresh admission for the native mutation.
+    const originalAccountId =
+      this.#state.mode === "native-manual" && this.#state.operation === null
+        ? await this.#prepareFreshOriginalCredential(original, true)
+        : null;
+    const originalBackupCiphertext = this.#state.originalAuthCiphertext;
     await this.#diagnosticStep(diagnostic, "pause-background-work", () => this.#pauseBackground());
     try {
-      // Freshness may route through interfaceCredential(), so it must stay
-      // outside the non-reentrant credential mutex even after the drain.
-      const originalAccountId =
-        this.#state.mode === "native-manual" && this.#state.operation === null
-          ? await this.#prepareFreshOriginalCredential(original)
-          : null;
       await this.#credentialMutex.runExclusive(() =>
-        this.#restoreAutomaticUnderCredentialLock(original, originalAccountId, diagnostic),
+        this.#restoreAutomaticUnderCredentialLock(
+          original,
+          originalAccountId,
+          originalBackupCiphertext,
+          diagnostic,
+        ),
       );
     } finally {
       this.#resumeBackgroundAfterMutation();
@@ -1624,10 +1663,20 @@ export class NativeAuthModeManager {
   async #restoreAutomaticUnderCredentialLock(
     originalBackup: string,
     originalAccountId: AccountId | null,
+    originalBackupCiphertext: string | null,
     diagnostic?: NativeAuthModeDiagnosticContext,
   ): Promise<void> {
     if (this.#state.operation !== null) {
       throw new NativeAuthModeError("recovery-required", "Native mode recovery is required");
+    }
+    if (
+      this.#state.mode !== "native-manual" ||
+      this.#state.originalAuthCiphertext !== originalBackupCiphertext
+    ) {
+      throw new NativeAuthModeError(
+        "native-auth-drift",
+        "Native auth baseline changed before restore",
+      );
     }
     const beforeState = this.#state;
     let original = originalBackup;
@@ -1823,12 +1872,12 @@ export class NativeAuthModeManager {
     const interfaceIdBefore = this.interfaceAccountId();
     const originalBefore =
       this.#state.originalAuthCiphertext === null ? null : this.#readOriginalCredentialBackup();
+    // Refresh while the automatic-mode scheduler still admits work; pause()
+    // then drains any accepted rotation before auth.json is changed.
+    const originalAccountId =
+      originalBefore === null ? null : await this.#prepareFreshOriginalCredential(originalBefore);
     await this.#pauseBackground();
     try {
-      // ensureFreshCredential may call interfaceCredential through the router
-      // credential port, so it must run before the non-reentrant mutex.
-      const originalAccountId =
-        originalBefore === null ? null : await this.#prepareFreshOriginalCredential(originalBefore);
       await this.#credentialMutex.runExclusive(async () => {
         if (this.#state.mode !== "automatic-router" || this.#state.operation !== null) {
           throw new NativeAuthModeError("recovery-required", "Automatic mode is not ready");
@@ -1902,7 +1951,10 @@ export class NativeAuthModeManager {
    * recovery identity/last-known value; restoring it verbatim can resurrect a
    * refresh token that was rotated while Codex was using another account.
    */
-  async #prepareFreshOriginalCredential(original: string): Promise<AccountId | null> {
+  async #prepareFreshOriginalCredential(
+    original: string,
+    nativeRestore = false,
+  ): Promise<AccountId | null> {
     const observed = parseNativeCredential(original);
     const matched = await this.#matchStoredAccount(
       observed,
@@ -1910,10 +1962,14 @@ export class NativeAuthModeManager {
       original,
       false,
     );
-    if (matched === null || this.options.ensureFreshCredential === undefined) {
+    const ensureFresh =
+      nativeRestore && this.options.ensureFreshNativeRestoreCredential !== undefined
+        ? this.options.ensureFreshNativeRestoreCredential
+        : this.options.ensureFreshCredential;
+    if (matched === null || ensureFresh === undefined) {
       return null;
     }
-    if (!(await this.options.ensureFreshCredential(matched))) {
+    if (!(await ensureFresh(matched))) {
       throw new NativeAuthModeError(
         "credential-incomplete",
         "The original native Codex credential could not be refreshed",

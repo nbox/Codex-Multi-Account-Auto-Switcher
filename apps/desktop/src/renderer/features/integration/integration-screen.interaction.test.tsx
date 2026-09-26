@@ -627,12 +627,21 @@ describe("IntegrationPanel interactions", () => {
     await waitFor(() => expect(activateAutomaticIntegration).toHaveBeenCalledWith());
   });
 
-  it("shows the exact failed transition phase and a diagnostics path", async () => {
+  it.each([
+    {
+      code: "operation-failed" as const,
+      message: "The integration mode could not be changed",
+    },
+    {
+      code: "background-work-timeout" as const,
+      message: "Token updates did not finish in time",
+    },
+  ])("shows the $code transition reason and a diagnostics path", async ({ code, message }) => {
     const activateAutomaticIntegration = vi
       .fn<RendererApi["activateAutomaticIntegration"]>()
       .mockResolvedValue({
         apiVersion: 1,
-        errorCode: "operation-failed",
+        errorCode: code,
         failurePhase: "credential",
         outcome: "restarted",
         status: modeStatus("native-manual", FIRST_ACCOUNT_ID),
@@ -662,10 +671,8 @@ describe("IntegrationPanel interactions", () => {
       }),
     );
 
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "The integration mode could not be changed",
-    );
-    expect(screen.getByText("mode-transition:operation-failed:credential:restarted")).toBeTruthy();
+    expect((await screen.findByRole("alert")).textContent).toContain(message);
+    expect(screen.getByText(`mode-transition:${code}:credential:restarted`)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open diagnostics" }).getAttribute("href")).toBe(
       "#/diagnostics",
     );

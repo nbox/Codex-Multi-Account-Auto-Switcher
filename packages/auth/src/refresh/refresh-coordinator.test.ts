@@ -18,6 +18,7 @@ import type {
   OAuthCredentialVaultPort,
   OAuthStoredCredential,
 } from "../accounts/account-enrollment.js";
+import { withCredentialMutationLock } from "../accounts/credential-mutation-lock.js";
 
 const IDS = [
   accountId("11111111-1111-4111-8111-111111111111"),
@@ -144,11 +145,19 @@ function jwt(payload: Record<string, unknown>): string {
   ].join(".");
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((finish) => {
+    resolve = finish;
+  });
+  return { promise, resolve };
+}
+
 function coordinator(
   repository: FakeRepository,
   vault: FakeVault,
   client: OAuthRefreshClient,
-  clock = new TestClock(),
+  clock: Clock = new TestClock(),
   overrides: Partial<ConstructorParameters<typeof RefreshCoordinator>[0]> = {},
 ): RefreshCoordinator {
   return new RefreshCoordinator({
@@ -183,6 +192,39 @@ describe("RefreshCoordinator", () => {
     await Promise.all(jobs);
     expect(refreshMock).toHaveBeenCalledTimes(1);
     expect(refreshMock).toHaveBeenCalledWith("router", expect.any(AbortSignal));
+    await service.dispose();
+  });
+
+  it("temporarily admits only the verified restore account and closes the permit on failure", async () => {
+    const repository = new FakeRepository([account(IDS[0]), account(IDS[1])]);
+    const vault = new FakeVault();
+    vault.records.set(IDS[0], credential("inactive"));
+    vault.records.set(IDS[1], credential("native"));
+    const refresh = vi.fn((token: string) => Promise.resolve(success(token)));
+    const service = coordinator(repository, vault, { refresh }, new TestClock(), {
+      mayRefresh: () => false,
+    });
+
+    await expect(service.refresh(IDS[0])).resolves.toMatchObject({
+      status: "cancelled",
+      reason: "native-codex-owned",
+    });
+    await expect(
+      service.withNativeRestoreRefreshAdmission(IDS[0], async () => {
+        await expect(service.refresh(IDS[1])).resolves.toMatchObject({
+          status: "cancelled",
+          reason: "native-codex-owned",
+        });
+        await expect(service.refresh(IDS[0])).resolves.toMatchObject({ status: "refreshed" });
+        throw new Error("restore failed later");
+      }),
+    ).rejects.toThrow("restore failed later");
+    await expect(service.refresh(IDS[0])).resolves.toMatchObject({
+      status: "cancelled",
+      reason: "native-codex-owned",
+    });
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(vault.records.get(IDS[1])?.refreshToken).toBe("native");
     await service.dispose();
   });
   it("single-flights one account while allowing bounded independent accounts", async () => {
@@ -553,6 +595,188 @@ describe("RefreshCoordinator", () => {
     expect(jobs).toHaveLength(1);
     await jobs[0];
     expect(refreshMock).toHaveBeenCalledTimes(1);
+    await service.dispose();
+  });
+
+  it("prevents an already-started scheduled cycle from admitting work after the barrier freezes", async () => {
+    const repository = new FakeRepository([account(IDS[0])]);
+    const vault = new FakeVault();
+    vault.records.set(IDS[0], credential("scheduled"));
+    const listed = deferred<void>();
+    const releaseList = deferred<readonly VersionedEntity<ManagedAccount>[]>();
+    vi.spyOn(repository, "list").mockImplementation(() => {
+      listed.resolve();
+      return releaseList.promise;
+    });
+    const refresh = vi.fn((token: string) => Promise.resolve(success(token)));
+    const service = coordinator(repository, vault, { refresh });
+
+    service.start();
+    await listed.promise;
+    const releaseBarrier = await service.acquireTransitionBarrier();
+    expect(service.admissionFrozen).toBe(true);
+    releaseList.resolve([...repository.records.values()]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(refresh).not.toHaveBeenCalled();
+    expect(service.activeCount).toBe(0);
+    releaseBarrier();
+    service.stop();
+    await service.dispose();
+  });
+
+  it("blocks new refreshes while draining previously accepted running and queued work", async () => {
+    const repository = new FakeRepository([account(IDS[0]), account(IDS[1])]);
+    const vault = new FakeVault();
+    vault.records.set(IDS[0], credential("first"));
+    vault.records.set(IDS[1], credential("second"));
+    const firstStarted = deferred<void>();
+    const firstResponse = deferred<ReturnType<typeof success>>();
+    const refresh = vi.fn((token: string) => {
+      if (token === "first") {
+        firstStarted.resolve();
+        return firstResponse.promise;
+      }
+      return Promise.resolve(success(token));
+    });
+    const barrierStates: string[] = [];
+    const service = coordinator(repository, vault, { refresh }, new TestClock(), {
+      maxConcurrent: 1,
+      onTransitionBarrierStateChanged: (state) => barrierStates.push(state),
+    });
+    const first = service.refresh(IDS[0]);
+    const second = service.refresh(IDS[1]);
+    await firstStarted.promise;
+    let drained = false;
+    const barrier = service.acquireTransitionBarrier().then((release) => {
+      drained = true;
+      return release;
+    });
+    expect(service.admissionFrozen).toBe(true);
+    expect(service.transitionBarrierState).toBe("draining");
+    await expect(service.refresh(IDS[0])).resolves.toMatchObject({
+      status: "cancelled",
+      reason: "transition-in-progress",
+    });
+    expect(drained).toBe(false);
+    firstResponse.resolve(success("first"));
+    await Promise.all([first, second]);
+    const releaseBarrier = await barrier;
+    expect(drained).toBe(true);
+    expect(service.transitionBarrierState).toBe("frozen");
+    expect(refresh).toHaveBeenCalledTimes(2);
+    releaseBarrier();
+    expect(service.admissionFrozen).toBe(false);
+    expect(barrierStates).toEqual(["draining", "frozen", "idle"]);
+    await service.dispose();
+  });
+
+  it("waits for a late vault write even after the caller observes a refresh timeout", async () => {
+    const repository = new FakeRepository([account(IDS[0])]);
+    const vault = new FakeVault();
+    vault.records.set(IDS[0], credential("late"));
+    const putStarted = deferred<void>();
+    const releasePut = deferred<void>();
+    const originalPut = vault.put.bind(vault);
+    vi.spyOn(vault, "put").mockImplementation(async (id, value) => {
+      putStarted.resolve();
+      await releasePut.promise;
+      await originalPut(id, value);
+    });
+    const service = coordinator(
+      repository,
+      vault,
+      { refresh: vi.fn(() => Promise.resolve(success("late"))) },
+      new TestClock(),
+      { refreshTimeoutMs: 10 },
+    );
+    const work = service.refresh(IDS[0]);
+    await putStarted.promise;
+    await expect(work).resolves.toMatchObject({ status: "timed-out" });
+    let drained = false;
+    const barrier = service.acquireTransitionBarrier(200).then((release) => {
+      drained = true;
+      return release;
+    });
+    await Promise.resolve();
+    expect(drained).toBe(false);
+    expect(service.activeCount).toBe(1);
+    releasePut.resolve();
+    const releaseBarrier = await barrier;
+    expect(vault.records.get(IDS[0])?.refreshToken).toBe("late-rotated");
+    expect(service.activeCount).toBe(0);
+    releaseBarrier();
+    await service.dispose();
+  });
+
+  it("commits a rotated token after timing out while waiting for the credential lock", async () => {
+    const repository = new FakeRepository([account(IDS[0])]);
+    const vault = new FakeVault();
+    vault.records.set(IDS[0], credential("locked"));
+    const lockHeld = deferred<void>();
+    const releaseLock = deferred<void>();
+    const holder = withCredentialMutationLock(vault, IDS[0], async () => {
+      lockHeld.resolve();
+      await releaseLock.promise;
+    });
+    await lockHeld.promise;
+
+    const responseReceived = deferred<void>();
+    const clock: Clock = {
+      now: () => {
+        responseReceived.resolve();
+        return new Date("2026-07-22T00:00:00.000Z");
+      },
+    };
+    const service = coordinator(
+      repository,
+      vault,
+      { refresh: vi.fn(() => Promise.resolve(success("locked"))) },
+      clock,
+      { refreshTimeoutMs: 10 },
+    );
+    const work = service.refresh(IDS[0]);
+    await responseReceived.promise;
+    await expect(work).resolves.toMatchObject({ status: "timed-out" });
+    expect(vault.records.get(IDS[0])?.refreshToken).toBe("locked");
+
+    let drained = false;
+    const barrier = service.acquireTransitionBarrier(200).then((release) => {
+      drained = true;
+      return release;
+    });
+    await Promise.resolve();
+    expect(drained).toBe(false);
+    expect(service.activeCount).toBe(1);
+
+    releaseLock.resolve();
+    await holder;
+    const releaseBarrier = await barrier;
+    expect(vault.records.get(IDS[0])?.refreshToken).toBe("locked-rotated");
+    expect(service.activeCount).toBe(0);
+    releaseBarrier();
+    await service.dispose();
+  });
+
+  it("rejects a transition when underlying refresh work will not drain", async () => {
+    const repository = new FakeRepository([account(IDS[0])]);
+    const vault = new FakeVault();
+    vault.records.set(IDS[0], credential("slow"));
+    const started = deferred<void>();
+    const response = deferred<ReturnType<typeof success>>();
+    const service = coordinator(repository, vault, {
+      refresh: vi.fn(() => {
+        started.resolve();
+        return response.promise;
+      }),
+    });
+    const work = service.refresh(IDS[0]);
+    await started.promise;
+    await expect(service.acquireTransitionBarrier(5)).rejects.toMatchObject({
+      code: "TRANSITION_DRAIN_TIMEOUT",
+    });
+    expect(service.admissionFrozen).toBe(false);
+    response.resolve(success("slow"));
+    await work;
     await service.dispose();
   });
 

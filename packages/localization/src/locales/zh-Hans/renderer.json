@@ -8,6 +8,14 @@
     "remainingQuota": "剩余额度",
     "activeAccountLastSelected": "上次选择",
     "activeAccountNative": "原生账户",
+    "nativeSwitchGuard": {
+      "refreshDraining": "正在等待令牌更新完成，然后切换账户…",
+      "switching": "正在切换账户并重新启动 Codex…",
+      "ownershipUnverified": "无法确认更改登录信息是否安全。请在“集成”界面查看原因。",
+      "interfaceAccountUnset": "Codex 界面账户尚未关联已保存的账户。部分已保存账户操作受到限制，但仍可切换账户。",
+      "statusUnavailable": "无法确认切换账户是否安全。更改 Codex 登录信息前请重试。",
+      "retry": "重新检查"
+    },
     "integrationMode": {
       "automatic-router": "自动集成",
       "native-manual": "原生手动模式"
@@ -492,6 +500,7 @@
       "retryHistory": "重新检查聊天",
       "nativeHistoryRequired": "退出自动切换模式前必须分析聊天记录。请重新检查聊天以继续。",
       "operationFailed": "无法更改集成模式。已保留先前配置或将其标记为需要恢复。",
+      "backgroundWorkTimeout": "令牌更新未能及时完成。账户未切换；请在更新完成后重试。",
       "unknownNativeAccount": "当前 Codex 账户",
       "unmanagedAccountTitle": "Codex 当前登录为 {{account}}",
       "credentialConflictTitle": "Codex 当前以 {{account}} 的另一会话登录",

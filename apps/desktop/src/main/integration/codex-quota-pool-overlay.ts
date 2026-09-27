@@ -51,17 +51,29 @@ export function isSafeCdpWebSocketUrl(value: string, expectedPort: number): bool
   }
 }
 
-function isCodexTarget(target: CdpTarget): target is CdpTarget & {
+export function isCodexMainTarget(target: CdpTarget): target is CdpTarget & {
   readonly type: string;
   readonly url: string;
   readonly webSocketDebuggerUrl: string;
 } {
-  return (
-    (target.type === "page" || target.type === "webview") &&
-    typeof target.url === "string" &&
-    target.url.startsWith("app://-/") &&
-    typeof target.webSocketDebuggerUrl === "string"
-  );
+  if (
+    target.type !== "page" ||
+    typeof target.url !== "string" ||
+    typeof target.webSocketDebuggerUrl !== "string"
+  ) {
+    return false;
+  }
+  try {
+    const url = new URL(target.url);
+    return (
+      url.protocol === "app:" &&
+      url.hostname === "-" &&
+      (url.pathname === "/index.html" || url.pathname === "/") &&
+      !url.searchParams.has("initialRoute")
+    );
+  } catch {
+    return false;
+  }
 }
 
 async function queryTargets(port: number): Promise<readonly CdpTarget[]> {
@@ -78,6 +90,32 @@ async function queryTargets(port: number): Promise<readonly CdpTarget[]> {
   const parsed: unknown = JSON.parse(text);
   if (!Array.isArray(parsed)) throw new Error("CDP target list was not an array");
   return parsed.filter((value): value is CdpTarget => typeof value === "object" && value !== null);
+}
+
+export function didAttachCodexQuotaPoolOverlay(payload: unknown): boolean {
+  if (typeof payload !== "object" || payload === null) return false;
+  const response = payload as { result?: unknown; error?: unknown };
+  if (
+    response.error !== undefined ||
+    typeof response.result !== "object" ||
+    response.result === null
+  ) {
+    return false;
+  }
+  const result = response.result as { result?: unknown; exceptionDetails?: unknown };
+  if (
+    result.exceptionDetails !== undefined ||
+    typeof result.result !== "object" ||
+    result.result === null
+  ) {
+    return false;
+  }
+  const value = (result.result as { value?: unknown }).value;
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    (value as { attached?: unknown }).attached === true
+  );
 }
 
 async function evaluate(webSocketUrl: string, expression: string): Promise<boolean> {
@@ -117,7 +155,7 @@ async function evaluate(webSocketUrl: string, expression: string): Promise<boole
           payload !== null &&
           (payload as { id?: unknown }).id === 1
         ) {
-          finish(!("error" in payload));
+          finish(didAttachCodexQuotaPoolOverlay(payload));
         }
       } catch {
         // Ignore unrelated or non-JSON protocol frames.
@@ -163,41 +201,40 @@ export function buildCodexQuotaPoolInjectionScript(
     };
     const normalized = (value) => String(value || "").replace(/\\s+/g, " ").trim().toLocaleLowerCase();
     const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\\\"":"&quot;","'":"&#39;"}[character]));
-    const quotaHeadingPattern = /(usage remaining|remaining usage|verbleibende.{0,12}(nutzung|kontingent)|uso restante|utilisation restante|лимит|остал(?:ось|о)|剩余|残り|남은|शेष)/iu;
-    const candidates = Array.from(document.querySelectorAll("button,[role='button'],div,span"))
-      .filter(visible)
-      .filter((element) => {
-        const text = normalized(element.textContent);
-        return text.length <= 120 && text.includes("%") && quotaHeadingPattern.test(text);
-      })
-      .sort((left, right) => left.getBoundingClientRect().height - right.getBoundingClientRect().height);
-    const heading = candidates[0] || null;
-    let host = document.querySelector("[data-codex-switcher-quota-pool]");
-    if (!heading) {
-      if (host) host.style.display = "none";
+    const hosts = Array.from(document.querySelectorAll("[data-codex-switcher-quota-pool]"));
+    const detach = () => {
+      for (const host of hosts) host.remove();
       return { attached: false };
-    }
-    const row = heading.closest("button,[role='button']") || heading;
-    // Codex rebuilds the quota popover while it opens and closes. Re-selecting
-    // an ancestor on every tick makes the injected row jump between menu
-    // sections. Keep the first valid anchor until Codex actually replaces it.
-    let anchor = root.anchor && root.anchor.isConnected ? root.anchor : null;
-    if (!anchor) {
-      anchor = row;
-      for (let candidate = row.parentElement, depth = 0; candidate && depth < 4; candidate = candidate.parentElement, depth += 1) {
-        const rect = candidate.getBoundingClientRect();
-        const percentCount = (candidate.textContent?.match(/\\d+(?:[.,]\\d+)?\\s*%/gu) || []).length;
-        if (rect.height <= 240 && percentCount >= 2) {
-          anchor = candidate;
-          break;
-        }
-      }
-      root.anchor = anchor;
-    }
+    };
+    // Never search the transcript for quota-like words or percentages. The
+    // current Codex UI exposes a distinct, expanded profile-menu trigger and
+    // an open menu portal; if either is ambiguous, leave Codex untouched.
+    const triggers = Array.from(document.querySelectorAll('button[aria-haspopup="menu"][aria-expanded="true"]'))
+      .filter(visible)
+      .filter((element) => normalized(element.getAttribute("aria-label")) === "open profile menu");
+    if (triggers.length !== 1) return detach();
+    const menus = Array.from(document.querySelectorAll('[role="menu"][data-state="open"]')).filter(visible);
+    if (menus.length !== 1) return detach();
+    const menu = menus[0];
+    const quotaHeadingPattern = /^(?:usage remaining|remaining usage|verbleibende.{0,12}(?:nutzung|kontingent)|uso restante|utilisation restante|остаток лимита|осталось лимита|лимит|剩余|残り|남은|शेष)(?:\\s*\\d+(?:[.,]\\d+)?\\s*%)?$/iu;
+    const quotaItems = Array.from(menu.querySelectorAll('[role="menuitem"]'))
+      .filter((item) => {
+        const label = normalized(item.textContent);
+        return label.length <= 80 && quotaHeadingPattern.test(label);
+      });
+    if (quotaItems.length !== 1) return detach();
+    const anchor = quotaItems[0].parentElement;
+    if (
+      !anchor ||
+      !["open", "closed"].includes(anchor.getAttribute("data-state")) ||
+      anchor.parentElement?.parentElement !== menu
+    ) return detach();
+    let host = hosts[0];
     if (!host) {
       host = document.createElement("div");
       host.setAttribute("data-codex-switcher-quota-pool", "true");
     }
+    for (const extra of hosts.slice(1)) extra.remove();
     if (host.parentElement !== anchor.parentElement || host.previousElementSibling !== anchor) {
       anchor.insertAdjacentElement("afterend", host);
     }
@@ -211,19 +248,12 @@ export function buildCodexQuotaPoolInjectionScript(
     host.setAttribute("aria-label", data.tooltip);
     host.innerHTML = "<span style='display:inline-flex;align-items:center;gap:6px;font-weight:500'><i style='width:6px;height:6px;border-radius:999px;background:#63d6ff;box-shadow:0 0 0 2px rgba(99,214,255,.14)'></i>" + escapeHtml(data.pool) + " · " + Math.max(0, Math.round(data.accountCount)) + "</span><span style='display:inline-flex;align-items:center;gap:10px'>" + metrics.join("<i style='opacity:.35'>·</i>") + "</span>";
     host.style.display = "flex";
-    if (!root.observer) {
-      root.observer = new MutationObserver(() => {
-        if (root.renderQueued) return;
-        root.renderQueued = true;
-        requestAnimationFrame(() => { root.renderQueued = false; });
-      });
-      root.observer.observe(document.documentElement, { childList: true, subtree: true });
-    }
     if (!root.watchdog) {
       root.watchdog = window.setInterval(() => {
         if (Date.now() - (root.heartbeatAt || 0) <= 8000) return;
-        const staleHost = document.querySelector("[data-codex-switcher-quota-pool]");
-        if (staleHost) staleHost.style.display = "none";
+        for (const staleHost of document.querySelectorAll("[data-codex-switcher-quota-pool]")) staleHost.remove();
+        window.clearInterval(root.watchdog);
+        delete window.__codexSwitcherQuotaPool;
       }, 1000);
     }
     return { attached: true };
@@ -231,8 +261,7 @@ export function buildCodexQuotaPoolInjectionScript(
 }
 
 const CLEANUP_SCRIPT = `(() => {
-  const host = document.querySelector("[data-codex-switcher-quota-pool]");
-  if (host) host.remove();
+  for (const host of document.querySelectorAll("[data-codex-switcher-quota-pool]")) host.remove();
   const root = window.__codexSwitcherQuotaPool;
   if (root?.observer) root.observer.disconnect();
   if (root?.watchdog) window.clearInterval(root.watchdog);
@@ -328,7 +357,7 @@ export class CodexQuotaPoolOverlay implements LifecycleService {
 
   async #evaluateAll(port: number, script: string): Promise<number> {
     const targets = (await queryTargets(port))
-      .filter(isCodexTarget)
+      .filter(isCodexMainTarget)
       .filter((target) => isSafeCdpWebSocketUrl(target.webSocketDebuggerUrl, port));
     const results = await Promise.all(
       targets.map((target) => evaluate(target.webSocketDebuggerUrl, script)),

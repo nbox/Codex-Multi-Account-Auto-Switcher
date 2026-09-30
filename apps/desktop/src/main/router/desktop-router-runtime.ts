@@ -29,6 +29,7 @@ import {
 } from "@codex-switcher/codex-integration";
 
 import type { LifecycleService } from "../bootstrap/service-lifecycle.js";
+import { GPT_61_SOL_CODEX_MODEL } from "./codex-emergency-models.js";
 import { FetchAccountUnaryUpstream, FetchAccountUpstream } from "./fetch-account-upstream.js";
 import { UndiciAccountWebSocketUpstream } from "./undici-account-websocket-upstream.js";
 
@@ -176,6 +177,7 @@ export const LOCAL_MODELS = [
     displayName: "GPT-5.5",
     minimalClientVersion: "0.124.0",
   }),
+  GPT_61_SOL_CODEX_MODEL,
 ] as const;
 
 export interface DesktopRouterRuntimeOptions {

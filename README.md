@@ -149,6 +149,11 @@ is reversible and preserves unrelated Codex settings.
 - A session remains attached to its accepted account. A continuation with an account-owned response
   anchor is not moved to another account.
 
+Models are discovered from each account's live Codex catalog. If discovery is unavailable, the
+model picker falls back to Codex's local cache, then to a bundled emergency list that includes
+GPT-6.1 Sol. Fallback entries do not prove account access or replace the configured model. The
+GPT-6.1 Sol fallback uses Codex CLI 0.159.2 client metadata, not public API context limits.
+
 Automatic recovery is finite. The defaults are 100 attempts per request, 5 attempts per account,
 a 10-minute recovery window, and a fixed 5-second retry interval; settings allow up to 200 attempts,
 10 per account, 30 minutes, and a 1–15 second interval. A bounded provider `Retry-After` may extend

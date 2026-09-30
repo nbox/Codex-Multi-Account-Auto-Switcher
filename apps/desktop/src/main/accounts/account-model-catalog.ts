@@ -14,6 +14,8 @@ import {
   type ProxyModelsResponse,
 } from "@codex-switcher/router";
 
+import { GPT_61_SOL_CODEX_MODEL } from "../router/codex-emergency-models.js";
+
 const LIVE_MODELS_URL = "https://chatgpt.com/backend-api/codex/models";
 const LIVE_TTL_MS = 5 * 60_000;
 const CAPABILITY_EVIDENCE_TTL_MS = 24 * 60 * 60_000;
@@ -44,6 +46,7 @@ export const EMERGENCY_CODEX_MODELS = [
     context_window: 272_000,
     visibility: "list",
   })),
+  GPT_61_SOL_CODEX_MODEL,
 ] as const;
 
 interface CachedAccountCatalog {

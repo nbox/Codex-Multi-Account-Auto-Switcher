@@ -82,6 +82,24 @@ function stalledFailureBody() {
 }
 
 describe("account-aware response handler", () => {
+  it("routes GPT-6.1 Sol without rewriting its model or reasoning effort", async () => {
+    const state = ports();
+    const handler = createAccountAwareResponsesHandler(state);
+    const body = {
+      model: "gpt-6.1-sol",
+      input: "hello",
+      reasoning: { effort: "ultra" },
+    };
+
+    await expect(handler(request({ body }))).resolves.toMatchObject({ status: 200 });
+    expect(state.selectorMock).toHaveBeenCalledWith(
+      expect.objectContaining({ model: "gpt-6.1-sol" }),
+    );
+    expect(state.upstreamMock).toHaveBeenCalledWith(
+      expect.objectContaining({ model: "gpt-6.1-sol", body }),
+    );
+  });
+
   it("injects the selected account credential only into the upstream port", async () => {
     const state = ports();
     const handler = createAccountAwareResponsesHandler(state);

@@ -28,6 +28,8 @@ Notable user-visible changes are recorded here.
 
 ### Fixed
 
+- Temporary request files and their storage reservations are cleaned up if finalization fails;
+  successful replayable bodies retain ownership until disposal.
 - Starting an older application build against a newer local database now gives recovery guidance
   instead of a raw migration error; the newer data is left unchanged.
 - Integration guidance now explains temporary native-provider chat filtering and the exact

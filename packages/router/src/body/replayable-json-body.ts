@@ -168,15 +168,24 @@ export class ReplayableJsonBodyWriter {
     if (this.#spool === undefined) {
       return new MemoryReplayableJsonBody(Buffer.concat(this.#memoryChunks), metadata);
     }
-    await this.#spool.handle.sync();
-    await this.#spool.handle.close();
-    return new FileReplayableJsonBody(
-      this.#spool.directory,
-      this.#spool.filePath,
-      this.#total,
-      metadata,
-      () => this.#releaseSpoolReservation(),
-    );
+    try {
+      await this.#spool.handle.sync();
+      await this.#spool.handle.close();
+      const body = new FileReplayableJsonBody(
+        this.#spool.directory,
+        this.#spool.filePath,
+        this.#total,
+        metadata,
+        () => this.#releaseSpoolReservation(),
+      );
+      // The body owns the file and reservation only after finalization succeeds.
+      this.#spool = undefined;
+      return body;
+    } catch (error) {
+      // abort() cannot clean a finished writer; finalization still owns this spool.
+      await this.#cleanup();
+      throw error;
+    }
   }
 
   async abort(): Promise<void> {

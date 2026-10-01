@@ -8,6 +8,7 @@
     "node": ">=22.20.0 <23"
   },
   "scripts": {
+    "audit:runtime": "node scripts/audit-runtime-dependencies.mjs",
     "bootstrap": "node scripts/bootstrap-workspace.mjs",
     "build": "node scripts/build-workspace.mjs",
     "build:contracts": "corepack pnpm --filter @codex-switcher/core --filter @codex-switcher/platform-node --filter @codex-switcher/localization --filter @codex-switcher/shared-ipc --filter @codex-switcher/router --filter @codex-switcher/storage --filter @codex-switcher/auth --filter @codex-switcher/codex-integration --filter @codex-switcher/diagnostics build",
@@ -21,6 +22,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "corepack pnpm build:contracts && eslint . --max-warnings 0 && corepack pnpm check:architecture && corepack pnpm check:localization",
+    "postinstall": "node scripts/prepare-electron-runtime.mjs",
+    "runtime:prepare": "node scripts/prepare-electron-runtime.mjs",
     "release:metadata:check": "corepack pnpm --filter codex-switcher-release-tools build && node tools/release/dist/cli.js validate-metadata",
     "release:plan": "corepack pnpm --filter codex-switcher-release-tools build && node tools/release/dist/cli.js plan",
     "release:stage": "corepack pnpm --filter codex-switcher-release-tools build && node tools/release/dist/cli.js stage-assets",

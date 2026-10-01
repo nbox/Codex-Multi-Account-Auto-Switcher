@@ -134,7 +134,7 @@ jobs:
           corepack pnpm test
           corepack pnpm test:coverage
           corepack pnpm test:chaos
-          corepack pnpm audit --prod --audit-level low
+          corepack pnpm audit:runtime
           corepack pnpm build
           corepack pnpm format:check
 

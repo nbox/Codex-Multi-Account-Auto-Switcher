@@ -6,7 +6,14 @@ packages:
 injectWorkspacePackages: true
 
 overrides:
-  brace-expansion: 5.0.8
+  brace-expansion: 5.0.12
+  "@xmldom/xmldom@>=0.8.0 <0.8.15": 0.8.15
+  "@xmldom/xmldom@>=0.9.0 <0.9.12": 0.9.12
+  "browserslist@>=4.0.0 <4.28.7": 4.28.7
+  "fast-uri@>=3.0.0 <3.1.8": 3.1.8
+  "js-yaml@>=4.0.0 <4.3.2": 4.3.2
+  "nanoid@>=3.0.0 <3.3.18": 3.3.18
+  "postcss@>=8.0.0 <8.5.23": 8.5.23
 
 onlyBuiltDependencies:
   - electron

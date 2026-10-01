@@ -59,6 +59,8 @@ Notable user-visible changes are recorded here.
 - Fail-closed configuration mutation, replay barriers, parser bounds, supply-chain checks, fuzzing,
   and deterministic chaos tests.
 - Updated Undici to 7.29.1 and Electron to the supported 42.11.10 runtime.
+- Updated affected build and test dependencies to compatible patch versions, keeping Vitest and
+  its coverage provider aligned and preserving the existing desktop runtime pins.
 - The CI registry audit covers production dependencies and Electron separately from build-tool
   findings; it fails closed on incomplete reports or mismatched installed versions.
 

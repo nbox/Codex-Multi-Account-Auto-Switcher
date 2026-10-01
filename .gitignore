@@ -9,6 +9,7 @@ coverage/
 test-results/
 playwright-report/
 *.log
+/nohup.out
 *.tsbuildinfo
 .DS_Store
 .env
@@ -25,4 +26,5 @@ auth.json
 *.mobileprovision
 
 # Internal release planning notes; keep out of the public repository.
+/docs/internal/
 docs/release-hardening-plan-*.md

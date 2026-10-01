@@ -50,10 +50,9 @@ export async function stageReleaseAssets(input: {
     throw new Error("Staged release directory does not contain the exact public asset set");
   }
   const checksumEntries = await Promise.all(
-    planned.assets.map(async ({ name }) => [
-      name,
-      await sha256File(path.join(input.outputDirectory, name)),
-    ]),
+    planned.assets.map(
+      async ({ name }) => [name, await sha256File(path.join(input.outputDirectory, name))] as const,
+    ),
   );
   return {
     directory: input.outputDirectory,

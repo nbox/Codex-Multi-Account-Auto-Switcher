@@ -53,7 +53,10 @@ export function validateAssetDirectory(
 
 export async function sha256File(filePath: string): Promise<string> {
   const digest = createHash("sha256");
-  for await (const chunk of createReadStream(filePath)) digest.update(chunk);
+  for await (const chunk of createReadStream(filePath)) {
+    if (!Buffer.isBuffer(chunk)) throw new TypeError("Release asset stream must contain bytes");
+    digest.update(chunk);
+  }
   return digest.digest("hex");
 }
 

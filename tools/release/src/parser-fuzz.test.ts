@@ -75,9 +75,8 @@ describe("release parser fuzzing", () => {
 
       try {
         const hashes = parseChecksumManifest(text, ["asset.dmg"]);
-        expect(hashes).toEqual({
-          "asset.dmg": expect.stringMatching(/^[a-f0-9]{64}$/u),
-        });
+        expect(Object.keys(hashes)).toEqual(["asset.dmg"]);
+        expect(hashes["asset.dmg"]).toMatch(/^[a-f0-9]{64}$/u);
       } catch (error) {
         expect(error).toBeInstanceOf(Error);
       }

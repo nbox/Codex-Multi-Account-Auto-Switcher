@@ -25,7 +25,7 @@ function record(value: unknown, name: string): Record<string, unknown> {
 }
 
 function exact(value: unknown, expected: unknown, name: string): void {
-  if (value !== expected) throw new TypeError(`${name} must be ${expected}`);
+  if (value !== expected) throw new TypeError(`${name} must be ${String(expected)}`);
 }
 
 export function validateReleaseMetadata(input: unknown): ReleaseMetadata {
@@ -119,7 +119,7 @@ export function validateReleaseMetadata(input: unknown): ReleaseMetadata {
     distribution: {
       unsigned: true,
       automaticUpdater: false,
-      publicReleaseEnabled: distribution["publicReleaseEnabled"] as boolean,
+      publicReleaseEnabled: distribution["publicReleaseEnabled"],
     },
   };
 }

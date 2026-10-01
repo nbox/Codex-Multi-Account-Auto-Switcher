@@ -13,7 +13,7 @@ export default tseslint.config(
       "**/dist/**",
       "**/node_modules/**",
       "**/out/**",
-      "**/release/**",
+      "release/**",
       "apps/desktop/build/codex-routerctl/**",
       "apps/desktop/build/development-runtime/**",
       "temp/**",

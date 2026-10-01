@@ -4,6 +4,7 @@ dist/
 out/
 /release/
 /apps/desktop/build/codex-routerctl/
+/apps/desktop/build/licenses/
 /apps/desktop/build/development-runtime/
 coverage/
 test-results/

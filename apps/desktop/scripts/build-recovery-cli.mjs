@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { build } from "esbuild";
 
+import { recoveryBuildOptions } from "./recovery-build-options.mjs";
+
 const workspaceRoot = path.resolve(import.meta.dirname, "../../..");
 const desktopRoot = path.resolve(import.meta.dirname, "..");
 const outputDirectory = path.join(desktopRoot, "build", "codex-routerctl");
@@ -29,28 +31,7 @@ for (const [label, value] of [
 }
 
 await mkdir(outputDirectory, { recursive: true });
-await build({
-  absWorkingDir: workspaceRoot,
-  alias: {
-    "@codex-switcher/codex-integration": path.join(
-      workspaceRoot,
-      "packages/codex-integration/src/index.ts",
-    ),
-    "@codex-switcher/core": path.join(workspaceRoot, "packages/core/src/index.ts"),
-    "@codex-switcher/diagnostics": path.join(workspaceRoot, "packages/diagnostics/src/index.ts"),
-    "@codex-switcher/platform-node": path.join(
-      workspaceRoot,
-      "packages/platform-node/src/index.ts",
-    ),
-  },
-  bundle: true,
-  entryPoints: ["tools/codex-routerctl/src/index.ts"],
-  format: "esm",
-  logLevel: "info",
-  outfile: path.join(outputDirectory, "codex-routerctl.mjs"),
-  platform: "node",
-  target: "node22",
-});
+await build(recoveryBuildOptions(workspaceRoot, path.join(outputDirectory, "codex-routerctl.mjs")));
 
 const macosLauncher = `#!/bin/sh
 set -eu

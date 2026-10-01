@@ -15,6 +15,7 @@ export default tseslint.config(
       "**/out/**",
       "release/**",
       "apps/desktop/build/codex-routerctl/**",
+      "apps/desktop/build/licenses/**",
       "apps/desktop/build/development-runtime/**",
       "temp/**",
     ],

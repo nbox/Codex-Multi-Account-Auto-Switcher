@@ -40,6 +40,11 @@ export default {
   files: ["dist/main/**/*", "dist/preload/**/*", "dist/renderer/**/*", "main.cjs", "package.json"],
   extraResources: [
     {
+      from: "build/licenses",
+      to: "licenses",
+      filter: ["**/*", "!.codex-switcher-licenses"],
+    },
+    {
       from: "../../release-metadata.json",
       to: "release-metadata.json",
     },

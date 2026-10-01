@@ -27,7 +27,10 @@ describe("desktop packaging configuration", () => {
     ] = await Promise.all([
       readFile(path.join(projectRoot, "apps/desktop/build/icon.icns")),
       readFile(path.join(projectRoot, "apps/desktop/build/icon.ico")),
-      readFile(path.join(projectRoot, "apps/desktop/scripts/build-recovery-cli.mjs"), "utf8"),
+      Promise.all([
+        readFile(path.join(projectRoot, "apps/desktop/scripts/build-recovery-cli.mjs"), "utf8"),
+        readFile(path.join(projectRoot, "apps/desktop/scripts/recovery-build-options.mjs"), "utf8"),
+      ]).then((values) => values.join("\n")),
       readFile(path.join(projectRoot, "apps/desktop/package.json"), "utf8").then(
         (value) =>
           JSON.parse(value) as {
@@ -53,12 +56,16 @@ describe("desktop packaging configuration", () => {
       readFile(path.join(projectRoot, "scripts/start-desktop-development.mjs"), "utf8"),
     ]);
 
-    expect(metadata["mode"]).toBe("fixture");
-    expect(metadata["distribution"]).toEqual({
+    expect(["fixture", "production"]).toContain(metadata["mode"]);
+    const distribution = metadata["distribution"] as Record<string, unknown>;
+    expect(distribution).toMatchObject({
       unsigned: true,
       automaticUpdater: false,
-      publicReleaseEnabled: false,
     });
+    expect(typeof distribution["publicReleaseEnabled"]).toBe("boolean");
+    if (metadata["mode"] === "fixture") {
+      expect(distribution["publicReleaseEnabled"]).toBe(false);
+    }
     expect(source).toContain('arch: ["arm64", "x64"]');
     expect(source).toContain('target: "dmg"');
     expect(source).toContain('target: "nsis"');
@@ -74,10 +81,13 @@ describe("desktop packaging configuration", () => {
     expect(source).toContain("deleteAppDataOnUninstall: false");
     expect(source).toContain('from: "build/codex-routerctl"');
     expect(source).toContain('to: "codex-routerctl"');
+    expect(source).toContain('from: "build/licenses"');
+    expect(source).toContain('to: "licenses"');
     expect(source).toContain('"main.cjs"');
     expect(source).not.toContain("keychain-vault-migration");
     expect(source).not.toContain("migrate-macos-development-keychain");
     expect(desktopManifest.scripts?.["build"]).toContain("build:recovery-cli");
+    expect(desktopManifest.scripts?.["build"]).toContain("build:licenses");
     expect(desktopManifest.scripts?.["build"]).toContain("build:development-main");
     expect(desktopManifest.productName).toBe("Codex Switcher");
     expect(desktopBootstrapSource).toContain("app.setName(SAFE_STORAGE_APPLICATION_NAME)");

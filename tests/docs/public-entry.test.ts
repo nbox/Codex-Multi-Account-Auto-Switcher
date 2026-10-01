@@ -111,6 +111,10 @@ describe("public repository entry", () => {
     expect(files["PRIVACY.md"]).toContain("private temporary file");
     expect(files["PRIVACY.md"]).toContain("Detailed local token totals");
     expect(files["PRIVACY.md"]).toContain("automatic-interface sign-in");
+    expect(files["PRIVACY.md"]).toContain("persistent.oaistatic.com");
+    expect(files["docs/uninstall-and-recovery.md"]).not.toContain(
+      "restores the exact original bytes",
+    );
     expect(files["CONTRIBUTING.md"]).not.toContain("bounded to one alternate account");
     expect(files["CONTRIBUTING.md"]).toContain("npm run audit:runtime");
   });

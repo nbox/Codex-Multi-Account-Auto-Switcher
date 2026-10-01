@@ -135,9 +135,10 @@ exact desktop outcome and keeps the chat-only recovery action available. Fully c
 that action, and then reopen Codex; Switcher never force-quits the application.
 
 Restoring the native provider from automatic mode does not transfer the currently routed account.
-The explicit **Native manual** mode is different: while Codex is fully stopped, Switcher stores the
-original file credential as an OS-encrypted rollback value and atomically writes the selected
-complete credential. Returning to automatic mode restores the exact original bytes. If the mode
+Managed interface sign-ins and **Native manual** switches install a complete credential while
+Codex is stopped and keep a protected rollback value. Returning to automatic mode restores the
+native baseline as part of the guarded transition and then installs the selected interface account.
+Recovery may refresh a credential rather than restore its original bytes. If the mode
 panel reports that recovery is required, choose **Automatic switching** to run that encrypted
 rollback before attempting any manual edit.
 

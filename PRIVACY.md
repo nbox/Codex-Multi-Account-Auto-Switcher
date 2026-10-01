@@ -61,8 +61,12 @@ The application communicates only when needed for a user feature:
 
 - `auth.openai.com` for account authorization and token refresh;
 - `chatgpt.com` for Codex requests and quota probes;
+- `persistent.oaistatic.com` for Codex version and release-history metadata;
 - the configured GitHub repository API/page when the user checks for or opens a release;
 - loopback (`localhost`/`127.0.0.1`) for the temporary OAuth callback and Codex router.
+
+When requested, provider download links from the version feed, including the Microsoft Store,
+open in the default browser. Their destinations are separate from Switcher's own update source.
 
 The application does not send the local database, logs, diagnostic bundles, routing history, or
 preferences to the project maintainers. Standard network providers may observe connection metadata

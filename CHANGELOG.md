@@ -18,18 +18,23 @@ Notable user-visible changes are recorded here.
 - Manual update checks, deterministic release checksums, and Homebrew Cask generation.
 - A guarded **Restart Codex** action after integration changes, with an independent development
   launcher that prevents the local router from being terminated with Codex.
-- Session-sticky automatic routing with one bounded pre-visible failover to another eligible
-  account for safe unanchored requests.
+- Session-sticky automatic routing with bounded pre-visible recovery through eligible accounts
+  for safe unanchored requests, within the configured attempt and deadline limits.
 - Durable, secret-free response ownership so account-bound continuations stay on their original
   account across Switcher restarts.
 - A local Codex storage cleaner with protected root chats, subagent/archive presets, exact
   previews, recovery snapshots, verified restore, and explicit backup lifecycle controls.
 - Per-account P1–P5 routing priorities that take precedence over the selected automatic strategy.
+- Packaged project and dependency licenses, Electron/Chromium notices, and a versioned component
+  inventory with source information.
 
 ### Fixed
 
 - Temporary request files and their storage reservations are cleaned up if finalization fails;
   successful replayable bodies retain ownership until disposal.
+- Fresh dependency installations explicitly prepare the pinned Electron runtime before launcher
+  and desktop-test code reads its executable path.
+- Release source files are included in typed lint checks while generated artifacts stay excluded.
 - Starting an older application build against a newer local database now gives recovery guidance
   instead of a raw migration error; the newer data is left unchanged.
 - Integration guidance now explains temporary native-provider chat filtering and the exact
@@ -53,7 +58,9 @@ Notable user-visible changes are recorded here.
 - Secret-free renderer contracts, redacted logs/diagnostics, and local-only crash reporting.
 - Fail-closed configuration mutation, replay barriers, parser bounds, supply-chain checks, fuzzing,
   and deterministic chaos tests.
-- Updated the production `undici` runtime to an audited fixed release.
+- Updated Undici to 7.29.1 and Electron to the supported 42.11.10 runtime.
+- The CI registry audit covers production dependencies and Electron separately from build-tool
+  findings; it fails closed on incomplete reports or mismatched installed versions.
 
 ### Distribution
 

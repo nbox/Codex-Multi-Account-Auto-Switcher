@@ -24,8 +24,9 @@ The UI uses the first supported language reported by the operating system. Choos
 Language** to select a manual language or return to **System default**; the change applies to the
 window, tray, notifications, and later native dialogs immediately. Version 1 includes English,
 Russian, Simplified Chinese, Spanish, German, French, Brazilian Portuguese, Hindi, Japanese, and
-Korean. Documentation, machine-readable logs, recovery CLI output, and release notes remain in
-English for stable support and automation.
+Korean. The README is available in each of these languages; detailed guides currently use English.
+Machine-readable logs, recovery CLI output, and technical contributor instructions use English
+for stable support and automation.
 
 ## 2. Choose a Codex integration mode
 
@@ -44,6 +45,26 @@ Automatic mode keeps account-selection behavior on the same screen:
   capacity for each new chat. With independent 5-hour and weekly windows, the most restrictive
   known percentage is used; ties prefer the freshest observation and nearest reset.
 - **Distribute evenly** assigns each new chat to the next eligible account.
+
+### Native interface sign-in versus routed account
+
+Automatic mode still uses a real native Codex sign-in for account-dependent interface features,
+including dictation. This **interface account** is separate from the account accepting a routed
+request; the profile menu therefore need not show the currently routed account. A paid interface
+account is preferred when it has a comparable verified quota reserve and is allowed by the pool.
+Among suitable candidates, a lower user priority is preferred. A paid account with almost no
+capacity is not preferred over an account with a verified reserve merely because it is paid.
+
+For new unowned work, the interface account is considered after other eligible accounts without
+changing its configured priority. Explicit pins and existing session ownership still win. With a
+multi-account pool, new work is blocked on that final fallback when its fresh remaining quota is
+10% or less, preserving some interface capacity. A single-account pool can use its one account
+normally; it cannot avoid Codex's native 0% block if that account becomes exhausted. This does
+not guarantee voice access or prevent every quota block: provider permissions, stale quota data,
+and native service errors remain possible. Switcher does not swap the native login on the fly
+during active work.
+
+### Priorities, ownership, and recovery
 
 Each account has a routing priority from **P1** to **P5**, with **P3** as the default. Automatic
 mode first finds the highest priority tier containing at least one usable account, then applies the
@@ -85,15 +106,28 @@ anchors stay on their recorded owner. Missing or ambiguous proof fails locally i
 the request to another account.
 
 In native manual mode, **Dashboard** shows which account Codex currently uses and provides **Use and
-restart Codex** on every eligible account. Switcher pauses token refresh ownership, synchronizes a
-rotated native credential back into its encrypted vault before another switch, and restores the
-exact pre-mode native authorization when automatic mode resumes. Unsupported keyring ownership
+restart Codex** on every eligible account. Switcher pauses token refresh ownership and synchronizes
+a rotated native credential back into its encrypted vault before another switch. Returning to
+automatic mode restores the protected native baseline as part of the transition,
+then installs the selected interface account. Codex may therefore display that interface account,
+not the original baseline account. Restoration can use refreshed credentials. Unsupported keyring ownership
 fails closed. The same safe switch-and-restart operation is available from the tray account menu;
 each account entry includes its last verified remaining quota.
 
 If the user signs in directly through Codex, Switcher compares the current file credential's
-provider account identifier with its encrypted accounts. It synchronizes an exact existing match
-and displays that account as active. For an unknown account, **Integration** offers an explicit
+provider account identifier with its encrypted accounts. In native-manual mode, an existing
+account with a different saved session produces an explicit choice:
+
+- **Use Codex sign-in** accepts the session currently in Codex and replaces that account's saved
+  tokens in Switcher without restarting Codex.
+- **Restore saved sign-in and restart Codex** reinstalls the saved session through the guarded
+  stop, atomic replacement, and restart procedure.
+
+The confirmation is rejected if either session changed after the choice was shown; refresh the
+status and review the new state. Unexpected interface-credential changes in automatic mode block
+credential actions with an explanation rather than silently accepting another token chain.
+An expected native token rotation is synchronized only when ownership is verified.
+For an unknown account in native-manual mode, **Integration** offers an explicit
 **Import from Codex** action so the existing sign-in can be enrolled without a second browser OAuth
 flow. If the credential is incomplete, ambiguous, or stored only in an unsupported keyring, the
 import fails closed and the normal Switcher sign-in remains available.
@@ -179,9 +213,9 @@ exists, the same action is labeled **Restore native configuration and chats** an
 tags before restoring the native configuration. Confirm that the status becomes **Not connected**
 before quitting or uninstalling the application.
 
-In automatic mode, Switcher accounts and the account shown by native Codex are separate sign-ins.
-Disconnecting restores the pre-integration native sign-in. Native-manual mode is the only explicit
-exception: it transfers the selected complete credential while Codex is stopped and retains an
-encrypted rollback value.
+Automatic routing and the sign-in shown by native Codex have separate roles. Both a managed
+automatic interface sign-in and a native-manual switch can transfer a complete native credential
+while Codex is stopped, retaining an encrypted rollback value. Disconnecting restores the original
+native baseline through the guarded procedure; it does not delete the other saved accounts.
 
 If the UI cannot start, follow [Uninstall and recovery](uninstall-and-recovery.md).

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Local planner mode; publication is disabled until P11-T14"
+        description: "Release operation; publication requires production metadata and explicit enablement"
         required: true
         default: plan
         type: choice

@@ -75,14 +75,17 @@ After confirming the checksum, choose **More info → Run anyway**.
 The installer is per-user, creates Start menu and optional desktop shortcuts, and preserves
 application data when uninstalled.
 
-If you use **Native manual** mode on Windows, configure Codex to use the file credential store
-before switching accounts. Add this line to `%USERPROFILE%\.codex\config.toml`:
+On Windows, both **Native manual** switching and an automatic-mode interface sign-in require the
+Codex file credential store. Configure it before connecting or switching accounts. Add this line
+to `%USERPROFILE%\.codex\config.toml`:
 
 ```toml
 cli_auth_credentials_store = "file"
 ```
 
-Restart Codex after saving the file. Automatic integration mode does not require this setting;
-it uses the local router instead of replacing Codex's native credential.
+Restart Codex after saving the file. Automatic requests use the local router, but native features
+such as dictation still depend on Codex's own sign-in. Switcher cannot safely manage a credential
+kept only in an unsupported keyring; a blocked action should be resolved through its displayed
+guidance, not by deleting account data.
 
 After installation, continue with [Getting started](getting-started.md).

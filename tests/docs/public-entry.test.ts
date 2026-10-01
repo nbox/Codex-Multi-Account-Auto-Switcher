@@ -93,9 +93,36 @@ describe("public repository entry", () => {
     expect(combined).not.toMatch(/fixture-owner|fixture-repository|fixture-homebrew-tap/i);
   });
 
+  it("explains native credential prerequisites, conflict choices, and transient request storage", async () => {
+    const files = await contents();
+    expect(files["docs/installation.md"]).toContain('cli_auth_credentials_store = "file"');
+    expect(files["docs/installation.md"]).toMatch(/both \*\*Native manual\*\*/u);
+    expect(files["docs/installation.md"]).toContain("automatic-mode interface sign-in");
+    expect(files["docs/installation.md"]).not.toContain(
+      "Automatic integration mode does not require",
+    );
+    expect(files["docs/getting-started.md"]).toContain("**Use Codex sign-in**");
+    expect(files["docs/getting-started.md"]).toContain(
+      "**Restore saved sign-in and restart Codex**",
+    );
+    expect(files["docs/getting-started.md"]).toContain(
+      "then installs the selected interface account",
+    );
+    expect(files["PRIVACY.md"]).toContain("private temporary file");
+    expect(files["PRIVACY.md"]).toContain("Detailed local token totals");
+    expect(files["PRIVACY.md"]).toContain("automatic-interface sign-in");
+    expect(files["CONTRIBUTING.md"]).not.toContain("bounded to one alternate account");
+    expect(files["CONTRIBUTING.md"]).toContain("npm run audit:runtime");
+  });
+
   it("keeps local maintainer plans out of the public documentation contract", async () => {
     const ignore = await readFile(path.join(root, ".gitignore"), "utf8");
     expect(ignore.split(/\r?\n/u)).toContain("/docs/internal/");
+    const releaseWorkflow = await readFile(
+      path.join(root, ".github/workflows/release.yml"),
+      "utf8",
+    );
+    expect(releaseWorkflow).not.toMatch(/P\d+-T\d+/u);
     const combined = Object.values(await contents()).join("\n");
     expect(combined).not.toMatch(
       /docs\/internal\/|release-readiness-checklist\.md|release-hardening-plan-[\d-]+\.md|cross-account-token-usage-design\.md/iu,

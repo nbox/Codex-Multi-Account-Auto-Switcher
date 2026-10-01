@@ -9,7 +9,8 @@ The application may store:
 
 - account email/display/workspace metadata and enabled/health state;
 - OAuth access, refresh, and identity tokens in an encrypted vault;
-- in native-manual mode, one OS-encrypted rollback copy of the pre-mode Codex file credential;
+- an OS-encrypted rollback copy of the original Codex file credential when a managed native or
+  automatic-interface sign-in is installed;
 - up to eight recent normalized quota snapshots per account and model family;
 - bounded local routing and numeric response-token statistics within a configurable disk budget
   (100 MiB by default; available limits are 50, 100, 250, and 500 MiB);
@@ -20,10 +21,18 @@ The application may store:
 - bounded, secret-redacted application logs and local Electron crash files.
 
 Prompts, responses, source files, upstream response identifiers, and raw upstream payloads are not
-stored in usage history. Token totals cover only automatic-router traffic; native-manual Codex
-traffic is not observable by Switcher. When the configured budget is exceeded, the oldest
+stored in usage history. Detailed local token totals cover only automatic-router traffic;
+Switcher cannot observe individual native-manual requests. The separate account-wide activity
+summary is fetched from the provider and works in either mode. When the configured budget is exceeded, the oldest
 completed request groups and their associated routing and token records are removed first. A
 recent in-progress request is not removed by automatic retention.
+
+Routing is different from usage-history storage: while forwarding a request, Switcher processes
+its full body. Large request bodies can be held in a private temporary file under the operating
+system's temporary directory so a permitted retry can reuse the exact bytes. These files may
+contain prompts or attachments; they are not usage records or diagnostic exports. Normal request
+completion, cancellation, and rejected finalization attempt to remove them. A crash or filesystem
+failure can leave temporary files behind; do not share an unreviewed temporary directory.
 
 The Storage screen reads bounded chat titles and workspace folder names locally so the user can
 identify cleanup targets. These values and chat contents are excluded from application logs and
@@ -31,11 +40,15 @@ diagnostic exports. A cleanup recovery snapshot necessarily contains the origina
 files, including their conversation content, and remains local in the application data directory
 or the folder explicitly selected by the user.
 
-In native-manual mode, the application reads the current local Codex file credential to identify
-the account actually used by Codex. Credentials for an already managed account may be synchronized
-into the encrypted vault. A previously unmanaged account is added only after the user explicitly
-chooses **Import from Codex**. Raw tokens never enter renderer IPC, application logs, or diagnostic
-exports.
+In native-manual mode and when an automatic-mode interface account is managed, the application
+reads the local Codex file credential to identify its native sign-in and coordinate token ownership.
+An expected token rotation can be synchronized into the encrypted vault. In native-manual mode,
+if an independently created Codex session conflicts with the saved session, Switcher asks which
+sign-in to keep rather than silently replacing its saved tokens. Unexpected automatic-mode
+interface-credential changes block credential operations with guidance; they are not silently
+adopted. A previously unmanaged account is added only after the
+user explicitly chooses **Import from Codex**. Raw tokens never enter renderer IPC, application
+logs, or diagnostic exports.
 
 Default data locations:
 

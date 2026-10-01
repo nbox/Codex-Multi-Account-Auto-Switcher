@@ -28,6 +28,10 @@ npm run bootstrap
 
 `npm run bootstrap` invokes Corepack from the active Node.js installation and installs the exact
 pnpm version and frozen dependency graph. It does not depend on a global pnpm executable.
+The root postinstall explicitly downloads and verifies the pinned Electron runtime without
+launching it. If that download fails, restore network access and run `npm run runtime:prepare`
+before building or running desktop tests. A lockfile-only or `--ignore-scripts` install does not
+prepare the binary.
 
 Run the required checks:
 
@@ -36,6 +40,9 @@ npm run format:check
 npm run lint
 npm run typecheck
 npm test
+npm run test:coverage
+npm run test:chaos
+npm run audit:runtime
 npm run build
 ```
 
@@ -82,8 +89,9 @@ For a real manual session, use the compact local trace and analyzer described in
   system shortcuts.
 - Preserve request/account ownership after visible output or possible side effects; never add
   unsafe cross-account replay.
-- Keep automatic cross-account failover bounded to one alternate account, before visible output,
-  and outside account-bound `previous_response_id` continuations.
+- Keep recovery within the configured request deadline, attempt budget, and per-account budget.
+  Cross-account retry is permitted only before visible output or possible tool side effects, with
+  proven safe context; account-bound `previous_response_id` continuations keep their owner.
 - Prefer small explicit interfaces and tests over global state or speculative abstractions.
 - Do not add telemetry, automatic crash uploads, an automatic updater, code signing, notarization,
   or install-time mutation outside the documented distribution boundary.
@@ -92,7 +100,8 @@ For a real manual session, use the compact local trace and analyzer described in
 
 1. Create a focused branch.
 2. Add or update tests for behavior changes.
-3. Run format, lint, typecheck, tests, and build.
+3. Run format, lint, typecheck, tests, coverage, chaos, runtime audit, and build. Report remaining
+   build-tool advisories and unperformed packaged/live checks honestly.
 4. Update public documentation and `CHANGELOG.md` when user-visible behavior changes.
 5. Describe risk, compatibility impact, and manual verification in the pull request.
 

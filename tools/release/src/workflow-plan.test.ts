@@ -33,19 +33,73 @@ function metadata(mode: "fixture" | "production", publicReleaseEnabled: boolean)
 }
 
 describe("release workflow planner", () => {
-  it("builds a changed normal version but never publishes fixture metadata", () => {
-    expect(
-      planReleaseWorkflow({
-        metadata: metadata("fixture", false),
-        mode: "normal",
-        version: "1.1.0",
-        previousVersion: "1.0.0",
-      }),
-    ).toMatchObject({
-      remoteActions: "disabled",
-      version: { shouldBuild: true, shouldPublish: false, reason: "changed" },
-    });
-  });
+  const publicationPolicies = [
+    { mode: "fixture" as const, publicReleaseEnabled: false, shouldPublish: false },
+    { mode: "production" as const, publicReleaseEnabled: false, shouldPublish: false },
+    { mode: "production" as const, publicReleaseEnabled: true, shouldPublish: true },
+  ];
+
+  it.each(publicationPolicies)(
+    "builds a changed version for $mode/publication=$publicReleaseEnabled with explicit publication gates",
+    (input) => {
+      expect(
+        planReleaseWorkflow({
+          metadata: metadata(input.mode, input.publicReleaseEnabled),
+          mode: "normal",
+          version: "1.1.0",
+          previousVersion: "1.0.0",
+        }),
+      ).toMatchObject({
+        remoteActions: input.shouldPublish ? "enabled" : "disabled",
+        version: { shouldBuild: true, shouldPublish: input.shouldPublish, reason: "changed" },
+      });
+    },
+  );
+
+  it.each(publicationPolicies)(
+    "never builds or publishes without a previous version for $mode/publication=$publicReleaseEnabled",
+    (input) => {
+      expect(
+        planReleaseWorkflow({
+          metadata: metadata(input.mode, input.publicReleaseEnabled),
+          mode: "normal",
+          version: "1.1.0",
+        }),
+      ).toMatchObject({
+        version: { shouldBuild: false, shouldPublish: false, reason: "before-unavailable" },
+      });
+    },
+  );
+
+  it.each(publicationPolicies)(
+    "never publishes unchanged versions for $mode/publication=$publicReleaseEnabled",
+    (input) => {
+      expect(
+        planReleaseWorkflow({
+          metadata: metadata(input.mode, input.publicReleaseEnabled),
+          mode: "normal",
+          version: "1.1.0",
+          previousVersion: "1.1.0",
+        }),
+      ).toMatchObject({
+        version: { shouldBuild: false, shouldPublish: false, reason: "unchanged" },
+      });
+    },
+  );
+
+  it.each(publicationPolicies)(
+    "rejects version downgrades for $mode/publication=$publicReleaseEnabled",
+    (input) => {
+      expect(() =>
+        planReleaseWorkflow({
+          metadata: metadata(input.mode, input.publicReleaseEnabled),
+          mode: "normal",
+          version: "1.0.0",
+          previousVersion: "1.1.0",
+        }),
+      ).toThrow("increase SemVer precedence");
+    },
+  );
 
   it("enables recovery and Cask sync only for production-enabled metadata", () => {
     const production = metadata("production", true);
@@ -69,6 +123,25 @@ describe("release workflow planner", () => {
       version: { shouldBuild: false, shouldPublish: true, reason: "sync-cask" },
     });
   });
+
+  it.each(publicationPolicies.filter((policy) => !policy.shouldPublish))(
+    "keeps recovery and Cask sync local for $mode/publication=$publicReleaseEnabled",
+    (input) => {
+      const disabled = metadata(input.mode, input.publicReleaseEnabled);
+      expect(
+        planReleaseWorkflow({ metadata: disabled, mode: "recover-release", version: "1.1.0" }),
+      ).toMatchObject({
+        remoteActions: "disabled",
+        version: { shouldBuild: true, shouldPublish: false, reason: "recovery" },
+      });
+      expect(
+        planReleaseWorkflow({ metadata: disabled, mode: "sync-cask", version: "1.1.0" }),
+      ).toMatchObject({
+        remoteActions: "disabled",
+        version: { shouldBuild: false, shouldPublish: false, reason: "sync-cask" },
+      });
+    },
+  );
 
   it("keeps manual plan mode local and rejects unknown modes", () => {
     expect(

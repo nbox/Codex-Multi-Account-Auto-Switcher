@@ -45,6 +45,77 @@ function managedAccount(
 }
 
 describe("account runtime protocol features", () => {
+  it.each(["close", "abort"])(
+    "does not continue quota/account selection after %s interrupts model discovery",
+    async (action) => {
+      const list = vi
+        .fn<AccountRepository["list"]>()
+        .mockResolvedValue([{ entity: managedAccount(ACCOUNT_A), revision: 0 }]);
+      const repository: AccountRepository = {
+        list,
+        findById: () => Promise.resolve(null),
+        findByNormalizedEmail: () => Promise.resolve(null),
+        create: () => Promise.reject(new Error("unused")),
+        update: () => Promise.reject(new Error("unused")),
+        remove: () => Promise.reject(new Error("unused")),
+      };
+      const latestForAccount = vi
+        .fn<QuotaSnapshotRepository["latestForAccount"]>()
+        .mockResolvedValue(null);
+      let release!: () => void;
+      const access = vi.fn(
+        () =>
+          new Promise<"supported">((resolve) => {
+            release = () => resolve("supported");
+          }),
+      );
+      const selector = new DesktopRouterAccountSelector(
+        repository,
+        {
+          getGlobalManualPin: () => Promise.resolve(null),
+          setGlobalManualPin: () => Promise.resolve(),
+        },
+        { latestForAccount, save: () => Promise.resolve() },
+        {
+          get: () =>
+            Promise.resolve({
+              strategy: "quota-aware",
+              activeAccountId: null,
+              roundRobinCursorAccountId: null,
+              updatedAt: "2026-07-23T00:00:00.000Z",
+            }),
+          save: () => Promise.resolve(),
+        },
+        { append: () => Promise.resolve() },
+        { now: () => new Date("2026-07-23T00:00:00.000Z") },
+        { access, recordUnsupported: () => Promise.resolve() },
+      );
+      const controller = new AbortController();
+      const pending = selector.select({
+        requestId: "shutdown-discovery",
+        model: "gpt-fixture",
+        signal: controller.signal,
+      });
+      await vi.waitFor(() => expect(access).toHaveBeenCalledOnce());
+      if (action === "close") selector.close();
+      else controller.abort();
+      release();
+      await expect(pending).resolves.toBeNull();
+      expect(latestForAccount).not.toHaveBeenCalled();
+      expect(list).toHaveBeenCalledOnce();
+      if (action === "close") {
+        await expect(
+          selector.select({
+            requestId: "after-close",
+            model: "gpt-fixture",
+            signal: new AbortController().signal,
+          }),
+        ).resolves.toBeNull();
+        expect(list).toHaveBeenCalledOnce();
+      }
+    },
+  );
+
   it("uses the native interface account last, but preserves pins and its capacity reserve", async () => {
     const records = [managedAccount(ACCOUNT_A, "plus", 1), managedAccount(ACCOUNT_B, "plus", 5)];
     let globalPin: AccountId | null = null;
@@ -204,7 +275,7 @@ describe("account runtime protocol features", () => {
       reason: "rate-limit",
       cooldownMs: 60_000,
     });
-    selector.recordQuotaFailure({
+    await selector.recordQuotaFailure({
       requestId: "request-a",
       accountId: ACCOUNT_A,
       model: "gpt-5",

@@ -50,6 +50,63 @@ function vaultWith(initial: OAuthCredentialSecret): {
 }
 
 describe("FreshAccountCredentialPort", () => {
+  it("does not reload the vault after shutdown interrupts a pending refresh", async () => {
+    const state = vaultWith(credential("expiring", "2026-08-04T00:01:00.000Z"));
+    const get = vi.spyOn(state.vault, "get");
+    let release!: () => void;
+    const refresh = vi.fn(
+      () =>
+        new Promise<{
+          accountId: typeof ACCOUNT_ID;
+          status: "cancelled";
+          attempts: number;
+          reason: "shutdown";
+        }>((resolve) => {
+          release = () =>
+            resolve({
+              accountId: ACCOUNT_ID,
+              status: "cancelled",
+              attempts: 0,
+              reason: "shutdown",
+            });
+        }),
+    );
+    const port = new FreshAccountCredentialPort(state.vault, { refresh }, clock);
+    const pending = port.get(ACCOUNT_ID);
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    port.close();
+    release();
+    await expect(pending).resolves.toBeNull();
+    expect(get).toHaveBeenCalledOnce();
+    await expect(port.get(ACCOUNT_ID)).resolves.toBeNull();
+    expect(get).toHaveBeenCalledOnce();
+  });
+
+  it("does not read the vault when a delayed native observation settles after cancellation", async () => {
+    const state = vaultWith(credential("access", "2026-08-04T01:00:00.000Z"));
+    const get = vi.spyOn(state.vault, "get");
+    let release!: () => void;
+    const native = vi.fn(
+      () =>
+        new Promise<undefined>((resolve) => {
+          release = () => resolve(undefined);
+        }),
+    );
+    const port = new FreshAccountCredentialPort(
+      state.vault,
+      { refresh: vi.fn() },
+      clock,
+      undefined,
+      { get: native },
+    );
+    const controller = new AbortController();
+    const pending = port.get(ACCOUNT_ID, { signal: controller.signal });
+    controller.abort();
+    release();
+    await expect(pending).resolves.toBeNull();
+    expect(get).not.toHaveBeenCalled();
+  });
+
   it("returns a healthy credential without an unnecessary refresh", async () => {
     const state = vaultWith(credential("access-current", "2026-08-04T01:00:00.000Z"));
     const refresh = vi.fn();

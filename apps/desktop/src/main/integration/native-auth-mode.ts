@@ -520,6 +520,12 @@ export class NativeAuthModeManager {
     });
   }
 
+  /** Stop local credential admission before closing its vault and metadata store. */
+  public async close(): Promise<void> {
+    this.#credentialMutex.close();
+    await this.#credentialMutex.waitForIdle();
+  }
+
   /** Codex owns this credential while it is the native or interface login. */
   public interfaceCredential(id: AccountId): Promise<
     | {

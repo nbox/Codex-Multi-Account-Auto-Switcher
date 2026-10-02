@@ -17,6 +17,12 @@ function expiryTime(credential: OAuthCredentialSecret): number | null {
  * expired access token into an upstream request.
  */
 export class FreshAccountCredentialPort implements AccountCredentialPort {
+  #closed = false;
+
+  public close(): void {
+    this.#closed = true;
+  }
+
   public constructor(
     private readonly vault: CredentialVault,
     private readonly refresh: Pick<RefreshCoordinator, "refresh">,
@@ -36,13 +42,17 @@ export class FreshAccountCredentialPort implements AccountCredentialPort {
     readonly accessToken: string;
     readonly providerAccountId: string;
   } | null> {
+    const cancelled = () => this.#closed || options.signal?.aborted === true;
+    if (cancelled()) return null;
     const native = await this.nativeCredential?.get(accountId);
+    if (cancelled()) return null;
     if (native !== undefined) {
       // Codex, not Switcher, owns this rotating token. A 401 does not prove
       // Codex has refreshed it, so never replay with the same native token.
       return options.forceRefresh === true ? null : native;
     }
     const before = await this.vault.get(accountId);
+    if (cancelled()) return null;
     if (before === null || before.accessToken.length === 0) return null;
 
     const now = this.clock.now().getTime();
@@ -54,7 +64,9 @@ export class FreshAccountCredentialPort implements AccountCredentialPort {
 
     if (shouldRefresh) {
       const outcome = await this.refresh.refresh(accountId, options.signal).catch(() => null);
+      if (cancelled()) return null;
       const after = await this.vault.get(accountId);
+      if (cancelled()) return null;
       if (after !== null) credential = after;
 
       if (options.forceRefresh === true) {

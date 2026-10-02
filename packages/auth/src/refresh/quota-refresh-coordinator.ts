@@ -231,6 +231,7 @@ export class QuotaRefreshCoordinator {
   readonly #tasks = new Map<AccountId, QuotaRefreshTask>();
   readonly #queue: QuotaRefreshTask[] = [];
   readonly #active = new Set<AccountId>();
+  readonly #healthCommits = new Set<Promise<void>>();
   #timer: ReturnType<typeof setInterval> | undefined;
   #cycleRunning = false;
   #disposed = false;
@@ -332,15 +333,20 @@ export class QuotaRefreshCoordinator {
   public recordUpstreamFailure(input: {
     readonly accountId: AccountId;
     readonly kind: "rate-limit" | "quota-exhausted";
-  }): void {
-    if (this.#disposed) return;
-    void (async () => {
+  }): Promise<void> {
+    if (this.#disposed) return Promise.resolve();
+    const commit = (async () => {
       const target = input.kind === "quota-exhausted" ? "quota-exhausted" : "cooldown";
       // A background reconciliation may update the same row concurrently.
       // Regardless of that optimistic-write outcome, still enqueue the probe.
       await this.#updateStatus(input.accountId, target).catch(() => undefined);
-      await this.refresh(input.accountId, undefined, "upstream-failure").catch(() => undefined);
+      if (!this.#disposed) {
+        void this.refresh(input.accountId, undefined, "upstream-failure").catch(() => undefined);
+      }
     })().catch(() => undefined);
+    this.#healthCommits.add(commit);
+    void commit.finally(() => this.#healthCommits.delete(commit));
+    return commit;
   }
 
   public start(intervalMs = DEFAULT_INTERVAL_MS): void {
@@ -370,6 +376,7 @@ export class QuotaRefreshCoordinator {
     this.#disposed = true;
     this.stop();
     this.#resetScheduler.dispose();
+    await Promise.allSettled(this.#healthCommits);
     const running = [...this.#tasks.values()].filter((task) => task.state === "running");
     for (const task of this.#tasks.values()) {
       task.controller.abort();

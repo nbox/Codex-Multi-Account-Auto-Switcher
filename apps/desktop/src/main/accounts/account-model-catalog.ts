@@ -91,6 +91,26 @@ function mergeCatalogs(catalogs: readonly (readonly unknown[])[]): readonly unkn
 export class DesktopAccountModelCatalog implements AccountAwareModelCatalog {
   readonly #cache = new Map<AccountId, CachedAccountCatalog>();
   readonly #inFlight = new Map<AccountId, Promise<CachedAccountCatalog>>();
+  readonly #shutdown = new AbortController();
+  readonly #capabilityWrites = new Set<Promise<void>>();
+
+  public async close(): Promise<void> {
+    this.#shutdown.abort();
+    await Promise.allSettled(this.#capabilityWrites);
+  }
+
+  #writeCapability(operation: () => Promise<void>): Promise<void> {
+    const pending = operation();
+    this.#capabilityWrites.add(pending);
+    void pending.finally(() => this.#capabilityWrites.delete(pending)).catch(() => undefined);
+    return pending;
+  }
+
+  #assertOpen(signal?: AbortSignal): void {
+    if (this.#shutdown.signal.aborted || signal?.aborted === true) {
+      throw new Error("Model catalog is stopped");
+    }
+  }
 
   public constructor(
     private readonly options: {
@@ -109,7 +129,9 @@ export class DesktopAccountModelCatalog implements AccountAwareModelCatalog {
     readonly clientVersion?: string;
     readonly oneRunAccountId?: AccountId;
   }): Promise<ProxyModelsResponse> {
+    this.#assertOpen();
     const records = await this.options.accounts.list();
+    this.#assertOpen();
     const selected = records.filter(
       ({ entity }) =>
         entity.enabled &&
@@ -120,6 +142,7 @@ export class DesktopAccountModelCatalog implements AccountAwareModelCatalog {
         this.#accountCatalog(entity.id, input.clientVersion).catch(() => null),
       ),
     );
+    this.#assertOpen();
     let entries = mergeCatalogs(live.flatMap((value) => (value === null ? [] : [value.entries])));
     if (entries.length === 0) entries = await this.#localFallback();
     if (entries.length === 0) entries = this.options.emergencyModels ?? EMERGENCY_CODEX_MODELS;
@@ -131,7 +154,10 @@ export class DesktopAccountModelCatalog implements AccountAwareModelCatalog {
     model: string,
     signal?: AbortSignal,
   ): Promise<ModelAccessState> {
+    const cancelled = () => this.#shutdown.signal.aborted || signal?.aborted === true;
+    if (cancelled()) return "unknown";
     const persistedBeforeRefresh = await this.options.capabilities.find(accountId, model);
+    if (cancelled()) return "unknown";
     if (
       persistedBeforeRefresh?.source === "observed-rejection" &&
       Date.parse(persistedBeforeRefresh.expiresAt) > this.options.clock.now().getTime()
@@ -142,6 +168,7 @@ export class DesktopAccountModelCatalog implements AccountAwareModelCatalog {
       const catalog = await this.#accountCatalog(accountId, undefined, signal);
       return catalog.modelIds.has(model) ? "supported" : "unsupported";
     } catch {
+      if (cancelled()) return "unknown";
       const persisted = await this.options.capabilities.find(accountId, model);
       if (
         persisted === null ||
@@ -154,6 +181,7 @@ export class DesktopAccountModelCatalog implements AccountAwareModelCatalog {
   }
 
   public async observedAccess(accountId: AccountId, model: string): Promise<ModelAccessState> {
+    if (this.#shutdown.signal.aborted) return "unknown";
     const persisted = await this.options.capabilities.find(accountId, model);
     if (
       persisted?.source === "observed-rejection" &&
@@ -169,16 +197,19 @@ export class DesktopAccountModelCatalog implements AccountAwareModelCatalog {
     model: string,
     providerCode?: string,
   ): Promise<void> {
+    this.#assertOpen();
     const observedAt = this.options.clock.now();
-    await this.options.capabilities.recordRejection({
-      accountId,
-      model,
-      state: "unsupported",
-      source: "observed-rejection",
-      observedAt: observedAt.toISOString(),
-      expiresAt: new Date(observedAt.getTime() + REJECTION_TTL_MS).toISOString(),
-      ...(providerCode === undefined ? {} : { providerCode }),
-    });
+    await this.#writeCapability(() =>
+      this.options.capabilities.recordRejection({
+        accountId,
+        model,
+        state: "unsupported",
+        source: "observed-rejection",
+        observedAt: observedAt.toISOString(),
+        expiresAt: new Date(observedAt.getTime() + REJECTION_TTL_MS).toISOString(),
+        ...(providerCode === undefined ? {} : { providerCode }),
+      }),
+    );
     this.#cache.delete(accountId);
   }
 
@@ -187,6 +218,7 @@ export class DesktopAccountModelCatalog implements AccountAwareModelCatalog {
     clientVersion?: string,
     signal?: AbortSignal,
   ): Promise<CachedAccountCatalog> {
+    this.#assertOpen(signal);
     const nowMs = this.options.clock.now().getTime();
     const cached = this.#cache.get(accountId);
     if (cached !== undefined && cached.expiresAtMs > nowMs) return cached;
@@ -204,17 +236,23 @@ export class DesktopAccountModelCatalog implements AccountAwareModelCatalog {
     clientVersion?: string,
     signal?: AbortSignal,
   ): Promise<CachedAccountCatalog> {
+    this.#assertOpen(signal);
+    const lifetimeSignal =
+      signal === undefined
+        ? this.#shutdown.signal
+        : AbortSignal.any([signal, this.#shutdown.signal]);
     const credential = await this.options.credentials.get(accountId, {
-      ...(signal === undefined ? {} : { signal }),
+      signal: lifetimeSignal,
       trigger: "request",
     });
+    this.#assertOpen(lifetimeSignal);
     if (credential === null) throw new Error("Model catalog credential is unavailable");
     const url = new URL(this.options.liveEndpoint ?? LIVE_MODELS_URL);
     if (clientVersion !== undefined && clientVersion.length <= 128) {
       url.searchParams.set("client_version", clientVersion);
     }
     const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
-    const requestSignal = signal === undefined ? timeout : AbortSignal.any([signal, timeout]);
+    const requestSignal = AbortSignal.any([lifetimeSignal, timeout]);
     const response = await (this.options.fetchImpl ?? globalThis.fetch)(url, {
       method: "GET",
       headers: {
@@ -226,8 +264,10 @@ export class DesktopAccountModelCatalog implements AccountAwareModelCatalog {
       redirect: "error",
       signal: requestSignal,
     });
+    this.#assertOpen(lifetimeSignal);
     if (!response.ok) throw new Error(`Model catalog returned HTTP ${String(response.status)}`);
     const text = await response.text();
+    this.#assertOpen(lifetimeSignal);
     if (Buffer.byteLength(text, "utf8") > MAX_CACHE_BYTES) {
       throw new Error("Model catalog exceeded the response limit");
     }
@@ -236,15 +276,17 @@ export class DesktopAccountModelCatalog implements AccountAwareModelCatalog {
     const modelIds = new Set(entries.flatMap((entry) => modelId(entry) ?? []));
     const observedAt = this.options.clock.now();
     const expiresAtMs = observedAt.getTime() + LIVE_TTL_MS;
-    await this.options.capabilities.replaceLiveCatalog({
-      accountId,
-      models: [...modelIds],
-      observedAt: observedAt.toISOString(),
-      // Keep the last verified capability usable through short catalog outages.
-      // A live refresh still runs every five minutes, while an actual provider
-      // rejection invalidates this evidence immediately.
-      expiresAt: new Date(observedAt.getTime() + CAPABILITY_EVIDENCE_TTL_MS).toISOString(),
-    });
+    await this.#writeCapability(() =>
+      this.options.capabilities.replaceLiveCatalog({
+        accountId,
+        models: [...modelIds],
+        observedAt: observedAt.toISOString(),
+        // Keep the last verified capability usable through short catalog outages.
+        // A live refresh still runs every five minutes, while an actual provider
+        // rejection invalidates this evidence immediately.
+        expiresAt: new Date(observedAt.getTime() + CAPABILITY_EVIDENCE_TTL_MS).toISOString(),
+      }),
+    );
     const cached = { entries, modelIds, expiresAtMs };
     this.#cache.set(accountId, cached);
     return cached;

@@ -103,6 +103,69 @@ function dependencies() {
 }
 
 describe("desktop account-aware model catalog", () => {
+  it("stops without waiting for a hostile catalog fetch and never persists its late result", async () => {
+    const state = dependencies();
+    const persist = vi.spyOn(state.capabilities, "replaceLiveCatalog");
+    const find = vi.spyOn(state.capabilities, "find");
+    let release!: () => void;
+    const fetchImpl = vi.fn<typeof fetch>(
+      () =>
+        new Promise<Response>((resolve) => {
+          release = () =>
+            resolve(new Response(JSON.stringify({ models: [SOL_61_MODEL] }), { status: 200 }));
+        }),
+    );
+    const catalog = new DesktopAccountModelCatalog({
+      ...state,
+      clock: { now: () => NOW },
+      localCachePath: "/cache-unavailable",
+      fetchImpl,
+    });
+    const pending = catalog.access(ACCOUNT, "gpt-6.1-sol");
+    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledOnce());
+    await catalog.close();
+    const readsBeforeRelease = find.mock.calls.length;
+    release();
+    await expect(pending).resolves.toBe("unknown");
+    expect(find).toHaveBeenCalledTimes(readsBeforeRelease);
+    expect(persist).not.toHaveBeenCalled();
+  });
+
+  it("drains an admitted local capability write without reopening catalog admission", async () => {
+    const state = dependencies();
+    let release!: () => void;
+    const persist = vi.spyOn(state.capabilities, "replaceLiveCatalog").mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const catalog = new DesktopAccountModelCatalog({
+      ...state,
+      clock: { now: () => NOW },
+      localCachePath: "/cache-unavailable",
+      fetchImpl: vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          new Response(JSON.stringify({ models: [SOL_61_MODEL] }), { status: 200 }),
+        ),
+    });
+    const pending = catalog.access(ACCOUNT, "gpt-6.1-sol");
+    await vi.waitFor(() => expect(persist).toHaveBeenCalledOnce());
+    let stopped = false;
+    const stop = catalog.close().then(() => {
+      stopped = true;
+    });
+    await Promise.resolve();
+    expect(stopped).toBe(false);
+    await expect(catalog.list({})).rejects.toThrow("Model catalog is stopped");
+    release();
+    await stop;
+    await pending;
+    expect(stopped).toBe(true);
+    expect(persist).toHaveBeenCalledOnce();
+  });
+
   it("preserves GPT-6.1 Sol client metadata from the live catalog", async () => {
     const state = dependencies();
     const fetchImpl = vi

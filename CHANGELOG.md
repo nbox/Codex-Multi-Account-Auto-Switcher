@@ -36,6 +36,8 @@ Notable user-visible changes are recorded here.
 
 ### Fixed
 
+- Router shutdown drains admitted local writes before closing account storage and prevents late
+  callbacks from reopening work, without waiting indefinitely for an unresponsive provider.
 - Temporary request files and their storage reservations are cleaned up if finalization fails;
   successful replayable bodies retain ownership until disposal.
 - Fresh dependency installations explicitly prepare the pinned Electron runtime before launcher

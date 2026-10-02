@@ -206,6 +206,46 @@ function service(
 }
 
 describe("QuotaRefreshCoordinator", () => {
+  it("drains admitted local health feedback before disposal without starting a late probe", async () => {
+    const probe = vi.fn<QuotaRefreshProbe["probe"]>(() => new Promise<never>(() => {}));
+    const state = service([account(IDS[0])], { probe }, { shutdownGraceMs: 5 });
+    const originalUpdate = state.repository.update.bind(state.repository);
+    let release!: () => void;
+    const update = vi.spyOn(state.repository, "update").mockImplementation(async (...args) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return originalUpdate(...args);
+    });
+    const feedback = state.coordinator.recordUpstreamFailure({
+      accountId: IDS[0],
+      kind: "quota-exhausted",
+    });
+    await vi.waitFor(() => expect(update).toHaveBeenCalledOnce());
+    let disposed = false;
+    const stopping = state.coordinator.dispose().then(() => {
+      disposed = true;
+    });
+    await Promise.resolve();
+    expect(disposed).toBe(false);
+    release();
+    await Promise.all([feedback, stopping]);
+    expect(state.repository.records.get(IDS[0])?.entity.status).toBe("quota-exhausted");
+    expect(probe).not.toHaveBeenCalled();
+    await state.coordinator.recordUpstreamFailure({ accountId: IDS[0], kind: "rate-limit" });
+    expect(update).toHaveBeenCalledOnce();
+  });
+
+  it("settles health feedback independently of an uncooperative reconciliation probe", async () => {
+    const probe = vi.fn<QuotaRefreshProbe["probe"]>(() => new Promise<never>(() => {}));
+    const state = service([account(IDS[0])], { probe }, { shutdownGraceMs: 5, timeoutMs: 100 });
+    await state.coordinator.recordUpstreamFailure({ accountId: IDS[0], kind: "rate-limit" });
+    expect(state.repository.records.get(IDS[0])?.entity.status).toBe("cooldown");
+    await vi.waitFor(() => expect(probe).toHaveBeenCalledOnce());
+    await state.coordinator.dispose();
+    expect(state.coordinator.activeCount).toBe(0);
+  });
+
   it("synchronizes a Codex-owned token before every quota probe", async () => {
     const probe = vi.fn<QuotaRefreshProbe["probe"]>(({ accountId: id }) =>
       Promise.resolve({ snapshot: snapshot(id), httpStatus: 200 }),
@@ -348,7 +388,7 @@ describe("QuotaRefreshCoordinator", () => {
     );
     const state = service([account(IDS[0])], { probe: probeMock }, { onOutcome });
 
-    state.coordinator.recordUpstreamFailure({
+    await state.coordinator.recordUpstreamFailure({
       accountId: IDS[0],
       kind: "quota-exhausted",
     });

@@ -164,6 +164,9 @@ class AccountRuntimeLifecycle implements LifecycleService {
     private readonly usageHistory: UsageHistoryController,
     private readonly vault: CredentialVault,
     private readonly database: MetadataDatabase,
+    private readonly routerCredentials: FreshAccountCredentialPort,
+    private readonly routerSelector: DesktopRouterAccountSelector,
+    private readonly modelCatalog: DesktopAccountModelCatalog,
   ) {}
 
   public async start(): Promise<void> {
@@ -174,8 +177,13 @@ class AccountRuntimeLifecycle implements LifecycleService {
   }
 
   public async stop(): Promise<void> {
+    this.routerCredentials.close();
+    this.routerSelector.close();
+    const catalogDrain = this.modelCatalog.close();
+    const nativeDrain = this.nativeAuthMode.close();
     await this.authorization.dispose();
     await this.background.dispose();
+    await Promise.all([nativeDrain, catalogDrain]);
     await this.vault.close();
     this.database.close();
   }
@@ -405,6 +413,12 @@ export interface AccountRuntime {
 }
 
 export class DesktopRouterAccountSelector implements AccountSelectionPort {
+  #closed = false;
+
+  public close(): void {
+    this.#closed = true;
+  }
+
   readonly #circuits = new Map<AccountId, AccountCircuitBreaker>();
   readonly #acceptanceMutex: AsyncMutex = createAsyncMutex();
   readonly #unavailableReasons = new Map<string, AccountSelectionUnavailable>();
@@ -427,12 +441,15 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
   public async select(
     input: Parameters<AccountSelectionPort["select"]>[0],
   ): Promise<SelectedAccount | null> {
+    const cancelled = () => this.#closed || input.signal.aborted;
+    if (cancelled()) return null;
     this.#unavailableReasons.delete(input.requestId);
     if (input.modelCompatibility !== "observed-rejections-only") {
       this.onModelObserved?.(input.model);
     }
     const excluded = new Set(input.excludeAccountIds ?? []);
     const records = (await this.repository.list()).filter(({ entity }) => !excluded.has(entity.id));
+    if (cancelled()) return null;
     const priorityByAccount = new Map(
       records.map(({ entity }) => [entity.id, entity.routingPriority] as const),
     );
@@ -442,6 +459,7 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
       status: entity.status,
     }));
     const globalPin = await this.manualPins.getGlobalManualPin();
+    if (cancelled()) return null;
     const requestOwner = input.requiredAccountId ?? input.oneRunAccountId;
     const manual = selectManualAccount(candidates, {
       ...(globalPin === null ? {} : { global: { accountId: globalPin } }),
@@ -462,14 +480,14 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
       );
     }
     if (manual.kind === "selected") {
-      if (
-        (await this.#modelState(
-          manual.accountId,
-          input.model,
-          input.signal,
-          input.modelCompatibility,
-        )) === "unsupported"
-      ) {
+      const state = await this.#modelState(
+        manual.accountId,
+        input.model,
+        input.signal,
+        input.modelCompatibility,
+      );
+      if (cancelled()) return null;
+      if (state === "unsupported") {
         return this.#unavailable(input.requestId, "manual-model-unsupported");
       }
       return (
@@ -479,6 +497,7 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
     }
 
     const policy = await this.automaticPolicy.get();
+    if (cancelled()) return null;
     const customIds = new Set(policy.customAccountIds ?? []);
     const poolMode = policy.accountPoolMode ?? "compatible";
     const poolRecords = records.filter(({ entity }) => {
@@ -515,6 +534,7 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
         ),
       ),
     );
+    if (cancelled()) return null;
     const requireCompatibility =
       input.modelCompatibility === "observed-rejections-only"
         ? false
@@ -566,6 +586,7 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
           interfaceId,
           input.modelCompatibility === "observed-rejections-only" ? undefined : input.model,
         );
+        if (cancelled()) return null;
         const assessment = assessQuotaSnapshot(snapshot, this.clock.now());
         const remaining =
           snapshot === null ? null : planQuotaCapacity(snapshot).effectiveRemainingPercent;
@@ -612,6 +633,7 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
             ),
           })),
         );
+        if (cancelled()) return null;
         automatic = selectQuotaAwareAccount(quotaCandidates, this.clock.now());
       } else if (policy.strategy === "round-robin") {
         automatic = selectRoundRobinAccount(
@@ -759,10 +781,9 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
     );
   }
 
-  public recordQuotaFailure(failure: AccountSelectionQuotaFailure): void {
+  public recordQuotaFailure(failure: AccountSelectionQuotaFailure): void | Promise<void> {
     try {
-      const result = this.onQuotaFailure?.(failure);
-      void Promise.resolve(result).catch(() => undefined);
+      return Promise.resolve(this.onQuotaFailure?.(failure)).catch(() => undefined);
     } catch {
       // Persisted health feedback must never replace the upstream outcome.
     }
@@ -1150,6 +1171,9 @@ export async function createAccountRuntime(
       usageHistory,
       vaultResult.vault,
       database,
+      routerCredentials,
+      automaticSelector,
+      modelCatalog,
     ),
   };
 }

@@ -27,6 +27,7 @@ import {
   DEFAULT_PROTOCOL_FEATURE_FLAGS,
   type ProtocolFeatureFlags,
 } from "@codex-switcher/codex-integration";
+import { requestId as routingRequestId, type RoutingEvent } from "@codex-switcher/core";
 
 import type { LifecycleService } from "../bootstrap/service-lifecycle.js";
 import { GPT_61_SOL_CODEX_MODEL } from "./codex-emergency-models.js";
@@ -215,52 +216,201 @@ export interface DesktopRouterConnection {
   readonly supportsWebSockets: boolean;
 }
 
+interface RouterRequestScope {
+  readonly requestId: string;
+  readonly signal: AbortSignal;
+  readonly onAbort: () => void;
+  accepted: boolean;
+  accountId: RoutingEvent["accountId"];
+  operationKind: RoutingEvent["operationKind"];
+}
+
+interface RouterLocalLifetime {
+  accepting: boolean;
+  readonly shutdown: AbortController;
+  readonly pending: Set<Promise<unknown>>;
+  readonly requests: Map<string, RouterRequestScope>;
+}
+
+function localLifetime(): RouterLocalLifetime {
+  return {
+    accepting: true,
+    shutdown: new AbortController(),
+    pending: new Set(),
+    requests: new Map(),
+  };
+}
+
+const TERMINAL_ROUTING_EVENTS = new Set<RoutingEvent["kind"]>([
+  "request-completed",
+  "request-cancelled",
+  "request-interrupted",
+  "request-failed",
+]);
+
 export class DesktopRouterRuntime implements LifecycleService {
   readonly name = "desktop-router-runtime";
-  readonly #server: LoopbackCodexRouterServer;
+  #server: LoopbackCodexRouterServer;
+  readonly #options: DesktopRouterRuntimeOptions;
+  #lifetime = localLifetime();
+  #stopping: Promise<void> | undefined;
   readonly #token: string;
   readonly #host: "127.0.0.1";
   readonly #features: ProtocolFeatureFlags;
 
   public constructor(options: DesktopRouterRuntimeOptions) {
+    this.#options = options;
     this.#token = options.localToken;
     this.#host = options.host;
     this.#features = options.features ?? DEFAULT_PROTOCOL_FEATURE_FLAGS;
-    const responses = createAccountAwareResponsesHandler({
-      selector: options.selector,
-      credentials: options.credentials,
-      upstream: options.upstream ?? new FetchAccountUpstream(),
-      events: options.events,
-      responseAnchors: options.responseAnchors,
-      ...(options.tokenUsage === undefined ? {} : { tokenUsage: options.tokenUsage }),
-      ...(options.responseMetadata === undefined
+    this.#server = this.#createServer(this.#lifetime);
+  }
+
+  #createServer(lifetime: RouterLocalLifetime): LoopbackCodexRouterServer {
+    const options = this.#options;
+    const local = <T>(operation: () => T | Promise<T>, fallback: T): Promise<T> =>
+      lifetime.accepting ? this.#trackLocal(lifetime, operation) : Promise.resolve(fallback);
+    const selector: AccountSelectionPort = {
+      select: async (input) => {
+        if (!lifetime.accepting) return null;
+        const selected = await options.selector.select({
+          ...input,
+          signal: AbortSignal.any([input.signal, lifetime.shutdown.signal]),
+        });
+        return lifetime.accepting ? selected : null;
+      },
+      takeUnavailableReason: (id) =>
+        lifetime.accepting ? options.selector.takeUnavailableReason?.(id) : undefined,
+      takeUnavailableState: (id) =>
+        lifetime.accepting ? options.selector.takeUnavailableState?.(id) : undefined,
+      ...(options.selector.recordAccepted === undefined
         ? {}
-        : { responseMetadata: options.responseMetadata }),
-      ...(options.protocolTrace === undefined ? {} : { protocolTrace: options.protocolTrace }),
-      ...(options.retryPolicy === undefined ? {} : { retryPolicy: options.retryPolicy }),
+        : {
+            recordAccepted: (input) =>
+              local(() => options.selector.recordAccepted?.(input), undefined),
+          }),
+      ...(options.selector.recordFailure === undefined
+        ? {}
+        : {
+            recordFailure: (input) => {
+              if (lifetime.accepting) options.selector.recordFailure?.(input);
+            },
+          }),
+      ...(options.selector.recordQuotaFailure === undefined
+        ? {}
+        : {
+            recordQuotaFailure: (input) =>
+              local(() => options.selector.recordQuotaFailure?.(input), undefined),
+          }),
+      ...(options.selector.recordModelUnsupported === undefined
+        ? {}
+        : {
+            recordModelUnsupported: (input) =>
+              local(() => options.selector.recordModelUnsupported?.(input), undefined),
+          }),
+    };
+    const credentials: AccountCredentialPort = {
+      get: async (id, input = {}) => {
+        if (!lifetime.accepting) return null;
+        const credential = await options.credentials.get(id, {
+          ...input,
+          signal:
+            input.signal === undefined
+              ? lifetime.shutdown.signal
+              : AbortSignal.any([input.signal, lifetime.shutdown.signal]),
+        });
+        return lifetime.accepting ? credential : null;
+      },
+    };
+    const events: RoutingEventSink = {
+      append: (event) => this.#record(lifetime, event),
+    };
+    const responseAnchors: ResponseAnchorOwnershipPort = {
+      resolveOwner: (id) => local(() => options.responseAnchors.resolveOwner(id), null),
+      recordOwner: (input) => local(() => options.responseAnchors.recordOwner(input), undefined),
+    };
+    const responseMetadata: AccountResponseMetadataSink | undefined =
+      options.responseMetadata === undefined
+        ? undefined
+        : {
+            observe: (input) => local(() => options.responseMetadata?.observe(input), undefined),
+          };
+    const tokenUsage: ResponseTokenUsageSink | undefined =
+      options.tokenUsage === undefined
+        ? undefined
+        : {
+            record: (input) => local(() => options.tokenUsage?.record(input), undefined),
+          };
+    const retryPolicy =
+      options.retryPolicy === undefined
+        ? undefined
+        : () => {
+            if (!lifetime.accepting) return Promise.reject(new Error("router-stopping"));
+            return this.#trackLocal(lifetime, () => options.retryPolicy!());
+          };
+    const protocolTrace: RouterProtocolTraceSink | undefined =
+      options.protocolTrace === undefined
+        ? undefined
+        : (event) => {
+            if (lifetime.accepting) options.protocolTrace?.(event);
+          };
+    const upstream = options.upstream ?? new FetchAccountUpstream();
+    const unaryUpstream = options.unaryUpstream ?? new FetchAccountUnaryUpstream();
+    const websocketUpstream = options.websocketUpstream ?? new UndiciAccountWebSocketUpstream();
+    const responseHandler = createAccountAwareResponsesHandler({
+      selector,
+      credentials,
+      upstream: {
+        send: (input) =>
+          lifetime.accepting ? upstream.send(input) : Promise.reject(new Error("router-stopping")),
+      },
+      events,
+      responseAnchors,
+      ...(tokenUsage === undefined ? {} : { tokenUsage }),
+      ...(responseMetadata === undefined ? {} : { responseMetadata }),
+      ...(protocolTrace === undefined ? {} : { protocolTrace }),
+      ...(retryPolicy === undefined ? {} : { retryPolicy }),
     });
+    const responses: typeof responseHandler = (request) =>
+      this.#requestScope(lifetime, request.requestId, request.signal, () =>
+        responseHandler(request),
+      );
     const models = createModelCatalogProvider(() => Promise.resolve(LOCAL_MODELS));
-    const unary = createAccountAwareUnaryHandler({
-      selector: options.selector,
-      credentials: options.credentials,
-      upstream: options.unaryUpstream ?? new FetchAccountUnaryUpstream(),
-      events: options.events,
-      ...(options.responseMetadata === undefined
-        ? {}
-        : { responseMetadata: options.responseMetadata }),
-      ...(options.protocolTrace === undefined ? {} : { protocolTrace: options.protocolTrace }),
-      ...(options.retryPolicy === undefined ? {} : { retryPolicy: options.retryPolicy }),
+    const unaryHandler = createAccountAwareUnaryHandler({
+      selector,
+      credentials,
+      upstream: {
+        send: (input) =>
+          lifetime.accepting
+            ? unaryUpstream.send(input)
+            : Promise.reject(new Error("router-stopping")),
+      },
+      events,
+      ...(responseMetadata === undefined ? {} : { responseMetadata }),
+      ...(protocolTrace === undefined ? {} : { protocolTrace }),
+      ...(retryPolicy === undefined ? {} : { retryPolicy }),
     });
-    const nativePrewarm = createAccountAwareWebSocketPrewarmHandler({
-      selector: options.selector,
-      credentials: options.credentials,
-      upstream: options.websocketUpstream ?? new UndiciAccountWebSocketUpstream(),
-      events: options.events,
-      responseAnchors: options.responseAnchors,
-      ...(options.retryPolicy === undefined ? {} : { retryPolicy: options.retryPolicy }),
-      ...(options.protocolTrace === undefined ? {} : { protocolTrace: options.protocolTrace }),
+    const unary: typeof unaryHandler = (request) =>
+      this.#requestScope(lifetime, request.requestId, request.signal, () => unaryHandler(request));
+    const prewarmHandler = createAccountAwareWebSocketPrewarmHandler({
+      selector,
+      credentials,
+      upstream: {
+        connect: (input) =>
+          lifetime.accepting
+            ? websocketUpstream.connect(input)
+            : Promise.reject(new Error("router-stopping")),
+      },
+      events,
+      responseAnchors,
+      ...(retryPolicy === undefined ? {} : { retryPolicy }),
+      ...(protocolTrace === undefined ? {} : { protocolTrace }),
     });
-    this.#server = new LoopbackCodexRouterServer({
+    const nativePrewarm: typeof prewarmHandler = (connection, payload, requestId) =>
+      this.#requestScope(lifetime, requestId, connection.signal, () =>
+        prewarmHandler(connection, payload, requestId),
+      );
+    return new LoopbackCodexRouterServer({
       host: options.host,
       port: options.port,
       clientTokenVerifier: createConstantTimeTokenVerifier(options.localToken),
@@ -274,7 +424,10 @@ export class DesktopRouterRuntime implements LifecycleService {
       ...(options.onLocalAdmissionRejection === undefined
         ? {}
         : { onLocalAdmissionRejection: options.onLocalAdmissionRejection }),
-      models: (request) => (options.modelCatalog ?? models).list(request),
+      models: (request) =>
+        lifetime.accepting
+          ? (options.modelCatalog ?? models).list(request)
+          : Promise.reject(new Error("router-stopping")),
       responses,
       unary,
       ...(this.#features.webSocketResponses
@@ -292,9 +445,7 @@ export class DesktopRouterRuntime implements LifecycleService {
               onMessage: createWebSocketHttpBridge({
                 responses,
                 nativePrewarm,
-                ...(options.protocolTrace === undefined
-                  ? {}
-                  : { protocolTrace: options.protocolTrace }),
+                ...(protocolTrace === undefined ? {} : { protocolTrace }),
                 ...(options.onRequestBodyEvent === undefined
                   ? {}
                   : { onRequestBodyEvent: options.onRequestBodyEvent }),
@@ -303,6 +454,83 @@ export class DesktopRouterRuntime implements LifecycleService {
           }
         : {}),
     });
+  }
+
+  #trackLocal<T>(lifetime: RouterLocalLifetime, operation: () => T | Promise<T>): Promise<T> {
+    const pending = (async () => operation())();
+    lifetime.pending.add(pending);
+    void pending.finally(() => lifetime.pending.delete(pending)).catch(() => undefined);
+    return pending;
+  }
+
+  #disposeScope(lifetime: RouterLocalLifetime, scope: RouterRequestScope): void {
+    scope.signal.removeEventListener("abort", scope.onAbort);
+    if (lifetime.requests.get(scope.requestId) === scope) lifetime.requests.delete(scope.requestId);
+  }
+
+  #cancelScope(lifetime: RouterLocalLifetime, scope: RouterRequestScope): void {
+    if (lifetime.requests.get(scope.requestId) !== scope) return;
+    this.#disposeScope(lifetime, scope);
+    if (!scope.accepted) return;
+    void this.#trackLocal(lifetime, () =>
+      this.#options.events.append({
+        requestId: routingRequestId(scope.requestId),
+        kind: "request-cancelled",
+        ...(scope.accountId === undefined ? {} : { accountId: scope.accountId }),
+        ...(scope.operationKind === undefined ? {} : { operationKind: scope.operationKind }),
+        occurredAt: new Date().toISOString(),
+        reasonCode: lifetime.accepting ? "request-cancelled" : "router-stopping",
+      }),
+    ).catch(() => undefined);
+  }
+
+  #record(lifetime: RouterLocalLifetime, event: RoutingEvent): Promise<void> {
+    if (!lifetime.accepting) return Promise.resolve();
+    const scope = lifetime.requests.get(event.requestId);
+    if (scope === undefined) return Promise.resolve();
+    if (event.kind === "request-accepted") {
+      scope.accepted = true;
+      scope.operationKind = event.operationKind;
+    }
+    if (event.accountId !== undefined) scope.accountId = event.accountId;
+    if (TERMINAL_ROUTING_EVENTS.has(event.kind)) this.#disposeScope(lifetime, scope);
+    return this.#trackLocal(lifetime, () => this.#options.events.append(event));
+  }
+
+  #requestScope<T>(
+    lifetime: RouterLocalLifetime,
+    requestId: string,
+    signal: AbortSignal,
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    if (!lifetime.accepting) return Promise.reject(new Error("router-stopping"));
+    const scope: RouterRequestScope = {
+      requestId,
+      signal,
+      accepted: false,
+      accountId: undefined,
+      operationKind: undefined,
+      onAbort: () => this.#cancelScope(lifetime, scope),
+    };
+    lifetime.requests.set(requestId, scope);
+    signal.addEventListener("abort", scope.onAbort, { once: true });
+    if (signal.aborted) scope.onAbort();
+    return operation()
+      .catch(async (error: unknown) => {
+        if (scope.accepted && lifetime.accepting) {
+          await this.#record(lifetime, {
+            requestId: routingRequestId(requestId),
+            kind: "request-failed",
+            occurredAt: new Date().toISOString(),
+            reasonCode: "local-handler-failed",
+            ...(scope.accountId === undefined ? {} : { accountId: scope.accountId }),
+          }).catch(() => undefined);
+        } else this.#disposeScope(lifetime, scope);
+        throw error;
+      })
+      .finally(() => {
+        if (!scope.accepted) this.#disposeScope(lifetime, scope);
+      });
   }
 
   public get status() {
@@ -320,10 +548,35 @@ export class DesktopRouterRuntime implements LifecycleService {
   }
 
   public start(): Promise<void> {
+    if (this.#stopping !== undefined || this.#server.status.state !== "stopped") {
+      return Promise.reject(
+        new Error(`Cannot start router from ${this.#server.status.state} state`),
+      );
+    }
+    this.#lifetime = localLifetime();
+    this.#server = this.#createServer(this.#lifetime);
     return this.#server.start();
   }
 
   public stop(): Promise<void> {
-    return this.#server.stop();
+    if (this.#stopping !== undefined) return this.#stopping;
+    const lifetime = this.#lifetime;
+    lifetime.accepting = false;
+    lifetime.shutdown.abort();
+    for (const scope of [...lifetime.requests.values()]) this.#cancelScope(lifetime, scope);
+    const stop = (async () => {
+      try {
+        await this.#server.stop();
+      } finally {
+        while (lifetime.pending.size > 0) await Promise.allSettled([...lifetime.pending]);
+      }
+    })();
+    this.#stopping = stop;
+    void stop
+      .finally(() => {
+        if (this.#stopping === stop) this.#stopping = undefined;
+      })
+      .catch(() => undefined);
+    return stop;
   }
 }

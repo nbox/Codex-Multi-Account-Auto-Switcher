@@ -63,6 +63,7 @@ export const ipcChannels = {
   setLaunchAtLogin: "codex-switcher:system-preferences:launch-at-login:set",
   setCompatibilityMode: "codex-switcher:system-preferences:compatibility-mode:set",
   setDetailedLogging: "codex-switcher:system-preferences:detailed-logging:set",
+  setQuotaPoolOverlay: "codex-switcher:system-preferences:quota-pool-overlay:set",
   setLanguagePreference: "codex-switcher:system-preferences:language:set",
   getManualUpgradeStatus: "codex-switcher:manual-upgrade:status:get",
   checkManualUpgrade: "codex-switcher:manual-upgrade:check",
@@ -1357,6 +1358,10 @@ export const systemPreferencesResponseSchema = z
         expiresAt: timestampSchema.nullable(),
       })
       .strict(),
+    quotaPoolOverlay: z
+      .object({ enabled: z.boolean(), restartRequired: z.boolean() })
+      .strict()
+      .default({ enabled: true, restartRequired: false }),
     locale: z
       .object({
         preference: localePreferenceSchema,
@@ -1384,6 +1389,9 @@ export const setCompatibilityModeRequestSchema = z
   .object({ apiVersion: z.literal(IPC_API_VERSION), mode: compatibilityModeSchema })
   .strict();
 export const setDetailedLoggingRequestSchema = z
+  .object({ apiVersion: z.literal(IPC_API_VERSION), enabled: z.boolean() })
+  .strict();
+export const setQuotaPoolOverlayRequestSchema = z
   .object({ apiVersion: z.literal(IPC_API_VERSION), enabled: z.boolean() })
   .strict();
 export const setLanguagePreferenceRequestSchema = z
@@ -1620,6 +1628,7 @@ export interface RendererApi {
     mode: z.infer<typeof compatibilityModeSchema>,
   ): Promise<SystemPreferencesResponse>;
   setDetailedLogging(enabled: boolean): Promise<SystemPreferencesResponse>;
+  setQuotaPoolOverlay(enabled: boolean): Promise<SystemPreferencesResponse>;
   setLanguagePreference(
     preference: z.infer<typeof localePreferenceSchema>,
   ): Promise<SystemPreferencesResponse>;

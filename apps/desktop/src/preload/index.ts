@@ -101,6 +101,7 @@ import {
   setLaunchAtLoginRequestSchema,
   setCompatibilityModeRequestSchema,
   setDetailedLoggingRequestSchema,
+  setQuotaPoolOverlayRequestSchema,
   setLanguagePreferenceRequestSchema,
   systemPreferencesRequestSchema,
   systemPreferencesResponseSchema,
@@ -619,6 +620,14 @@ const rendererApi: RendererApi = Object.freeze({
       enabled,
     });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.setDetailedLogging, request);
+    return systemPreferencesResponseSchema.parse(response);
+  },
+  async setQuotaPoolOverlay(enabled: boolean) {
+    const request = setQuotaPoolOverlayRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      enabled,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.setQuotaPoolOverlay, request);
     return systemPreferencesResponseSchema.parse(response);
   },
   async setLanguagePreference(

@@ -2,6 +2,7 @@ import {
   ipcChannels,
   setCompatibilityModeRequestSchema,
   setDetailedLoggingRequestSchema,
+  setQuotaPoolOverlayRequestSchema,
   setLanguagePreferenceRequestSchema,
   setLaunchAtLoginRequestSchema,
   systemPreferencesRequestSchema,
@@ -17,6 +18,7 @@ export interface SystemPreferencesActions {
   setLaunchAtLogin(enabled: boolean): SystemPreferencesResponse;
   setCompatibilityMode(mode: "standard" | "compatibility"): Promise<SystemPreferencesResponse>;
   setDetailedLogging(enabled: boolean): Promise<SystemPreferencesResponse>;
+  setQuotaPoolOverlay(enabled: boolean): Promise<SystemPreferencesResponse>;
   setLanguagePreference(
     preference:
       "system" | "en" | "ru" | "zh-Hans" | "es" | "de" | "fr" | "pt-BR" | "hi" | "ja" | "ko",
@@ -58,6 +60,12 @@ export class IpcSystemPreferencesService implements LifecycleService {
         await this.actions.setLanguagePreference(parsed.preference),
       );
     });
+    this.endpoint.register(ipcChannels.setQuotaPoolOverlay, async (request) => {
+      const parsed = setQuotaPoolOverlayRequestSchema.parse(request);
+      return systemPreferencesResponseSchema.parse(
+        await this.actions.setQuotaPoolOverlay(parsed.enabled),
+      );
+    });
   }
 
   public stop(): void {
@@ -65,6 +73,7 @@ export class IpcSystemPreferencesService implements LifecycleService {
     this.endpoint.unregister(ipcChannels.setLaunchAtLogin);
     this.endpoint.unregister(ipcChannels.setCompatibilityMode);
     this.endpoint.unregister(ipcChannels.setDetailedLogging);
+    this.endpoint.unregister(ipcChannels.setQuotaPoolOverlay);
     this.endpoint.unregister(ipcChannels.setLanguagePreference);
   }
 }

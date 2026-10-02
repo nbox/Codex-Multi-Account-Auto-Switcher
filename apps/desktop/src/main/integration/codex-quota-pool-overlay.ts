@@ -118,7 +118,11 @@ export function didAttachCodexQuotaPoolOverlay(payload: unknown): boolean {
   );
 }
 
-async function evaluate(webSocketUrl: string, expression: string): Promise<boolean> {
+async function evaluate(
+  webSocketUrl: string,
+  expression: string,
+  canEvaluate?: () => boolean,
+): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
     const socket = new WebSocket(webSocketUrl);
     let settled = false;
@@ -136,6 +140,10 @@ async function evaluate(webSocketUrl: string, expression: string): Promise<boole
     const timeout = setTimeout(() => finish(false), EVALUATION_TIMEOUT_MS);
     socket.addEventListener("open", () => {
       try {
+        if (canEvaluate?.() === false) {
+          finish(false);
+          return;
+        }
         socket.send(
           JSON.stringify({
             id: 1,
@@ -273,6 +281,7 @@ export class CodexQuotaPoolOverlay implements LifecycleService {
   readonly #source: AutomaticPoolQuotaProjectionSource;
   readonly #launchSession: Pick<CodexCdpLaunchSession, "currentPort">;
   readonly #isAutomaticMode: () => boolean;
+  readonly #isEnabled: () => boolean;
   readonly #labels: (projection: AutomaticPoolQuotaProjection) => CodexQuotaPoolOverlayLabels;
   readonly #onDiagnostic: ((diagnostic: CodexQuotaPoolOverlayDiagnostic) => void) | undefined;
   #timer: ReturnType<typeof setInterval> | undefined;
@@ -286,12 +295,14 @@ export class CodexQuotaPoolOverlay implements LifecycleService {
     readonly source: AutomaticPoolQuotaProjectionSource;
     readonly launchSession: Pick<CodexCdpLaunchSession, "currentPort">;
     readonly isAutomaticMode: () => boolean;
+    readonly isEnabled?: () => boolean;
     readonly labels: (projection: AutomaticPoolQuotaProjection) => CodexQuotaPoolOverlayLabels;
     readonly onDiagnostic?: (diagnostic: CodexQuotaPoolOverlayDiagnostic) => void;
   }) {
     this.#source = options.source;
     this.#launchSession = options.launchSession;
     this.#isAutomaticMode = options.isAutomaticMode;
+    this.#isEnabled = options.isEnabled ?? (() => true);
     this.#labels = options.labels;
     this.#onDiagnostic = options.onDiagnostic;
   }
@@ -306,6 +317,17 @@ export class CodexQuotaPoolOverlay implements LifecycleService {
     if (this.#timer !== undefined) clearInterval(this.#timer);
     this.#timer = undefined;
     await this.#activeTick;
+    await this.#cleanup();
+  }
+
+  /** Apply a saved preference without restarting ChatGPT or pretending to close its listener. */
+  public async refreshPreference(): Promise<void> {
+    await this.#activeTick;
+    if (!this.#isEnabled()) await this.#cleanup();
+    else if (this.#timer !== undefined) await this.#scheduleTick();
+  }
+
+  async #cleanup(): Promise<void> {
     const port = this.#launchSession.currentPort();
     if (port !== null) await this.#evaluateAll(port, CLEANUP_SCRIPT).catch(() => undefined);
     this.#projection = null;
@@ -322,26 +344,31 @@ export class CodexQuotaPoolOverlay implements LifecycleService {
   }
 
   async #tick(): Promise<void> {
-    if (!this.#isAutomaticMode()) return;
+    if (!this.#isAutomaticMode() || !this.#isEnabled()) return;
     const port = this.#launchSession.currentPort();
     if (port === null) return;
+    const canInject = () =>
+      this.#isAutomaticMode() && this.#isEnabled() && this.#launchSession.currentPort() === port;
     const now = Date.now();
     if (
       this.#projection === null ||
       now - this.#projectionReadAt >= PROJECTION_REFRESH_INTERVAL_MS
     ) {
       try {
-        this.#projection = await this.#source.read();
+        const projection = await this.#source.read();
+        if (!canInject()) return;
+        this.#projection = projection;
         this.#projectionReadAt = now;
       } catch (error) {
         this.#diagnostic({ outcome: "projection-failed", reason: message(error) });
       }
     }
-    if (this.#projection === null) return;
+    if (this.#projection === null || !canInject()) return;
     try {
       const attached = await this.#evaluateAll(
         port,
         buildCodexQuotaPoolInjectionScript(this.#projection, this.#labels(this.#projection)),
+        canInject,
       );
       if (attached > 0 && this.#attachedPort !== port) {
         this.#attachedPort = port;
@@ -355,12 +382,14 @@ export class CodexQuotaPoolOverlay implements LifecycleService {
     }
   }
 
-  async #evaluateAll(port: number, script: string): Promise<number> {
+  async #evaluateAll(port: number, script: string, canEvaluate?: () => boolean): Promise<number> {
+    if (canEvaluate?.() === false) return 0;
     const targets = (await queryTargets(port))
       .filter(isCodexMainTarget)
       .filter((target) => isSafeCdpWebSocketUrl(target.webSocketDebuggerUrl, port));
+    if (canEvaluate?.() === false) return 0;
     const results = await Promise.all(
-      targets.map((target) => evaluate(target.webSocketDebuggerUrl, script)),
+      targets.map((target) => evaluate(target.webSocketDebuggerUrl, script, canEvaluate)),
     );
     return results.filter(Boolean).length;
   }

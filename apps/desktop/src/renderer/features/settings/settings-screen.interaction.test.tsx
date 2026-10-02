@@ -68,4 +68,69 @@ describe("SettingsPanel interactions", () => {
     expect(onDiagnosticsVisibilityChange).toHaveBeenCalledWith(true);
     expect(onDetailedLoggingChange).toHaveBeenCalledWith(true);
   });
+
+  it("enables the pool-limit display by default and forwards an explicit disable choice", async () => {
+    const onQuotaPoolOverlayChange = vi.fn();
+    render(<SettingsPanel status={null} onQuotaPoolOverlayChange={onQuotaPoolOverlayChange} />);
+    const checkbox = screen.getByRole<HTMLInputElement>("checkbox", {
+      name: "Show pool limits inside ChatGPT",
+    });
+
+    expect(checkbox.checked).toBe(true);
+    expect(screen.getByText(/without separate authentication/u)).toBeTruthy();
+    expect(screen.getByText(/Other local processes may access/u)).toBeTruthy();
+    expect(screen.getByText(/Routing and dictation are independent/u)).toBeTruthy();
+    expect(screen.getByText(/removes the badge immediately/u)).toBeTruthy();
+    await userEvent.setup().click(checkbox);
+
+    expect(onQuotaPoolOverlayChange).toHaveBeenCalledOnce();
+    expect(onQuotaPoolOverlayChange).toHaveBeenCalledWith(false);
+  });
+
+  it("disables the pool-limit checkbox when its persistence callback is unavailable", () => {
+    render(<SettingsPanel status={null} />);
+
+    expect(
+      screen.getByRole<HTMLInputElement>("checkbox", { name: "Show pool limits inside ChatGPT" })
+        .disabled,
+    ).toBe(true);
+  });
+
+  it.each(["quota-pool-overlay", "quiet-mode"] as const)(
+    "prevents further changes during %s persistence",
+    (pendingAction) => {
+      render(
+        <SettingsPanel
+          status={null}
+          quotaPoolOverlay={{ enabled: false, restartRequired: false }}
+          pendingAction={pendingAction}
+          onQuotaPoolOverlayChange={vi.fn()}
+        />,
+      );
+      const checkbox = screen.getByRole<HTMLInputElement>("checkbox", {
+        name: "Show pool limits inside ChatGPT",
+      });
+
+      expect(checkbox.disabled).toBe(true);
+      if (pendingAction === "quota-pool-overlay") {
+        expect(checkbox.closest("label")?.getAttribute("aria-busy")).toBe("true");
+        expect(checkbox.closest("label")?.querySelector(".activity-indicator")).not.toBeNull();
+        expect(checkbox.closest("label")?.textContent).toContain("Saving change…");
+      }
+    },
+  );
+
+  it("explains that pending listener changes require ChatGPT rather than Switcher restart", () => {
+    render(
+      <SettingsPanel
+        status={null}
+        quotaPoolOverlay={{ enabled: false, restartRequired: true }}
+        onQuotaPoolOverlayChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("status").textContent).toBe(
+      "Restart ChatGPT through Switcher to apply the DevTools listener change. Restarting Switcher alone is not enough.",
+    );
+  });
 });

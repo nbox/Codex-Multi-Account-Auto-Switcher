@@ -68,6 +68,11 @@ describe("localization instances", () => {
       for (const key of [
         "common:language.label",
         "renderer:onboarding.title",
+        "renderer:settings.quotaPoolOverlayTitle",
+        "renderer:settings.quotaPoolOverlayDescription",
+        "renderer:settings.quotaPoolOverlayDisableDescription",
+        "renderer:settings.quotaPoolOverlayRestartRequired",
+        "renderer:settings.updateQuotaPoolOverlayError",
         "main:dialogs.startupTitle",
       ]) {
         const translated = instance.t(key);

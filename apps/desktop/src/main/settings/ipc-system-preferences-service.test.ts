@@ -36,6 +36,7 @@ describe("IpcSystemPreferencesService", () => {
       supported: [...localeMetadata],
     };
     const detailedLogging = { enabled: false, expiresAt: null };
+    const defaultQuotaPoolOverlay = { enabled: true, restartRequired: false };
     const setLaunchAtLogin = vi.fn().mockReturnValue({
       apiVersion: IPC_API_VERSION,
       launchAtLogin: { supported: true, enabled: true },
@@ -73,6 +74,14 @@ describe("IpcSystemPreferencesService", () => {
       detailedLogging: { enabled: true, expiresAt: "2026-09-09T09:00:00.000Z" },
       locale: englishLocale,
     });
+    const setQuotaPoolOverlay = vi.fn().mockResolvedValue({
+      apiVersion: IPC_API_VERSION,
+      launchAtLogin: { supported: true, enabled: false },
+      compatibility: standardCompatibility,
+      detailedLogging,
+      locale: englishLocale,
+      quotaPoolOverlay: { enabled: false, restartRequired: true },
+    });
     const actions: SystemPreferencesActions = {
       get: vi.fn().mockReturnValue({
         apiVersion: IPC_API_VERSION,
@@ -84,6 +93,7 @@ describe("IpcSystemPreferencesService", () => {
       setLaunchAtLogin,
       setCompatibilityMode,
       setDetailedLogging,
+      setQuotaPoolOverlay,
       setLanguagePreference,
     };
     const service = new IpcSystemPreferencesService(endpoint, actions);
@@ -94,6 +104,7 @@ describe("IpcSystemPreferencesService", () => {
       launchAtLogin: { supported: true, enabled: false },
       compatibility: standardCompatibility,
       detailedLogging,
+      quotaPoolOverlay: defaultQuotaPoolOverlay,
       locale: englishLocale,
     });
     expect(
@@ -106,6 +117,7 @@ describe("IpcSystemPreferencesService", () => {
       launchAtLogin: { supported: true, enabled: true },
       compatibility: standardCompatibility,
       detailedLogging,
+      quotaPoolOverlay: defaultQuotaPoolOverlay,
       locale: englishLocale,
     });
     expect(setLaunchAtLogin).toHaveBeenCalledWith(true);
@@ -118,6 +130,26 @@ describe("IpcSystemPreferencesService", () => {
       detailedLogging: { enabled: true, expiresAt: "2026-09-09T09:00:00.000Z" },
     });
     expect(setDetailedLogging).toHaveBeenCalledWith(true);
+    await expect(
+      endpoint.handlers.get(ipcChannels.setQuotaPoolOverlay)?.({
+        apiVersion: IPC_API_VERSION,
+        enabled: false,
+      }),
+    ).resolves.toMatchObject({ quotaPoolOverlay: { enabled: false, restartRequired: true } });
+    expect(setQuotaPoolOverlay).toHaveBeenCalledExactlyOnceWith(false);
+    for (const invalid of [
+      { apiVersion: 0, enabled: false },
+      { apiVersion: IPC_API_VERSION },
+      { apiVersion: IPC_API_VERSION, enabled: "false" },
+      { apiVersion: IPC_API_VERSION, enabled: 0 },
+      { apiVersion: IPC_API_VERSION, enabled: null },
+      { apiVersion: IPC_API_VERSION, enabled: false, path: "/private" },
+    ]) {
+      await expect(
+        endpoint.handlers.get(ipcChannels.setQuotaPoolOverlay)?.(invalid),
+      ).rejects.toThrow();
+    }
+    expect(setQuotaPoolOverlay).toHaveBeenCalledOnce();
     expect(() =>
       endpoint.handlers.get(ipcChannels.setLaunchAtLogin)?.({ apiVersion: 1 }),
     ).toThrow();

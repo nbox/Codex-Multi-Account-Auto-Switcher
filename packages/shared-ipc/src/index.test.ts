@@ -38,6 +38,7 @@ import {
   setNotificationQuietModeRequestSchema,
   setCompatibilityModeRequestSchema,
   setDetailedLoggingRequestSchema,
+  setQuotaPoolOverlayRequestSchema,
   setLanguagePreferenceRequestSchema,
   setLaunchAtLoginRequestSchema,
   storageInventoryResponseSchema,
@@ -804,6 +805,7 @@ describe("shared IPC contract", () => {
       launchAtLogin: { supported: true, enabled: false },
       compatibility,
       detailedLogging: { enabled: true, expiresAt: "2026-09-09T09:00:00.000Z" },
+      quotaPoolOverlay: { enabled: true, restartRequired: false },
       locale,
     });
     expect(
@@ -851,6 +853,63 @@ describe("shared IPC contract", () => {
         locale,
       }),
     ).toThrow();
+  });
+
+  it("validates the additive overlay preference without exposing CDP endpoints", () => {
+    expect(ipcChannels.setQuotaPoolOverlay).toBe(
+      "codex-switcher:system-preferences:quota-pool-overlay:set",
+    );
+    for (const enabled of [true, false]) {
+      expect(
+        setQuotaPoolOverlayRequestSchema.parse({ apiVersion: IPC_API_VERSION, enabled }),
+      ).toEqual({ apiVersion: IPC_API_VERSION, enabled });
+    }
+    for (const invalid of [
+      { apiVersion: 0, enabled: true },
+      { apiVersion: IPC_API_VERSION },
+      { apiVersion: IPC_API_VERSION, enabled: "true" },
+      { apiVersion: IPC_API_VERSION, enabled: true, port: 9222 },
+      { apiVersion: IPC_API_VERSION, enabled: true, accessToken: "private" },
+    ]) {
+      expect(() => setQuotaPoolOverlayRequestSchema.parse(invalid)).toThrow();
+    }
+    const response = {
+      apiVersion: IPC_API_VERSION,
+      launchAtLogin: { supported: false, enabled: false },
+      compatibility: {
+        activeMode: "standard",
+        selectedMode: "standard",
+        restartRequired: false,
+        activeFeatures: { quotaProbes: true, webSocketResponses: true },
+      },
+      detailedLogging: { enabled: false, expiresAt: null },
+      locale: {
+        preference: "system",
+        resolved: "en",
+        formatLocale: "en",
+        supported: [...localeMetadata],
+      },
+    };
+    expect(systemPreferencesResponseSchema.parse(response).quotaPoolOverlay).toEqual({
+      enabled: true,
+      restartRequired: false,
+    });
+    expect(
+      systemPreferencesResponseSchema.parse({
+        ...response,
+        quotaPoolOverlay: { enabled: false, restartRequired: true },
+      }).quotaPoolOverlay,
+    ).toEqual({ enabled: false, restartRequired: true });
+    for (const quotaPoolOverlay of [
+      { enabled: "false", restartRequired: true },
+      { enabled: false },
+      { enabled: false, restartRequired: true, port: 9222 },
+      { enabled: false, restartRequired: true, endpoint: "ws://127.0.0.1:9222/devtools/test" },
+    ]) {
+      expect(() =>
+        systemPreferencesResponseSchema.parse({ ...response, quotaPoolOverlay }),
+      ).toThrow();
+    }
   });
 
   it("defines a manual-only upgrade boundary without an installer payload", () => {

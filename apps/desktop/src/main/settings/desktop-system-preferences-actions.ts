@@ -34,16 +34,23 @@ export interface DetailedLoggingPreferenceAccess {
   setEnabled(enabled: boolean): Promise<SystemPreferencesResponse["detailedLogging"]>;
 }
 
+export interface QuotaPoolOverlayPreferenceAccess {
+  status(): SystemPreferencesResponse["quotaPoolOverlay"];
+  setEnabled(enabled: boolean): Promise<void>;
+}
+
 export class DesktopSystemPreferencesActions {
   readonly #activeMode: ProtocolCompatibilityMode;
   readonly #compatibilityStore: CompatibilityModeStore | undefined;
   #selectedMode: ProtocolCompatibilityMode;
+  #quotaPoolOverlayChange: Promise<void> = Promise.resolve();
 
   public constructor(
     private readonly access: LoginItemSettingsAccess,
     compatibility?: CompatibilityModeOptions,
     private readonly localization?: LocalizationPreferenceAccess,
     private readonly detailedLogging?: DetailedLoggingPreferenceAccess,
+    private readonly quotaPoolOverlay?: QuotaPoolOverlayPreferenceAccess,
   ) {
     this.#activeMode = compatibility?.activeMode ?? "standard";
     this.#selectedMode = compatibility?.selectedMode ?? this.#activeMode;
@@ -69,6 +76,10 @@ export class DesktopSystemPreferencesActions {
       detailedLogging: this.detailedLogging?.status() ?? {
         enabled: false,
         expiresAt: null,
+      },
+      quotaPoolOverlay: this.quotaPoolOverlay?.status() ?? {
+        enabled: true,
+        restartRequired: false,
       },
       locale: this.localization?.snapshot ?? {
         preference: "system",
@@ -118,6 +129,18 @@ export class DesktopSystemPreferencesActions {
       throw new Error("Language preference persistence is unavailable");
     }
     await this.localization.setPreference(preference);
+    return this.get();
+  }
+
+  public async setQuotaPoolOverlay(enabled: boolean): Promise<SystemPreferencesResponse> {
+    const preference = this.quotaPoolOverlay;
+    if (preference === undefined) {
+      throw new Error("Quota-pool overlay persistence is unavailable");
+    }
+    const operation = this.#quotaPoolOverlayChange.then(() => preference.setEnabled(enabled));
+    // A failed write must not prevent subsequent explicit changes.
+    this.#quotaPoolOverlayChange = operation.catch(() => undefined);
+    await operation;
     return this.get();
   }
 }

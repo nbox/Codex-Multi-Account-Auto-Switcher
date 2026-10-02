@@ -79,6 +79,7 @@ import { DesktopNotificationActions } from "./notifications/desktop-notification
 import { FileNotificationPreferencesStore } from "./notifications/notification-preferences-store.js";
 import { DesktopSystemPreferencesActions } from "./settings/desktop-system-preferences-actions.js";
 import { FileCompatibilityModeStore } from "./settings/compatibility-mode-store.js";
+import { FileQuotaPoolOverlayPreferenceStore } from "./settings/quota-pool-overlay-preference-store.js";
 import {
   GitHubLatestReleaseClient,
   ManualUpgradeActions,
@@ -357,6 +358,11 @@ async function startDesktopApplication(): Promise<void> {
     if (target === undefined || target.isDestroyed()) return;
     target.send(ipcChannels.nativeSwitchGuardChanged, { apiVersion: IPC_API_VERSION });
   };
+  const quotaPoolOverlayPreferenceStore = new FileQuotaPoolOverlayPreferenceStore(
+    path.join(applicationDataDirectory, "quota-pool-overlay-preferences.json"),
+    process.platform,
+  );
+  let quotaPoolOverlayEnabled = quotaPoolOverlayPreferenceStore.readEnabled();
   const cdpLaunchSession = new CodexCdpLaunchSession(
     path.join(applicationDataDirectory, "codex-ui", "cdp-session.json"),
   );
@@ -368,7 +374,8 @@ async function startDesktopApplication(): Promise<void> {
     runtime: new NodeCodexDesktopProcessRuntime(process.platform),
     launchArguments: () =>
       cdpLaunchSession.argumentsForLaunch(
-        accountRuntimeForLaunch.current !== undefined &&
+        quotaPoolOverlayEnabled &&
+          accountRuntimeForLaunch.current !== undefined &&
           !accountRuntimeForLaunch.current.nativeAuthMode.isNativeManual(),
       ),
     onDiagnosticError: (error, phase) => {
@@ -698,6 +705,7 @@ async function startDesktopApplication(): Promise<void> {
     source: accounts.automaticPoolQuota,
     launchSession: cdpLaunchSession,
     isAutomaticMode: () => !accounts.nativeAuthMode.isNativeManual(),
+    isEnabled: () => quotaPoolOverlayEnabled,
     labels: (projection) => ({
       pool: localization.t("main:quotaPool.pool"),
       short: localization.t("main:quotaPool.short"),
@@ -780,6 +788,20 @@ async function startDesktopApplication(): Promise<void> {
             status,
           );
           return status;
+        },
+      },
+      {
+        status: () => ({
+          enabled: quotaPoolOverlayEnabled,
+          // This is tracked launch state, not a probe of a running process or listener.
+          restartRequired: quotaPoolOverlayEnabled
+            ? !accounts.nativeAuthMode.isNativeManual() && cdpLaunchSession.currentPort() === null
+            : cdpLaunchSession.currentPort() !== null,
+        }),
+        setEnabled: async (enabled) => {
+          await quotaPoolOverlayPreferenceStore.writeEnabled(enabled);
+          quotaPoolOverlayEnabled = enabled;
+          await quotaPoolOverlay.refreshPreference();
         },
       },
     ),

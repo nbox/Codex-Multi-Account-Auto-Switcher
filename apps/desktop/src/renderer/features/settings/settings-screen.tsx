@@ -21,6 +21,7 @@ export type SettingsPendingAction =
   | "launch-at-login"
   | "compatibility"
   | "detailed-logging"
+  | "quota-pool-overlay"
   | "quiet-mode"
   | "usage-history-budget"
   | "check-upgrade"
@@ -34,6 +35,7 @@ export interface SettingsPanelProps {
   readonly detailedLogging?: SystemPreferencesResponse["detailedLogging"];
   readonly launchAtLogin?: SystemPreferencesResponse["launchAtLogin"];
   readonly compatibility?: SystemPreferencesResponse["compatibility"];
+  readonly quotaPoolOverlay?: SystemPreferencesResponse["quotaPoolOverlay"];
   readonly manualUpgrade?: ManualUpgradeStatusResponse | null;
   readonly usageHistory?: UsageHistoryStorage | null;
   readonly loading?: boolean;
@@ -44,6 +46,7 @@ export interface SettingsPanelProps {
   readonly onDetailedLoggingChange?: (enabled: boolean) => void;
   readonly onLaunchAtLoginChange?: (enabled: boolean) => void;
   readonly onCompatibilityModeChange?: (mode: "standard" | "compatibility") => void;
+  readonly onQuotaPoolOverlayChange?: (enabled: boolean) => void;
   readonly onCheckManualUpgrade?: () => void;
   readonly onOpenManualUpgradePage?: () => void;
   readonly onLanguagePreferenceChange?: (preference: LocalePreference) => void;
@@ -63,6 +66,7 @@ export function SettingsPanel({
     restartRequired: false,
     activeFeatures: { quotaProbes: true, webSocketResponses: true },
   },
+  quotaPoolOverlay = { enabled: true, restartRequired: false },
   manualUpgrade = null,
   usageHistory = null,
   loading = false,
@@ -73,6 +77,7 @@ export function SettingsPanel({
   onDetailedLoggingChange,
   onLaunchAtLoginChange,
   onCompatibilityModeChange,
+  onQuotaPoolOverlayChange,
   onCheckManualUpgrade,
   onOpenManualUpgradePage,
   onLanguagePreferenceChange,
@@ -238,6 +243,33 @@ export function SettingsPanel({
         </article>
         <article className="settings-row">
           <div>
+            <strong>{t("renderer:settings.quotaPoolOverlayTitle")}</strong>
+            <span>{t("renderer:settings.quotaPoolOverlayDescription")}</span>
+            <span>{t("renderer:settings.quotaPoolOverlayDisableDescription")}</span>
+            {quotaPoolOverlay.restartRequired ? (
+              <span className="settings-restart" role="status">
+                {t("renderer:settings.quotaPoolOverlayRestartRequired")}
+              </span>
+            ) : null}
+          </div>
+          <label aria-busy={pendingAction === "quota-pool-overlay"} className="settings-toggle">
+            <input
+              aria-label={t("renderer:settings.quotaPoolOverlayTitle")}
+              checked={quotaPoolOverlay.enabled}
+              disabled={busy || onQuotaPoolOverlayChange === undefined}
+              onChange={(event) => onQuotaPoolOverlayChange?.(event.target.checked)}
+              type="checkbox"
+            />
+            {pendingAction === "quota-pool-overlay" ? <ActivityIndicator /> : null}
+            <span>
+              {pendingAction === "quota-pool-overlay"
+                ? t("renderer:settings.saving")
+                : t(`common:status.${quotaPoolOverlay.enabled ? "enabled" : "disabled"}`)}
+            </span>
+          </label>
+        </article>
+        <article className="settings-row">
+          <div>
             <strong>{t("renderer:settings.routerTitle")}</strong>
             <span>{t("renderer:settings.routerDescription")}</span>
           </div>
@@ -397,6 +429,9 @@ export function SettingsScreen() {
   const [detailedLogging, setDetailedLogging] = useState<
     SystemPreferencesResponse["detailedLogging"]
   >({ enabled: false, expiresAt: null });
+  const [quotaPoolOverlay, setQuotaPoolOverlay] = useState<
+    SystemPreferencesResponse["quotaPoolOverlay"]
+  >({ enabled: true, restartRequired: false });
   const [manualUpgrade, setManualUpgrade] = useState<ManualUpgradeStatusResponse | null>(null);
   const [usageHistory, setUsageHistory] = useState<UsageHistoryStorage | null>(null);
   const [diagnosticsVisible, setDiagnosticsVisible] = useState(readDiagnosticsVisibility);
@@ -431,6 +466,7 @@ export function SettingsScreen() {
           setLaunchAtLogin(response.launchAtLogin);
           setCompatibility(response.compatibility);
           setDetailedLogging(response.detailedLogging);
+          setQuotaPoolOverlay(response.quotaPoolOverlay);
         }
       })
       .catch(() => {
@@ -510,6 +546,16 @@ export function SettingsScreen() {
       .finally(() => setPendingAction(null));
   };
 
+  const updateQuotaPoolOverlay = (enabled: boolean) => {
+    setPendingAction("quota-pool-overlay");
+    setError(null);
+    void window.codexSwitcher
+      .setQuotaPoolOverlay(enabled)
+      .then((response) => setQuotaPoolOverlay(response.quotaPoolOverlay))
+      .catch(() => setError(t("renderer:settings.updateQuotaPoolOverlayError")))
+      .finally(() => setPendingAction(null));
+  };
+
   const checkManualUpgrade = () => {
     setPendingAction("check-upgrade");
     setError(null);
@@ -567,8 +613,10 @@ export function SettingsScreen() {
       }}
       onOpenManualUpgradePage={openManualUpgradePage}
       onQuietModeChange={updateQuietMode}
+      onQuotaPoolOverlayChange={updateQuotaPoolOverlay}
       pendingAction={pendingAction}
       quietMode={quietMode}
+      quotaPoolOverlay={quotaPoolOverlay}
       status={status}
       usageHistory={usageHistory}
       onUsageHistoryBudgetChange={updateUsageHistoryBudget}

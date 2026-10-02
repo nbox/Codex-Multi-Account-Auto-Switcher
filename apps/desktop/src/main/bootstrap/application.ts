@@ -109,8 +109,8 @@ export function createDesktopApplication(
   const trayService = dependencies.createTrayService(getStatus);
   const lifecycle = new ServiceLifecycle([
     dependencies.developmentTrace,
-    dependencies.router,
     dependencies.accountRuntime,
+    dependencies.router,
     dependencies.quotaPoolOverlay,
     dependencies.resetNotifications,
     dependencies.accountSwitchNotifications,

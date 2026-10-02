@@ -1853,6 +1853,125 @@ describe("account-aware response handler", () => {
     expect(JSON.stringify({ events, traces })).not.toContain("resp_owned");
   });
 
+  it("preserves an anchored 402 without stale recovery, refresh or owner failover", async () => {
+    const state = ports();
+    state.selectorMock.mockResolvedValueOnce({
+      accountId: ACCOUNT_ID,
+      providerAccountId: PROVIDER_ACCOUNT_ID,
+    });
+    state.selectorMock.mockResolvedValue({
+      accountId: ACCOUNT_ID_B,
+      providerAccountId: "provider-account-2",
+    });
+    const recordAccepted = vi.fn();
+    const recordFailure = vi.fn();
+    const recordQuotaFailure = vi.fn();
+    const recordModelUnsupported = vi.fn();
+    const resolveOwner = vi.fn().mockResolvedValue(ACCOUNT_ID);
+    const recordOwner = vi.fn().mockResolvedValue(undefined);
+    const traces: RouterProtocolTraceEvent[] = [];
+    const events: RoutingEvent[] = [];
+    const privateMessage = "private deactivated workspace details";
+    const body = JSON.stringify({
+      error: { code: "deactivated_workspace", message: privateMessage },
+    });
+    const cancel = vi.fn();
+    const failureBody = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(body));
+        controller.close();
+      },
+      cancel,
+    });
+    state.upstreamMock.mockResolvedValue({
+      status: 402,
+      headers: { "content-type": "application/json" },
+      body: failureBody,
+      cancel,
+    });
+    const retryDelay = vi.fn().mockResolvedValue(undefined);
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      selector: {
+        select: state.selectorMock,
+        recordAccepted,
+        recordFailure,
+        recordQuotaFailure,
+        recordModelUnsupported,
+      },
+      responseAnchors: { resolveOwner, recordOwner },
+      events: { append: (event) => void events.push(event) },
+      protocolTrace: (event) => traces.push(event),
+      retryPolicy: () =>
+        Promise.resolve({
+          maxAttempts: 10,
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+        }),
+      retryDelay,
+    });
+    const requestBody = {
+      model: "gpt-5.6-sol",
+      input: [
+        { role: "user", content: "private compact input" },
+        { role: "assistant", content: "prior answer" },
+        { role: "user", content: "continue" },
+      ],
+      previous_response_id: "resp_private_owner",
+    };
+
+    const response = await handler(request({ body: requestBody }));
+
+    expect(response).toMatchObject({ status: 402, body });
+    expect(resolveOwner).toHaveBeenCalledExactlyOnceWith("resp_private_owner");
+    expect(state.selectorMock).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ requiredAccountId: ACCOUNT_ID }),
+    );
+    expect(state.credentialsMock).toHaveBeenCalledOnce();
+    expect(state.credentialsMock.mock.calls[0]?.[0]).toBe(ACCOUNT_ID);
+    expect(state.credentialsMock.mock.calls[0]?.[1]?.forceRefresh).not.toBe(true);
+    expect(state.upstreamMock).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ accountId: ACCOUNT_ID, body: requestBody }),
+    );
+    for (const callback of [
+      recordAccepted,
+      recordFailure,
+      recordQuotaFailure,
+      recordModelUnsupported,
+      recordOwner,
+      retryDelay,
+      cancel,
+    ]) {
+      expect(callback).not.toHaveBeenCalled();
+    }
+    expect(failureBody.locked).toBe(false);
+    expect(traces).toContainEqual(
+      expect.objectContaining({
+        phase: "upstream-response",
+        requestKind: "compact-anchored-continuation",
+        upstreamStatus: 402,
+        upstreamErrorCode: "deactivated_workspace",
+      }),
+    );
+    expect(events.at(-1)).toMatchObject({
+      kind: "request-failed",
+      accountId: ACCOUNT_ID,
+      reasonCode: "upstream-402-deactivated_workspace",
+    });
+    const diagnostics = JSON.stringify({ events, traces });
+    for (const secret of [
+      privateMessage,
+      "private compact input",
+      "resp_private_owner",
+      ACCESS_TOKEN,
+      PROVIDER_ACCOUNT_ID,
+    ]) {
+      expect(diagnostics).not.toContain(secret);
+    }
+    expect(JSON.stringify(traces)).not.toContain(ACCOUNT_ID);
+    expect(JSON.stringify(traces)).not.toContain(ACCOUNT_ID_B);
+  });
+
   it("keeps pool diagnostics typed without exposing account identifiers", async () => {
     const state = ports();
     state.selector = {

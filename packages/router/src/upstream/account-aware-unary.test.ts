@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { accountId, type RoutingEvent } from "@codex-switcher/core";
 
+import type { RouterProtocolTraceEvent } from "../diagnostics/protocol-trace.js";
 import type { UnaryProxyRequest } from "../server/loopback-proxy-server.js";
 import {
   createAccountAwareUnaryHandler,
@@ -211,6 +212,104 @@ describe("createAccountAwareUnaryHandler", () => {
       }),
     );
   });
+
+  it.each([
+    [400, "invalid_request_error"],
+    [400, "compact_request_invalid"],
+    [402, "deactivated_workspace"],
+  ] as const)(
+    "preserves compact %s/%s without retrying or changing account health",
+    async (status, code) => {
+      const selector = selectorFor([FIRST_ACCOUNT, SECOND_ACCOUNT]);
+      const credentialPort = credentials();
+      const getCredential = vi.spyOn(credentialPort, "get");
+      const events: RoutingEvent[] = [];
+      const traces: RouterProtocolTraceEvent[] = [];
+      const privateMessage = "private compact workspace details";
+      const body = JSON.stringify({ error: { code, message: privateMessage } });
+      const cancel = vi.fn();
+      const failureBody = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(body));
+          controller.close();
+        },
+        cancel,
+      });
+      const upstream = {
+        send: vi.fn<AccountUnaryUpstreamPort["send"]>().mockResolvedValue({
+          status,
+          headers: { "content-type": "application/json" },
+          body: failureBody,
+          cancel,
+        }),
+      };
+      const retryDelay = vi.fn().mockResolvedValue(undefined);
+      const handler = createAccountAwareUnaryHandler({
+        selector,
+        credentials: credentialPort,
+        upstream,
+        events: { append: (event) => void events.push(event) },
+        protocolTrace: (event) => traces.push(event),
+        retryPolicy: () => Promise.resolve({ maxAttempts: 10 }),
+        retryDelay,
+      });
+
+      const response = await handler(
+        request({
+          route: "responses-compact",
+          requestKind: "remote-compaction",
+          oneRunAccountId: FIRST_ACCOUNT,
+          body: { model: "gpt-5.6-sol", input: "private compact input" },
+        }),
+      );
+
+      expect(response).toMatchObject({ status, body });
+      expect(upstream.send).toHaveBeenCalledOnce();
+      expect(upstream.send.mock.calls[0]?.[0]).toMatchObject({
+        route: "responses-compact",
+        accountId: FIRST_ACCOUNT,
+      });
+      expect(selector.selected).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ oneRunAccountId: FIRST_ACCOUNT }),
+      );
+      expect(getCredential).toHaveBeenCalledExactlyOnceWith(FIRST_ACCOUNT);
+      for (const callback of [
+        selector.accepted,
+        selector.failed,
+        selector.quotaFailed,
+        selector.unsupported,
+        retryDelay,
+        cancel,
+      ]) {
+        expect(callback).not.toHaveBeenCalled();
+      }
+      expect(failureBody.locked).toBe(false);
+      expect(traces).toContainEqual(
+        expect.objectContaining({
+          phase: "upstream-response",
+          requestKind: "remote-compaction",
+          upstreamStatus: status,
+          upstreamErrorCode: code,
+        }),
+      );
+      expect(events.at(-1)).toMatchObject({
+        kind: "request-failed",
+        accountId: FIRST_ACCOUNT,
+        reasonCode: `upstream-${String(status)}`,
+      });
+      const diagnostics = JSON.stringify({ events, traces });
+      for (const secret of [
+        privateMessage,
+        "private compact input",
+        `token-${FIRST_ACCOUNT}`,
+        `provider-${FIRST_ACCOUNT}`,
+      ]) {
+        expect(diagnostics).not.toContain(secret);
+      }
+      expect(JSON.stringify(traces)).not.toContain(FIRST_ACCOUNT);
+      expect(JSON.stringify(traces)).not.toContain(SECOND_ACCOUNT);
+    },
+  );
 
   it("refreshes one rejected credential but never replays an ambiguous transport result", async () => {
     const selector = selectorFor([FIRST_ACCOUNT, SECOND_ACCOUNT]);

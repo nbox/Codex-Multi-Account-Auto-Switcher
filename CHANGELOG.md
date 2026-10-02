@@ -36,6 +36,9 @@ Notable user-visible changes are recorded here.
 
 ### Fixed
 
+- Desktop packaging builds workspace dependencies before compiling the application, including
+  fresh release runners and standalone packaging commands.
+- Recovery CLI resources exclude unrelated leftover files during repeated local packaging.
 - Provider-confirmed model rejections now reach the account capability store through session
   routing, so subsequent eligible requests can avoid the unsupported account.
 - Router shutdown drains admitted local writes before closing account storage and prevents late

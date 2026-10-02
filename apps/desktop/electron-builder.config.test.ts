@@ -1,11 +1,63 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
 const projectRoot = path.resolve(import.meta.dirname, "../..");
 
 describe("desktop packaging configuration", () => {
+  it("prepares workspace contracts before compiling the desktop main process", async () => {
+    const manifest = JSON.parse(
+      await readFile(path.join(projectRoot, "apps/desktop/package.json"), "utf8"),
+    ) as { readonly scripts?: Record<string, string> };
+    expect(manifest.scripts?.["build"]?.split(" && ").slice(0, 2)).toEqual([
+      "corepack pnpm -w run build:contracts",
+      "corepack pnpm run build:main",
+    ]);
+  });
+
+  it.each([
+    ["dist:mac", "--mac dmg --arm64 --x64"],
+    ["dist:win", "--win nsis --x64"],
+    ["pack:dir", "--dir"],
+  ] as const)(
+    "enters the desktop build before %s packaging and never publishes",
+    async (script, target) => {
+      const manifest = JSON.parse(
+        await readFile(path.join(projectRoot, "apps/desktop/package.json"), "utf8"),
+      ) as { readonly scripts?: Record<string, string> };
+      expect(manifest.scripts?.[script]?.split(" && ")).toEqual([
+        "corepack pnpm run build",
+        `electron-builder --config electron-builder.config.mjs ${target} --publish never`,
+      ]);
+    },
+  );
+
+  it("includes only the three generated recovery CLI files", async () => {
+    const configuration = (await import(
+      pathToFileURL(path.join(projectRoot, "apps/desktop/electron-builder.config.mjs")).href
+    )) as {
+      readonly default: {
+        readonly extraResources: readonly {
+          readonly from: string;
+          readonly to: string;
+          readonly filter?: readonly string[];
+        }[];
+      };
+    };
+    const recovery = configuration.default.extraResources.find(
+      (resource) => resource.to === "codex-routerctl",
+    );
+
+    expect(recovery?.from).toBe("build/codex-routerctl");
+    expect(recovery?.filter).toEqual([
+      "codex-routerctl",
+      "codex-routerctl.cmd",
+      "codex-routerctl.mjs",
+    ]);
+  });
+
   it("defines ad-hoc-signed macOS and unsigned Windows targets from canonical metadata", async () => {
     const metadata = JSON.parse(
       await readFile(path.join(projectRoot, "release-metadata.json"), "utf8"),

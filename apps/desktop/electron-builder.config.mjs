@@ -51,7 +51,7 @@ export default {
     {
       from: "build/codex-routerctl",
       to: "codex-routerctl",
-      filter: ["**/*"],
+      filter: ["codex-routerctl", "codex-routerctl.cmd", "codex-routerctl.mjs"],
     },
   ],
   mac: {

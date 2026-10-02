@@ -1,4 +1,6 @@
+import { execFile } from "node:child_process";
 import path from "node:path";
+import { promisify } from "node:util";
 
 import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
@@ -28,10 +30,31 @@ describe("ESLint source and artifact boundaries", () => {
   });
 
   it("enforces the actual typed lint rules for release source files", async () => {
-    const eslint = new ESLint({ cwd: workspaceRoot });
-    const reports = await eslint.lintText("export const deliberateLintFailure: any = 1;\n", {
-      filePath: "tools/release/src/metadata.ts",
-    });
+    // ESLint is an external gate, not application code under test. Running its
+    // TypeScript program outside V8's coverage worker avoids profiling the compiler.
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      [
+        "--input-type=module",
+        "--eval",
+        `import { ESLint } from "eslint";
+const eslint = new ESLint({ cwd: process.cwd() });
+const reports = await eslint.lintText("export const deliberateLintFailure: any = 1;\\n", {
+  filePath: "tools/release/src/metadata.ts",
+});
+process.stdout.write(JSON.stringify(reports));`,
+      ],
+      { cwd: workspaceRoot, encoding: "utf8", maxBuffer: 1024 * 1024, timeout: 15_000 },
+    );
+    const output: unknown = JSON.parse(stdout);
+    expect(output).toEqual([
+      expect.objectContaining({
+        filePath: path.join(workspaceRoot, "tools/release/src/metadata.ts"),
+        errorCount: expect.any(Number) as unknown,
+        messages: expect.any(Array) as unknown,
+      }),
+    ]);
+    const reports = output as ESLint.LintResult[];
     expect(reports).toHaveLength(1);
     expect(reports[0]?.errorCount).toBeGreaterThan(0);
     expect(reports[0]?.messages).toEqual(

@@ -43,7 +43,78 @@ function setup(now = 1_000): {
   };
 }
 
+function feedbackFixture(hook?: AccountSelectionPort["recordModelUnsupported"]) {
+  const store = new SessionAffinityStore();
+  store.remember("session-a", ACCOUNT_A);
+  const selector: AccountSelectionPort = new SessionAffinitySelector({
+    store,
+    fallback: {
+      select: () => Promise.resolve(null),
+      ...(hook === undefined ? {} : { recordModelUnsupported: hook }),
+    },
+    eligibleAccounts: { resolveEligible: () => Promise.resolve(null) },
+  });
+  const feedback = { accountId: ACCOUNT_A, model: "gpt-fixture", providerCode: "model_not_found" };
+  return { store, selector, feedback };
+}
+
 describe("SessionAffinitySelector", () => {
+  it("forwards the exact unsupported-model input without mutating session affinity", () => {
+    const hook = vi.fn<NonNullable<AccountSelectionPort["recordModelUnsupported"]>>();
+    const state = feedbackFixture(hook);
+    expect(state.selector.recordModelUnsupported?.(state.feedback)).toBeUndefined();
+    expect(hook).toHaveBeenCalledExactlyOnceWith(state.feedback);
+    expect(hook.mock.calls[0]?.[0]).toBe(state.feedback);
+    expect(state.store.getPreferredAccountId("session-a")).toBe(ACCOUNT_A);
+  });
+
+  it("preserves the pending feedback Promise and its completion", async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const state = feedbackFixture(() => pending);
+    const forwarded = state.selector.recordModelUnsupported?.(state.feedback);
+    expect(forwarded).toBe(pending);
+    let settled = false;
+    void pending.then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    expect(state.store.getPreferredAccountId("session-a")).toBe(ACCOUNT_A);
+    release();
+    await forwarded;
+    expect(settled).toBe(true);
+  });
+
+  it("preserves a rejected feedback Promise for the handler's error boundary", async () => {
+    const fault = new Error("synthetic capability persistence failure");
+    const pending = Promise.reject(fault);
+    // Keep the synthetic rejected Promise observed even on the failing baseline.
+    void pending.catch(() => undefined);
+    const state = feedbackFixture(() => pending);
+    const forwarded = state.selector.recordModelUnsupported?.(state.feedback);
+    expect(forwarded).toBe(pending);
+    await expect(forwarded).rejects.toBe(fault);
+    expect(state.store.getPreferredAccountId("session-a")).toBe(ACCOUNT_A);
+  });
+
+  it("preserves synchronous feedback errors without changing affinity", () => {
+    const fault = new Error("synthetic synchronous capability failure");
+    const state = feedbackFixture(() => {
+      throw fault;
+    });
+    expect(() => state.selector.recordModelUnsupported?.(state.feedback)).toThrow(fault);
+    expect(state.store.getPreferredAccountId("session-a")).toBe(ACCOUNT_A);
+  });
+
+  it("allows a fallback without the optional unsupported-model hook", () => {
+    const state = feedbackFixture();
+    expect(state.selector.recordModelUnsupported?.(state.feedback)).toBeUndefined();
+    expect(state.store.getPreferredAccountId("session-a")).toBe(ACCOUNT_A);
+  });
+
   it("uses the fallback before acceptance, then keeps the accepted healthy account", async () => {
     const state = setup();
     expect(await state.selector.select(input())).toEqual(selected(ACCOUNT_B));

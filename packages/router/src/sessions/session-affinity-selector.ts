@@ -84,4 +84,10 @@ export class SessionAffinitySelector implements AccountSelectionPort {
   public recordQuotaFailure(failure: AccountSelectionQuotaFailure): void | Promise<void> {
     return this.#fallback.recordQuotaFailure?.(failure);
   }
+
+  public recordModelUnsupported(
+    input: Parameters<NonNullable<AccountSelectionPort["recordModelUnsupported"]>>[0],
+  ): void | Promise<void> {
+    return this.#fallback.recordModelUnsupported?.(input);
+  }
 }

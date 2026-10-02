@@ -27,6 +27,12 @@ Notable user-visible changes are recorded here.
 - Per-account P1–P5 routing priorities that take precedence over the selected automatic strategy.
 - Packaged project and dependency licenses, Electron/Chromium notices, and a versioned component
   inventory with source information.
+- Core user guides in all ten supported languages, covering setup, account modes, quotas,
+  recovery, updates, removal, and important privacy and security limits.
+- An offline public-documentation check for local links, supported anchors, assets, and
+  translated navigation.
+- A default-enabled Settings checkbox for the pool-limit overlay inside ChatGPT, with a local
+  DevTools access warning and separate guidance for removing the overlay and closing the listener.
 
 ### Fixed
 
@@ -46,7 +52,7 @@ Notable user-visible changes are recorded here.
   lease, preventing an interleaving recovery journal from being overwritten.
 - Interrupted native-auth transitions now pause automatic binding reconciliation and expose an
   explicit recovery action in the integration screen.
-- Automatic recovery now uses a configurable fixed retry interval and longer bounded budgets (100
+- Automatic recovery now uses a configurable base retry interval and longer bounded budgets (100
   attempts per request, 5 per account, and a 10-minute default window); provider `Retry-After` is
   capped and cannot bypass the overall deadline.
 - Native prewarm telemetry events are accepted without advancing response sequence numbers, and a

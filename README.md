@@ -20,41 +20,34 @@
 
 Codex Multi-Account Auto-Switcher is an open-source OpenAI Codex account switcher, ChatGPT
 multi-account manager, and quota-aware local router for people who use more than one account. It
-brings five-hour and weekly quota monitoring, model-aware automatic switching, safe failover, token
+brings provider-reported quota monitoring, model-aware automatic switching, safe failover, token
 usage views, `auth.json` import, and local Codex storage cleanup into one macOS and Windows interface.
 
 In practical terms, it is a local Sub2API-style account router for Codex: the account pool,
 quota-aware routing, and failover run on your computer instead of through a hosted gateway. It is
 an independent Codex-focused application, not the Sub2API project itself.
 
-[Latest Release](../../releases/latest) · [Installation](docs/installation.md) ·
-[Getting started](docs/getting-started.md) · [Recovery](docs/uninstall-and-recovery.md)
+[Latest Release](../../releases/latest) · [User guide](docs/guides/en.md) ·
+[Installation](docs/installation.md) · [Recovery](docs/uninstall-and-recovery.md)
 
 > This is an independent community project. It is not affiliated with, endorsed by, or supported
 > by OpenAI. Review the security and distribution notes before installing.
-
-## Screenshots
-
-The README has two reserved slots for screenshots from the final release build. Replace the
-descriptions below with images in `docs/assets/screenshots/` when the visual pass is complete.
-
-| Dashboard                                                                              | Automatic switching                                                                                |
-| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Account names, plans, five-hour and weekly quotas, reset credits, and account actions. | Pool selection, model compatibility, retry budgets, router health, and the current routed account. |
 
 ## Why this project
 
 Codex normally uses one native sign-in at a time. This app keeps several user-owned accounts in an
 encrypted local vault and adds a reversible integration layer around Codex. You can keep native
-manual switching, or let the local router choose a compatible account for each new session while
-keeping continuations on the account that accepted them.
+manual switching, or let the local router choose a compatible account for new work. Healthy session
+accounts are preferred; continuations that rely on an account-owned response anchor require that
+verified owner.
 
 ## Features
 
 - **Account management:** browser OAuth, explicit `auth.json` and Sub2API OAuth import, encrypted
   local storage, workspace-aware account identity, re-authorization, account disable/enable, token
   refresh, and safe credential rotation.
-- **Quota dashboard:** five-hour and weekly windows, reset countdowns, subscription plan and
+- **Quota dashboard:** provider-reported windows, including five-hour and weekly when available,
+  reset countdowns, subscription plan and
   remaining time, reset-credit counts, aggregated pool capacity, account health, and sorting by
   account or subscription state.
 - **Two integration modes:** Automatic switching through the managed loopback router, or Native
@@ -62,7 +55,7 @@ keeping continuations on the account that accepted them.
 - **Automatic routing:** use until unavailable, highest verified balance, distribute evenly,
   compatible accounts, free accounts first with paid fallback, paid-only/free-only pools,
   selected-account allowlists, P1–P5 priorities, and confirmed model-access checks.
-- **Safe recovery:** bounded per-request and per-account retries, fixed retry intervals, quota cooldowns, model
+- **Safe recovery:** bounded per-request and per-account retries, configurable base intervals with jitter, quota cooldowns, model
   compatibility checks, session affinity, and a no-replay barrier after visible output or a tool
   side effect.
 - **Usage:** upstream account activity for every saved account plus separate local router metrics
@@ -100,11 +93,15 @@ The public tap will be linked from the release page. After adding that tap, inst
 brew install --cask codex-multi-account-auto-switcher
 ```
 
-To remove the application and its Homebrew data:
+To remove the application while keeping local data:
 
 ```sh
-brew uninstall --cask --zap codex-multi-account-auto-switcher
+brew uninstall --cask codex-multi-account-auto-switcher
 ```
+
+Disconnect the integration before uninstalling. Add `--zap` only if you intentionally want to
+permanently delete the saved vault, settings, logs, and default recovery data; keep needed backups.
+See the [user guide](docs/guides/en.md) for safe removal and recovery.
 
 Homebrew exposes the bundled `codex-routerctl` recovery command. The Cask removes the download
 quarantine attribute from the installed application; it does not create a trusted signature.
@@ -127,13 +124,15 @@ are in [Installation](docs/installation.md).
 
 For a single account, use **Use only this account** on the Dashboard. In Native manual mode,
 **Use and restart Codex** performs the credential change while Codex is stopped. Switching modes
-is reversible and preserves unrelated Codex settings.
+is reversible and preserves unrelated Codex settings. Finish or pause valuable tasks before a
+restart: when Codex is part of ChatGPT, restarting it can close the entire ChatGPT application.
+See the [user guide](docs/guides/en.md) for interface-account reserves, token conflicts, and recovery.
 
 ## How automatic switching works
 
 - **Use until unavailable** keeps a healthy account for new work until the provider confirms a
   limit or rate error.
-- **Highest verified balance** chooses the compatible account with the strongest verified capacity.
+- **Use the largest verified balance** chooses the compatible account with the strongest verified capacity.
   When five-hour and weekly windows differ, the lower known percentage wins.
 - **Distribute evenly** rotates new sessions across eligible accounts.
 - **Compatible accounts**, **Free accounts first, paid fallback**, **Paid accounts only**, **Free
@@ -146,8 +145,9 @@ is reversible and preserves unrelated Codex settings.
   An unavailable high-priority account does not block lower tiers.
 - The selected model is never silently changed. With model confirmation enabled, an account must
   advertise access to that exact model before it is selected.
-- A session remains attached to its accepted account. A continuation with an account-owned response
-  anchor is not moved to another account.
+- An accepted session account is preferred while eligible; otherwise unanchored requests follow
+  current routing rules. Continuations that rely on `previous_response_id` require a verified
+  account owner; only proven safe fresh-input recovery may remove a stale anchor.
 
 Models are discovered from each account's live Codex catalog. If discovery is unavailable, the
 model picker falls back to Codex's local cache, then to a bundled emergency list that includes
@@ -155,11 +155,13 @@ GPT-6.1 Sol. Fallback entries do not prove account access or replace the configu
 GPT-6.1 Sol fallback uses Codex CLI 0.159.2 client metadata, not public API context limits.
 
 Automatic recovery is finite. The defaults are 100 attempts per request, 5 attempts per account,
-a 10-minute recovery window, and a fixed 5-second retry interval; settings allow up to 200 attempts,
+a 10-minute recovery window, and a 5-second base retry interval; settings allow up to 200 attempts,
 10 per account, 30 minutes, and a 1–15 second interval. A bounded provider `Retry-After` may extend
-an individual wait. Network, timeout, 5xx, and capacity errors are retried; invalid credentials,
-confirmed quota exhaustion, and unsupported models skip the account immediately. Once output or a
-tool event is visible, the request is not replayed on another account.
+an individual wait; some recovery paths add small jitter. Network, timeout, 5xx, and capacity
+errors are retried. Confirmed quota exhaustion, unsupported models, and credentials that remain
+invalid skip the account. After a 401, a supported Switcher-owned session may first refresh once
+and retry safely with a new token; Switcher does not independently refresh a Codex-owned native
+token. Once output or a tool event is visible, the request is not replayed on another account.
 
 ## Quotas and usage
 
@@ -181,8 +183,10 @@ The Usage screen keeps two sources separate:
 The **Storage** page measures active chats, subagent sessions, archived history, integration
 backups, and recovery snapshots. Active top-level chats and unrecognized records are protected.
 Selected cleanup can create a verified local snapshot first; restoration and deletion remain
-explicit actions. If the UI cannot start, use `codex-routerctl doctor` and
-`codex-routerctl disconnect`. See [Uninstall and recovery](docs/uninstall-and-recovery.md).
+explicit actions. If the UI cannot start, begin with read-only `codex-routerctl status` and
+`codex-routerctl doctor`. Use `codex-routerctl disconnect` only when you intentionally want to
+restore native configuration, after fully quitting ChatGPT/Codex and every standalone Codex CLI
+process. See [Uninstall and recovery](docs/uninstall-and-recovery.md).
 
 ## Recovery
 
@@ -214,6 +218,7 @@ build is recorded in its release notes.
 
 ## Documentation
 
+- [User guide: accounts, quotas, privacy, and safe recovery](docs/guides/en.md)
 - [Installation and checksum verification](docs/installation.md)
 - [Getting started and daily use](docs/getting-started.md)
 - [Manual updates and rollback](docs/updates.md)

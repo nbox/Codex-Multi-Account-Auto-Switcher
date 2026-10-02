@@ -34,6 +34,9 @@ jobs:
       - name: Check formatting
         run: corepack pnpm format:check
 
+      - name: Validate public documentation and language navigation
+        run: corepack pnpm check:docs
+
       - name: Lint and enforce architecture boundaries
         run: corepack pnpm lint
 

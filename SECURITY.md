@@ -46,6 +46,22 @@ requested and safe.
 - Telemetry, automatic crash uploads, automatic updates, trusted publisher signing, and
   notarization are not used in version 1. macOS bundles receive only an ad-hoc integrity signature.
 
+## ChatGPT pool-limit overlay
+
+**Settings → Show pool limits inside ChatGPT** is enabled by default. In automatic mode,
+Switcher sends aggregate pool counts, quota values, and display/freshness metadata for this row
+through a separate loopback DevTools endpoint; it does not send account emails, credentials,
+prompts, or responses for the row. The endpoint itself provides broader debugging access to
+ChatGPT, not a pool-only API, and has no separate authentication. The router's bearer value does
+not protect it.
+Loopback is not per-user authentication: other local processes can connect to the endpoint.
+
+Turn the setting off in Switcher to remove the row and stop overlay updates. This does not close
+an already-running DevTools listener. Finish or pause important tasks, then use Switcher's next
+safe ChatGPT restart; with the setting off, Switcher omits the debugging flags. The restart can
+close the whole ChatGPT application. This setting does not change routing, native audio/dictation,
+or quota displays within Switcher.
+
 ## Unsigned releases
 
 Release artifacts have no trusted publisher signature and are not notarized. macOS bundles carry

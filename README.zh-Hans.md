@@ -13,40 +13,31 @@
 </p>
 
 Codex Multi-Account Auto-Switcher 是一款开源桌面应用，适合使用多个 ChatGPT 账户运行 OpenAI
-Codex 的用户。它在 macOS 和 Windows 上集中提供账户管理、五小时和每周配额监控、模型感知的
+Codex 的用户。它在 macOS 和 Windows 上集中提供账户管理、提供方配额监控、模型感知的
 自动切换、安全故障转移、令牌使用统计、`auth.json` 导入以及 Codex 本地存储清理。
 
 从功能定位看，它是面向 Codex 的本地 Sub2API 风格账户路由器：账户池、配额路由和故障转移都在你的电脑上运行，而不是依赖外部 gateway。它是独立的 Codex 专用应用，并非 Sub2API 项目本身。
 
-[最新版本](../../releases/latest) · [安装](docs/installation.md) · [开始使用](docs/getting-started.md) · [恢复](docs/uninstall-and-recovery.md)
+[最新版本](../../releases/latest) · [用户指南](docs/guides/zh-Hans.md) · [安装（English）](docs/installation.md) · [恢复（English）](docs/uninstall-and-recovery.md)
 
 > 这是独立的社区项目，与 OpenAI 无关联、未获 OpenAI 认可或支持。安装前请阅读安全和分发说明。
-
-## 截图
-
-README 为最终版本预留了两个截图位置。完成视觉检查后，请将下方说明替换为
-`docs/assets/screenshots/` 中的图片。
-
-| Dashboard                                              | 自动切换                                                   |
-| ------------------------------------------------------ | ---------------------------------------------------------- |
-| 账户名称、套餐、五小时和每周配额、重置额度及账户操作。 | 账户池、模型兼容性、重试预算、路由器状态和实际使用的账户。 |
 
 ## 项目用途
 
 Codex 通常一次只使用一个原生登录。此应用将多个属于用户的账户加密保存在本地，并提供可逆的
-集成层。你可以继续手动切换，也可以让本地路由器为每个新会话选择兼容账户，同时让后续请求
-继续使用最初接受会话的账户。
+集成层。你可以继续手动切换，也可以让本地路由器为新任务选择兼容账户。健康的会话账户
+会被优先使用；依赖账户专属响应绑定的续接请求必须使用经过验证的所属账户。
 
 ## 功能
 
 - **账户管理：** 浏览器 OAuth、明确的 `auth.json` 和 Sub2API OAuth 导入、本地加密存储、按工作
   区分账户、重新授权、启用/停用、令牌刷新和安全的凭据轮换。
-- **配额面板：** 五小时和每周窗口、重置倒计时、套餐和剩余订阅时间、重置额度、账户池总量、
+- **配额面板：** 提供方报告的窗口，包括可用时的五小时和每周窗口、重置倒计时、套餐和剩余订阅时间、重置额度、账户池总量、
   健康状态和排序。
 - **两种模式：** 通过受管理 loopback 路由器自动切换，或安全修改 Codex 凭据并重启的原生手动模式。
 - **自动路由：** 用到不可用、最高已验证余额、均匀分配、兼容账户、优先使用免费账户并以付费
   账户作为后备、仅付费/仅 Free 账户、指定账户列表、P1–P5 优先级和模型访问确认。
-- **安全恢复：** 请求和账户级有限重试、固定重试间隔、配额冷却、模型检查、会话粘性，以及输出或工具副作用后的禁止重放。
+- **安全恢复：** 请求和账户级有限重试、可配置基础重试间隔、配额冷却、模型检查、会话粘性，以及输出或工具副作用后的禁止重放。
 - **使用统计：** 所有已保存账户的上游活动，以及路由器观察到的请求、故障转移、账户切换和 input、cached input、output、reasoning 令牌。
 - **Codex 版本：** 平台提供历史源时显示当前及以前的官方版本、已安装版本和下载链接。
 - **存储清理：** 检查 Codex 历史记录、保护活动聊天、创建已验证恢复快照并删除选定的子代理或归档会话。
@@ -72,11 +63,14 @@ Codex 通常一次只使用一个原生登录。此应用将多个属于用户�
 brew install --cask codex-multi-account-auto-switcher
 ```
 
-卸载应用及 Homebrew 数据：
+卸载应用但保留本地数据：
 
 ```sh
-brew uninstall --cask --zap codex-multi-account-auto-switcher
+brew uninstall --cask codex-multi-account-auto-switcher
 ```
+
+卸载前先断开集成。只有明确要永久删除保管库、设置、日志和默认恢复数据时才添加
+`--zap`，并保留所需备份。安全卸载方法见[用户指南](docs/guides/zh-Hans.md)。
 
 Homebrew 会提供内置的 `codex-routerctl` 恢复命令。Cask 只会移除已安装应用的下载隔离属性，
 不会创建受信任的签名。
@@ -84,7 +78,7 @@ Homebrew 会提供内置的 `codex-routerctl` 恢复命令。Cask 只会移除�
 ### 签名和首次启动
 
 发布文件没有受信任的发布者证书，也未进行 notarization。macOS 文件只有 ad-hoc 完整性签名。
-请先验证 checksum；macOS 可能显示 Gatekeeper，Windows 可能显示 SmartScreen。完整步骤请参阅[安装指南](docs/installation.md)。
+请先验证 checksum；macOS 可能显示 Gatekeeper，Windows 可能显示 SmartScreen。完整步骤请参阅[英文安装指南](docs/installation.md)。
 
 ## 首次使用
 
@@ -97,12 +91,14 @@ Homebrew 会提供内置的 `codex-routerctl` 恢复命令。Cask 只会移除�
 
 在 Dashboard 使用 **Use only this account** 可锁定一个账户。Native manual 模式中的
 **Use and restart Codex** 会在 Codex 停止时切换凭据。模式切换可逆，不会覆盖其他 Codex 设置。
+重启前请完成或暂停重要任务：如果 Codex 在 ChatGPT 内运行，重启可能关闭整个 ChatGPT
+应用。界面账户储备、令牌冲突及恢复规则详见[用户指南](docs/guides/zh-Hans.md)。
 
 ## 自动切换方式
 
-- **Use until unavailable** 在服务确认配额或速率错误前继续使用健康账户。
-- **Highest verified balance** 选择已验证容量最高的兼容账户；五小时和每周窗口不一致时使用较低的已知百分比。
-- **Distribute evenly** 将新会话轮流分配给可用账户。
+- **使用至不可用** 在服务确认配额或速率错误前继续使用健康账户。
+- **选择最大已验证余额** 选择已验证容量最高的兼容账户；五小时和每周窗口不一致时使用较低的已知百分比。
+- **均匀分配** 将新会话轮流分配给可用账户。
 - **Compatible accounts**、**Free accounts first, paid fallback**、**Paid accounts only**、**Free
   accounts only** 和 **Selected accounts** 定义账户池；未知套餐不会被猜测。
 - 账户除了按邮箱，还会按工作区或 entitlement 范围分开管理。因此，同一邮箱下的个人 Plus
@@ -110,9 +106,16 @@ Homebrew 会提供内置的 `codex-routerctl` 恢复命令。Cask 只会移除�
 - 每个账户都有从 **P1** 到 **P5** 的路由优先级。自动路由会先选择当前可用的最高优先级，
   再在该级别内应用所选策略。高优先级账户不可用时不会阻塞较低级别。
 - 选择的模型不会被静默更换。启用确认后，账户必须明确支持该模型才能被选择。
-- 会话绑定到接受它的账户；带有账户专属 anchor 的 continuation 不会迁移。
+- 已接受会话的账户只在仍符合条件时优先使用；无绑定请求仍遵循当前路由规则。
+  依赖 `previous_response_id` 的续接需要经过验证的所属账户；只有完整输入允许安全
+  恢复时，才可移除过期绑定。
 
-恢复有明确上限：默认每个请求 100 次、每个账户 5 次、总计 10 分钟，并使用固定 5 秒间隔；设置中最高可到 200 次、每个账户 10 次、30 分钟和 1–15 秒间隔。提供方返回的受限 `Retry-After` 可以延长单次等待。网络、timeout、5xx 和 capacity 错误会重试；无效凭据、确认的配额耗尽或不支持的模型会立即跳过账户。输出或工具事件可见后不会跨账户重放请求。
+模型来自每个账户的实时 Codex 目录。无法获取时，模型选择先使用 Codex 本地缓存，
+再使用包含 GPT-6.1 Sol 的内置备用列表。备用条目不证明账户有访问权限，也不会替换
+配置的模型。GPT-6.1 Sol 的备用信息使用 Codex CLI 0.159.2 客户端元数据，而非公共 API
+的上下文限制。
+
+恢复有明确上限：默认每个请求 100 次、每个账户 5 次、总计 10 分钟，基础间隔为 5 秒；设置中最高可到 200 次、每个账户 10 次、30 分钟和 1–15 秒基础间隔。部分重试路径会对等待时间施加小幅随机变化；提供方返回的受限 `Retry-After` 可以延长单次等待，但不能突破总截止时间。网络、timeout、5xx 和 capacity 错误会重试；确认失效的凭据、配额耗尽或不支持的模型会排除该账户。对于支持的 401 恢复路径，只有由 Switcher 管理令牌轮换时，才会尝试一次刷新，并使用不同的新令牌安全重试。由 Codex 管理的原生令牌不会由 Switcher 这样刷新。输出或工具事件可见后不会跨账户重放请求。
 
 ## 配额与使用统计
 
@@ -125,7 +128,7 @@ Usage 将两种数据分开：
 
 ## 存储清理与恢复
 
-**Storage** 测量活动聊天、子代理会话、归档、集成备份和恢复快照。活动顶级聊天及无法识别的记录受到保护。清理前可以创建已验证快照；如果界面无法启动，请使用 `codex-routerctl doctor` 和 `codex-routerctl disconnect`。详情见[卸载与恢复](docs/uninstall-and-recovery.md)。
+**Storage** 测量活动聊天、子代理会话、归档、集成备份和恢复快照。活动顶级聊天及无法识别的记录受到保护。清理前可以创建已验证快照；如果界面无法启动，请先运行只读检查 `codex-routerctl status` 和 `codex-routerctl doctor`。仅在明确要断开集成时，完全退出 ChatGPT/Codex 并结束所有 Codex CLI 进程后，在 ChatGPT/Codex 之外的独立终端运行 `codex-routerctl disconnect`。详情见[卸载与恢复（English）](docs/uninstall-and-recovery.md)。
 
 ## 恢复
 
@@ -139,7 +142,8 @@ Usage 将两种数据分开：
 - 没有分析服务、telemetry、广告 SDK、云数据库或自动崩溃上传。
 - 自动故障转移不会越过可见输出或副作用边界。
 
-使用真实账户前请阅读 [PRIVACY.md](PRIVACY.md) 和 [SECURITY.md](SECURITY.md)。
+使用真实账户前请阅读[英文隐私政策](PRIVACY.md)和[英文安全政策](SECURITY.md)。
+主要规则也在[简体中文用户指南](docs/guides/zh-Hans.md)中完整说明。
 
 ## 支持的平台
 
@@ -151,14 +155,15 @@ Linux 和 Windows arm64 不属于版本 1。具体 Codex 构建的兼容性请�
 
 ## 文档
 
-- [安装和 checksum](docs/installation.md)
-- [开始使用](docs/getting-started.md)
-- [手动更新](docs/updates.md)
-- [Codex 存储清理](docs/storage-cleanup.md)
-- [卸载与恢复](docs/uninstall-and-recovery.md)
-- [开发诊断](docs/development-diagnostics.md)
-- [参与贡献](CONTRIBUTING.md)
-- [变更记录](CHANGELOG.md)
+- [用户指南：账户、配额、隐私与安全恢复](docs/guides/zh-Hans.md)
+- [安装与校验和（English）](docs/installation.md)
+- [开始使用（English）](docs/getting-started.md)
+- [手动更新（English）](docs/updates.md)
+- [Codex 存储清理（English）](docs/storage-cleanup.md)
+- [卸载与恢复（English）](docs/uninstall-and-recovery.md)
+- [开发诊断（English）](docs/development-diagnostics.md)
+- [参与贡献（English）](CONTRIBUTING.md)
+- [变更记录（English）](CHANGELOG.md)
 
 ## 开发
 
@@ -181,7 +186,7 @@ npm test
 npm run build
 ```
 
-打包、smoke 测试和发布流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+打包、smoke 测试和发布流程见 [CONTRIBUTING.md（English）](CONTRIBUTING.md)。
 
 ## 许可证与非隶属声明
 

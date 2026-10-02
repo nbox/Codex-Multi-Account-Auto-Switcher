@@ -156,9 +156,11 @@ Use a clean happy-path session for the release-readiness report:
 3. Disable and re-enable one account.
 4. Exercise Automatic routing, a healthy manual pin, and return to Automatic.
 5. Connect the Codex integration and run a real short Codex request through the router.
-6. With Automatic routing enabled, use an unanchored request to verify that a pre-visible
-   retryable failure selects at most one alternate account; do not manufacture a failure inside a
-   task containing valuable state.
+6. With Automatic routing enabled, use an unanchored request to verify that pre-visible recovery
+   respects the request deadline and per-request/per-account attempt budgets. It may retry the
+   same account or select several eligible alternates within those bounds; it must never change
+   the model or replay after visible output or a possible tool side effect. Do not manufacture a
+   failure inside a task containing valuable state.
 7. Exercise notification quiet mode, language selection, and diagnostics preview/export.
 8. Return to the original settings when the test requires it.
 9. Quit from the tray. Closing only the window does not complete the trace session.

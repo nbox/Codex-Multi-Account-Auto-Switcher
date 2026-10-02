@@ -129,6 +129,7 @@ jobs:
 
       - name: Run complete verification suite
         run: |
+          corepack pnpm check:docs
           corepack pnpm lint
           corepack pnpm typecheck
           corepack pnpm test

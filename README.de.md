@@ -13,48 +13,41 @@
 </p>
 
 Codex Multi-Account Auto-Switcher ist eine Open-Source-Desktop-App für Nutzer, die OpenAI Codex mit
-mehreren ChatGPT-Konten verwenden. Sie verbindet Kontoverwaltung, fünfstündige und wöchentliche
-Quoten, modellbewusstes automatisches Umschalten, sicheres Failover, Token-Statistiken,
+mehreren ChatGPT-Konten verwenden. Sie verbindet Kontoverwaltung, vom Anbieter gemeldete
+Kontingente, modellbewusstes automatisches Umschalten, sicheres Failover, Token-Statistiken,
 `auth.json`-Import und die Bereinigung des lokalen Codex-Speichers für macOS und Windows.
 
 Funktional lässt sich die App als lokaler Sub2API-ähnlicher Account-Router für Codex beschreiben:
 Account-Pool, quotenbewusstes Routing und Failover laufen auf deinem Rechner statt über ein
 gehostetes Gateway. Sie ist eine eigenständige Codex-Anwendung und nicht das Sub2API-Projekt selbst.
 
-[Letzte Version](../../releases/latest) · [Installation](docs/installation.md) · [Erste Schritte](docs/getting-started.md) · [Wiederherstellung](docs/uninstall-and-recovery.md)
+[Letzte Version](../../releases/latest) · [Benutzerhandbuch](docs/guides/de.md) · [Installation (English)](docs/installation.md) · [Wiederherstellung (English)](docs/uninstall-and-recovery.md)
 
 > Dies ist ein unabhängiges Community-Projekt. Es ist nicht mit OpenAI verbunden, wird von OpenAI
 > nicht empfohlen und nicht unterstützt. Lies vor der Installation die Sicherheits- und Vertriebshinweise.
-
-## Screenshots
-
-Das README enthält zwei reservierte Plätze für Screenshots des finalen Builds. Ersetze die folgenden
-Beschreibungen nach der visuellen Prüfung durch Bilder aus `docs/assets/screenshots/`.
-
-| Dashboard                                                                             | Automatisches Umschalten                                                                                |
-| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Kontonamen, Tarife, fünfstündige und wöchentliche Quoten, Resets und Kontofunktionen. | Konto-Pool, Modellkompatibilität, Wiederholungsbudgets, Routerstatus und tatsächlich verwendetes Konto. |
 
 ## Warum dieses Projekt
 
 Codex verwendet normalerweise nur eine native Anmeldung. Die App speichert mehrere eigene Konten in
 einem verschlüsselten lokalen Tresor und ergänzt eine reversible Integration. Du kannst manuell
-wechseln oder den lokalen Router für jede neue Sitzung ein kompatibles Konto auswählen lassen; die
-Fortsetzung bleibt beim Konto, das die Sitzung angenommen hat.
+wechseln oder den lokalen Router für neue Arbeit ein kompatibles Konto auswählen lassen.
+Geeignete Sitzungskonten werden bevorzugt; Fortsetzungen, die auf eine kontoeigene Antwortbindung
+angewiesen sind, benötigen das verifizierte zugehörige Konto.
 
 ## Funktionen
 
 - **Konten:** Browser-OAuth, expliziter Import von `auth.json` und Sub2API-OAuth, verschlüsselte
   lokale Ablage, nach Workspace getrennte Konten, erneute Anmeldung, Aktivieren/Deaktivieren,
   Token-Aktualisierung und sichere Rotation.
-- **Quoten:** fünfstündige und wöchentliche Fenster, Countdown, Tarif und verbleibende Laufzeit,
+- **Quoten:** vom Anbieter gemeldete Fenster, darunter fünfstündige und wöchentliche, soweit verfügbar,
+  Countdown, Tarif und verbleibende Laufzeit,
   Reset-Guthaben, Pool-Summe, Kontozustand und Sortierung.
 - **Zwei Modi:** Automatisches Umschalten über den verwalteten Loopback-Router oder Native manual mit
   sicherem Credential-Wechsel und Codex-Neustart.
 - **Routing:** bis zur Nichtverfügbarkeit, höchster bestätigter Kontostand, gleichmäßige Verteilung,
   kompatible Konten, Free zuerst mit bezahltem Fallback, Pools nur für bezahlte oder Free-Konten,
   Auswahlliste, P1–P5-Prioritäten und Modellzugriffsprüfung.
-- **Recovery:** begrenzte Versuche pro Anfrage und Konto, feste Wiederholungsintervalle, Quoten-Cooldown, Modellprüfung,
+- **Recovery:** begrenzte Versuche pro Anfrage und Konto, einstellbare Basisintervalle, Quoten-Cooldown, Modellprüfung,
   Sitzungsbindung und kein Replay nach sichtbarer Ausgabe oder einem Tool-Nebeneffekt.
 - **Nutzung:** Kontoaktivität für alle gespeicherten Konten sowie lokale Routerdaten zu Anfragen,
   Failover, Kontowechsel und Input-, Cached-Input-, Output- und Reasoning-Tokens.
@@ -85,11 +78,15 @@ Der öffentliche Tap wird auf der Release-Seite verlinkt. Nach dem Hinzufügen d
 brew install --cask codex-multi-account-auto-switcher
 ```
 
-Deinstallation mit den Homebrew-Daten:
+Deinstallation unter Beibehaltung lokaler Daten:
 
 ```sh
-brew uninstall --cask --zap codex-multi-account-auto-switcher
+brew uninstall --cask codex-multi-account-auto-switcher
 ```
+
+Trenne vor der Deinstallation die Integration. Füge `--zap` nur hinzu, wenn du Tresor, Einstellungen,
+Logs und standardmäßige Wiederherstellungsdaten absichtlich dauerhaft löschen möchtest; bewahre
+benötigte Backups. Sichere Entfernung erklärt das [Benutzerhandbuch](docs/guides/de.md).
 
 Homebrew stellt außerdem `codex-routerctl` bereit. Das Cask entfernt nur das Quarantäne-Attribut der
 installierten App; es erzeugt keine vertrauenswürdige Signatur.
@@ -98,7 +95,7 @@ installierten App; es erzeugt keine vertrauenswürdige Signatur.
 
 Releases haben kein vertrauenswürdiges Publisher-Zertifikat und sind nicht notarisiert. macOS-Bundles
 tragen nur eine Ad-hoc-Integritätssignatur. Prüfe zuerst die Checksums; macOS kann Gatekeeper und
-Windows SmartScreen anzeigen. Die vollständigen Schritte stehen in [Installation](docs/installation.md).
+Windows SmartScreen anzeigen. Die vollständigen Schritte stehen in [Installation (English)](docs/installation.md).
 
 ## Erste Schritte
 
@@ -111,13 +108,15 @@ Windows SmartScreen anzeigen. Die vollständigen Schritte stehen in [Installatio
 
 Für ein einzelnes Konto nutzt du **Use only this account** im Dashboard. In Native manual ändert
 **Use and restart Codex** das Credential bei angehaltenem Codex. Der Moduswechsel ist reversibel und
-bewahrt andere Codex-Einstellungen.
+bewahrt andere Codex-Einstellungen. Beende oder pausiere wichtige Aufgaben vor einem Neustart:
+Ist Codex Teil von ChatGPT, kann die gesamte ChatGPT-Anwendung geschlossen werden. Puffer für das
+Oberflächenkonto, Token-Konflikte und Wiederherstellung erklärt das [Benutzerhandbuch](docs/guides/de.md).
 
 ## So funktioniert automatisches Umschalten
 
-- **Use until unavailable** hält ein gesundes Konto, bis der Anbieter einen Quoten- oder Rate-Limit-Fehler bestätigt.
-- **Highest verified balance** wählt das kompatible Konto mit der höchsten bestätigten Kapazität; bei verschiedenen Fenstern gewinnt der niedrigere bekannte Prozentwert.
-- **Distribute evenly** verteilt neue Sitzungen auf geeignete Konten.
+- **Bis zur Nichtverfügbarkeit verwenden** hält ein gesundes Konto, bis der Anbieter einen Quoten- oder Rate-Limit-Fehler bestätigt.
+- **Höchstes bestätigtes Restkontingent** wählt das kompatible Konto mit der höchsten bestätigten Kapazität; bei verschiedenen Fenstern gewinnt der niedrigere bekannte Prozentwert.
+- **Gleichmäßig verteilen** verteilt neue Sitzungen auf geeignete Konten.
 - **Compatible accounts**, **Free accounts first, paid fallback**, **Paid accounts only**, **Free
   accounts only** und **Selected accounts** definieren den Pool; unbekannte Tarife werden nicht geraten.
 - Konten werden zusätzlich zu ihrer E-Mail nach Workspace bzw. Berechtigungsumfang getrennt. Ein
@@ -127,14 +126,26 @@ bewahrt andere Codex-Einstellungen.
   zuerst die höchste aktuell nutzbare Prioritätsstufe und wendet darin die gewählte Strategie an.
   Ein nicht verfügbares Konto mit hoher Priorität blockiert niedrigere Stufen nicht.
 - Das ausgewählte Modell wird nicht stillschweigend geändert. Bei aktivierter Prüfung muss das Konto genau dieses Modell anbieten.
-- Eine Sitzung bleibt an ihrem Konto. Eine Continuation mit konto-eigenem Anchor wird nicht verschoben.
+- Ein angenommenes Sitzungskonto wird bevorzugt, solange es geeignet ist; ungebundene Anfragen folgen
+  ansonsten den aktuellen Routingregeln. Fortsetzungen mit `previous_response_id` benötigen ein
+  verifiziertes zugehöriges Konto; nur nachweislich sichere Wiederherstellung aus vollständigen Eingaben
+  darf eine veraltete Bindung entfernen.
+
+Modelle stammen aus dem aktuellen Codex-Katalog jedes Kontos. Ist die Erkennung nicht verfügbar,
+greift die Auswahl auf Codex' lokalen Cache und danach auf eine mitgelieferte Ersatzliste mit
+GPT-6.1 Sol zurück. Ersatzeinträge beweisen keinen Kontozugriff und ersetzen nicht das konfigurierte
+Modell. Der GPT-6.1-Sol-Ersatz nutzt Clientmetadaten der Codex CLI 0.159.2, nicht Kontextlimits der
+öffentlichen API.
 
 Die Wiederherstellung ist begrenzt: standardmäßig 100 Versuche pro Anfrage, 5 pro Konto, 10 Minuten
-und ein festes Intervall von 5 Sekunden; einstellbar bis 200 Versuche, 10 pro Konto, 30 Minuten und
-1–15 Sekunden. Ein begrenztes `Retry-After` des Anbieters kann eine einzelne Pause verlängern.
-Netzwerkfehler, Timeout, 5xx und Capacity werden wiederholt. Ungültige Credentials, bestätigte
-Quotenerschöpfung und nicht unterstützte Modelle überspringen das Konto sofort. Nach sichtbarer
-Ausgabe oder einem Tool-Ereignis wird die Anfrage nicht auf einem anderen Konto wiederholt.
+und ein Basisintervall von 5 Sekunden; einstellbar bis 200 Versuche, 10 pro Konto, 30 Minuten und
+1–15 Sekunden Basisintervall. Einige Wiederholungswege variieren die Pause leicht. Ein begrenztes
+`Retry-After` des Anbieters kann eine einzelne Pause verlängern, aber nicht die Gesamtfrist aufheben.
+Netzwerkfehler, Timeout, 5xx und Capacity werden wiederholt. Bestätigt ungültige Credentials,
+erschöpfte Quoten und nicht unterstützte Modelle schließen das Konto aus. Unterstützte 401-Pfade
+können einmalig den Token erneuern und sicher mit einem neuen Token wiederholen, aber nur wenn
+Switcher die Rotation verwaltet. Native, von Codex verwaltete Tokens erneuert Switcher so nicht.
+Nach sichtbarer Ausgabe oder einem Tool-Ereignis wird die Anfrage nicht auf einem anderen Konto wiederholt.
 
 ## Quoten und Nutzung
 
@@ -151,8 +162,11 @@ Usage trennt zwei Quellen:
 
 **Storage** misst aktive Chats, Subagent-Sitzungen, Archive, Integrations-Backups und Recovery-
 Snapshots. Aktive Top-Level-Chats und unbekannte Datensätze sind geschützt. Vor der Bereinigung kann
-ein geprüfter Snapshot erstellt werden. Falls die Oberfläche nicht startet, nutze
-`codex-routerctl doctor` und `codex-routerctl disconnect`. Siehe [Deinstallation und Wiederherstellung](docs/uninstall-and-recovery.md).
+ein geprüfter Snapshot erstellt werden. Falls die Oberfläche nicht startet, beginne mit den
+schreibgeschützten Prüfungen `codex-routerctl status` und `codex-routerctl doctor`. Führe
+`codex-routerctl disconnect` nur aus, wenn du die Integration bewusst trennen willst, nachdem
+ChatGPT/Codex und sämtliche Codex-CLI-Prozesse vollständig beendet wurden, in einem separaten Terminal
+außerhalb von ChatGPT/Codex. Siehe [Deinstallation und Wiederherstellung (English)](docs/uninstall-and-recovery.md).
 
 ## Wiederherstellung
 
@@ -169,7 +183,8 @@ der Befehl direkt verfügbar; bei macOS liegt er im App-Bundle.
 - Keine Analyse, Telemetrie, Werbe-SDK, Cloud-Datenbank oder automatische Crash-Übertragung.
 - Failover überschreitet nie die Grenze sichtbarer Ausgabe oder eines Nebeneffekts.
 
-Lies [PRIVACY.md](PRIVACY.md) und [SECURITY.md](SECURITY.md), bevor du echte Konten verwendest.
+Lies [Datenschutz (English)](PRIVACY.md) und [Sicherheit (English)](SECURITY.md), bevor du echte Konten
+verwendest. Die wesentlichen Regeln stehen auch im [deutschen Benutzerhandbuch](docs/guides/de.md).
 
 ## Unterstützte Plattformen
 
@@ -181,14 +196,15 @@ Linux und Windows arm64 gehören nicht zu Version 1. Die Kompatibilität einzeln
 
 ## Dokumentation
 
-- [Installation und Checksums](docs/installation.md)
-- [Erste Schritte](docs/getting-started.md)
-- [Manuelle Updates](docs/updates.md)
-- [Codex-Speicherbereinigung](docs/storage-cleanup.md)
-- [Deinstallation und Wiederherstellung](docs/uninstall-and-recovery.md)
-- [Entwicklungsdiagnose](docs/development-diagnostics.md)
-- [Mitwirken](CONTRIBUTING.md)
-- [Changelog](CHANGELOG.md)
+- [Benutzerhandbuch: Konten, Kontingente, Datenschutz und sichere Wiederherstellung](docs/guides/de.md)
+- [Installation und Prüfsummen (English)](docs/installation.md)
+- [Erste Schritte (English)](docs/getting-started.md)
+- [Manuelle Updates (English)](docs/updates.md)
+- [Codex-Speicherbereinigung (English)](docs/storage-cleanup.md)
+- [Deinstallation und Wiederherstellung (English)](docs/uninstall-and-recovery.md)
+- [Entwicklungsdiagnose (English)](docs/development-diagnostics.md)
+- [Mitwirken (English)](CONTRIBUTING.md)
+- [Changelog (English)](CHANGELOG.md)
 
 ## Entwicklung
 
@@ -211,7 +227,7 @@ npm test
 npm run build
 ```
 
-Packaging, Smoke-Tests, Diagnose und Releases sind in [CONTRIBUTING.md](CONTRIBUTING.md) beschrieben.
+Packaging, Smoke-Tests, Diagnose und Releases sind in [CONTRIBUTING.md (English)](CONTRIBUTING.md) beschrieben.
 
 ## Lizenz und Nichtzugehörigkeit
 

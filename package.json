@@ -13,6 +13,7 @@
     "build": "node scripts/build-workspace.mjs",
     "build:contracts": "corepack pnpm --filter @codex-switcher/core --filter @codex-switcher/platform-node --filter @codex-switcher/localization --filter @codex-switcher/shared-ipc --filter @codex-switcher/router --filter @codex-switcher/storage --filter @codex-switcher/auth --filter @codex-switcher/codex-integration --filter @codex-switcher/diagnostics build",
     "check:architecture": "node scripts/check-architecture.mjs",
+    "check:docs": "node scripts/check-public-docs.mjs",
     "check:localization": "corepack pnpm --filter @codex-switcher/localization validate && node scripts/check-localized-surfaces.mjs",
     "dev": "node scripts/build-and-start-desktop-development.mjs",
     "dev:foreground": "node scripts/build-and-start-desktop-development.mjs --foreground",

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { access, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 
@@ -137,26 +138,105 @@ describe("public repository entry", () => {
     ).rejects.toThrow();
   });
 
-  it("keeps the README language switcher complete", async () => {
-    const readmes = [
+  it("distinguishes routing recovery and the two automatic integration entry paths", async () => {
+    const files = await contents();
+    const routing = files["docs/getting-started.md"];
+    expect(routing).toContain("**Use the largest verified balance**");
+    expect(routing).toContain("while it remains eligible");
+    expect(routing).toContain("`previous_response_id` requires its verified owner");
+    expect(routing).toContain("five-second base interval");
+    expect(routing).toContain("jitter");
+    expect(routing).toContain("supported Switcher-owned session can refresh once");
+    expect(routing).toContain("no opt-out checkbox");
+    expect(routing).toContain("separate initial-connect screen");
+    expect(routing).not.toContain("detailed guides currently use English");
+    expect(routing).not.toContain("A chat stays with the account that accepted it");
+    expect(routing).not.toContain("fixed five-second interval");
+    expect(files["docs/development-diagnostics.md"]).not.toContain("at most one alternate account");
+    expect(files["docs/development-diagnostics.md"]).toContain(
+      "per-request/per-account attempt budgets",
+    );
+    const guide = await readFile(path.join(root, "docs/guides/en.md"), "utf8");
+    expect(guide).toContain("notice, not an opt-out checkbox");
+    expect(guide).toContain("separate initial-connect");
+  });
+
+  it("presents read-only diagnosis before intentional recovery mutation in README summaries", async () => {
+    const files = await contents();
+    for (const file of [
       "README.md",
       "README.ru.md",
+      "README.de.md",
       "README.zh-Hans.md",
       "README.es.md",
-      "README.de.md",
       "README.fr.md",
       "README.pt-BR.md",
-      "README.hi.md",
-      "README.ja.md",
-      "README.ko.md",
+    ] as const) {
+      const text = files[file];
+      const status = text.indexOf("`codex-routerctl status`");
+      const doctor = text.indexOf("`codex-routerctl doctor`");
+      const disconnect = text.indexOf("`codex-routerctl disconnect`");
+      expect(status, `${file}: begin with read-only status`).toBeGreaterThanOrEqual(0);
+      expect(doctor, `${file}: doctor follows status`).toBeGreaterThan(status);
+      expect(disconnect, `${file}: disconnect follows read-only diagnosis`).toBeGreaterThan(doctor);
+    }
+  });
+
+  it("keeps the README language switcher complete", async () => {
+    const readmes = [
+      ["README.md", "en"],
+      ["README.ru.md", "ru"],
+      ["README.zh-Hans.md", "zh-Hans"],
+      ["README.es.md", "es"],
+      ["README.de.md", "de"],
+      ["README.fr.md", "fr"],
+      ["README.pt-BR.md", "pt-BR"],
+      ["README.hi.md", "hi"],
+      ["README.ja.md", "ja"],
+      ["README.ko.md", "ko"],
     ] as const;
     const files = await contents();
-    for (const source of readmes) {
-      for (const target of readmes) {
+    for (const [source, language] of readmes) {
+      for (const [target] of readmes) {
         expect(files[source]).toContain(`(${target})`);
       }
       expect(files[source]).toContain("brew install --cask codex-multi-account-auto-switcher");
-      expect(files[source]).toContain("docs/assets/screenshots/");
+      expect(files[source]).toContain(`(docs/guides/${language}.md)`);
+      await access(path.join(root, `docs/guides/${language}.md`));
+    }
+  });
+
+  it("checks the actual public Markdown tree through the required offline CLI gate", async () => {
+    const result = spawnSync(process.execPath, [path.join(root, "scripts/check-public-docs.mjs")], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toMatch(/Validated \d+ public Markdown files and 10 language entries/u);
+    const manifest: unknown = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
+    expect(manifest).toMatchObject({
+      scripts: { "check:docs": "node scripts/check-public-docs.mjs" },
+    });
+    for (const workflow of ["ci.yml", "release.yml"]) {
+      const text = await readFile(path.join(root, ".github/workflows", workflow), "utf8");
+      expect(text).toContain("corepack pnpm check:docs");
+    }
+    expect((await contents())["CONTRIBUTING.md"]).toContain("npm run check:docs");
+  });
+
+  it("preserves canonical executable examples in every translated user guide", async () => {
+    const languages = ["en", "ru", "zh-Hans", "es", "de", "fr", "pt-BR", "hi", "ja", "ko"];
+    const blocks = (text: string): string[] =>
+      text.replace(/\r\n/gu, "\n").match(/^```[^\n]*\n[\s\S]*?^```/gmu) ?? [];
+    const canonical = blocks(await readFile(path.join(root, "docs/guides/en.md"), "utf8"));
+    expect(canonical.length).toBeGreaterThan(0);
+    for (const language of languages) {
+      const guide = await readFile(path.join(root, `docs/guides/${language}.md`), "utf8");
+      expect(
+        blocks(guide),
+        `${language} executable examples must match the canonical guide`,
+      ).toEqual(canonical);
     }
   });
 });

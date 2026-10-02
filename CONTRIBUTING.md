@@ -37,6 +37,7 @@ Run the required checks:
 
 ```sh
 npm run format:check
+npm run check:docs
 npm run lint
 npm run typecheck
 npm test
@@ -100,13 +101,29 @@ For a real manual session, use the compact local trace and analyzer described in
 
 1. Create a focused branch.
 2. Add or update tests for behavior changes.
-3. Run format, lint, typecheck, tests, coverage, chaos, runtime audit, and build. Report remaining
+3. Run format, public-doc checks, lint, typecheck, tests, coverage, chaos, runtime audit, and build. Report remaining
    build-tool advisories and unperformed packaged/live checks honestly.
 4. Update public documentation and `CHANGELOG.md` when user-visible behavior changes.
 5. Describe risk, compatibility impact, and manual verification in the pull request.
 
 Do not include account credentials, private prompts/responses, diagnostic exports, personal paths,
 or generated release artifacts in commits.
+
+## Documentation changes
+
+Keep the README and core user guide in each supported language consistent with the implemented
+behavior. Preserve technical commands and configuration keys; translate the explanation and
+important privacy, security, and recovery warnings. Label links to English-only technical
+references clearly. Use descriptive headings and links, natural search terms, and short readable
+paragraphs rather than repetitive keywords. Use only redacted screenshots; omit empty screenshot
+placeholders.
+
+`npm run check:docs` runs an offline structural check of public Markdown, local links, supported
+heading anchors, assets, and the ten-language navigation matrix. It does not contact external
+URLs, execute HTML, replace a semantic translation review, or scan Git history for secrets.
+Use ordinary inline/reference Markdown links, simple heading formatting, and quoted `href`/`src`
+HTML attributes. The checker is not a complete Markdown renderer; if a new syntax is needed,
+add an explicit tested contract instead of bypassing the gate.
 
 ## Security reports
 

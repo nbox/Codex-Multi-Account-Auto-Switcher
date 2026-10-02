@@ -13,7 +13,7 @@
 </p>
 
 Codex Multi-Account Auto-Switcher एक open-source डेस्कटॉप ऐप है, जो कई ChatGPT अकाउंट के साथ
-OpenAI Codex इस्तेमाल करने वालों के लिए बनाया गया है। इसमें अकाउंट प्रबंधन, पाँच घंटे और साप्ताहिक
+OpenAI Codex इस्तेमाल करने वालों के लिए बनाया गया है। इसमें अकाउंट प्रबंधन, प्रदाता से मिला
 कोटा, मॉडल के अनुसार ऑटो स्विचिंग, सुरक्षित failover, token statistics, `auth.json` import और
 macOS तथा Windows पर स्थानीय Codex storage cleanup एक ही जगह मिलते हैं।
 
@@ -21,38 +21,29 @@ macOS तथा Windows पर स्थानीय Codex storage cleanup ए�
 quota-aware routing और failover किसी hosted gateway पर नहीं, आपके कंप्यूटर पर चलते हैं। यह Codex-
 केंद्रित स्वतंत्र ऐप है, Sub2API प्रोजेक्ट स्वयं नहीं।
 
-[नवीनतम रिलीज़](../../releases/latest) · [इंस्टॉलेशन](docs/installation.md) · [शुरुआत](docs/getting-started.md) · [रिकवरी](docs/uninstall-and-recovery.md)
+[नवीनतम रिलीज़](../../releases/latest) · [उपयोगकर्ता मार्गदर्शिका](docs/guides/hi.md) · [इंस्टॉलेशन संदर्भ (अंग्रेज़ी)](docs/installation.md) · [पुनर्स्थापना संदर्भ (अंग्रेज़ी)](docs/uninstall-and-recovery.md)
 
 > यह स्वतंत्र community project है। इसका OpenAI से कोई संबंध, समर्थन या अनुमोदन नहीं है। इंस्टॉल
 > करने से पहले security और distribution जानकारी पढ़ें।
-
-## स्क्रीनशॉट
-
-README में अंतिम रिलीज़ बिल्ड के स्क्रीनशॉट के लिए दो स्थान रखे गए हैं। visual review पूरा होने पर
-नीचे के विवरण को `docs/assets/screenshots/` की images से बदलें।
-
-| Dashboard                                                                 | Automatic switching                                                                        |
-| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| अकाउंट नाम, plan, पाँच घंटे और साप्ताहिक quota, reset और account actions। | account pool, model compatibility, retry budget, router health और वास्तविक active account। |
 
 ## यह प्रोजेक्ट क्यों
 
 Codex सामान्यतः एक native sign-in इस्तेमाल करता है। यह ऐप उपयोगकर्ता के कई अकाउंट को encrypted
 local vault में रखता है और reversible integration layer देता है। आप native manual switching जारी रख
-सकते हैं या नए session के लिए compatible account चुनने का काम local router को दे सकते हैं; continuation
-उसी account पर रहती है जिसने उसे स्वीकार किया।
+सकते हैं या नए काम के लिए अनुकूल अकाउंट चुनने का काम स्थानीय राउटर को दे सकते हैं। स्वस्थ सत्र
+अकाउंट को प्राथमिकता मिलती है; अकाउंट के प्रतिक्रिया एंकर पर निर्भर जारी अनुरोध के लिए सत्यापित मालिक चाहिए।
 
 ## सुविधाएँ
 
 - **अकाउंट:** browser OAuth, स्पष्ट `auth.json` और Sub2API OAuth import, encrypted storage,
   workspace के अनुसार अलग account identity, re-authentication, enable/disable, token refresh और
   सुरक्षित credential rotation।
-- **Quota dashboard:** पाँच घंटे और weekly window, reset countdown, subscription plan और remaining time, reset credits, pool total, health और sorting।
+- **कोटा डैशबोर्ड:** प्रदाता के बताए समय-खंड (उपलब्ध होने पर पाँच घंटे और सप्ताह), रीसेट की उलटी गिनती, प्लान और बचा सदस्यता समय, रीसेट क्रेडिट, समूह क्षमता, स्थिति और क्रम।
 - **दो modes:** managed loopback router के जरिए Automatic switching या Codex credential बदलने वाला Native manual mode।
 - **Routing:** use until unavailable, highest verified balance, distribute evenly, compatible
   accounts, free accounts first with paid fallback, paid-only/free-only pools, selected accounts,
   P1–P5 priority और model-access check।
-- **Recovery:** request और account पर bounded retries, fixed retry intervals, quota cooldown, model check, session affinity और visible output या side effect के बाद no-replay।
+- **Recovery:** request और account पर bounded retries, configurable base intervals और कुछ रास्तों में छोटा timing jitter, quota cooldown, model check, session affinity और visible output या side effect के बाद no-replay।
 - **Usage:** सभी saved accounts की upstream activity और local router की requests, failovers, account changes, input, cached input, output और reasoning token metrics।
 - **Codex versions:** platform पर उपलब्ध वर्तमान और पुराने official releases, installed version और download links।
 - **Storage cleanup:** local history की जाँच, active chats की सुरक्षा, verified recovery snapshots और चुने हुए subagent/archive sessions को हटाना।
@@ -79,11 +70,14 @@ Public tap का link release page पर दिया जाएगा। tap �
 brew install --cask codex-multi-account-auto-switcher
 ```
 
-ऐप और Homebrew data हटाने के लिए:
+स्थानीय डेटा रखते हुए ऐप हटाने के लिए:
 
 ```sh
-brew uninstall --cask --zap codex-multi-account-auto-switcher
+brew uninstall --cask codex-multi-account-auto-switcher
 ```
+
+पहले एकीकरण डिस्कनेक्ट करें। `--zap` केवल तब जोड़ें जब सहेजा लॉगिन भंडार, सेटिंग, लॉग और सामान्य
+पुनर्स्थापना डेटा स्थायी रूप से मिटाना हो; आवश्यक बैकअप रखें। [उपयोगकर्ता मार्गदर्शिका](docs/guides/hi.md) देखें।
 
 Homebrew में `codex-routerctl` recovery command भी शामिल है। Cask केवल installed app की quarantine
 हटाता है; trusted signature नहीं बनाता।
@@ -92,7 +86,7 @@ Homebrew में `codex-routerctl` recovery command भी शामिल ह
 
 Release files में trusted publisher certificate या notarization नहीं है। macOS bundles में केवल
 ad-hoc integrity signature है। पहले checksum verify करें; macOS Gatekeeper और Windows SmartScreen
-दिखा सकते हैं। पूरे steps [Installation](docs/installation.md) में हैं।
+दिखा सकते हैं। [उपयोगकर्ता मार्गदर्शिका](docs/guides/hi.md) और [इंस्टॉलेशन संदर्भ (अंग्रेज़ी)](docs/installation.md) देखें।
 
 ## पहली बार उपयोग
 
@@ -105,12 +99,14 @@ ad-hoc integrity signature है। पहले checksum verify करें; 
 
 एक account को lock करने के लिए Dashboard पर **Use only this account** चुनें। Native manual mode में
 **Use and restart Codex** Codex के बंद होने पर credential बदलता है। Mode बदलना reversible है और
-बाकी Codex settings सुरक्षित रहती हैं।
+बाकी Codex settings सुरक्षित रहती हैं। पुनः आरंभ से पहले महत्वपूर्ण काम समाप्त या रोकें: Codex
+ChatGPT में हो तो पूरा ChatGPT ऐप बंद हो सकता है। इंटरफ़ेस अकाउंट की बची क्षमता, लॉगिन विरोध और
+पुनर्स्थापना [उपयोगकर्ता मार्गदर्शिका](docs/guides/hi.md) में समझाए गए हैं।
 
 ## Automatic switching कैसे काम करता है
 
 - **Use until unavailable** provider के quota या rate-limit error की पुष्टि तक स्वस्थ account रखता है।
-- **Highest verified balance** सबसे अधिक verified capacity वाले compatible account को चुनता है; अलग windows में कम ज्ञात percentage को प्राथमिकता मिलती है।
+- **Use the largest verified balance** सबसे अधिक verified capacity वाले compatible account को चुनता है; अलग windows में कम ज्ञात percentage को प्राथमिकता मिलती है।
 - **Distribute evenly** नए sessions को eligible accounts में बाँटता है।
 - **Compatible accounts**, **Free accounts first, paid fallback**, **Paid accounts only**, **Free
   accounts only** और **Selected accounts** pool तय करते हैं; unknown plan का अनुमान नहीं लगाया जाता।
@@ -120,13 +116,21 @@ ad-hoc integrity signature है। पहले checksum verify करें; 
   उपलब्ध priority tier चुनता है और फिर उसी tier में selected strategy लागू करता है। कोई high-priority
   account unavailable हो तो वह lower tiers को block नहीं करता।
 - चुना गया model चुपचाप नहीं बदला जाता। Confirmation चालू होने पर account को वही exact model उपलब्ध होना चाहिए।
-- Session उसी account से जुड़ा रहता है; account-owned anchor वाली continuation move नहीं होती।
+- स्वीकार किया सत्र अकाउंट उपलब्ध रहने तक प्राथमिकता पाता है। एंकर पर निर्भर न होने वाले अनुरोध अन्यथा मौजूदा रूटिंग नियम मानते हैं। `previous_response_id` वाले जारी अनुरोध को सत्यापित मालिक चाहिए; पुराना एंकर केवल पूर्ण इनपुट से सुरक्षित पुनर्प्राप्ति सिद्ध होने पर हट सकता है।
 
-Recovery सीमित है: default 100 attempts/request, 5/account, 10 minutes और fixed 5-second interval है;
+मॉडल हर अकाउंट के लाइव Codex कैटलॉग से मिलते हैं। वह उपलब्ध न हो तो मॉडल चयन पहले Codex का
+स्थानीय कैश, फिर GPT-6.1 Sol वाली अंतर्निहित आपात सूची इस्तेमाल करता है। वैकल्पिक प्रविष्टि
+अकाउंट की अनुमति का प्रमाण नहीं है और चुना मॉडल नहीं बदलती। GPT-6.1 Sol की वैकल्पिक जानकारी
+Codex CLI 0.159.2 का क्लाइंट मेटाडेटा है, सार्वजनिक API की context सीमा नहीं।
+
+Recovery सीमित है: default 100 attempts/request, 5/account, 10 minutes और 5-second base interval है;
 settings में अधिकतम 200 attempts, 10/account, 30 minutes और 1–15-second interval चुना जा सकता है।
-Provider का bounded `Retry-After` किसी एक wait को बढ़ा सकता है। Network, timeout, 5xx और capacity पर
-retry होता है। Invalid credential, confirmed quota exhaustion या unsupported model account को तुरंत
-छोड़ देते हैं। Visible output या tool event के बाद दूसरे account पर request replay नहीं होती।
+कुछ recovery रास्तों में थोड़ा समय बदलाव होता है; provider का bounded `Retry-After` किसी एक wait
+को बढ़ा सकता है, पूरी समय सीमा को नहीं। Network, timeout, 5xx और capacity पर retry होता है। पुष्टि
+की गई quota समाप्ति, unsupported model या अब भी अमान्य credential वाले account को छोड़ा जाता है।
+401 के बाद समर्थित Switcher-प्रबंधित session पहले एक बार token refresh करके नए token से सुरक्षित
+retry कर सकता है; Switcher, Codex-प्रबंधित native token को अपने आप refresh नहीं करता। Visible output
+या tool event के बाद दूसरे account पर request replay नहीं होती।
 
 ## Quota और usage
 
@@ -143,8 +147,8 @@ Usage में दो स्रोत अलग हैं:
 
 **Storage** active chats, subagent sessions, archive, integration backups और recovery snapshots मापता
 है। Active top-level chats और unknown records सुरक्षित रहते हैं। Cleanup से पहले verified snapshot बनाया
-जा सकता है। UI शुरू न हो तो `codex-routerctl doctor` और `codex-routerctl disconnect` चलाएँ।
-[Uninstall and recovery](docs/uninstall-and-recovery.md) देखें।
+जा सकता है। UI शुरू न हो तो पहले केवल पढ़ने वाला `codex-routerctl doctor` चलाएँ। डिस्कनेक्ट के
+लिए [उपयोगकर्ता मार्गदर्शिका](docs/guides/hi.md) और [पुनर्स्थापना संदर्भ (अंग्रेज़ी)](docs/uninstall-and-recovery.md) देखें।
 
 ## Recovery
 
@@ -161,7 +165,8 @@ macOS app में यह bundle के अंदर है।
 - Analytics, telemetry, advertising SDK, cloud database या automatic crash upload नहीं है।
 - Automatic failover visible output या side effect की सीमा पार नहीं करता।
 
-वास्तविक accounts इस्तेमाल करने से पहले [PRIVACY.md](PRIVACY.md) और [SECURITY.md](SECURITY.md) पढ़ें।
+वास्तविक अकाउंट से पहले [उपयोगकर्ता मार्गदर्शिका](docs/guides/hi.md) का गोपनीयता भाग और
+[PRIVACY.md (अंग्रेज़ी)](PRIVACY.md), [SECURITY.md (अंग्रेज़ी)](SECURITY.md) पढ़ें।
 
 ## समर्थित platforms
 
@@ -173,14 +178,15 @@ Linux और Windows arm64 version 1 में शामिल नहीं ह�
 
 ## Documentation
 
-- [Installation और checksum](docs/installation.md)
-- [Getting started](docs/getting-started.md)
-- [Manual updates](docs/updates.md)
-- [Codex storage cleanup](docs/storage-cleanup.md)
-- [Uninstall और recovery](docs/uninstall-and-recovery.md)
-- [Development diagnostics](docs/development-diagnostics.md)
-- [Contributing](CONTRIBUTING.md)
-- [Changelog](CHANGELOG.md)
+- [उपयोगकर्ता मार्गदर्शिका: अकाउंट, कोटा, गोपनीयता, पुनर्स्थापना](docs/guides/hi.md)
+- [इंस्टॉलेशन और checksum (अंग्रेज़ी)](docs/installation.md)
+- [शुरुआती सेटिंग का संदर्भ (अंग्रेज़ी)](docs/getting-started.md)
+- [मैनुअल अपडेट (अंग्रेज़ी)](docs/updates.md)
+- [Codex स्टोरेज सफ़ाई (अंग्रेज़ी)](docs/storage-cleanup.md)
+- [अनइंस्टॉल और पुनर्स्थापना (अंग्रेज़ी)](docs/uninstall-and-recovery.md)
+- [विकास निदान (अंग्रेज़ी)](docs/development-diagnostics.md)
+- [योगदान (अंग्रेज़ी)](CONTRIBUTING.md)
+- [बदलाव विवरण (अंग्रेज़ी)](CHANGELOG.md)
 
 ## Development
 
@@ -203,7 +209,7 @@ npm test
 npm run build
 ```
 
-Packaging, smoke tests, diagnostics और releases के लिए [CONTRIBUTING.md](CONTRIBUTING.md) देखें।
+Packaging, smoke tests, diagnostics और releases के लिए [CONTRIBUTING.md (अंग्रेज़ी)](CONTRIBUTING.md) देखें।
 
 ## License और non-affiliation
 

@@ -1,5 +1,7 @@
 [English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-Hans.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português (Brasil)](README.pt-BR.md) · [हिन्दी](README.hi.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
+Guías: [English](docs/guides/en.md) · [Русский](docs/guides/ru.md) · [简体中文](docs/guides/zh-Hans.md) · [Español](docs/guides/es.md) · [Deutsch](docs/guides/de.md) · [Français](docs/guides/fr.md) · [Português (Brasil)](docs/guides/pt-BR.md) · [हिन्दी](docs/guides/hi.md) · [日本語](docs/guides/ja.md) · [한국어](docs/guides/ko.md)
+
 <p align="center"><img src="apps/desktop/build/icon.png" width="112" alt="Icono de Codex Multi-Account Auto-Switcher" /></p>
 <h1 align="center">Codex Multi-Account Auto-Switcher</h1>
 <p align="center">Gestor local de cuentas y router de cuotas para OpenAI Codex.</p>
@@ -13,48 +15,40 @@
 </p>
 
 Codex Multi-Account Auto-Switcher es una aplicación de escritorio de código abierto para quienes
-usan varias cuentas de ChatGPT con OpenAI Codex. Reúne gestión de cuentas, cuotas de cinco horas y
-semanales, cambio automático según el modelo, failover seguro, estadísticas de tokens, importación
+usan varias cuentas de ChatGPT con OpenAI Codex. Reúne gestión de cuentas, seguimiento de cuotas
+comunicadas por el proveedor, cambio automático según el modelo, failover seguro, estadísticas de tokens, importación
 de `auth.json` y limpieza del almacenamiento local de Codex en macOS y Windows.
 
 Por su función, puede describirse como un router de cuentas local al estilo de Sub2API para Codex:
 el grupo de cuentas, el enrutamiento según cuotas y el failover se ejecutan en tu equipo, no en un
 gateway alojado. Es una aplicación independiente centrada en Codex, no el proyecto Sub2API.
 
-[Última versión](../../releases/latest) · [Instalación](docs/installation.md) · [Primeros pasos](docs/getting-started.md) · [Recuperación](docs/uninstall-and-recovery.md)
+[Última versión](../../releases/latest) · [Guía de uso](docs/guides/es.md) · [Instalación en inglés](docs/installation.md) · [Recuperación en inglés](docs/uninstall-and-recovery.md)
 
 > Este es un proyecto comunitario independiente. No está afiliado, respaldado ni aprobado por
 > OpenAI. Revisa las notas de seguridad y distribución antes de instalarlo.
-
-## Capturas de pantalla
-
-El README reserva dos espacios para capturas de la versión final. Cuando termine la revisión visual,
-sustituye las descripciones por imágenes de `docs/assets/screenshots/`.
-
-| Dashboard                                                                        | Cambio automático                                                                             |
-| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Nombres, planes, cuotas de cinco horas y semanales, resets y acciones de cuenta. | Pool de cuentas, compatibilidad de modelos, reintentos, estado del router y cuenta utilizada. |
 
 ## Por qué existe
 
 Codex normalmente usa un único inicio de sesión nativo. La aplicación guarda varias cuentas del
 usuario en un almacén local cifrado y añade una integración reversible. Puedes mantener el cambio
-manual nativo o dejar que el router local elija una cuenta compatible para cada sesión nueva,
-manteniendo las continuaciones en la cuenta que las aceptó.
+manual nativo o dejar que el router local elija una cuenta compatible para el trabajo nuevo.
+Se prefieren las cuentas de sesión en buen estado; las continuaciones que dependen de un ancla
+de respuesta propia de una cuenta requieren su propietario verificado.
 
 ## Funciones
 
 - **Cuentas:** OAuth en el navegador, importación explícita de `auth.json` y OAuth de Sub2API,
   almacenamiento cifrado, identidad separada por workspace, reautorización, activar/desactivar,
   actualización y rotación segura de tokens.
-- **Cuotas:** ventanas de cinco horas y semanales, cuenta atrás, plan y tiempo de suscripción,
+- **Cuotas:** ventanas comunicadas por el proveedor, incluidas las de cinco horas y semanales cuando están disponibles, cuenta atrás, plan y tiempo de suscripción,
   créditos de reset, capacidad agregada del pool, salud y ordenación.
 - **Dos modos:** cambio automático mediante router loopback administrado o cambio manual nativo con
   cambio seguro de credencial y reinicio de Codex.
 - **Enrutamiento:** usar hasta que no esté disponible, mayor saldo verificado, distribución uniforme,
   cuentas compatibles, cuentas Free primero con cuentas de pago como alternativa, pools de pago o
   Free, lista seleccionada, prioridades P1–P5 y comprobación de acceso al modelo.
-- **Recuperación:** reintentos limitados por solicitud y cuenta, intervalos fijos, enfriamiento por cuota,
+- **Recuperación:** reintentos limitados por solicitud y cuenta, intervalos base configurables, enfriamiento por cuota,
   comprobación de modelos, afinidad de sesión y bloqueo de replay después de salida o efectos secundarios.
 - **Uso:** actividad de todas las cuentas y métricas locales del router para solicitudes, failover,
   cambios de cuenta y tokens input, cached input, output y reasoning.
@@ -63,7 +57,7 @@ manteniendo las continuaciones en la cuenta que las aceptó.
 - **Limpieza:** inspección del historial local, protección de chats activos, snapshots de recuperación
   verificados y eliminación de sesiones subagent o archivadas seleccionadas.
 - **Diagnóstico:** logs detallados opcionales, exportaciones redactadas, salud del router, menú de
-  bandeja, notificaciones locales, inicio de sesión, comprobación manual de actualizaciones y `codex-routerctl`.
+  bandeja, notificaciones locales, inicio automático al iniciar sesión, comprobación manual de actualizaciones y `codex-routerctl`.
 - **Modo de compatibilidad:** fallback HTTP-only para builds de Codex con problemas en WebSocket Responses o comprobaciones de cuota en segundo plano.
 - **Idiomas:** English, русский, 简体中文, español, Deutsch, français, português (Brasil), हिन्दी, 日本語 y 한국어.
 
@@ -86,11 +80,15 @@ El tap público se enlazará desde la página de la versión. Después de añadi
 brew install --cask codex-multi-account-auto-switcher
 ```
 
-Para desinstalar la aplicación y los datos de Homebrew:
+Para desinstalar la aplicación conservando los datos locales:
 
 ```sh
-brew uninstall --cask --zap codex-multi-account-auto-switcher
+brew uninstall --cask codex-multi-account-auto-switcher
 ```
+
+Desconecta la integración antes de desinstalar. Añade `--zap` solo si quieres eliminar de forma
+permanente el almacén guardado, los ajustes, los registros y los datos de recuperación predeterminados;
+conserva las copias que necesites. Consulta la [guía de uso](docs/guides/es.md) para una eliminación y recuperación seguras.
 
 Homebrew incluye el comando de recuperación `codex-routerctl`. El Cask elimina la cuarentena de la
 aplicación instalada, pero no crea una firma de confianza.
@@ -98,8 +96,9 @@ aplicación instalada, pero no crea una firma de confianza.
 ### Firma y primer inicio
 
 Las versiones no tienen certificado de editor de confianza ni notarización. macOS usa solo una
-firma ad-hoc de integridad. Verifica primero `SHA256SUMS.txt`; macOS puede mostrar Gatekeeper y
-Windows SmartScreen. Consulta los pasos completos en [Instalación](docs/installation.md).
+firma ad-hoc de integridad; los instaladores de Windows no están firmados. Verifica primero
+`SHA256SUMS.txt`; macOS puede mostrar Gatekeeper y Windows SmartScreen. Consulta los pasos completos
+en [Instalación en inglés](docs/installation.md).
 
 ## Primeros pasos
 
@@ -112,13 +111,15 @@ Windows SmartScreen. Consulta los pasos completos en [Instalación](docs/install
 
 Para una sola cuenta, usa **Use only this account** en Dashboard. En Native manual,
 **Use and restart Codex** cambia la credencial con Codex detenido. El cambio de modo es reversible
-y conserva los demás ajustes de Codex.
+y conserva los demás ajustes de Codex. Termina o pausa las tareas importantes antes de reiniciar:
+si Codex forma parte de ChatGPT, el reinicio puede cerrar toda la aplicación ChatGPT. Consulta la
+[guía de uso](docs/guides/es.md) para reservas de la cuenta de interfaz, conflictos de tokens y recuperación.
 
 ## Cómo funciona el cambio automático
 
-- **Use until unavailable** mantiene una cuenta sana hasta que el proveedor confirma un error de cuota o rate limit.
-- **Highest verified balance** elige la cuenta compatible con mayor capacidad verificada; entre ventanas distintas usa el porcentaje conocido más bajo.
-- **Distribute evenly** rota las sesiones nuevas entre cuentas elegibles.
+- **Usar hasta que no esté disponible** mantiene una cuenta sana hasta que el proveedor confirma un error de cuota o rate limit.
+- **Mayor saldo verificado** elige la cuenta compatible con mayor capacidad verificada; entre ventanas distintas usa el porcentaje conocido más bajo.
+- **Repartir uniformemente** rota las sesiones nuevas entre cuentas elegibles.
 - **Compatible accounts**, **Free accounts first, paid fallback**, **Paid accounts only**, **Free
   accounts only** y **Selected accounts** definen el pool; los planes desconocidos no se adivinan.
 - Las cuentas se separan por workspace o entitlement además del correo. Así, una suscripción Plus
@@ -127,14 +128,26 @@ y conserva los demás ajustes de Codex.
   primero el nivel de prioridad utilizable más alto y después aplica la estrategia elegida dentro
   de ese nivel. Una cuenta de alta prioridad no disponible no bloquea los niveles inferiores.
 - El modelo elegido nunca cambia en silencio. Con la comprobación activa, la cuenta debe anunciar acceso al modelo exacto.
-- La sesión queda vinculada a su cuenta; una continuation con anchor propio de la cuenta no se mueve.
+- Se prefiere la cuenta que aceptó la sesión mientras sea elegible; de lo contrario, las solicitudes
+  sin ancla siguen las reglas actuales. Las continuaciones que dependen de `previous_response_id`
+  requieren un propietario verificado; solo una recuperación segura demostrada con la entrada
+  completa puede quitar un ancla obsoleta.
+
+Los modelos se descubren en el catálogo activo de Codex de cada cuenta. Si no está disponible,
+el selector usa la caché local de Codex y, después, una lista de emergencia incluida que contiene
+GPT-6.1 Sol. Estas entradas no prueban acceso de la cuenta ni sustituyen el modelo configurado.
+El respaldo de GPT-6.1 Sol utiliza metadatos del cliente de Codex CLI 0.159.2, no los límites de
+contexto de la API pública.
 
 La recuperación tiene límites: 100 intentos por solicitud, 5 por cuenta, 10 minutos y un intervalo
-fijo de 5 segundos por defecto; se puede configurar hasta 200 intentos, 10 por cuenta, 30 minutos y
-un intervalo de 1–15 segundos. Un `Retry-After` acotado del proveedor puede alargar una espera.
-Se reintentan errores de red, timeout, 5xx y capacity. Las credenciales inválidas, la cuota agotada
-confirmada y los modelos no compatibles excluyen la cuenta de inmediato. Tras mostrar salida o un
-evento de herramienta no se repite la solicitud en otra cuenta.
+base de 5 segundos por defecto; se puede configurar hasta 200 intentos, 10 por cuenta, 30 minutos y
+un intervalo base de 1–15 segundos. Algunas vías de reintento varían ligeramente la espera.
+Un `Retry-After` acotado del proveedor puede alargar una espera, pero no superar el plazo total.
+Se reintentan errores de red, timeout, 5xx y capacity. Las credenciales confirmadas como inválidas,
+la cuota agotada y los modelos no compatibles excluyen la cuenta. En las vías compatibles, un 401
+puede provocar una sola renovación y un reintento seguro con un token nuevo, únicamente si
+Switcher controla su rotación. Switcher no renueva así los tokens nativos gestionados por Codex.
+Tras mostrar salida o un evento de herramienta no se repite la solicitud en otra cuenta.
 
 ## Cuotas y uso
 
@@ -153,9 +166,13 @@ Usage mantiene separadas dos fuentes:
 ## Limpieza y recuperación
 
 **Storage** mide chats activos, sesiones subagent, historial archivado, copias de integración y
-snapshots. Protege chats raíz activos y registros desconocidos. Antes de limpiar puede crear un
-snapshot verificado; si la interfaz no inicia, usa `codex-routerctl doctor` y
-`codex-routerctl disconnect`. Consulta [Desinstalación y recuperación](docs/uninstall-and-recovery.md).
+snapshots. Protege chats raíz activos y registros desconocidos. La limpieza seleccionada puede
+crear primero un snapshot verificado; restaurar o borrar siguen siendo acciones explícitas. Si
+la interfaz no inicia, empieza por las comprobaciones de solo lectura `codex-routerctl status` y
+`codex-routerctl doctor`. Ejecuta `codex-routerctl disconnect` solo si quieres desconectar la
+integración, después de cerrar por completo ChatGPT/Codex y todos los procesos de Codex CLI,
+desde un terminal independiente fuera de ChatGPT/Codex. Consulta
+[Desinstalación y recuperación en inglés](docs/uninstall-and-recovery.md).
 
 ## Recuperación
 
@@ -172,7 +189,7 @@ instalación directa de macOS lo incluye dentro del bundle.
 - No hay analítica, telemetry, SDK publicitario, base de datos en la nube ni subida automática de crashes.
 - El failover no cruza el límite de una salida visible o un efecto secundario.
 
-Lee [PRIVACY.md](PRIVACY.md) y [SECURITY.md](SECURITY.md) antes de usar cuentas reales.
+Lee [PRIVACY.md en inglés](PRIVACY.md) y [SECURITY.md en inglés](SECURITY.md) antes de usar cuentas reales.
 
 ## Plataformas compatibles
 
@@ -184,18 +201,19 @@ Linux y Windows arm64 no forman parte de la versión 1. La compatibilidad de cad
 
 ## Documentación
 
-- [Instalación y checksum](docs/installation.md)
-- [Primeros pasos](docs/getting-started.md)
-- [Actualizaciones manuales](docs/updates.md)
-- [Limpieza del almacenamiento](docs/storage-cleanup.md)
-- [Desinstalación y recuperación](docs/uninstall-and-recovery.md)
-- [Diagnóstico de desarrollo](docs/development-diagnostics.md)
-- [Contribuir](CONTRIBUTING.md)
-- [Changelog](CHANGELOG.md)
+- [Guía de uso: cuentas, cuotas, privacidad y recuperación segura](docs/guides/es.md)
+- [Instalación y checksum — en inglés](docs/installation.md)
+- [Primeros pasos — en inglés](docs/getting-started.md)
+- [Actualizaciones manuales — en inglés](docs/updates.md)
+- [Limpieza del almacenamiento — en inglés](docs/storage-cleanup.md)
+- [Desinstalación y recuperación — en inglés](docs/uninstall-and-recovery.md)
+- [Diagnóstico de desarrollo — en inglés](docs/development-diagnostics.md)
+- [Contribuir — en inglés](CONTRIBUTING.md)
+- [Changelog — en inglés](CHANGELOG.md)
 
 ## Desarrollo
 
-Requisitos: Git y Node.js `22.20.0` con Corepack:
+Requisitos: Git y Node.js `22.20.0` con Corepack incluido. En macOS o Linux:
 
 ```sh
 nvm install
@@ -214,7 +232,7 @@ npm test
 npm run build
 ```
 
-Consulta [Contributing](CONTRIBUTING.md) para packaging, smoke tests, diagnósticos y releases.
+Consulta [Contributing en inglés](CONTRIBUTING.md) para empaquetado, pruebas básicas, diagnósticos y versiones.
 
 ## Licencia y ausencia de afiliación
 

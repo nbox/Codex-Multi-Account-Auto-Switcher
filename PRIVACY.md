@@ -14,7 +14,7 @@ The application may store:
 - up to eight recent normalized quota snapshots per account and model family;
 - bounded local routing and numeric response-token statistics within a configurable disk budget
   (100 MiB by default; available limits are 50, 100, 250, and 500 MiB);
-- routing, notification, launch-at-login, and compatibility preferences;
+- routing, notification, launch-at-login, pool-overlay, and compatibility preferences;
 - a private local-router identity;
 - reversible Codex configuration backups and binding state;
 - user-requested Codex cleanup recovery snapshots containing exact selected local chat files;
@@ -63,7 +63,8 @@ The application communicates only when needed for a user feature:
 - `chatgpt.com` for Codex requests and quota probes;
 - `persistent.oaistatic.com` for Codex version and release-history metadata;
 - the configured GitHub repository API/page when the user checks for or opens a release;
-- loopback (`localhost`/`127.0.0.1`) for the temporary OAuth callback and Codex router.
+- loopback (`localhost`/`127.0.0.1`) for the temporary OAuth callback, Codex router, and the
+  ChatGPT DevTools endpoint used for the pool-limit overlay.
 
 When requested, provider download links from the version feed, including the Microsoft Store,
 open in the default browser. Their destinations are separate from Switcher's own update source.
@@ -71,6 +72,21 @@ open in the default browser. Their destinations are separate from Switcher's own
 The application does not send the local database, logs, diagnostic bundles, routing history, or
 preferences to the project maintainers. Standard network providers may observe connection metadata
 for requests sent to their services.
+
+### Pool limits inside ChatGPT
+
+**Settings → Show pool limits inside ChatGPT** is enabled by default. In automatic mode,
+Switcher uses a separate loopback DevTools endpoint to add an aggregate pool row inside ChatGPT.
+The data sent for that row contains aggregate pool counts, quota values, and display/freshness
+metadata, not account emails, credentials, prompts, or responses. The endpoint has no separate
+authentication and is not limited to the row: loopback is not per-user authentication, so other
+local processes can connect to it. See [Security](SECURITY.md#chatgpt-pool-limit-overlay).
+
+Turning the setting off removes the row and stops overlay updates, without changing routing,
+native audio/dictation, or quota displays within Switcher. An already-running DevTools listener
+remains open until ChatGPT is restarted without the debugging flags. Finish or pause important
+tasks, then use Switcher's next safe ChatGPT restart with the setting off; this can close the
+whole ChatGPT application. Disabling the setting alone is not confirmation that the port is closed.
 
 ## Diagnostics and crash data
 

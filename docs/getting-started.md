@@ -24,7 +24,8 @@ The UI uses the first supported language reported by the operating system. Choos
 Language** to select a manual language or return to **System default**; the change applies to the
 window, tray, notifications, and later native dialogs immediately. Version 1 includes English,
 Russian, Simplified Chinese, Spanish, German, French, Brazilian Portuguese, Hindi, Japanese, and
-Korean. The README is available in each of these languages; detailed guides currently use English.
+Korean. The README and [core user guide](guides/en.md) are available in each of these languages;
+use their language switchers to choose yours. This page is the detailed English routing reference.
 Machine-readable logs, recovery CLI output, and technical contributor instructions use English
 for stable support and automation.
 
@@ -41,7 +42,7 @@ Automatic mode keeps account-selection behavior on the same screen:
 
 - **Use until unavailable** (recommended) keeps the accepted active account until its limit is
   exhausted or the upstream rejects it, then safely moves a new request.
-- **Highest verified balance** chooses the eligible account with the highest verified remaining
+- **Use the largest verified balance** chooses the eligible account with the highest verified remaining
   capacity for each new chat. With independent 5-hour and weekly windows, the most restrictive
   known percentage is used; ties prefer the freshest observation and nearest reset.
 - **Distribute evenly** assigns each new chat to the next eligible account.
@@ -64,6 +65,19 @@ not guarantee voice access or prevent every quota block: provider permissions, s
 and native service errors remain possible. Switcher does not swap the native login on the fly
 during active work.
 
+### Pool limits inside ChatGPT
+
+**Settings → Show pool limits inside ChatGPT** is enabled by default. In automatic mode it adds
+an aggregate-only pool row through a separate loopback DevTools endpoint with no additional
+authentication. Loopback is not per-user authentication: other local processes can connect to
+the endpoint, which provides broader debugging access, not just access to the row.
+
+Turn the setting off to remove the row and stop its updates. This does not close an already-open
+listener. Finish or pause important tasks, then use Switcher's next safe ChatGPT restart with
+the setting off so it launches without the debugging flags; the restart can close the whole
+ChatGPT application. The setting does not change routing, native audio/dictation, or quota
+displays within Switcher. See [Security](../SECURITY.md#chatgpt-pool-limit-overlay).
+
 ### Priorities, ownership, and recovery
 
 Each account has a routing priority from **P1** to **P5**, with **P3** as the default. Automatic
@@ -74,8 +88,10 @@ existing session override priority. Changing a priority therefore affects only n
 requests; it never interrupts or migrates running chats. OAuth and imported `auth.json` accounts
 use the same priority rules.
 
-Disabled, re-authentication-required, cooling-down, and quota-exhausted accounts are excluded. A
-chat stays with the account that accepted it. When the provider confirms a quota or rate-limit
+Disabled, re-authentication-required, cooling-down, and quota-exhausted accounts are excluded. An
+accepted session prefers its account while it remains eligible. An unanchored request can use
+another eligible account when that preference is no longer usable; a continuation relying on
+`previous_response_id` requires its verified owner. When the provider confirms a quota or rate-limit
 failure, the account is immediately marked unavailable locally and a fresh quota probe is queued.
 A later successful probe returns it to the eligible pool; this still does not migrate an already
 anchored chat.
@@ -87,11 +103,13 @@ automatic selection** to remove the lock.
 
 Before an unanchored request produces output, Automatic applies separate finite recovery budgets:
 100 attempts across the request and 5 attempts on one account by default (configurable up to 200 and
-10). Temporary network, timeout, 5xx, and capacity failures retry at a fixed five-second interval;
-the setting supports 1–15 seconds, and a bounded provider `Retry-After` can extend one wait.
-Authentication, confirmed quota, and unsupported-model failures move directly to another eligible
-account. Recovery stops after 10 minutes by default (configurable from 30 seconds to 30 minutes),
-even when either numeric budget remains. A
+10). Temporary network, timeout, 5xx, and capacity recovery uses a five-second base interval;
+the setting supports 1–15 seconds. Some paths add small jitter, and a bounded provider `Retry-After`
+can extend one wait. After a 401, a supported Switcher-owned session can refresh once and retry
+safely if its access token changes; Switcher does not independently refresh a Codex-owned native
+token. Unresolved authentication, confirmed quota, and unsupported-model failures can select
+another eligible account only when replay is safe. Recovery stops after 10 minutes by default
+(configurable from 30 seconds to 30 minutes), even when either numeric budget remains. A
 continuation carrying an account-owned `previous_response_id` is not moved: the other account does
 not own that server context. The response-to-account owner is retained as secret-free local
 metadata across Switcher restarts; if the owner cannot be proven, the continuation fails before
@@ -133,16 +151,17 @@ flow. If the credential is incomplete, ambiguous, or stored only in an unsupport
 import fails closed and the normal Switcher sign-in remains available.
 
 Changing integration mode is always a two-step action. Selecting **Automatic switching** only opens
-a confirmation; it does not change Codex. Review the chat option and choose **Enable automatic
+a confirmation; it does not change Codex. Review the chat-visibility notice and choose **Enable automatic
 switching and restart Codex** to apply it. Selecting **Native manual** likewise requires choosing an
 account with **Use and restart Codex**. You can cancel either preview without changing the current
 configuration.
 
-For automatic mode:
+For an initial connection when **Connect Codex** is shown:
 
 1. Open **Integration**.
 2. Confirm that **Codex CLI** is detected and **Router** is healthy.
-3. Select the consent checkbox.
+3. Review any chat-visibility option shown, keep it enabled unless you understand the warning,
+   and select the consent checkbox.
 4. Choose **Connect Codex**.
 5. Wait for **Connected and healthy**.
 
@@ -164,13 +183,15 @@ unrelated TOML settings. A recovery backup is kept in the application-data direc
 Codex binary and operating-system shortcuts are never changed.
 
 Current Codex Desktop builds can temporarily hide chats that were indexed under the native model
-provider while the managed provider is active. The chat files are not deleted. When existing chats
-need an adjustment, the automatic-mode confirmation offers **Keep existing chats available after
-switching** and enables it by default. You may turn it off after reading the warning. The operation
-runs only while Codex Desktop and CLI are fully closed and creates a verified private recovery
-snapshot before changing provider metadata.
+provider while the managed provider is active. The chat files are not deleted. Switching from
+**Native manual** to **Automatic switching** preserves chat visibility automatically when an
+adjustment is needed. The confirmation shows a preservation notice or states that no chat changes
+are needed; it has no opt-out checkbox. The separate initial-connect screen can show **Keep existing
+chats available after switching**, enabled by default; disabling it requires reviewing its warning.
+History adjustments run only while Codex Desktop and CLI are fully closed and create a verified
+private recovery snapshot before changing provider metadata.
 
-Without that migration, start a new Codex session after connecting. The application must remain
+If the initial connection skips that migration, start a new Codex session after connecting. The application must remain
 running so its loopback router can serve requests. Closing the window keeps the service available
 in the tray. A left or right click on the tray icon opens the same menu; only **Open Codex
 Switcher** opens the application window. Choose **Quit** from the tray when you want to stop it.

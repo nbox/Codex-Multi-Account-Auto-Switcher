@@ -44,7 +44,15 @@ const reports = await eslint.lintText("export const deliberateLintFailure: any =
 });
 process.stdout.write(JSON.stringify(reports));`,
       ],
-      { cwd: workspaceRoot, encoding: "utf8", maxBuffer: 1024 * 1024, timeout: 15_000 },
+      {
+        cwd: workspaceRoot,
+        encoding: "utf8",
+        // CI's immutable TypeScript program otherwise uses the on-disk file,
+        // not the deliberate lintText buffer. Exercise CI without that shortcut.
+        env: { ...process.env, CI: "true", TSESTREE_SINGLE_RUN: "false" },
+        maxBuffer: 1024 * 1024,
+        timeout: 15_000,
+      },
     );
     const output: unknown = JSON.parse(stdout);
     expect(output).toEqual([

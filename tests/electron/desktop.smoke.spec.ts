@@ -57,6 +57,38 @@ test("opens the desktop shell, keeps the service alive when hidden, and shuts do
     const accountsToolbarBounds = await page.locator(".accounts-toolbar").boundingBox();
     expect(accountsToolbarBounds).not.toBeNull();
     expect(accountsToolbarBounds?.height).toBeLessThan(240);
+    await page.locator('nav a[href="#/usage"]').click();
+    await expect(page.locator("#usage-title")).toBeVisible();
+    await expect(page.locator(".usage-panel")).toHaveAttribute("aria-busy", "false");
+    await expect(
+      page.locator(".usage-panel > .usage-summary-grid .summary-card strong"),
+    ).toHaveText(["0", "0", "0", "0", "0"]);
+    await expect(page.locator(".usage-account-tokens .usage-summary-grid")).toBeVisible();
+    await expect(page.locator(".usage-panel [role='alert']")).toHaveCount(0);
+    // Exercise the real preload/IPC/worker path, including its location inside a packaged ASAR.
+    await expect(
+      page.evaluate(() =>
+        window.codexSwitcher.getUsageSummary(
+          "2026-01-01T00:00:00.000Z",
+          "2026-01-02T00:00:00.000Z",
+        ),
+      ),
+    ).resolves.toMatchObject({
+      apiVersion: 1,
+      coverage: "automatic-router-only",
+      startAt: "2026-01-01T00:00:00.000Z",
+      endAt: "2026-01-02T00:00:00.000Z",
+      observedEventCount: 0,
+      requestCount: 0,
+      accounts: [],
+      storage: { requestCount: 0, tokenRecordCount: 0, oldestRetainedAt: null },
+      tokenUsage: {
+        totals: { responseCount: 0, totalTokens: 0 },
+        accounts: [],
+        models: [],
+        days: [],
+      },
+    });
     await page.locator('nav a[href="#/storage"]').click();
     await expect(page.locator(".storage-panel")).toBeVisible();
     await page.locator('nav a[href="#/integration"]').click();

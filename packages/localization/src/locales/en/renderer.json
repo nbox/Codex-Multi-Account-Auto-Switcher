@@ -407,6 +407,7 @@
     "accountTokensLoading": "Loading account token activity…",
     "accountTokensRefreshing": "Refreshing account token activity…",
     "accountTokensLoadError": "Account token activity is temporarily unavailable.",
+    "accountTokensTimeout": "Some account reads exceeded the time limit. You can retry; available data is preserved.",
     "accountTokensRetry": "Retry account activity",
     "accountTokensPartial": "{{available}} of {{total}} accounts returned token activity. Missing accounts are not counted as zero.",
     "accountTokensSummary": "All-account token summary",

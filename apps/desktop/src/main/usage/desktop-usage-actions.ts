@@ -21,14 +21,21 @@ import type {
   AccountInsightsCoordinatorPort,
   AccountInsightsSnapshot,
 } from "../accounts/account-insights-coordinator.js";
+import { AccountInsightsTimeoutError } from "../accounts/account-insights-coordinator.js";
+import type {
+  LocalUsageReadRequest,
+  LocalUsageReadSnapshot,
+} from "./usage-summary-read-worker-protocol.js";
 
 const MAX_ACCOUNTS = 1_024;
 const ACCOUNT_INSIGHTS_CONCURRENCY = 3;
+const ACCOUNT_USAGE_TIMEOUT_MS = 15_000;
 
 export interface CrossAccountTokenUsageOptions {
   readonly accounts: Pick<AccountRepository, "list">;
   readonly insights: AccountInsightsCoordinatorPort;
   readonly clock: Clock;
+  readonly timeoutMs?: number;
 }
 
 async function mapConcurrent<T, R>(
@@ -82,38 +89,81 @@ interface AccountTokenUsageRead {
   readonly buckets: readonly { readonly startDate: string; readonly tokens: number }[];
 }
 
+function beforeDeadline<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(new AccountInsightsTimeoutError());
+    if (signal.aborted) {
+      abort();
+      void promise.catch(() => undefined);
+      return;
+    }
+    signal.addEventListener("abort", abort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
 export class DesktopUsageActions implements UsageActions {
   public constructor(
     private readonly routingUsage: RoutingUsageRepository,
     private readonly tokenUsage?: TokenUsageRepository,
     private readonly history?: UsageHistoryController,
     private readonly crossAccount?: CrossAccountTokenUsageOptions,
+    private readonly localReader?: {
+      read(request: LocalUsageReadRequest): Promise<LocalUsageReadSnapshot>;
+    },
   ) {}
 
   public async accountTokenUsage(
     request: AccountTokenUsageRequest,
   ): Promise<AccountTokenUsageResponse> {
-    const records = (await this.crossAccount?.accounts.list())?.slice(0, MAX_ACCOUNTS) ?? [];
-    const reads = await mapConcurrent(
-      records,
-      ACCOUNT_INSIGHTS_CONCURRENCY,
-      async ({ entity }): Promise<AccountTokenUsageRead> => {
-        try {
-          const snapshot = await this.crossAccount?.insights.get(entity.id, {
-            bypassCache: request.bypassCache === true,
-          });
-          if (snapshot === undefined) {
-            return { row: { accountId: entity.id, status: "unavailable" }, buckets: [] };
-          }
-          return {
-            row: upstreamAccountRow(snapshot, request.startDate, request.endDate),
-            buckets: snapshot.profile?.dailyUsageBuckets ?? [],
-          };
-        } catch {
-          return { row: { accountId: entity.id, status: "unavailable" }, buckets: [] };
-        }
-      },
+    const deadline = new AbortController();
+    const timer = setTimeout(
+      () => deadline.abort(),
+      this.crossAccount?.timeoutMs ?? ACCOUNT_USAGE_TIMEOUT_MS,
     );
+    let reads: readonly AccountTokenUsageRead[];
+    try {
+      const records = (
+        await beforeDeadline(
+          this.crossAccount?.accounts.list() ?? Promise.resolve([]),
+          deadline.signal,
+        )
+      ).slice(0, MAX_ACCOUNTS);
+      reads = await mapConcurrent(
+        records,
+        ACCOUNT_INSIGHTS_CONCURRENCY,
+        async ({ entity }): Promise<AccountTokenUsageRead> => {
+          try {
+            if (deadline.signal.aborted) throw new AccountInsightsTimeoutError();
+            const pending = this.crossAccount?.insights.get(entity.id, {
+              bypassCache: request.bypassCache === true,
+            });
+            const snapshot =
+              pending === undefined ? undefined : await beforeDeadline(pending, deadline.signal);
+            if (snapshot === undefined) {
+              return { row: { accountId: entity.id, status: "unavailable" }, buckets: [] };
+            }
+            return {
+              row: upstreamAccountRow(snapshot, request.startDate, request.endDate),
+              buckets: snapshot.profile?.dailyUsageBuckets ?? [],
+            };
+          } catch (error) {
+            return {
+              row: {
+                accountId: entity.id,
+                status: "unavailable",
+                ...(error instanceof AccountInsightsTimeoutError
+                  ? { reason: "timeout" as const }
+                  : {}),
+              },
+              buckets: [],
+            };
+          }
+        },
+      );
+    } finally {
+      clearTimeout(timer);
+    }
     const rows = reads.map(({ row }) => row);
     const available = rows.filter(
       (row): row is Extract<(typeof rows)[number], { status: "available" }> =>
@@ -176,20 +226,31 @@ export class DesktopUsageActions implements UsageActions {
       models: [],
       days: [],
     };
-    const [routingUsage, tokenUsage, storage] = await Promise.all([
-      this.routingUsage.summarize(request.startAt, request.endAt),
-      this.tokenUsage?.summarize(request.startAt, request.endAt) ??
-        Promise.resolve(emptyTokenUsage),
-      this.history?.inspect() ??
-        Promise.resolve({
-          budgetBytes: 100 * 1024 * 1024,
-          usedBytes: 0,
-          oldestRetainedAt: null,
-          eventCount: 0,
-          requestCount: 0,
-          tokenRecordCount: 0,
-        }),
-    ]);
+    const snapshot =
+      this.localReader === undefined
+        ? undefined
+        : await this.localReader.read({
+            startAt: request.startAt,
+            endAt: request.endAt,
+            budgetBytes: this.history?.budgetBytes() ?? 100 * 1024 * 1024,
+          });
+    const [routingUsage, tokenUsage, storage] =
+      snapshot === undefined
+        ? await Promise.all([
+            this.routingUsage.summarize(request.startAt, request.endAt),
+            this.tokenUsage?.summarize(request.startAt, request.endAt) ??
+              Promise.resolve(emptyTokenUsage),
+            this.history?.inspect() ??
+              Promise.resolve({
+                budgetBytes: 100 * 1024 * 1024,
+                usedBytes: 0,
+                oldestRetainedAt: null,
+                eventCount: 0,
+                requestCount: 0,
+                tokenRecordCount: 0,
+              }),
+          ])
+        : [snapshot.routingUsage, snapshot.tokenUsage, snapshot.storage];
 
     return {
       apiVersion: IPC_API_VERSION,

@@ -404,6 +404,7 @@
     "accountTokensLoading": "アカウントのトークン利用状況を読み込み中…",
     "accountTokensRefreshing": "アカウントのトークン利用状況を更新中…",
     "accountTokensLoadError": "アカウントのトークン利用状況は一時的に利用できません。",
+    "accountTokensTimeout": "一部のアカウントデータの取得がタイムアウトしました。取得済みのデータを保持したまま再試行できます。",
     "accountTokensRetry": "アカウント利用状況を再試行",
     "accountTokensPartial": "{{total}} 件中 {{available}} 件のアカウントからトークン利用状況を取得しました。取得できないアカウントはゼロとして扱いません。",
     "accountTokensSummary": "全アカウントのトークン概要",

@@ -190,10 +190,27 @@ export function UsagePanel({
           <>
             {accountTokenUsage.unavailableAccountCount === 0 ? null : (
               <div className="notice notice--warning" role="status">
-                {t("renderer:usage.accountTokensPartial", {
-                  available: number(accountTokenUsage.availableAccountCount),
-                  total: number(accountTokenUsage.accountCount),
-                })}
+                <span>
+                  {t("renderer:usage.accountTokensPartial", {
+                    available: number(accountTokenUsage.availableAccountCount),
+                    total: number(accountTokenUsage.accountCount),
+                  })}
+                  {accountTokenUsage.accounts.some(
+                    (account) => account.status === "unavailable" && account.reason === "timeout",
+                  )
+                    ? ` ${t("renderer:usage.accountTokensTimeout")}`
+                    : null}
+                </span>
+                {onRetryAccountTokenUsage === undefined ? null : (
+                  <button
+                    className="button"
+                    disabled={accountTokenUsageLoading}
+                    onClick={onRetryAccountTokenUsage}
+                    type="button"
+                  >
+                    {t("renderer:usage.accountTokensRetry")}
+                  </button>
+                )}
               </div>
             )}
             <div
@@ -681,6 +698,7 @@ export function UsageScreen() {
     let inFlight = false;
     let queued = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let lastRefreshAt = 0;
 
     const refresh = () => {
       if (!active) return;
@@ -689,6 +707,7 @@ export function UsageScreen() {
         return;
       }
       inFlight = true;
+      lastRefreshAt = Date.now();
       setLoading(true);
       const interval = usageInterval(range, customStart, customEnd);
       void window.codexSwitcher
@@ -704,20 +723,28 @@ export function UsageScreen() {
         .finally(() => {
           inFlight = false;
           if (!active) return;
+          lastRefreshAt = Date.now();
           if (queued) {
             queued = false;
-            refresh();
-            return;
+            scheduleRefresh();
           }
           setLoading(false);
         });
     };
     const scheduleRefresh = () => {
-      if (!active || timer !== null) return;
-      timer = setTimeout(() => {
-        timer = null;
-        refresh();
-      }, 100);
+      if (!active) return;
+      if (inFlight) {
+        queued = true;
+        return;
+      }
+      if (timer !== null) return;
+      timer = setTimeout(
+        () => {
+          timer = null;
+          refresh();
+        },
+        Math.max(100, 2_000 - (Date.now() - lastRefreshAt)),
+      );
     };
     const unsubscribe = window.codexSwitcher.onUsageChanged(scheduleRefresh);
     refresh();
@@ -730,30 +757,42 @@ export function UsageScreen() {
 
   useEffect(() => {
     let active = true;
+    let settled = false;
+    const timeout = setTimeout(() => {
+      if (!active || settled) return;
+      settled = true;
+      setAccountTokenUsageLoading(false);
+      setAccountTokenUsageError(t("renderer:usage.accountTokensTimeout"));
+    }, 20_000);
     const refresh = () => {
       const bypassCache = bypassAccountTokenUsageCache.current;
       bypassAccountTokenUsageCache.current = false;
       setAccountTokenUsageLoading(true);
+      setAccountTokenUsageError(null);
       setAccountTokenUsage((current) =>
         current?.startDate === customStart && current.endDate === customEnd ? current : null,
       );
       void window.codexSwitcher
         .getAccountTokenUsage(customStart, customEnd, bypassCache)
         .then((response) => {
-          if (!active) return;
+          if (!active || settled) return;
           setAccountTokenUsage(response);
           setAccountTokenUsageError(null);
         })
         .catch(() => {
-          if (active) setAccountTokenUsageError(t("renderer:usage.accountTokensLoadError"));
+          if (active && !settled)
+            setAccountTokenUsageError(t("renderer:usage.accountTokensLoadError"));
         })
         .finally(() => {
-          if (active) setAccountTokenUsageLoading(false);
+          clearTimeout(timeout);
+          if (active && !settled) setAccountTokenUsageLoading(false);
+          settled = true;
         });
     };
     refresh();
     return () => {
       active = false;
+      clearTimeout(timeout);
     };
   }, [accountTokenUsageRefreshRevision, customEnd, customStart, t]);
 

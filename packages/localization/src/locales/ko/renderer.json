@@ -404,6 +404,7 @@
     "accountTokensLoading": "계정 토큰 활동 불러오는 중…",
     "accountTokensRefreshing": "계정 토큰 활동 새로 고치는 중…",
     "accountTokensLoadError": "계정 토큰 활동을 일시적으로 사용할 수 없습니다.",
+    "accountTokensTimeout": "일부 계정 데이터를 제한 시간 내에 가져오지 못했습니다. 사용 가능한 데이터는 유지되며 다시 시도할 수 있습니다.",
     "accountTokensRetry": "계정 활동 다시 시도",
     "accountTokensPartial": "{{total}}개 계정 중 {{available}}개에서 토큰 활동을 반환했습니다. 누락된 계정은 0으로 계산하지 않습니다.",
     "accountTokensSummary": "전체 계정 토큰 요약",

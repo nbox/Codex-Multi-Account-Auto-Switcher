@@ -544,7 +544,7 @@ describe("DesktopAccountActions", () => {
     await expect(second).resolves.toEqual(await first);
     await expect(state.actions.insights(ID)).resolves.toEqual(await first);
     expect(state.accountInsightsMock).toHaveBeenCalledTimes(1);
-    expect(state.accountInsightsMock).toHaveBeenCalledWith(ID);
+    expect(state.accountInsightsMock).toHaveBeenCalledWith(ID, expect.any(AbortSignal));
     expect(JSON.stringify(await first)).not.toMatch(/access-secret|refresh-secret|token/i);
   });
 

@@ -2,10 +2,17 @@ import { accountId, type Clock } from "@codex-switcher/core";
 import type { CodexAccountInsights } from "@codex-switcher/codex-integration";
 import { describe, expect, it, vi } from "vitest";
 
-import { AccountInsightsCoordinator } from "./account-insights-coordinator.js";
+import {
+  AccountInsightsCoordinator,
+  AccountInsightsTimeoutError,
+} from "./account-insights-coordinator.js";
 
 const ACCOUNT_A = accountId("11111111-1111-4111-8111-111111111111");
 const ACCOUNT_B = accountId("22222222-2222-4222-8222-222222222222");
+type AccountInsightsSourceGet = (
+  id: typeof ACCOUNT_A,
+  signal?: AbortSignal,
+) => Promise<CodexAccountInsights>;
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -18,6 +25,56 @@ function deferred<T>() {
 }
 
 describe("AccountInsightsCoordinator", () => {
+  it("expires pending reads, permits retry and ignores late results for the cache", async () => {
+    vi.useFakeTimers();
+    try {
+      const late = deferred<CodexAccountInsights>();
+      const get = vi
+        .fn<AccountInsightsSourceGet>()
+        .mockImplementationOnce(() => late.promise)
+        .mockResolvedValue({ profile: { lifetimeTokens: 200 } });
+      const coordinator = new AccountInsightsCoordinator({ get }, { now: () => new Date() }, 100);
+      const first = coordinator.get(ACCOUNT_A);
+      expect(coordinator.get(ACCOUNT_A, { bypassCache: true })).toBe(first);
+      const rejected = expect(first).rejects.toBeInstanceOf(AccountInsightsTimeoutError);
+      await vi.advanceTimersByTimeAsync(100);
+      await rejected;
+      expect(get.mock.calls[0]?.[1]?.aborted).toBe(true);
+      await expect(coordinator.get(ACCOUNT_A)).resolves.toMatchObject({
+        profile: { lifetimeTokens: 200 },
+      });
+      late.resolve({ profile: { lifetimeTokens: 100 } });
+      await expect(coordinator.get(ACCOUNT_A)).resolves.toMatchObject({
+        profile: { lifetimeTokens: 200 },
+      });
+      expect(get).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("aborts pending reads on shutdown and prevents new admission", async () => {
+    const get = vi.fn<AccountInsightsSourceGet>(() => new Promise(() => undefined));
+    const coordinator = new AccountInsightsCoordinator({ get }, { now: () => new Date() });
+    const pending = coordinator.get(ACCOUNT_A);
+    const rejected = expect(pending).rejects.toThrow("closed");
+    coordinator.close();
+    await rejected;
+    expect(get.mock.calls[0]?.[1]?.aborted).toBe(true);
+    await expect(coordinator.get(ACCOUNT_B)).rejects.toThrow("closed");
+    expect(get).toHaveBeenCalledOnce();
+  });
+
+  it("does not publish a source result queued immediately before shutdown", async () => {
+    const coordinator = new AccountInsightsCoordinator(
+      { get: () => Promise.resolve({ profile: { lifetimeTokens: 123 } }) },
+      { now: () => new Date() },
+    );
+    const pending = coordinator.get(ACCOUNT_A);
+    await Promise.resolve();
+    coordinator.close();
+    await expect(pending).rejects.toThrow("closed");
+  });
   it("coalesces reads and reuses each account snapshot for five minutes", async () => {
     let now = new Date("2026-09-04T10:00:00.000Z");
     const clock: Clock = { now: () => now };

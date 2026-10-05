@@ -410,6 +410,7 @@
     "accountTokensLoading": "Chargement de l’activité de jetons des comptes…",
     "accountTokensRefreshing": "Actualisation de l’activité de jetons des comptes…",
     "accountTokensLoadError": "L’activité de jetons des comptes est temporairement indisponible.",
+    "accountTokensTimeout": "Certaines données de compte n’ont pas été reçues à temps. Vous pouvez réessayer ; les données disponibles sont conservées.",
     "accountTokensRetry": "Réessayer l’activité des comptes",
     "accountTokensPartial": "{{available}} comptes sur {{total}} ont renvoyé une activité de jetons. Les comptes manquants ne sont pas comptés comme zéro.",
     "accountTokensSummary": "Résumé des jetons de tous les comptes",

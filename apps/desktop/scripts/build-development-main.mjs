@@ -26,11 +26,16 @@ await build({
     js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);',
   },
   bundle: true,
-  entryPoints: ["apps/desktop/src/main/index.ts"],
+  // Bundling does not discover new Worker(new URL(...)) dependencies. Keep the
+  // worker next to the bundled index, where its import.meta.url resolves it.
+  entryPoints: {
+    index: "apps/desktop/src/main/index.ts",
+    "usage-summary-read-worker": "apps/desktop/src/main/usage/usage-summary-read-worker.ts",
+  },
   external: ["electron"],
   format: "esm",
   logLevel: "info",
-  outfile: path.join(outputDirectory, "index.js"),
+  outdir: outputDirectory,
   platform: "node",
   sourcemap: true,
   target: "node22",

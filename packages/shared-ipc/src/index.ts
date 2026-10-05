@@ -852,7 +852,11 @@ const accountTokenUsageAvailableAccountSchema = z
   })
   .strict();
 const accountTokenUsageUnavailableAccountSchema = z
-  .object({ accountId: accountIdSchema, status: z.literal("unavailable") })
+  .object({
+    accountId: accountIdSchema,
+    status: z.literal("unavailable"),
+    reason: z.enum(["timeout", "unavailable"]).optional(),
+  })
   .strict();
 export const accountTokenUsageResponseSchema = z
   .object({

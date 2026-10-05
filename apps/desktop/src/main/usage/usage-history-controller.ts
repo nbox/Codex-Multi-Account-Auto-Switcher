@@ -52,6 +52,10 @@ export class UsageHistoryController {
     return this.maintenance.inspect(this.preferences.readBudgetBytes());
   }
 
+  public budgetBytes(): number {
+    return this.preferences.readBudgetBytes();
+  }
+
   public clear(): Promise<UsageHistoryMaintenanceResult> {
     return this.maintenance.clear(this.preferences.readBudgetBytes());
   }

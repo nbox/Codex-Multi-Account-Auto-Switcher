@@ -801,6 +801,7 @@ export type TranslationKey =
   | "renderer:usage.accountTokensRetry"
   | "renderer:usage.accountTokensSelectedPeriod"
   | "renderer:usage.accountTokensSummary"
+  | "renderer:usage.accountTokensTimeout"
   | "renderer:usage.accountTokensTitle"
   | "renderer:usage.accountTokensUnavailable"
   | "renderer:usage.accountTokensUpdated"

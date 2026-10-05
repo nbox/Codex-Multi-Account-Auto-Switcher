@@ -6,6 +6,105 @@ import {
 } from "./account-insights-adapter.js";
 
 describe("Codex account insights adapter", () => {
+  it("reads only the profile for token activity", async () => {
+    const request = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response('{"stats":{"lifetime_tokens":42}}')),
+    );
+    await expect(
+      probeCodexAccountInsights({
+        accessToken: "test",
+        providerAccountId: "test",
+        fetch: request,
+        profileOnly: true,
+      }),
+    ).resolves.toMatchObject({ profile: { lifetimeTokens: 42 } });
+    expect(request).toHaveBeenCalledOnce();
+    expect(request.mock.calls[0]?.[0]).toContain("/profiles/me");
+  });
+
+  it("bounds a stalled access check while preserving a successful profile", async () => {
+    vi.useFakeTimers();
+    try {
+      let signal: AbortSignal | undefined;
+      const request = vi.fn<typeof fetch>((url, init) => {
+        const target =
+          typeof url === "string" ? url : url instanceof URL ? url.toString() : url.url;
+        if (target.endsWith("/accounts/check")) {
+          signal = init?.signal ?? undefined;
+          return new Promise(() => undefined);
+        }
+        return Promise.resolve(new Response('{"stats":{"lifetime_tokens":42}}'));
+      });
+      const result = probeCodexAccountInsights({
+        accessToken: "test",
+        providerAccountId: "test",
+        fetch: request,
+        timeoutMs: 100,
+      });
+      await vi.advanceTimersByTimeAsync(100);
+      await expect(result).resolves.toMatchObject({ profile: { lifetimeTokens: 42 } });
+      expect(signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancels a stalled response body at the deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const cancel = vi.fn();
+      const response = new Response(new ReadableStream({ cancel }));
+      const result = probeCodexAccountInsights({
+        accessToken: "test",
+        providerAccountId: "test",
+        profileOnly: true,
+        fetch: vi.fn().mockResolvedValue(response),
+        timeoutMs: 100,
+      });
+      const rejected = expect(result).rejects.toMatchObject({ code: "NO_DATA" });
+      await vi.advanceTimersByTimeAsync(100);
+      await rejected;
+      expect(cancel).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects oversized streamed bodies before reading the entire response", async () => {
+    const cancel = vi.fn();
+    const response = new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new Uint8Array(1024 * 1024 + 1));
+        },
+        cancel,
+      }),
+    );
+    await expect(
+      probeCodexAccountInsights({
+        accessToken: "test",
+        providerAccountId: "test",
+        profileOnly: true,
+        fetch: vi.fn().mockResolvedValue(response),
+      }),
+    ).rejects.toMatchObject({ code: "NO_DATA" });
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it("honours caller cancellation without starting a network request", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const request = vi.fn<typeof fetch>();
+    await expect(
+      probeCodexAccountInsights({
+        accessToken: "test",
+        providerAccountId: "test",
+        fetch: request,
+        signal: controller.signal,
+      }),
+    ).rejects.toMatchObject({ code: "FAILED" });
+    expect(request).not.toHaveBeenCalled();
+  });
   it("normalizes account access and aggregate profile statistics", async () => {
     const request = vi.fn<typeof fetch>((input) => {
       const url =

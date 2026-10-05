@@ -407,6 +407,7 @@
     "accountTokensLoading": "खातों की टोकन गतिविधि लोड हो रही है…",
     "accountTokensRefreshing": "खातों की टोकन गतिविधि रीफ़्रेश हो रही है…",
     "accountTokensLoadError": "खातों की टोकन गतिविधि अस्थायी रूप से उपलब्ध नहीं है।",
+    "accountTokensTimeout": "कुछ खातों का डेटा समय सीमा में नहीं मिला। दोबारा प्रयास कर सकते हैं; उपलब्ध डेटा सुरक्षित है।",
     "accountTokensRetry": "खाता गतिविधि फिर से लोड करें",
     "accountTokensPartial": "{{total}} में से {{available}} खातों ने टोकन गतिविधि दी। अनुपलब्ध खातों को शून्य नहीं माना गया है।",
     "accountTokensSummary": "सभी खातों का टोकन सारांश",

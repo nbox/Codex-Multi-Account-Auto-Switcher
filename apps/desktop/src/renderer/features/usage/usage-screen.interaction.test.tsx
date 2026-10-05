@@ -76,6 +76,7 @@ describe("UsageScreen interactions", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it("refreshes visible statistics after a debounced local usage event", async () => {
@@ -112,13 +113,216 @@ describe("UsageScreen interactions", () => {
     if (usageListener === undefined) throw new Error("Usage listener was not registered");
     act(() => usageListener?.());
 
-    await waitFor(() => expect(getUsageSummary).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(getUsageSummary).toHaveBeenCalledTimes(2), { timeout: 3_000 });
     await waitFor(() => {
       expect(screen.getByText("Requests").closest("article")?.textContent).toContain("2");
     });
 
     unmount();
     expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it("ends stalled account loading, permits retry and ignores the late old response", async () => {
+    vi.useFakeTimers();
+    let lateResolve!: (value: AccountTokenUsageResponse) => void;
+    const getAccountTokenUsage = vi
+      .fn<RendererApi["getAccountTokenUsage"]>()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            lateResolve = resolve;
+          }),
+      )
+      .mockResolvedValue({
+        ...accountTokenUsage(),
+        lifetimeTokens: 42,
+        lifetimeCoverageCount: 1,
+        availableAccountCount: 1,
+        accountCount: 1,
+        accounts: [
+          {
+            accountId: "00000000-0000-4000-8000-000000000081",
+            status: "available",
+            periodTokens: null,
+            lifetimeTokens: 42,
+            peakDailyTokens: null,
+            statsAsOf: null,
+            generatedAt: null,
+          },
+        ],
+      });
+    installRendererApi({
+      getAccountTokenUsage,
+      getUsageSummary: vi.fn().mockResolvedValue(summary(102711)),
+      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: [] }),
+    });
+    await act(async () => {
+      render(<UsageScreen />);
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Loading account token activity…")).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(screen.queryByText("Loading account token activity…")).toBeNull();
+    const retry = screen.getByRole("button", { name: "Retry account activity" });
+    await act(async () => {
+      retry.click();
+      await Promise.resolve();
+    });
+    expect(getAccountTokenUsage).toHaveBeenCalledTimes(2);
+    expect(getAccountTokenUsage.mock.calls[1]?.[2]).toBe(true);
+    await act(async () => {
+      lateResolve(accountTokenUsage());
+      await Promise.resolve();
+    });
+    expect(
+      screen.getByText("Lifetime reported", { selector: ".summary-card__label" }).closest("article")
+        ?.textContent,
+    ).toContain("42");
+  });
+
+  it("offers retry for partial account data while preserving the available totals", async () => {
+    const partial: AccountTokenUsageResponse = {
+      ...accountTokenUsage(),
+      accountCount: 1,
+      unavailableAccountCount: 1,
+      accounts: [
+        {
+          accountId: "00000000-0000-4000-8000-000000000081",
+          status: "unavailable",
+          reason: "timeout",
+        },
+      ],
+    };
+    installRendererApi({
+      getAccountTokenUsage: vi.fn().mockResolvedValue(partial),
+      getUsageSummary: vi.fn().mockResolvedValue(summary(1)),
+      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: [] }),
+    });
+    render(<UsageScreen />);
+    expect(await screen.findByRole("button", { name: "Retry account activity" })).toBeTruthy();
+    expect(screen.getByText(/Some account reads exceeded/)).toBeTruthy();
+  });
+
+  it("ignores a late account response after selecting a different date range", async () => {
+    let oldResolve!: (response: AccountTokenUsageResponse) => void;
+    const getAccountTokenUsage = vi
+      .fn<RendererApi["getAccountTokenUsage"]>()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            oldResolve = resolve;
+          }),
+      )
+      .mockResolvedValue({
+        ...accountTokenUsage(),
+        lifetimeTokens: 99,
+        lifetimeCoverageCount: 1,
+        availableAccountCount: 1,
+        accountCount: 1,
+        accounts: [
+          {
+            accountId: "00000000-0000-4000-8000-000000000081",
+            status: "available",
+            periodTokens: null,
+            lifetimeTokens: 99,
+            peakDailyTokens: null,
+            statsAsOf: null,
+            generatedAt: null,
+          },
+        ],
+      });
+    installRendererApi({
+      getAccountTokenUsage,
+      getUsageSummary: vi.fn().mockResolvedValue(summary(1)),
+      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: [] }),
+    });
+    render(<UsageScreen />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Today" }));
+    await waitFor(() => expect(getAccountTokenUsage).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      oldResolve(accountTokenUsage());
+      await Promise.resolve();
+    });
+    expect(
+      screen.getByText("Lifetime reported", { selector: ".summary-card__label" }).closest("article")
+        ?.textContent,
+    ).toContain("99");
+    expect(screen.queryByText("Loading account token activity…")).toBeNull();
+  });
+
+  it("throttles bursts of usage invalidations", async () => {
+    vi.useFakeTimers();
+    let notify: (() => void) | undefined;
+    const getUsageSummary = vi.fn().mockResolvedValue(summary(1));
+    installRendererApi({
+      getUsageSummary,
+      getAccountTokenUsage: vi.fn().mockResolvedValue(accountTokenUsage()),
+      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: [] }),
+      onUsageChanged: (listener) => {
+        notify = listener;
+        return () => undefined;
+      },
+    });
+    await act(async () => {
+      render(<UsageScreen />);
+      await Promise.resolve();
+    });
+    act(() => {
+      for (let i = 0; i < 100; i++) notify?.();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1999);
+    });
+    expect(getUsageSummary).toHaveBeenCalledOnce();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(getUsageSummary).toHaveBeenCalledTimes(2);
+  });
+
+  it("waits between completed slow local summaries instead of running them continuously", async () => {
+    vi.useFakeTimers();
+    let notify: (() => void) | undefined;
+    let finish!: (value: UsageSummaryResponse) => void;
+    const getUsageSummary = vi
+      .fn<RendererApi["getUsageSummary"]>()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      )
+      .mockResolvedValue(summary(2));
+    installRendererApi({
+      getUsageSummary,
+      getAccountTokenUsage: vi.fn().mockResolvedValue(accountTokenUsage()),
+      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: [] }),
+      onUsageChanged: (listener) => {
+        notify = listener;
+        return () => undefined;
+      },
+    });
+    await act(async () => {
+      render(<UsageScreen />);
+      await Promise.resolve();
+    });
+    act(() => notify?.());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+      finish(summary(1));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1999);
+    });
+    expect(getUsageSummary).toHaveBeenCalledOnce();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(getUsageSummary).toHaveBeenCalledTimes(2);
   });
 
   it("updates the collection notice when integration mode changes", async () => {

@@ -410,6 +410,7 @@
     "accountTokensLoading": "Carregando atividade de tokens das contas…",
     "accountTokensRefreshing": "Atualizando atividade de tokens das contas…",
     "accountTokensLoadError": "A atividade de tokens das contas está temporariamente indisponível.",
+    "accountTokensTimeout": "Alguns dados de contas não foram recebidos a tempo. Você pode tentar novamente; os dados disponíveis são preservados.",
     "accountTokensRetry": "Tentar atividade das contas novamente",
     "accountTokensPartial": "{{available}} de {{total}} contas retornaram atividade de tokens. Contas ausentes não são contadas como zero.",
     "accountTokensSummary": "Resumo de tokens de todas as contas",

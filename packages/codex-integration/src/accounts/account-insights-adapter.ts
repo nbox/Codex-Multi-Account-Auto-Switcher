@@ -5,6 +5,7 @@ const MAX_TEXT_LENGTH = 1_024;
 const MAX_ACCOUNT_CANDIDATES = 256;
 const MAX_TOP_INVOCATIONS = 20;
 const MAX_DAILY_USAGE_BUCKETS = 400;
+const DEFAULT_TIMEOUT_MS = 10_000;
 
 type JsonRecord = Record<string, unknown>;
 
@@ -60,6 +61,9 @@ export interface CodexAccountInsightsOptions {
   readonly accessToken: string;
   readonly signal?: AbortSignal;
   readonly fetch?: typeof fetch;
+  /** Usage needs profile statistics, not a second account-access request. */
+  readonly profileOnly?: boolean;
+  readonly timeoutMs?: number;
 }
 
 export class CodexAccountInsightsError extends Error {
@@ -310,11 +314,47 @@ function requestHeaders(accessToken: string, providerAccountId: string): Headers
   });
 }
 
-async function readJson(response: Response): Promise<unknown> {
-  const body = await response.text();
-  if (body.length > MAX_RESPONSE_BYTES) {
-    throw new CodexAccountInsightsError("INVALID_RESPONSE", "Account response is too large");
+function abortable<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(new CodexAccountInsightsError("FAILED", "Account read cancelled"));
+    if (signal.aborted) {
+      abort();
+      void operation.catch(() => undefined);
+      return;
+    }
+    signal.addEventListener("abort", abort, { once: true });
+    operation.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
+async function readJson(response: Response, signal: AbortSignal): Promise<unknown> {
+  if (response.body === null) return undefined;
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const chunk = await abortable(reader.read(), signal);
+      if (chunk.done) break;
+      size += chunk.value.byteLength;
+      if (size > MAX_RESPONSE_BYTES) {
+        throw new CodexAccountInsightsError("INVALID_RESPONSE", "Account response is too large");
+      }
+      chunks.push(chunk.value);
+    }
+  } catch (error) {
+    void reader.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    reader.releaseLock();
   }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  const body = new TextDecoder().decode(bytes);
   try {
     return body.length === 0 ? undefined : JSON.parse(body);
   } catch {
@@ -326,25 +366,35 @@ async function requestJson(
   requestFetch: typeof fetch,
   url: string,
   headers: Headers,
-  signal: AbortSignal | undefined,
+  signal: AbortSignal,
 ): Promise<unknown> {
   let response: Response;
   try {
-    response = await requestFetch(url, {
+    signal.throwIfAborted();
+    const pending = requestFetch(url, {
       method: "GET",
       headers,
-      ...(signal === undefined ? {} : { signal }),
+      signal,
     });
+    void pending.then(
+      (lateResponse) => {
+        if (signal.aborted) void lateResponse.body?.cancel().catch(() => undefined);
+      },
+      () => undefined,
+    );
+    response = await abortable(pending, signal);
   } catch {
     throw new CodexAccountInsightsError("FAILED", "Account insights request failed");
   }
   if (response.status === 401 || response.status === 403) {
+    void response.body?.cancel().catch(() => undefined);
     throw new CodexAccountInsightsError("AUTH_REQUIRED", "Account insights require authentication");
   }
   if (!response.ok) {
+    void response.body?.cancel().catch(() => undefined);
     throw new CodexAccountInsightsError("FAILED", "Account insights request was rejected");
   }
-  return readJson(response);
+  return readJson(response, signal);
 }
 
 /** Read non-secret account and profile metadata without creating a model response. */
@@ -353,10 +403,30 @@ export async function probeCodexAccountInsights(
 ): Promise<CodexAccountInsights> {
   const requestFetch = options.fetch ?? globalThis.fetch;
   const headers = requestHeaders(options.accessToken, options.providerAccountId);
-  const [accessResult, profileResult] = await Promise.allSettled([
-    requestJson(requestFetch, ACCOUNT_CHECK_URL, headers, options.signal),
-    requestJson(requestFetch, PROFILE_URL, headers, options.signal),
-  ]);
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0)
+    throw new TypeError("Invalid insights timeout");
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (options.signal?.aborted === true) controller.abort();
+  else options.signal?.addEventListener("abort", abort, { once: true });
+  const timer = setTimeout(abort, timeoutMs);
+  let accessResult: PromiseSettledResult<unknown>;
+  let profileResult: PromiseSettledResult<unknown>;
+  try {
+    [accessResult, profileResult] = await Promise.allSettled([
+      options.profileOnly === true
+        ? Promise.resolve(undefined)
+        : requestJson(requestFetch, ACCOUNT_CHECK_URL, headers, controller.signal),
+      requestJson(requestFetch, PROFILE_URL, headers, controller.signal),
+    ]);
+  } finally {
+    clearTimeout(timer);
+    options.signal?.removeEventListener("abort", abort);
+  }
+  if (options.signal?.aborted === true) {
+    throw new CodexAccountInsightsError("FAILED", "Account read cancelled");
+  }
   const access =
     accessResult.status === "fulfilled"
       ? normalizeAccess(accessResult.value, options.providerAccountId)

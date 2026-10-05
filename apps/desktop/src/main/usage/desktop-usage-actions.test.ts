@@ -14,6 +14,7 @@ import {
   type AccountInsightsCoordinatorPort,
 } from "../accounts/account-insights-coordinator.js";
 import { DesktopUsageActions } from "./desktop-usage-actions.js";
+import type { LocalUsageReadSnapshot } from "./usage-summary-read-worker-protocol.js";
 
 const ACCOUNT_A = accountId("11111111-1111-4111-8111-111111111111");
 const ACCOUNT_B = accountId("22222222-2222-4222-8222-222222222222");
@@ -50,6 +51,142 @@ const EMPTY_ROUTING_USAGE: RoutingUsageRepository = {
 };
 
 describe("DesktopUsageActions", () => {
+  it("returns available account activity when another account exceeds the pool deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const get = vi.fn<AccountInsightsCoordinatorPort["get"]>((id) =>
+        id === ACCOUNT_A
+          ? Promise.resolve({
+              accountId: id,
+              fetchedAt: new Date().toISOString(),
+              profile: { lifetimeTokens: 42 },
+            })
+          : new Promise(() => undefined),
+      );
+      const actions = new DesktopUsageActions(EMPTY_ROUTING_USAGE, undefined, undefined, {
+        accounts: {
+          list: () =>
+            Promise.resolve([
+              accountRecord(ACCOUNT_A, "a@example.com"),
+              accountRecord(ACCOUNT_B, "b@example.com"),
+            ]),
+        },
+        insights: { get, invalidate: () => undefined },
+        clock: { now: () => new Date() },
+        timeoutMs: 100,
+      });
+      const pending = actions.accountTokenUsage({
+        apiVersion: 1,
+        startDate: "2026-09-01",
+        endDate: "2026-09-04",
+      });
+      await vi.advanceTimersByTimeAsync(100);
+      const result = accountTokenUsageResponseSchema.parse(await pending);
+      expect(result.lifetimeTokens).toBe(42);
+      expect(result.availableAccountCount).toBe(1);
+      expect(result.accounts[1]).toEqual({
+        accountId: ACCOUNT_B,
+        status: "unavailable",
+        reason: "timeout",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not start queued account reads after the total deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const records = Array.from({ length: 7 }, (_, i) =>
+        accountRecord(
+          accountId(`00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`),
+          `${i}@example.com`,
+        ),
+      );
+      const get = vi.fn<AccountInsightsCoordinatorPort["get"]>(() => new Promise(() => undefined));
+      const actions = new DesktopUsageActions(EMPTY_ROUTING_USAGE, undefined, undefined, {
+        accounts: { list: () => Promise.resolve(records) },
+        insights: { get, invalidate: () => undefined },
+        clock: { now: () => new Date() },
+        timeoutMs: 100,
+      });
+      const pending = actions.accountTokenUsage({
+        apiVersion: 1,
+        startDate: "2026-09-01",
+        endDate: "2026-09-04",
+      });
+      await vi.advanceTimersByTimeAsync(100);
+      expect((await pending).unavailableAccountCount).toBe(7);
+      expect(get).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("includes account enumeration in the total deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const actions = new DesktopUsageActions(EMPTY_ROUTING_USAGE, undefined, undefined, {
+        accounts: { list: () => new Promise(() => undefined) },
+        insights: { get: vi.fn(), invalidate: () => undefined },
+        clock: { now: () => new Date() },
+        timeoutMs: 100,
+      });
+      const rejected = expect(
+        actions.accountTokenUsage({
+          apiVersion: 1,
+          startDate: "2026-09-01",
+          endDate: "2026-09-04",
+        }),
+      ).rejects.toThrow("timed out");
+      await vi.advanceTimersByTimeAsync(100);
+      await rejected;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("uses the read worker without invoking main-thread SQL repositories", async () => {
+    const routing = { summarize: vi.fn(() => Promise.reject(new Error("must not run"))) };
+    const read = vi.fn().mockResolvedValue({
+      routingUsage: await EMPTY_ROUTING_USAGE.summarize("", ""),
+      tokenUsage: {
+        totals: {
+          responseCount: 0,
+          inputTokens: 0,
+          cachedInputTokens: 0,
+          outputTokens: 0,
+          reasoningOutputTokens: 0,
+          totalTokens: 0,
+        },
+        accounts: [],
+        models: [],
+        days: [],
+      },
+      storage: {
+        budgetBytes: 104857600,
+        usedBytes: 0,
+        oldestRetainedAt: null,
+        eventCount: 0,
+        requestCount: 0,
+        tokenRecordCount: 0,
+      },
+    } satisfies LocalUsageReadSnapshot);
+    const result = await new DesktopUsageActions(routing, undefined, undefined, undefined, {
+      read,
+    }).summary({
+      apiVersion: 1,
+      startAt: "2026-09-01T00:00:00.000Z",
+      endAt: "2026-09-04T00:00:00.000Z",
+    });
+    expect(result.requestCount).toBe(0);
+    expect(routing.summarize).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledWith({
+      startAt: result.startAt,
+      endAt: result.endAt,
+      budgetBytes: 104857600,
+    });
+  });
   it("aggregates secret-free request outcomes and account switches", async () => {
     const routingUsage: RoutingUsageRepository = {
       summarize: () =>

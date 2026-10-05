@@ -115,6 +115,7 @@ import {
   type AccountModelAccessPort,
 } from "./account-model-catalog.js";
 import { AccountInsightsCoordinator } from "./account-insights-coordinator.js";
+import { LocalUsageReadWorker } from "../usage/usage-summary-read-worker-client.js";
 import {
   AutomaticPoolModelContext,
   RepositoryAutomaticPoolQuotaProjectionSource,
@@ -167,6 +168,8 @@ class AccountRuntimeLifecycle implements LifecycleService {
     private readonly routerCredentials: FreshAccountCredentialPort,
     private readonly routerSelector: DesktopRouterAccountSelector,
     private readonly modelCatalog: DesktopAccountModelCatalog,
+    private readonly accountInsights: readonly AccountInsightsCoordinator[],
+    private readonly usageReader: LocalUsageReadWorker,
   ) {}
 
   public async start(): Promise<void> {
@@ -177,6 +180,7 @@ class AccountRuntimeLifecycle implements LifecycleService {
   }
 
   public async stop(): Promise<void> {
+    for (const insights of this.accountInsights) insights.close();
     this.routerCredentials.close();
     this.routerSelector.close();
     const catalogDrain = this.modelCatalog.close();
@@ -184,6 +188,7 @@ class AccountRuntimeLifecycle implements LifecycleService {
     await this.authorization.dispose();
     await this.background.dispose();
     await Promise.all([nativeDrain, catalogDrain]);
+    await this.usageReader.close();
     await this.vault.close();
     this.database.close();
   }
@@ -893,6 +898,7 @@ export async function createAccountRuntime(
   const automaticPolicy = new SqliteAutomaticRoutingPolicyRepository(database);
   const modelCapabilities = new SqliteAccountModelCapabilityRepository(database);
   const tokenUsage = new SqliteTokenUsageRepository(database);
+  const usageReader = new LocalUsageReadWorker(path.join(dataDirectory, "metadata.sqlite3"));
   const usageHistory = new UsageHistoryController(
     new SqliteUsageHistoryMaintenance(database),
     new FileUsageHistoryPreferencesStore(
@@ -1046,19 +1052,35 @@ export async function createAccountRuntime(
           nativeAuthMode,
           desktopRestarter: nativeCredentialOptions.desktopRestarter,
         });
-  const accountInsights = new AccountInsightsCoordinator(
-    {
-      get: async (id) => {
-        const credential = await routerCredentials.get(id, { trigger: "request" });
-        if (credential === null) throw new Error("Account insights require authentication");
-        return probeCodexAccountInsights({
-          accessToken: credential.accessToken,
-          providerAccountId: credential.providerAccountId,
-        });
+  const createInsights = (profileOnly: boolean) =>
+    new AccountInsightsCoordinator(
+      {
+        get: async (id, signal) => {
+          const credential = await routerCredentials.get(id, {
+            trigger: "request",
+            ...(signal === undefined ? {} : { signal }),
+          });
+          if (credential === null) throw new Error("Account insights require authentication");
+          signal?.throwIfAborted();
+          return probeCodexAccountInsights({
+            accessToken: credential.accessToken,
+            providerAccountId: credential.providerAccountId,
+            profileOnly,
+            ...(signal === undefined ? {} : { signal }),
+          });
+        },
       },
+      clock,
+    );
+  const fullAccountInsights = createInsights(false);
+  const accountTokenInsights = createInsights(true);
+  const accountInsights = {
+    get: fullAccountInsights.get.bind(fullAccountInsights),
+    invalidate: (id: AccountId) => {
+      fullAccountInsights.invalidate(id);
+      accountTokenInsights.invalidate(id);
     },
-    clock,
-  );
+  };
   const actions = new DesktopAccountActions({
     repository,
     quotaSnapshots,
@@ -1119,11 +1141,17 @@ export async function createAccountRuntime(
   return {
     actions,
     routingActions,
-    usageActions: new DesktopUsageActions(routingUsage, tokenUsage, usageHistory, {
-      accounts: repository,
-      insights: accountInsights,
-      clock,
-    }),
+    usageActions: new DesktopUsageActions(
+      routingUsage,
+      tokenUsage,
+      usageHistory,
+      {
+        accounts: repository,
+        insights: accountTokenInsights,
+        clock,
+      },
+      usageReader,
+    ),
     resetNotificationSource: new MetadataResetNotificationSource(repository, quotaSnapshots),
     accountSwitchNotificationSource: new RoutingHistoryAccountSwitchSource(routingHistory),
     nativeAuthMode,
@@ -1174,6 +1202,8 @@ export async function createAccountRuntime(
       routerCredentials,
       automaticSelector,
       modelCatalog,
+      [fullAccountInsights, accountTokenInsights],
+      usageReader,
     ),
   };
 }

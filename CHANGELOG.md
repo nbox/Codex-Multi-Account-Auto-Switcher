@@ -36,6 +36,9 @@ Notable user-visible changes are recorded here.
 
 ### Fixed
 
+- Bounded account-token statistics loading with partial results and retry, and moved large local
+  usage summaries to a read-only background worker with a bounded refresh queue.
+
 - Desktop packaging builds workspace dependencies before compiling the application, including
   fresh release runners and standalone packaging commands.
 - Recovery CLI resources exclude unrelated leftover files during repeated local packaging.

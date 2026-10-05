@@ -404,6 +404,7 @@
     "accountTokensLoading": "正在加载账户令牌活动…",
     "accountTokensRefreshing": "正在刷新账户令牌活动…",
     "accountTokensLoadError": "账户令牌活动暂时不可用。",
+    "accountTokensTimeout": "部分账户数据未能在限定时间内获取。可以重试；已获取的数据会保留。",
     "accountTokensRetry": "重试账户活动",
     "accountTokensPartial": "{{total}} 个账户中有 {{available}} 个返回了令牌活动。缺失账户不会计为零。",
     "accountTokensSummary": "所有账户令牌摘要",

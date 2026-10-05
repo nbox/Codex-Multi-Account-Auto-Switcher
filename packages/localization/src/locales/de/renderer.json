@@ -407,6 +407,7 @@
     "accountTokensLoading": "Token-Aktivität der Konten wird geladen…",
     "accountTokensRefreshing": "Token-Aktivität der Konten wird aktualisiert…",
     "accountTokensLoadError": "Die Token-Aktivität der Konten ist vorübergehend nicht verfügbar.",
+    "accountTokensTimeout": "Einige Kontodaten konnten nicht rechtzeitig geladen werden. Sie können es erneut versuchen; verfügbare Daten bleiben erhalten.",
     "accountTokensRetry": "Kontoaktivität erneut laden",
     "accountTokensPartial": "{{available}} von {{total}} Konten haben Token-Aktivität gemeldet. Fehlende Konten werden nicht als null gezählt.",
     "accountTokensSummary": "Token-Zusammenfassung aller Konten",

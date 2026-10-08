@@ -2,6 +2,7 @@ import {
   accountId,
   type AccountId,
   type AccountRepository,
+  type AutomaticRoutingPolicy,
   type ManagedAccount,
   type VersionedEntity,
 } from "@codex-switcher/core";
@@ -571,10 +572,18 @@ describe("NativeAuthModeManager", () => {
       [ACCOUNT_B, credential("provider-b", "b")],
       [ACCOUNT_C, credential("provider-c", "c")],
     ]);
+    let policy: AutomaticRoutingPolicy = {
+      strategy: "active-first",
+      activeAccountId: null,
+      roundRobinCursorAccountId: null,
+      updatedAt: "2026-07-26T00:00:00.000Z",
+    };
+    const savePolicy = vi.fn().mockResolvedValue(undefined);
     const manager = await NativeAuthModeManager.open({
       dataDirectory: path.join(root, "data"),
       codexHome: path.join(root, ".codex"),
       accounts: accounts(undefined, entries),
+      automaticPolicy: { get: () => Promise.resolve(policy), save: savePolicy },
       vault: {
         has: (id) => values.has(id),
         get: (id) => Promise.resolve(values.get(id) ?? null),
@@ -614,12 +623,35 @@ describe("NativeAuthModeManager", () => {
       now: () => new Date("2026-07-26T00:00:00.000Z"),
     });
     await expect(manager.selectInterfaceAccount()).resolves.toBe(ACCOUNT_C);
+    await expect(manager.selectInterfaceAccount(ACCOUNT_C)).resolves.toBe(ACCOUNT_B);
+    policy = { ...policy, accountPoolMode: "custom", customAccountIds: [ACCOUNT_C] };
+    await expect(manager.selectInterfaceAccount(ACCOUNT_C)).rejects.toMatchObject({
+      code: "credential-incomplete",
+    });
+    policy = { ...policy, accountPoolMode: "paid" };
+    await expect(manager.selectInterfaceAccount(ACCOUNT_C)).resolves.toBe(ACCOUNT_B);
+    policy = { ...policy, accountPoolMode: "free" };
+    await expect(manager.selectInterfaceAccount(ACCOUNT_A)).rejects.toMatchObject({
+      code: "credential-incomplete",
+    });
+    policy = { ...policy, accountPoolMode: "compatible" };
+    values.delete(ACCOUNT_B);
+    await expect(manager.selectInterfaceAccount(ACCOUNT_C)).resolves.toBe(ACCOUNT_A);
+    values.set(ACCOUNT_B, credential("provider-b", "b"));
     remaining.set(ACCOUNT_C, 5);
     await expect(manager.selectInterfaceAccount()).resolves.toBe(ACCOUNT_B);
     remaining.set(ACCOUNT_B, 5);
     await expect(manager.selectInterfaceAccount()).resolves.toBe(ACCOUNT_A);
     remaining.set(ACCOUNT_B, 0);
     await expect(manager.selectInterfaceAccount()).resolves.toBe(ACCOUNT_A);
+    await expect(manager.selectInterfaceAccount(ACCOUNT_A)).resolves.toBe(ACCOUNT_C);
+    remaining.set(ACCOUNT_C, 0);
+    await expect(manager.selectInterfaceAccount(ACCOUNT_A)).rejects.toMatchObject({
+      code: "credential-incomplete",
+    });
+    await expect(fs.access(path.join(root, ".codex", "auth.json"))).rejects.toThrow();
+    expect(manager.interfaceAccountId()).toBeNull();
+    expect(savePolicy).not.toHaveBeenCalled();
   });
 
   it("installs a buffered interface account, follows Codex token rotation and restores the baseline", async () => {

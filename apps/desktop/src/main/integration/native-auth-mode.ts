@@ -574,7 +574,7 @@ export class NativeAuthModeManager {
   }
 
   /** Keep a paid native UI login when possible, without sacrificing the quota reserve. */
-  public async selectInterfaceAccount(): Promise<AccountId> {
+  public async selectInterfaceAccount(excludedAccountId?: AccountId): Promise<AccountId> {
     const candidates: Array<{
       id: AccountId;
       priority: number;
@@ -585,6 +585,7 @@ export class NativeAuthModeManager {
     const poolMode = policy?.accountPoolMode ?? "compatible";
     const customIds = new Set(policy?.customAccountIds ?? []);
     for (const { entity } of await this.options.accounts.list()) {
+      if (entity.id === excludedAccountId) continue;
       if (!entity.enabled || entity.status !== "ready") continue;
       if (poolMode === "custom" && !customIds.has(entity.id)) continue;
       if (

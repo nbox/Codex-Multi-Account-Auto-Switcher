@@ -3,6 +3,7 @@ import { CodexSessionRetagError } from "@codex-switcher/codex-integration";
 import { accountId } from "@codex-switcher/core";
 
 import { DesktopIntegrationActions } from "./desktop-integration-actions.js";
+import { NativeAuthModeError } from "./native-auth-mode.js";
 
 const status = {
   code: "connected-router-stopped" as const,
@@ -201,6 +202,28 @@ describe("DesktopIntegrationActions", () => {
       nativeAuthMode,
       removeAccount,
     });
+    await expect(actions.suggestActiveAccountReplacement(oldId)).resolves.toEqual({
+      apiVersion: 1,
+      replacementAccountId: replacementId,
+    });
+    expect(nativeAuthMode.selectInterfaceAccount).toHaveBeenCalledWith(oldId);
+    expect(order).toEqual([]);
+    expect(removeAccount).not.toHaveBeenCalled();
+    expect(nativeAuthMode.preflightAccount).not.toHaveBeenCalled();
+
+    nativeAuthMode.selectInterfaceAccount.mockRejectedValueOnce(
+      new NativeAuthModeError("credential-incomplete", "No eligible replacement"),
+    );
+    await expect(actions.suggestActiveAccountReplacement(oldId)).resolves.toEqual({
+      apiVersion: 1,
+      replacementAccountId: null,
+    });
+    nativeAuthMode.selectInterfaceAccount.mockRejectedValueOnce(new Error("Vault read failed"));
+    await expect(actions.suggestActiveAccountReplacement(oldId)).rejects.toThrow(
+      "Vault read failed",
+    );
+    expect(order).toEqual([]);
+
     await expect(actions.removeActiveNativeAccount(oldId, null)).resolves.toMatchObject({
       errorCode: "operation-failed",
       failurePhase: "preflight",

@@ -20,6 +20,7 @@ import {
   hasBlockingAccountIssue,
   isImportedCredentialAccount,
   OverviewAccountRow,
+  planLabel,
 } from "./account-row.js";
 import {
   DEFAULT_OVERVIEW_ACCOUNT_SORT,
@@ -64,6 +65,7 @@ type AuthorizationState = {
 type ActiveAccountRemovalState = {
   readonly accountId: string;
   readonly replacementAccountId: string | null;
+  readonly automaticSelectionError: "unavailable" | "failed" | null;
 };
 
 export function OverviewScreen({
@@ -582,7 +584,48 @@ export function OverviewScreen({
     setActiveAccountRemoval({
       accountId,
       replacementAccountId: replacement?.id ?? null,
+      automaticSelectionError: null,
     });
+  };
+  const chooseAccountReplacementAutomatically = async () => {
+    if (activeAccountRemoval === null || busy) return;
+    const removalAccountId = activeAccountRemoval.accountId;
+    setActiveAccountRemoval((current) =>
+      current?.accountId === removalAccountId
+        ? { ...current, automaticSelectionError: null }
+        : current,
+    );
+    await run(
+      `replacement:${removalAccountId}`,
+      async () => {
+        try {
+          const result =
+            await window.codexSwitcher.suggestActiveAccountReplacement(removalAccountId);
+          const available = replacementAccounts.some(
+            (account) => account.id === result.replacementAccountId,
+          );
+          setActiveAccountRemoval((current) =>
+            current?.accountId === removalAccountId
+              ? {
+                  ...current,
+                  replacementAccountId: available
+                    ? result.replacementAccountId
+                    : current.replacementAccountId,
+                  automaticSelectionError: available ? null : "unavailable",
+                }
+              : current,
+          );
+        } catch {
+          setActiveAccountRemoval((current) =>
+            current?.accountId === removalAccountId
+              ? { ...current, automaticSelectionError: "failed" }
+              : current,
+          );
+        }
+        return undefined;
+      },
+      false,
+    );
   };
   const guideExpanded = setupGuideExpanded ?? localSetupGuideExpanded;
   const updateGuideExpanded = onSetupGuideExpandedChange ?? setLocalSetupGuideExpanded;
@@ -1193,6 +1236,34 @@ export function OverviewScreen({
                 )}
               </p>
             </div>
+            <div className="confirmation-dialog__automatic-selection">
+              <button
+                className="button"
+                disabled={busy}
+                onClick={() => void chooseAccountReplacementAutomatically()}
+                type="button"
+                aria-busy={pending === `replacement:${activeAccountRemoval.accountId}`}
+              >
+                {pending === `replacement:${activeAccountRemoval.accountId}` ? (
+                  <ActivityIndicator />
+                ) : null}
+                {t(
+                  pending === `replacement:${activeAccountRemoval.accountId}`
+                    ? "renderer:accounts.removeActiveAutomaticWorking"
+                    : "renderer:accounts.removeActiveChooseAutomatically",
+                )}
+              </button>
+              <p>{t("renderer:accounts.removeActiveAutomaticDescription")}</p>
+              {activeAccountRemoval.automaticSelectionError === null ? null : (
+                <p className="confirmation-dialog__selection-error" role="alert">
+                  {t(
+                    activeAccountRemoval.automaticSelectionError === "unavailable"
+                      ? "renderer:accounts.removeActiveAutomaticUnavailable"
+                      : "renderer:accounts.removeActiveAutomaticFailed",
+                  )}
+                </p>
+              )}
+            </div>
             <fieldset className="confirmation-dialog__choices">
               <legend>{t("renderer:accounts.removeActiveChoiceLegend")}</legend>
               {replacementAccounts.map((account) => {
@@ -1201,17 +1272,25 @@ export function OverviewScreen({
                   <label className="confirmation-dialog__choice" key={account.id}>
                     <input
                       checked={activeAccountRemoval.replacementAccountId === account.id}
+                      disabled={busy}
                       name="active-account-removal"
                       onChange={() =>
                         setActiveAccountRemoval({
                           ...activeAccountRemoval,
                           replacementAccountId: account.id,
+                          automaticSelectionError: null,
                         })
                       }
                       type="radio"
                     />
                     <span>
-                      <strong>{account.displayName ?? account.email}</strong>
+                      <span className="confirmation-dialog__choice-heading">
+                        <strong>{account.displayName ?? account.email}</strong>
+                        <span className="account-plan-label">
+                          {planLabel(account.plan) ??
+                            t("renderer:accounts.removeActivePlanUnknown")}
+                        </span>
+                      </span>
                       <small>
                         {remaining === null
                           ? account.email
@@ -1228,11 +1307,13 @@ export function OverviewScreen({
                 <label className="confirmation-dialog__choice confirmation-dialog__choice--warning">
                   <input
                     checked={activeAccountRemoval.replacementAccountId === null}
+                    disabled={busy}
                     name="active-account-removal"
                     onChange={() =>
                       setActiveAccountRemoval({
                         ...activeAccountRemoval,
                         replacementAccountId: null,
+                        automaticSelectionError: null,
                       })
                     }
                     type="radio"

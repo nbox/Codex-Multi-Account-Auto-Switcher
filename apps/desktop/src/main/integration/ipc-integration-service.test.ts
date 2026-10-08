@@ -59,6 +59,12 @@ describe("IpcIntegrationService", () => {
       .mockResolvedValue({ apiVersion: 1, changed: false, status, errorCode: null });
     const activateNativeAccount = vi.fn<IntegrationActions["activateNativeAccount"]>();
     const removeActiveNativeAccount = vi.fn<IntegrationActions["removeActiveNativeAccount"]>();
+    const suggestActiveAccountReplacement = vi
+      .fn<IntegrationActions["suggestActiveAccountReplacement"]>()
+      .mockResolvedValue({
+        apiVersion: 1,
+        replacementAccountId: "00000000-0000-4000-8000-000000000082",
+      });
     const importNativeAccount = vi.fn<IntegrationActions["importNativeAccount"]>();
     const resolveNativeCredentialConflict =
       vi.fn<IntegrationActions["resolveNativeCredentialConflict"]>();
@@ -147,6 +153,7 @@ describe("IpcIntegrationService", () => {
         outcome: "restarted",
         errorCode: null,
       }),
+      suggestActiveAccountReplacement,
       activateAutomaticIntegration: activateAutomaticIntegration.mockResolvedValue({
         apiVersion: 1,
         status: {
@@ -255,6 +262,23 @@ describe("IpcIntegrationService", () => {
       }),
     ).resolves.toMatchObject({ status: { mode: "native-manual" } });
     expect(activateNativeAccount).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000081");
+    await expect(
+      endpoint.handlers.get(ipcChannels.suggestActiveAccountReplacement)?.({
+        apiVersion: 1,
+        accountId: "00000000-0000-4000-8000-000000000081",
+      }),
+    ).resolves.toMatchObject({ replacementAccountId: "00000000-0000-4000-8000-000000000082" });
+    expect(suggestActiveAccountReplacement).toHaveBeenCalledWith(
+      "00000000-0000-4000-8000-000000000081",
+    );
+    expect(removeActiveNativeAccount).not.toHaveBeenCalled();
+    await expect(
+      endpoint.handlers.get(ipcChannels.suggestActiveAccountReplacement)?.({
+        apiVersion: 1,
+        accountId: "invalid",
+      }),
+    ).rejects.toThrow();
+    expect(suggestActiveAccountReplacement).toHaveBeenCalledOnce();
     await expect(
       endpoint.handlers.get(ipcChannels.removeActiveNativeAccount)?.({
         apiVersion: 1,

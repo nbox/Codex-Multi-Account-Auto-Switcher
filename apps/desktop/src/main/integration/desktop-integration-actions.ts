@@ -19,7 +19,9 @@ import {
   type RemoveAccountResponse,
   type RestartCodexResponse,
   type SessionHistoryStatusResponse,
+  type SuggestActiveAccountReplacementResponse,
 } from "@codex-switcher/shared-ipc";
+import { accountId } from "@codex-switcher/core";
 
 import type { IntegrationActions } from "./ipc-integration-service.js";
 import type {
@@ -265,6 +267,23 @@ export class DesktopIntegrationActions implements IntegrationActions {
       errorCode: result.errorCode,
       failurePhase: result.failurePhase,
     };
+  }
+
+  /** Read-only suggestion: deletion and credential changes still require separate confirmation. */
+  public async suggestActiveAccountReplacement(
+    rawAccountId: string,
+  ): Promise<SuggestActiveAccountReplacementResponse> {
+    try {
+      const replacementAccountId =
+        (await this.options.nativeAuthMode?.selectInterfaceAccount(accountId(rawAccountId))) ??
+        null;
+      return { apiVersion: IPC_API_VERSION, replacementAccountId };
+    } catch (error) {
+      if (error instanceof NativeAuthModeError && error.code === "credential-incomplete") {
+        return { apiVersion: IPC_API_VERSION, replacementAccountId: null };
+      }
+      throw error;
+    }
   }
 
   public async removeActiveNativeAccount(

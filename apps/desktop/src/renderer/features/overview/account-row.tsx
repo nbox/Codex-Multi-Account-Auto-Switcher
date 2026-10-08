@@ -56,7 +56,7 @@ function canReauthenticate(account: AccountDto): boolean {
   );
 }
 
-function planLabel(plan: string | undefined): string | undefined {
+export function planLabel(plan: string | undefined): string | undefined {
   const normalized = plan?.trim();
   if (normalized === undefined || normalized.length === 0) return undefined;
   return normalized

@@ -9,6 +9,7 @@ import {
   DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
   MAX_RETRY_ATTEMPTS,
   MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
+  MAX_PROVIDER_RETRY_AFTER_MS,
   requestId,
   type AccountId,
   type AccountRoutingPriority,
@@ -649,24 +650,25 @@ const FAILURE_BODY_INSPECTION_TIMEOUT_MS = 10_000;
 // size instead of treating a healthy, large control event as visible output.
 const MAX_PREVISIBLE_SSE_EVENT_CHARS = MAX_OBSERVED_SSE_EVENT_BYTES;
 const MAX_PREVISIBLE_PREFIX_BYTES = MAX_OBSERVED_SSE_EVENT_BYTES * 2;
-const PREVISIBLE_INSPECTION_TIMEOUT_MS = 10_000;
-const MAX_RETRY_DELAY_MS = 60_000;
-
+// This is an inactivity budget, not a total response budget. Codex can emit
+// only control/keepalive events while it is reasoning; those events must keep
+// the pre-visible inspection alive until the shared recovery deadline.
+const PREVISIBLE_INACTIVITY_TIMEOUT_MS = 10_000;
 function retryDelayMilliseconds(
   retryNumber: number,
   retryAfterMs: number | null,
   retryIntervalMs: number,
   random: () => number,
 ): number {
-  // A provider Retry-After is useful, but an untrusted upstream must not turn
-  // one local request into a multi-hour wait. The request deadline remains the
-  // final bound for the actual sleep.
+  // Retry-After is a provider not-before constraint. The shared finite bound
+  // prevents an untrusted header from creating an unbounded timer; the request
+  // recovery deadline remains the final bound for the actual sleep.
   const sample = random();
   const normalizedSample = Number.isFinite(sample) ? Math.max(0, Math.min(1, sample)) : 0.5;
   const jitteredInterval = Math.round(retryIntervalMs * (0.9 + normalizedSample * 0.2));
   const requested =
     retryAfterMs === null ? jitteredInterval : Math.max(jitteredInterval, retryAfterMs);
-  return Math.min(MAX_RETRY_DELAY_MS, requested);
+  return Math.min(MAX_PROVIDER_RETRY_AFTER_MS, requested);
 }
 
 interface MaterializedFailureResponse {
@@ -944,10 +946,12 @@ class PrevisibleSseObserver {
       "visible-or-unknown-event" | "invalid-event" | "event-size-limit" | null;
     readonly failureCode: string | null;
     readonly terminalFailure: boolean;
+    readonly activityObserved: boolean;
   } {
     this.#buffer +=
       typeof chunk === "string" ? chunk : this.#decoder.decode(chunk, { stream: true });
     this.#buffer = this.#buffer.replaceAll("\r\n", "\n");
+    let activityObserved = false;
     let boundary = this.#buffer.indexOf("\n\n");
     while (boundary >= 0) {
       const block = this.#buffer.slice(0, boundary);
@@ -957,6 +961,7 @@ class PrevisibleSseObserver {
           barrierReason: "event-size-limit",
           failureCode: null,
           terminalFailure: false,
+          activityObserved: false,
         };
       }
       const data = block
@@ -973,6 +978,7 @@ class PrevisibleSseObserver {
             barrierReason: "invalid-event",
             failureCode: null,
             terminalFailure: false,
+            activityObserved: false,
           };
         }
         const type = (payload as Record<string, unknown>)["type"];
@@ -983,6 +989,7 @@ class PrevisibleSseObserver {
               barrierReason: null,
               failureCode,
               terminalFailure: true,
+              activityObserved: false,
             };
           }
           // Some provider streams emit an untyped `error` immediately before
@@ -1002,13 +1009,16 @@ class PrevisibleSseObserver {
             barrierReason: "visible-or-unknown-event",
             failureCode: null,
             terminalFailure: false,
+            activityObserved: false,
           };
         }
+        activityObserved = true;
       } catch {
         return {
           barrierReason: "invalid-event",
           failureCode: null,
           terminalFailure: false,
+          activityObserved: false,
         };
       }
     }
@@ -1017,9 +1027,15 @@ class PrevisibleSseObserver {
         barrierReason: "event-size-limit",
         failureCode: null,
         terminalFailure: false,
+        activityObserved: false,
       };
     }
-    return { barrierReason: null, failureCode: null, terminalFailure: false };
+    return {
+      barrierReason: null,
+      failureCode: null,
+      terminalFailure: false,
+      activityObserved,
+    };
   }
 }
 
@@ -1056,7 +1072,7 @@ async function inspectPrevisibleStream(
   const iterator =
     reader === null ? (body as AsyncIterable<Uint8Array | string>)[Symbol.asyncIterator]() : null;
   const next = () => (reader === null ? iterator!.next() : reader.read());
-  const inspectionDeadline = Math.min(
+  let inspectionDeadline = Math.min(
     options.recoveryDeadline,
     options.now() + Math.max(1, options.timeoutMs),
   );
@@ -1159,6 +1175,12 @@ async function inspectPrevisibleStream(
           failureEnvelope: null,
           releaseReason,
         };
+      }
+      if (result?.activityObserved === true) {
+        inspectionDeadline = Math.min(
+          options.recoveryDeadline,
+          options.now() + Math.max(1, options.timeoutMs),
+        );
       }
     }
   } catch (error) {
@@ -2025,7 +2047,7 @@ export function createAccountAwareResponsesHandler(options: {
         );
         if (classified === null && response.status >= 200 && response.status < 300) {
           const previsible = await inspectPrevisibleStream(response, {
-            timeoutMs: options.previsibleInspectionTimeoutMs ?? PREVISIBLE_INSPECTION_TIMEOUT_MS,
+            timeoutMs: options.previsibleInspectionTimeoutMs ?? PREVISIBLE_INACTIVITY_TIMEOUT_MS,
             recoveryDeadline,
             now: () => now().getTime(),
           });

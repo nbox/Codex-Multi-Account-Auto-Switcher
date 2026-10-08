@@ -691,6 +691,7 @@ describe("account-aware response handler", () => {
           retryTransientErrors: true,
           retryCapacityErrors: true,
           maxAttempts: 4,
+          recoveryTimeoutMs: 2 * 60 * 60_000,
         }),
       retryDelay,
     });
@@ -701,7 +702,7 @@ describe("account-aware response handler", () => {
     });
     expect(state.upstreamMock).toHaveBeenCalledTimes(2);
     expect(state.selectorMock).toHaveBeenCalledOnce();
-    expect(retryDelay).toHaveBeenCalledWith(60_000, expect.any(AbortSignal));
+    expect(retryDelay).toHaveBeenCalledWith(3_600_000, expect.any(AbortSignal));
   });
 
   it("retries a structured server error delivered by an HTTP-200 failed event", async () => {
@@ -1064,6 +1065,50 @@ describe("account-aware response handler", () => {
     expect(state.upstreamMock).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps a healthy pre-visible stream alive while control events arrive", async () => {
+    const state = ports();
+    let time = Date.parse("2026-09-10T00:00:00.000Z");
+    let reads = 0;
+    async function* delayedVisibleStream() {
+      while (reads < 14) {
+        await Promise.resolve();
+        reads += 1;
+        time += 1_000;
+        yield `data: ${JSON.stringify({ type: "keepalive" })}\n\n`;
+      }
+      reads += 1;
+      time += 1_000;
+      yield `data: ${JSON.stringify({ type: "response.output_text.delta", delta: "ok" })}\n\n`;
+    }
+    state.upstreamMock.mockResolvedValueOnce({
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+      body: delayedVisibleStream(),
+    });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      previsibleInspectionTimeoutMs: 10_000,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 2,
+          recoveryTimeoutMs: 90_000,
+        }),
+      now: () => new Date(time),
+    });
+
+    const response = await handler(request());
+    expect(response.status).toBe(200);
+    expect(reads).toBe(15);
+    const chunks: string[] = [];
+    for await (const chunk of response.body as AsyncIterable<Uint8Array | string>) {
+      chunks.push(typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk));
+    }
+    expect(chunks.join("")).toContain('"delta":"ok"');
+    expect(state.upstreamMock).toHaveBeenCalledOnce();
+  });
+
   it("bounds a stalled HTTP failure body by the remaining recovery deadline", async () => {
     vi.useFakeTimers();
     try {
@@ -1284,11 +1329,15 @@ describe("account-aware response handler", () => {
         yield `data: ${JSON.stringify({ type: "ping" })}\n\n`;
       }
     }
-    state.upstreamMock.mockResolvedValue({
-      status: 200,
-      headers: { "content-type": "text/event-stream" },
-      body: pingStream(),
-    });
+    state.upstreamMock.mockImplementation(() =>
+      Promise.resolve({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        // Return a fresh stream for every attempt; reusing a cancelled
+        // iterator would make the retry appear to succeed with an empty body.
+        body: pingStream(),
+      }),
+    );
     const handler = createAccountAwareResponsesHandler({
       ...state,
       retryPolicy: () =>
@@ -1299,7 +1348,9 @@ describe("account-aware response handler", () => {
           maxAttemptsPerAccount: 3,
           recoveryTimeoutMs: 90_000,
         }),
-      previsibleInspectionTimeoutMs: 120_000,
+      // A valid keepalive is activity and should extend the inactivity budget,
+      // while the shared recovery deadline still stops an endless stream.
+      previsibleInspectionTimeoutMs: 20_000,
       retryDelay: () => Promise.resolve(),
       retryJitter: () => 0.5,
       now: () => new Date(time),

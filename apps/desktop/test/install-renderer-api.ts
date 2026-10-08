@@ -55,6 +55,7 @@ const defaultApi: RendererApi = {
   removeAccount: unavailable,
   rotateAccountTokens: unavailable,
   removeActiveNativeAccount: unavailable,
+  suggestActiveAccountReplacement: unavailable,
   repairIntegration: unavailable,
   restartCodex: unavailable,
   restoreSessionHistory: unavailable,

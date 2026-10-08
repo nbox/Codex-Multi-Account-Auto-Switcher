@@ -17,6 +17,8 @@ import {
   ipcChannels,
   repairIntegrationRequestSchema,
   removeActiveNativeAccountRequestSchema,
+  suggestActiveAccountReplacementRequestSchema,
+  suggestActiveAccountReplacementResponseSchema,
   restartCodexRequestSchema,
   restartCodexResponseSchema,
   restoreSessionHistoryRequestSchema,
@@ -29,6 +31,7 @@ import {
   type IntegrationStatusResponse,
   type RestartCodexResponse,
   type SessionHistoryStatusResponse,
+  type SuggestActiveAccountReplacementResponse,
 } from "@codex-switcher/shared-ipc";
 
 import type { IpcEndpoint } from "../bootstrap/ipc-endpoint.js";
@@ -53,6 +56,9 @@ export interface IntegrationActions {
     choice: "codex" | "saved";
   }): Promise<IntegrationModeMutationResponse>;
   activateNativeAccount(accountId: string): Promise<IntegrationModeMutationResponse>;
+  suggestActiveAccountReplacement(
+    accountId: string,
+  ): Promise<SuggestActiveAccountReplacementResponse>;
   removeActiveNativeAccount(
     accountId: string,
     replacementAccountId: string | null,
@@ -130,6 +136,12 @@ export class IpcIntegrationService implements LifecycleService {
         await this.actions.activateNativeAccount(parsed.accountId),
       );
     });
+    this.endpoint.register(ipcChannels.suggestActiveAccountReplacement, async (request) => {
+      const parsed = suggestActiveAccountReplacementRequestSchema.parse(request);
+      return suggestActiveAccountReplacementResponseSchema.parse(
+        await this.actions.suggestActiveAccountReplacement(parsed.accountId),
+      );
+    });
     this.endpoint.register(ipcChannels.removeActiveNativeAccount, async (request) => {
       const parsed = removeActiveNativeAccountRequestSchema.parse(request);
       return integrationModeMutationResponseSchema.parse(
@@ -154,6 +166,7 @@ export class IpcIntegrationService implements LifecycleService {
     this.endpoint.unregister(ipcChannels.activateAutomaticIntegration);
     this.endpoint.unregister(ipcChannels.recoverNativeIntegration);
     this.endpoint.unregister(ipcChannels.removeActiveNativeAccount);
+    this.endpoint.unregister(ipcChannels.suggestActiveAccountReplacement);
     this.endpoint.unregister(ipcChannels.activateNativeAccount);
     this.endpoint.unregister(ipcChannels.importNativeAccount);
     this.endpoint.unregister(ipcChannels.resolveNativeCredentialConflict);

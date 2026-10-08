@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +16,121 @@ import { OverviewScreen } from "./overview-screen.js";
 
 const FLOW_ID = "11111111-1111-4111-8111-111111111111";
 const REPLACEMENT_ID = "22222222-2222-4222-8222-222222222222";
+const ALTERNATIVE_ID = "33333333-3333-4333-8333-333333333333";
+
+function replacementQuota(remaining: number): NonNullable<AccountDto["quota"]> {
+  return {
+    capturedAt: "2026-10-06T00:00:00.000Z",
+    staleAfter: "2030-01-01T00:00:00.000Z",
+    assessment: "fresh",
+    availability: "available",
+    windows: [
+      {
+        kind: "weekly",
+        state: "available",
+        remainingPercent: remaining,
+        usedPercent: 100 - remaining,
+        absolute: null,
+        resetsAt: null,
+        durationSeconds: null,
+        observedAt: "2026-10-06T00:00:00.000Z",
+        source: "upstream",
+        confidence: "exact",
+      },
+    ],
+  };
+}
+
+async function openAccountRemoval(
+  suggestActiveAccountReplacement: RendererApi["suggestActiveAccountReplacement"],
+  replacements = true,
+) {
+  const account: AccountDto = {
+    id: FLOW_ID,
+    email: "active@example.com",
+    displayName: "Active account",
+    enabled: true,
+    status: "ready",
+    createdAt: "2026-08-01T00:00:00.000Z",
+    updatedAt: "2026-08-01T00:00:00.000Z",
+  };
+  const removeActiveNativeAccount = vi.fn<RendererApi["removeActiveNativeAccount"]>();
+  installRendererApi({
+    getAppStatus: vi.fn().mockResolvedValue({
+      apiVersion: 1,
+      appVersion: "0.1.0",
+      closeToTray: true,
+      platform: "darwin",
+      router: { errorCode: null, host: "127.0.0.1", port: 1456, state: "running" },
+    }),
+    getIntegrationStatus: vi.fn().mockResolvedValue({
+      apiVersion: 1,
+      bound: true,
+      cli: "found",
+      code: "connected-and-healthy",
+      configExists: true,
+      managed: true,
+      restartRequired: false,
+      router: "healthy",
+    }),
+    getRoutingStatus: vi.fn().mockResolvedValue({
+      apiVersion: 1,
+      activeAccountId: null,
+      automaticStrategy: "active-first",
+      globalPinAccountId: null,
+      mode: "automatic",
+    }),
+    getIntegrationMode: vi.fn().mockResolvedValue({
+      apiVersion: 1,
+      mode: "automatic-router",
+      activeAccountId: FLOW_ID,
+      available: true,
+      errorCode: null,
+    }),
+    listAccounts: vi.fn().mockResolvedValue({
+      apiVersion: 1,
+      accounts: [
+        account,
+        ...(replacements
+          ? [
+              {
+                ...account,
+                id: REPLACEMENT_ID,
+                email: "free@example.com",
+                displayName: "Free account",
+                plan: "free",
+                quota: replacementQuota(100),
+              },
+              {
+                ...account,
+                id: ALTERNATIVE_ID,
+                email: "paid@example.com",
+                displayName: "Paid account",
+                plan: "pro_20x",
+                quota: replacementQuota(80),
+              },
+              {
+                ...account,
+                id: "44444444-4444-4444-8444-444444444444",
+                email: "unknown@example.com",
+                displayName: "Unknown plan account",
+              },
+            ]
+          : []),
+      ],
+    }),
+    suggestActiveAccountReplacement,
+    removeActiveNativeAccount,
+  });
+  const user = userEvent.setup();
+  render(<OverviewScreen />);
+  await screen.findByText("Active account");
+  await screen.findByText("Automatic account selection is running");
+  await user.click(screen.getAllByRole("button", { name: "More" })[0]!);
+  await user.click(screen.getAllByRole("button", { name: "Remove" })[0]!);
+  const dialog = screen.getByRole("dialog", { name: "Remove Active account?" });
+  return { user, dialog, removeActiveNativeAccount };
+}
 
 function nativeMode(
   observedAccount: IntegrationModeStatusResponse["observedAccount"],
@@ -885,6 +1000,7 @@ describe("OverviewScreen interactions", () => {
       {
         createdAt: "2026-08-01T00:00:00.000Z",
         displayName: "Replacement account",
+        plan: "plus",
         email: "replacement@example.com",
         enabled: true,
         id: REPLACEMENT_ID,
@@ -942,6 +1058,7 @@ describe("OverviewScreen interactions", () => {
       name: /Replacement account/,
     });
     expect(replacementRadio.checked).toBe(true);
+    expect(within(screen.getByRole("dialog")).getByText("Plus")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Remove account" }));
 
     await waitFor(() =>
@@ -949,4 +1066,108 @@ describe("OverviewScreen interactions", () => {
     );
     expect(await screen.findByText("Account removed.")).toBeTruthy();
   });
+
+  it("shows plans and selects the main-process recommendation without removing or switching accounts", async () => {
+    let resolveSelection!: (
+      value: Awaited<ReturnType<RendererApi["suggestActiveAccountReplacement"]>>,
+    ) => void;
+    const suggest = vi.fn<RendererApi["suggestActiveAccountReplacement"]>().mockReturnValue(
+      new Promise((resolve) => {
+        resolveSelection = resolve;
+      }),
+    );
+    const { user, dialog, removeActiveNativeAccount } = await openAccountRemoval(suggest);
+    const choices = within(dialog);
+    expect(choices.getByText("Free")).toBeTruthy();
+    expect(choices.getByText("Pro 20x")).toBeTruthy();
+    expect(choices.getByText("Plan unknown")).toBeTruthy();
+    expect(choices.getByText("free@example.com · 100% remaining")).toBeTruthy();
+    expect(choices.getByText("paid@example.com · 80% remaining")).toBeTruthy();
+    expect(choices.getByText("unknown@example.com")).toBeTruthy();
+    const automaticButton = choices.getByRole("button", { name: "Choose automatically" });
+    expect(
+      automaticButton.compareDocumentPosition(choices.getByText("What should Codex use next?")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+    const free = choices.getByRole<HTMLInputElement>("radio", { name: /Free account/ });
+    const paid = choices.getByRole<HTMLInputElement>("radio", { name: /Paid account/ });
+    expect(free.checked).toBe(true);
+    await user.click(automaticButton);
+    expect(suggest).toHaveBeenCalledWith(FLOW_ID);
+    expect(
+      choices.getByRole<HTMLButtonElement>("button", { name: "Selecting an account…" }).disabled,
+    ).toBe(true);
+    expect(
+      choices.getByRole<HTMLButtonElement>("button", { name: "Remove account" }).disabled,
+    ).toBe(true);
+    expect(free.disabled).toBe(true);
+    await act(() =>
+      Promise.resolve(resolveSelection({ apiVersion: 1, replacementAccountId: ALTERNATIVE_ID })),
+    );
+    await waitFor(() => expect(paid.checked).toBe(true));
+    expect(removeActiveNativeAccount).not.toHaveBeenCalled();
+    await user.click(free);
+    expect(free.checked).toBe(true);
+    expect(removeActiveNativeAccount).not.toHaveBeenCalled();
+    await user.click(automaticButton);
+    await waitFor(() => expect(paid.checked).toBe(true));
+    removeActiveNativeAccount.mockResolvedValue({
+      apiVersion: 1,
+      errorCode: null,
+      failurePhase: null,
+      outcome: "restarted",
+      status: {
+        apiVersion: 1,
+        mode: "automatic-router",
+        activeAccountId: ALTERNATIVE_ID,
+        available: true,
+        errorCode: null,
+      },
+    });
+    await user.click(choices.getByRole("button", { name: "Remove account" }));
+    await waitFor(() =>
+      expect(removeActiveNativeAccount).toHaveBeenCalledWith(FLOW_ID, ALTERNATIVE_ID),
+    );
+  });
+
+  it.each([
+    { result: "none", message: /No suitable account is available/, replacements: true },
+    { result: "self", message: /No suitable account is available/, replacements: true },
+    { result: "missing", message: /No suitable account is available/, replacements: true },
+    { result: "failure", message: /Automatic selection failed/, replacements: true },
+    { result: "none", message: /No suitable account is available/, replacements: false },
+  ])(
+    "explains $result selection with replacements=$replacements without clearing a manual choice",
+    async ({ result, message, replacements }) => {
+      const suggest = vi.fn<RendererApi["suggestActiveAccountReplacement"]>();
+      if (result === "failure") suggest.mockRejectedValue(new Error("Read failed"));
+      else
+        suggest.mockResolvedValue({
+          apiVersion: 1,
+          replacementAccountId:
+            result === "self"
+              ? FLOW_ID
+              : result === "missing"
+                ? "55555555-5555-4555-8555-555555555555"
+                : null,
+        });
+      const { user, dialog, removeActiveNativeAccount } = await openAccountRemoval(
+        suggest,
+        replacements,
+      );
+      const choices = within(dialog);
+      const paid = replacements
+        ? choices.getByRole<HTMLInputElement>("radio", { name: /Paid account/ })
+        : null;
+      if (paid !== null) await user.click(paid);
+      await user.click(choices.getByRole("button", { name: "Choose automatically" }));
+      await waitFor(() => expect(choices.getByRole("alert").textContent).toMatch(message));
+      if (paid !== null) expect(paid.checked).toBe(true);
+      else
+        expect(
+          choices.getByRole<HTMLButtonElement>("button", { name: "Remove account" }).disabled,
+        ).toBe(true);
+      expect(removeActiveNativeAccount).not.toHaveBeenCalled();
+    },
+  );
 });

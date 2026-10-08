@@ -33,8 +33,14 @@ Notable user-visible changes are recorded here.
   translated navigation.
 - A default-enabled Settings checkbox for the pool-limit overlay inside ChatGPT, with a local
   DevTools access warning and separate guidance for removing the overlay and closing the listener.
+- Account plan labels and a read-only automatic replacement picker when removing the active
+  Codex account, reusing the existing interface account selection policy.
 
 ### Fixed
+
+- Pre-visible response inspection now treats complete provider control/keepalive events as
+  activity, preventing healthy long-starting streams from being retried after a fixed ten-second
+  total timer while retaining the shared recovery deadline.
 
 - Bounded account-token statistics loading with partial results and retry, and moved large local
   usage summaries to a read-only background worker with a bounded refresh queue.

@@ -2740,6 +2740,17 @@ h1 {
   border: 0;
 }
 
+.confirmation-dialog__automatic-selection p {
+  margin: 8px 0 0;
+  color: #97a4b6;
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.confirmation-dialog__automatic-selection .confirmation-dialog__selection-error {
+  color: #e5a5ad;
+}
+
 .confirmation-dialog__choices legend {
   margin-bottom: 9px;
   color: #cbd4e1;
@@ -2776,6 +2787,17 @@ h1 {
   display: grid;
   min-width: 0;
   gap: 4px;
+}
+
+.confirmation-dialog__choice .confirmation-dialog__choice-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.confirmation-dialog__choice-heading .account-plan-label {
+  display: inline;
 }
 
 .confirmation-dialog__choice strong,

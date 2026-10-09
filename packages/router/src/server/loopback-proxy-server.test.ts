@@ -637,6 +637,141 @@ describe("LoopbackProxyServer", () => {
     expect(abortCount).toBe(1);
   });
 
+  it("releases active capacity during recovery and reacquires behind other work", async () => {
+    let markParked: () => void = () => undefined;
+    const parked = new Promise<void>((resolve) => {
+      markParked = resolve;
+    });
+    let releaseWait: () => void = () => undefined;
+    const wait = new Promise<void>((resolve) => {
+      releaseWait = resolve;
+    });
+    let markOtherStarted: () => void = () => undefined;
+    const otherStarted = new Promise<void>((resolve) => {
+      markOtherStarted = resolve;
+    });
+    let releaseOther: () => void = () => undefined;
+    const otherWait = new Promise<void>((resolve) => {
+      releaseOther = resolve;
+    });
+    let markResumeStarted: () => void = () => undefined;
+    const resumeStarted = new Promise<void>((resolve) => {
+      markResumeStarted = resolve;
+    });
+    const admission = new WorkAdmissionController({ maxActive: 1, maxQueued: 1, maxParked: 1 });
+    let calls = 0;
+    const { origin } = await start({
+      admission,
+      responses: async ({ recoveryAdmission }) => {
+        calls += 1;
+        if (calls === 1) {
+          expect(recoveryAdmission?.pause()).toBe(true);
+          markParked();
+          await wait;
+          const resumed = recoveryAdmission!.resume();
+          markResumeStarted();
+          await resumed;
+          expect(admission.metrics).toMatchObject({ active: 1, queued: 0, parked: 0 });
+          return { status: 200, body: "recovered" };
+        }
+        markOtherStarted();
+        await otherWait;
+        return { status: 200, body: "other" };
+      },
+    });
+    const options = {
+      method: "POST",
+      headers: { ...authHeaders(), "content-type": "application/json" },
+      body: JSON.stringify({ model: "model-a" }),
+    };
+    const first = fetch(`${origin}/v1/responses`, options);
+    await parked;
+    expect(admission.metrics).toMatchObject({ active: 0, parked: 1 });
+    const second = fetch(`${origin}/v1/responses`, options);
+    await otherStarted;
+    expect(admission.metrics).toMatchObject({ active: 1, parked: 1 });
+    releaseWait();
+    await resumeStarted;
+    expect(admission.metrics).toMatchObject({ active: 1, queued: 1, parked: 1 });
+    releaseOther();
+    expect(await (await second).text()).toBe("other");
+    expect(await (await first).text()).toBe("recovered");
+    expect(admission.metrics).toMatchObject({ active: 0, queued: 0, parked: 0, peakActive: 1 });
+  });
+
+  it("rejects recovery parking overflow without releasing the active owner", async () => {
+    let markParked: () => void = () => undefined;
+    const parked = new Promise<void>((resolve) => {
+      markParked = resolve;
+    });
+    let releaseWait: () => void = () => undefined;
+    const wait = new Promise<void>((resolve) => {
+      releaseWait = resolve;
+    });
+    const admission = new WorkAdmissionController({ maxActive: 1, maxQueued: 0, maxParked: 1 });
+    let calls = 0;
+    const { origin } = await start({
+      admission,
+      responses: async ({ recoveryAdmission }) => {
+        calls += 1;
+        if (calls === 1) {
+          expect(recoveryAdmission?.pause()).toBe(true);
+          markParked();
+          await wait;
+          await recoveryAdmission?.resume();
+          return { status: 204 };
+        }
+        expect(recoveryAdmission?.pause()).toBe(false);
+        expect(admission.metrics).toMatchObject({ active: 1, parked: 1 });
+        return { status: 429, body: "recovery_capacity" };
+      },
+    });
+    const options = {
+      method: "POST",
+      headers: { ...authHeaders(), "content-type": "application/json" },
+      body: JSON.stringify({ model: "model-a" }),
+    };
+    const first = fetch(`${origin}/v1/responses`, options);
+    await parked;
+    const overflow = await fetch(`${origin}/v1/responses`, options);
+    expect(overflow.status).toBe(429);
+    expect(await overflow.text()).toBe("recovery_capacity");
+    expect(admission.metrics).toMatchObject({ active: 0, parked: 1 });
+    releaseWait();
+    expect((await first).status).toBe(204);
+    expect(admission.metrics).toMatchObject({ active: 0, parked: 0 });
+  });
+
+  it("cleans a parked recovery slot on client disconnect", async () => {
+    let markParked: () => void = () => undefined;
+    const parked = new Promise<void>((resolve) => {
+      markParked = resolve;
+    });
+    const admission = new WorkAdmissionController({ maxActive: 1, maxParked: 1 });
+    const { origin } = await start({
+      admission,
+      responses: ({ recoveryAdmission }) => {
+        expect(recoveryAdmission?.pause()).toBe(true);
+        markParked();
+        return new Promise<never>(() => undefined);
+      },
+    });
+    const abortController = new AbortController();
+    const pending = fetch(`${origin}/v1/responses`, {
+      method: "POST",
+      headers: { ...authHeaders(), "content-type": "application/json" },
+      body: JSON.stringify({ model: "model-a" }),
+      signal: abortController.signal,
+    });
+    await parked;
+    expect(admission.metrics).toMatchObject({ active: 0, parked: 1 });
+    const cancelled = expect(pending).rejects.toThrow();
+    abortController.abort();
+    await cancelled;
+    await admission.waitForIdle();
+    expect(admission.metrics).toMatchObject({ active: 0, queued: 0, parked: 0 });
+  });
+
   it("rejects wildcard bind configuration", () => {
     expect(() => new LoopbackProxyServer({ host: "0.0.0.0" })).toThrow("must be");
     expect(() => new LoopbackProxyServer({ host: "localhost" })).toThrow("must be");

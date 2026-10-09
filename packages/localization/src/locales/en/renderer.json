@@ -568,7 +568,7 @@
       "recoveryTimeout": "Recovery time limit",
       "retryInterval": "Delay between retries",
       "noSilentModelFallback": "Switcher never changes the requested model silently.",
-      "recoverySafetyNote": "Retries run only before visible output. Recovery stops at the selected time limit; once output or a tool effect is visible, the request is not replayed automatically.",
+      "recoverySafetyNote": "Retries run only before visible output and stop at the selected deadline. Long recovery is opt-in; cancellation, disconnect or restart ends it. Provider Retry-After can extend a wait. Output or tool effects are never replayed automatically.",
       "managePin": "Manage in Dashboard",
       "saving": "Saving selection behavior…",
       "strategyChanged": "Automatic selection behavior saved.",

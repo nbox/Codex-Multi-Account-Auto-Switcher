@@ -136,6 +136,11 @@ hay salida visible, una herramienta puede haber tenido efectos secundarios o hay
 propiedad o la recuperación, se rechaza la repetición en otra cuenta. Inicia un chat nuevo en lugar
 de forzar la continuación en otra cuenta. Consulta la [referencia de enrutamiento en inglés](../getting-started.md).
 
+Para fallos prolongados, elige explícitamente **8h** y suficientes intentos (por ejemplo **3.000**
+con **10s**); los ajustes permiten hasta **5.000**. Las esperas del proveedor y los periodos de
+enfriamiento pueden alargar el intervalo. Solo se aplica a la solicitud con su conexión original:
+cancelar, desconectar o reiniciar termina la recuperación, sin reanudar turnos terminados.
+
 ## Consultar cuotas y créditos de restablecimiento
 
 Las ventanas de cuota proceden del proveedor; no todos los planes tienen la misma ventana de

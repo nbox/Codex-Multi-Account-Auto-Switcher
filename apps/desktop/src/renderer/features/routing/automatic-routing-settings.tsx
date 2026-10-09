@@ -18,7 +18,7 @@ const RECOVERY_TIMEOUT_OPTIONS = [
   [600_000, "10m"],
   [900_000, "15m"],
   [1_800_000, "30m"],
-  [28_800_000, "8h (opt-in)"],
+  [28_800_000, "8h"],
 ] as const;
 const RETRY_INTERVAL_OPTIONS = [
   [1_000, "1s"],

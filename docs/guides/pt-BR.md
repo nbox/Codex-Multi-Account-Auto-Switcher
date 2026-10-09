@@ -135,6 +135,11 @@ já há saída visível, uma ferramenta pode ter causado um efeito colateral ou 
 propriedade ou recuperação, a repetição em outra conta é recusada. Inicie um chat novo em vez
 de forçar a continuação em outra conta. Consulte a [referência de roteamento em inglês](../getting-started.md).
 
+Para falhas prolongadas, escolha explicitamente **8h** e tentativas suficientes (por exemplo
+**3.000** com **10s**); as configurações permitem até **5.000**. Esperas do provedor e períodos de
+resfriamento podem aumentar o intervalo. Isso vale somente para a solicitação com a conexão
+original: cancelar, desconectar ou reiniciar encerra a recuperação, sem retomar turnos encerrados.
+
 ## Consultar cotas e créditos de redefinição
 
 As janelas de cota vêm do provedor; nem todos os planos têm a mesma janela de cinco horas,

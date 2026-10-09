@@ -747,6 +747,154 @@ describe("account-aware response handler", () => {
     expect(retryDelay).toHaveBeenCalledWith(60_000, expect.any(AbortSignal));
   });
 
+  it("allows a late pre-visible success inside the opt-in eight-hour deadline", async () => {
+    const state = ports();
+    let time = Date.parse("2026-09-23T00:00:00.000Z");
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream", "retry-after": "28799" },
+        body: `data: ${JSON.stringify({
+          type: "response.failed",
+          response: {
+            id: "resp_late_success",
+            status: "failed",
+            error: {
+              code: "server_error",
+              type: "server_error",
+              message: "Selected model is at capacity. Please try a different model.",
+            },
+          },
+        })}\n\n`,
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: "data: recovered-near-deadline\n\n",
+      });
+    const retryDelay = vi.fn((milliseconds: number) => {
+      time += milliseconds;
+      return Promise.resolve();
+    });
+    const recoveryAdmission = {
+      pause: vi.fn(() => true),
+      resume: vi.fn().mockResolvedValue(undefined),
+    };
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      now: () => new Date(time),
+      retryDelay,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 2,
+          recoveryTimeoutMs: 8 * 60 * 60_000,
+          retryIntervalMs: 10_000,
+        }),
+    });
+
+    await expect(handler({ ...request(), recoveryAdmission })).resolves.toMatchObject({
+      status: 200,
+      body: "data: recovered-near-deadline\n\n",
+    });
+    expect(retryDelay).toHaveBeenCalledWith(28_799_000, expect.any(AbortSignal));
+    expect(recoveryAdmission.pause).toHaveBeenCalledOnce();
+    expect(recoveryAdmission.resume).toHaveBeenCalledOnce();
+    expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("survives a modeled eight-hour outage with bounded attempts and ten-second waits", async () => {
+    const state = ports();
+    const startedAt = Date.parse("2026-09-23T00:00:00.000Z");
+    let time = startedAt;
+    let attempts = 0;
+    state.upstreamMock.mockImplementation(() => {
+      attempts += 1;
+      if (attempts < 2_880) return Promise.reject(new TypeError("temporary network failure"));
+      return Promise.resolve({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: "data: recovered-once\n\n",
+      });
+    });
+    const retryDelay = vi.fn((milliseconds: number) => {
+      expect(milliseconds).toBe(10_000);
+      time += milliseconds;
+      return Promise.resolve();
+    });
+    const recoveryAdmission = {
+      pause: vi.fn(() => true),
+      resume: vi.fn().mockResolvedValue(undefined),
+    };
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      now: () => new Date(time),
+      retryDelay,
+      retryJitter: () => 0.5,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 3_000,
+          maxAttemptsPerAccount: 10,
+          recoveryTimeoutMs: 8 * 60 * 60_000,
+          retryIntervalMs: 10_000,
+        }),
+    });
+
+    await expect(handler({ ...request(), recoveryAdmission })).resolves.toMatchObject({
+      status: 200,
+      body: "data: recovered-once\n\n",
+    });
+    expect(attempts).toBe(2_880);
+    expect(time - startedAt).toBe(28_790_000);
+    expect(retryDelay).toHaveBeenCalledTimes(2_879);
+    expect(recoveryAdmission.pause).toHaveBeenCalledTimes(2_879);
+    expect(recoveryAdmission.resume).toHaveBeenCalledTimes(2_879);
+  });
+
+  it("does not send again when a provider wait reaches the eight-hour deadline", async () => {
+    const state = ports();
+    let time = Date.parse("2026-09-23T00:00:00.000Z");
+    state.upstreamMock.mockResolvedValue({
+      status: 200,
+      headers: { "content-type": "text/event-stream", "retry-after": "86400" },
+      body: `data: ${JSON.stringify({
+        type: "response.failed",
+        response: {
+          id: "resp_deadline",
+          status: "failed",
+          error: {
+            code: "server_error",
+            type: "server_error",
+            message: "Selected model is at capacity. Please try a different model.",
+          },
+        },
+      })}\n\n`,
+    });
+    const retryDelay = vi.fn((milliseconds: number) => {
+      time += milliseconds;
+      return Promise.resolve();
+    });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      now: () => new Date(time),
+      retryDelay,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 5_000,
+          recoveryTimeoutMs: 8 * 60 * 60_000,
+        }),
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({ status: 504 });
+    expect(retryDelay).toHaveBeenCalledWith(28_800_000, expect.any(AbortSignal));
+    expect(state.upstreamMock).toHaveBeenCalledOnce();
+  });
+
   it("retries a structured server error delivered by an HTTP-200 failed event", async () => {
     const state = ports();
     state.upstreamMock

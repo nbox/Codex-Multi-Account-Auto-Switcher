@@ -574,7 +574,7 @@
       "recoveryTimeout": "Límite de tiempo de recuperación",
       "retryInterval": "Espera entre intentos",
       "noSilentModelFallback": "Switcher nunca cambia el modelo solicitado sin confirmación.",
-      "recoverySafetyNote": "Los reintentos solo se realizan antes de mostrar una respuesta. La recuperación termina al alcanzar el tiempo elegido; después de una salida visible o un efecto de herramienta, la solicitud no se repite automáticamente.",
+      "recoverySafetyNote": "Los reintentos solo ocurren antes de mostrar salida y terminan en el plazo elegido. La recuperación larga es opcional; cancelar, desconectar o reiniciar la termina. Retry-After del proveedor puede alargar una espera. La salida y los efectos de herramientas nunca se repiten automáticamente.",
       "managePin": "Gestionar en el Panel",
       "saving": "Guardando selección…",
       "strategyChanged": "Se guardó la selección automática.",

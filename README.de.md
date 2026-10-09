@@ -138,7 +138,7 @@ Modell. Der GPT-6.1-Sol-Ersatz nutzt Clientmetadaten der Codex CLI 0.159.2, nich
 öffentlichen API.
 
 Die Wiederherstellung ist begrenzt: standardmäßig 100 Versuche pro Anfrage, 5 pro Konto, 10 Minuten
-und ein Basisintervall von 5 Sekunden; einstellbar bis 200 Versuche, 10 pro Konto, 30 Minuten und
+und ein Basisintervall von 5 Sekunden; einstellbar bis 5.000 Versuche, 10 in Folge pro Konto, ein ausdrücklich gewähltes 8-Stunden-Fenster und
 1–15 Sekunden Basisintervall. Einige Wiederholungswege variieren die Pause leicht. Ein begrenztes
 `Retry-After` des Anbieters kann eine einzelne Pause verlängern, aber nicht die Gesamtfrist aufheben.
 Netzwerkfehler, Timeout, 5xx und Capacity werden wiederholt. Bestätigt ungültige Credentials,
@@ -146,6 +146,8 @@ erschöpfte Quoten und nicht unterstützte Modelle schließen das Konto aus. Unt
 können einmalig den Token erneuern und sicher mit einem neuen Token wiederholen, aber nur wenn
 Switcher die Rotation verwaltet. Native, von Codex verwaltete Tokens erneuert Switcher so nicht.
 Nach sichtbarer Ausgabe oder einem Tool-Ereignis wird die Anfrage nicht auf einem anderen Konto wiederholt.
+Lange Wiederherstellung benötigt die ursprüngliche Verbindung: Abbruch, Trennung oder Neustart beendet sie.
+Abgeschlossene Schritte werden nicht fortgesetzt. Siehe [Wiederherstellungseinstellungen (English)](docs/getting-started.md#priorities-ownership-and-recovery).
 
 ## Quoten und Nutzung
 

@@ -568,7 +568,7 @@
       "recoveryTimeout": "Zeitlimit für Wiederherstellung",
       "retryInterval": "Wartezeit zwischen Versuchen",
       "noSilentModelFallback": "Switcher ändert das angeforderte Modell niemals ohne Bestätigung.",
-      "recoverySafetyNote": "Wiederholungen erfolgen nur vor sichtbarer Ausgabe. Die Wiederherstellung endet nach dem gewählten Zeitlimit; nach Ausgabe oder einem Tool-Effekt wird die Anfrage nicht automatisch erneut abgespielt.",
+      "recoverySafetyNote": "Wiederholungen erfolgen nur vor sichtbarer Ausgabe und enden zur gewählten Frist. Lange Wiederherstellung wird ausdrücklich gewählt; Abbruch, Trennung oder Neustart beendet sie. Retry-After des Anbieters kann eine Pause verlängern. Ausgabe und Tool-Effekte werden nie automatisch wiederholt.",
       "managePin": "In der Übersicht verwalten",
       "saving": "Auswahl wird gespeichert…",
       "strategyChanged": "Automatische Auswahl wurde gespeichert.",

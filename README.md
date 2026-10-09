@@ -155,13 +155,15 @@ GPT-6.1 Sol. Fallback entries do not prove account access or replace the configu
 GPT-6.1 Sol fallback uses Codex CLI 0.159.2 client metadata, not public API context limits.
 
 Automatic recovery is finite. The defaults are 100 attempts per request, 5 attempts per account,
-a 10-minute recovery window, and a 5-second base retry interval; settings allow up to 200 attempts,
-10 per account, 30 minutes, and a 1–15 second interval. A bounded provider `Retry-After` may extend
+a 10-minute recovery window, and a 5-second base retry interval; settings allow up to 5,000 attempts,
+10 consecutive attempts per account, an opt-in 8-hour window, and a 1–15 second interval. A bounded provider `Retry-After` may extend
 an individual wait; some recovery paths add small jitter. Network, timeout, 5xx, and capacity
 errors are retried. Confirmed quota exhaustion, unsupported models, and credentials that remain
 invalid skip the account. After a 401, a supported Switcher-owned session may first refresh once
 and retry safely with a new token; Switcher does not independently refresh a Codex-owned native
 token. Once output or a tool event is visible, the request is not replayed on another account.
+Long recovery requires the original connection: cancellation, disconnect or restart ends it.
+It does not resume finished turns. See the [recovery settings](docs/getting-started.md#priorities-ownership-and-recovery).
 
 ## Quotas and usage
 

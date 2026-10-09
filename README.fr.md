@@ -143,8 +143,8 @@ Ces entrées ne prouvent pas l’accès du compte et ne remplacent pas le modèl
 GPT-6.1 Sol utilise les métadonnées du client Codex CLI 0.159.2, pas les limites de contexte de l’API publique.
 
 La reprise est bornée : par défaut, 100 tentatives par requête, 5 par compte, 10 minutes et un
-intervalle de base de 5 secondes ; les réglages vont jusqu’à 200 tentatives, 10 par compte,
-30 minutes et un intervalle de base de 1 à 15 secondes. Certaines voies de reprise font légèrement
+intervalle de base de 5 secondes ; les réglages vont jusqu’à 5 000 tentatives, 10 consécutives par compte,
+une fenêtre de 8 heures choisie explicitement et un intervalle de base de 1 à 15 secondes. Certaines voies de reprise font légèrement
 varier l’attente. Un `Retry-After` fournisseur borné peut l’allonger, mais pas dépasser l’échéance
 globale. Les erreurs réseau, timeout, 5xx et capacity sont retentées. Des identifiants confirmés
 invalides, un quota épuisé ou un modèle non pris en charge excluent le compte. Dans les voies
@@ -152,6 +152,8 @@ compatibles, un 401 peut entraîner un seul renouvellement et une nouvelle tenta
 un nouveau jeton, uniquement si Switcher gère sa rotation. Switcher ne renouvelle pas ainsi les
 jetons natifs gérés par Codex. Après une sortie visible ou un événement d’outil, la requête n’est
 pas rejouée sur un autre compte.
+La reprise prolongée exige la connexion initiale : annulation, déconnexion ou redémarrage y met fin.
+Elle ne relance pas les tours terminés. Voir les [réglages de reprise en anglais](docs/getting-started.md#priorities-ownership-and-recovery).
 
 ## Quotas et utilisation
 

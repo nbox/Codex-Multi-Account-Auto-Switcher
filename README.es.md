@@ -140,7 +140,7 @@ El respaldo de GPT-6.1 Sol utiliza metadatos del cliente de Codex CLI 0.159.2, n
 contexto de la API pública.
 
 La recuperación tiene límites: 100 intentos por solicitud, 5 por cuenta, 10 minutos y un intervalo
-base de 5 segundos por defecto; se puede configurar hasta 200 intentos, 10 por cuenta, 30 minutos y
+base de 5 segundos por defecto; se puede configurar hasta 5.000 intentos, 10 consecutivos por cuenta, una ventana opcional de 8 horas y
 un intervalo base de 1–15 segundos. Algunas vías de reintento varían ligeramente la espera.
 Un `Retry-After` acotado del proveedor puede alargar una espera, pero no superar el plazo total.
 Se reintentan errores de red, timeout, 5xx y capacity. Las credenciales confirmadas como inválidas,
@@ -148,6 +148,8 @@ la cuota agotada y los modelos no compatibles excluyen la cuenta. En las vías c
 puede provocar una sola renovación y un reintento seguro con un token nuevo, únicamente si
 Switcher controla su rotación. Switcher no renueva así los tokens nativos gestionados por Codex.
 Tras mostrar salida o un evento de herramienta no se repite la solicitud en otra cuenta.
+La recuperación prolongada requiere la conexión original: cancelar, desconectar o reiniciar la termina.
+No reanuda turnos terminados. Consulta los [ajustes de recuperación en inglés](docs/getting-started.md#priorities-ownership-and-recovery).
 
 ## Cuotas y uso
 

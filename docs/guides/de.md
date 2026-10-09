@@ -136,6 +136,11 @@ einem möglichen Tool-Nebeneffekt oder bei unsicherer Zuordnung beziehungsweise 
 wird kontoübergreifendes Wiederholen abgelehnt. Beginne lieber einen neuen Chat, statt die Fortsetzung
 auf ein anderes Konto zu erzwingen. Siehe die [englische Routingreferenz](../getting-started.md).
 
+Wähle für lange Störungen ausdrücklich **8h** und genügend Versuche (etwa **3.000** bei **10s**);
+die Einstellungen erlauben bis zu **5.000**. Anbieterwartezeiten und Abkühlphasen können das
+Intervall verlängern. Dies gilt nur für die ursprüngliche verbundene Anfrage: Abbruch, Trennung
+oder Neustart beendet die Wiederherstellung; abgeschlossene Schritte werden nicht fortgesetzt.
+
 ## Kontingente und Zurücksetzungen ablesen
 
 Der Anbieter bestimmt die Kontingentfenster; nicht jeder Tarif hat dieselben fünfstündigen,

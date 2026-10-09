@@ -124,13 +124,15 @@ ChatGPT में हो तो पूरा ChatGPT ऐप बंद हो स
 Codex CLI 0.159.2 का क्लाइंट मेटाडेटा है, सार्वजनिक API की context सीमा नहीं।
 
 Recovery सीमित है: default 100 attempts/request, 5/account, 10 minutes और 5-second base interval है;
-settings में अधिकतम 200 attempts, 10/account, 30 minutes और 1–15-second interval चुना जा सकता है।
+settings में अधिकतम 5,000 attempts, 10 लगातार/account, वैकल्पिक 8-hour window और 1–15-second interval चुना जा सकता है।
 कुछ recovery रास्तों में थोड़ा समय बदलाव होता है; provider का bounded `Retry-After` किसी एक wait
 को बढ़ा सकता है, पूरी समय सीमा को नहीं। Network, timeout, 5xx और capacity पर retry होता है। पुष्टि
 की गई quota समाप्ति, unsupported model या अब भी अमान्य credential वाले account को छोड़ा जाता है।
 401 के बाद समर्थित Switcher-प्रबंधित session पहले एक बार token refresh करके नए token से सुरक्षित
 retry कर सकता है; Switcher, Codex-प्रबंधित native token को अपने आप refresh नहीं करता। Visible output
 या tool event के बाद दूसरे account पर request replay नहीं होती।
+लंबे recovery के लिए मूल connection चाहिए: cancel, disconnect या restart पर वह समाप्त होता है।
+यह समाप्त turn को फिर नहीं चलाता। [Recovery settings (अंग्रेज़ी)](docs/getting-started.md#priorities-ownership-and-recovery) देखें।
 
 ## Quota और usage
 

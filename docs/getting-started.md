@@ -102,20 +102,29 @@ account becomes unavailable, Switcher does not silently use another account. Cho
 automatic selection** to remove the lock.
 
 Before an unanchored request produces output, Automatic applies separate finite recovery budgets:
-100 attempts across the request and 5 attempts on one account by default (configurable up to 200 and
+100 attempts across the request and 5 consecutive attempts on one account by default (configurable up to 5,000 and
 10). Temporary network, timeout, 5xx, and capacity recovery uses a five-second base interval;
 the setting supports 1–15 seconds. Some paths add small jitter, and a bounded provider `Retry-After`
 can extend one wait. After a 401, a supported Switcher-owned session can refresh once and retry
 safely if its access token changes; Switcher does not independently refresh a Codex-owned native
 token. Unresolved authentication, confirmed quota, and unsupported-model failures can select
 another eligible account only when replay is safe. Recovery stops after 10 minutes by default
-(configurable from 30 seconds to 30 minutes), even when either numeric budget remains. A
+(configurable from 30 seconds to 8 hours), even when either numeric budget remains. A
 continuation carrying an account-owned `previous_response_id` is not moved: the other account does
 not own that server context. The response-to-account owner is retained as secret-free local
 metadata across Switcher restarts; if the owner cannot be proven, the continuation fails before
 any upstream request. Changing the global mode also does not move an active response. Once output
 is visible, a tool may have had a side effect, or recovery is ambiguous, the request is not replayed
 elsewhere; start a new session to let Automatic choose a replacement safely.
+
+Long recovery is opt-in: select **8h**, a sufficient request budget (for example **3,000** at a
+**10s** base interval), and the desired per-account budget. These are upper bounds, not a promise
+to send every ten seconds: provider `Retry-After`, account cooldowns and admission capacity can
+lengthen a wait. Windows longer than 30 minutes honor provider waits up to the parser's 24-hour
+safety bound, always capped by the selected request deadline. A waiting request releases its active
+work slot; parked requests and replay bodies remain bounded. Recovery stops on cancellation,
+disconnect, restart or capacity exhaustion. It does not restart a finished client turn or keep a
+job alive after the original connection is lost.
 
 For a stale router-injected response anchor, the router can make one fresh replay only when it
 still has the complete request body and an exact bounded continuity proof, no output or tool

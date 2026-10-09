@@ -96,9 +96,7 @@ describe("createWebSocketHttpBridge", () => {
         body: 'data: {"type":"response.completed"}\n\n',
       });
       await pending;
-      expect(responses).toHaveBeenCalledWith(
-        expect.objectContaining({ recoveryAdmission }),
-      );
+      expect(responses).toHaveBeenCalledWith(expect.objectContaining({ recoveryAdmission }));
       await vi.advanceTimersByTimeAsync(45_000);
 
       expect(state.sent.map((payload) => JSON.parse(payload) as unknown)).toEqual([

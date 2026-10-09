@@ -562,7 +562,7 @@
       "recoveryTimeout": "恢复时间上限",
       "retryInterval": "重试间隔",
       "noSilentModelFallback": "Switcher 不会在未经确认的情况下更改所请求的模型。",
-      "recoverySafetyNote": "仅在出现可见输出前重试。达到所选时间上限后停止恢复；出现输出或工具效果后不会自动重放请求。",
+      "recoverySafetyNote": "仅在可见输出前重试，并在所选截止时间停止。长时间恢复需明确选择；取消、断开或重启即结束。提供方指定的延迟可延长等待。不会自动重放输出或工具效果。",
       "managePin": "在“仪表板”中管理",
       "saving": "正在保存选择方式…",
       "strategyChanged": "已保存自动选择方式。",

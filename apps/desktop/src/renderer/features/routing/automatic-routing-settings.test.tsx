@@ -41,7 +41,11 @@ describe("AutomaticRoutingSettings", () => {
     expect(markup).toContain("Delay between retries");
     expect(markup).toContain("Retries run only before visible output");
     expect(markup).toContain('value="200"');
+    expect(markup).toContain('value="5000"');
+    expect(markup).toContain('value="28800000"');
     expect(markup).toContain('value="600000"');
+    expect(markup).toContain("Long recovery is opt-in");
+    expect(markup).toContain("cancellation, disconnect or restart ends it");
     expect(markup).toContain('value="15000"');
     expect(markup).toMatch(/<fieldset[^>]*disabled=""/u);
   });

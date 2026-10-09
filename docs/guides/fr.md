@@ -139,6 +139,12 @@ propriété ou la récupération est incertaine, le rejeu sur un autre compte es
 nouveau chat plutôt que de forcer une continuation sur un autre compte. Consultez la
 [référence de routage en anglais](../getting-started.md).
 
+Pour une panne prolongée, choisissez explicitement **8h** et assez de tentatives (par exemple
+**3 000** avec **10s**) ; les réglages permettent jusqu’à **5 000**. Les attentes du fournisseur et
+les délais de refroidissement peuvent allonger l’intervalle. Cela concerne uniquement la requête
+avec sa connexion initiale : annulation, déconnexion ou redémarrage met fin à la reprise, sans
+relancer les tours terminés.
+
 ## Lire les quotas et les crédits de réinitialisation
 
 Les fenêtres de quota viennent du fournisseur ; tous les forfaits n’ont pas la même fenêtre de

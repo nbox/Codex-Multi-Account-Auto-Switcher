@@ -574,7 +574,7 @@
       "recoveryTimeout": "Délai maximal de récupération",
       "retryInterval": "Délai entre les tentatives",
       "noSilentModelFallback": "Switcher ne change jamais le modèle demandé sans confirmation.",
-      "recoverySafetyNote": "Les nouvelles tentatives ont lieu uniquement avant l’affichage d’une réponse. La récupération s’arrête à la limite choisie ; après une sortie visible ou un effet d’outil, la requête n’est pas rejouée automatiquement.",
+      "recoverySafetyNote": "Les tentatives ont lieu uniquement avant une sortie visible et cessent à l’échéance choisie. La reprise longue est optionnelle ; annulation, déconnexion ou redémarrage y met fin. Retry-After du fournisseur peut prolonger une attente. Les sorties et effets d’outils ne sont jamais rejoués automatiquement.",
       "managePin": "Gérer dans le Tableau de bord",
       "saving": "Enregistrement de la sélection…",
       "strategyChanged": "La sélection automatique a été enregistrée.",

@@ -137,7 +137,7 @@ configurado. O fallback de GPT-6.1 Sol usa metadados do cliente Codex CLI 0.159.
 de contexto da API pública.
 
 A recuperação é limitada: por padrão, 100 tentativas por solicitação, 5 por conta, 10 minutos e
-intervalo-base de 5 segundos; é possível configurar até 200 tentativas, 10 por conta, 30 minutos e
+intervalo-base de 5 segundos; é possível configurar até 5.000 tentativas, 10 consecutivas por conta, uma janela opcional de 8 horas e
 intervalo-base de 1–15 segundos. Algumas vias de repetição variam ligeiramente a espera.
 Um `Retry-After` limitado do provedor pode aumentá-la, mas não ultrapassar o prazo total. Erros de
 rede, timeout, 5xx e capacity são repetidos. Credenciais comprovadamente inválidas, limite esgotado
@@ -145,6 +145,8 @@ e modelo incompatível excluem a conta. Nas vias compatíveis, um 401 pode causa
 e uma repetição segura com um novo token, somente se o Switcher gerenciar sua rotação. O Switcher
 não renova dessa forma tokens nativos gerenciados pelo Codex. Depois de uma saída visível ou evento
 de ferramenta, a solicitação não é repetida em outra conta.
+A recuperação longa exige a conexão original: cancelar, desconectar ou reiniciar a encerra.
+Ela não retoma turnos encerrados. Consulte as [configurações de recuperação em inglês](docs/getting-started.md#priorities-ownership-and-recovery).
 
 ## Limites e uso
 

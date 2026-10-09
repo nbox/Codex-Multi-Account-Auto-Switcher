@@ -120,6 +120,11 @@ account. Once output is visible, a tool may have had a side effect, or ownership
 uncertain, cross-account replay is refused. Start a new chat rather than forcing a continuation
 onto another account. See the [English routing reference](../getting-started.md).
 
+For prolonged outages, explicitly select **8h** and a sufficient attempt budget (for example
+**3,000** at **10s**); settings permit up to **5,000** attempts. Provider waits and cooldowns may
+lengthen the interval. This applies only to the original connected request: cancellation,
+disconnect or restart ends recovery, and finished turns are not resumed.
+
 ## Read quotas and reset credits
 
 Quota windows come from the provider; not every plan has the same five-hour, weekly, or other

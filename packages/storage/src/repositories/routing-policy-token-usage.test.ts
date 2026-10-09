@@ -87,6 +87,32 @@ describe("routing policy and token usage repositories", () => {
     await expect(repository.get()).resolves.toMatchObject({ accountPoolMode: "free-first" });
   });
 
+  it("round-trips the opt-in eight-hour recovery profile", async () => {
+    const repository = new SqliteAutomaticRoutingPolicyRepository(database);
+    await repository.save({
+      strategy: "active-first",
+      activeAccountId: null,
+      roundRobinCursorAccountId: null,
+      accountPoolMode: "compatible",
+      customAccountIds: [],
+      requireModelCompatibility: true,
+      retryTransientErrors: true,
+      retryCapacityErrors: true,
+      maxRetryAttempts: 5_000,
+      maxRetryAttemptsPerAccount: 10,
+      recoveryTimeoutMs: 28_800_000,
+      retryIntervalMs: 10_000,
+      updatedAt: TIMESTAMP,
+    });
+
+    await expect(repository.get()).resolves.toMatchObject({
+      maxRetryAttempts: 5_000,
+      maxRetryAttemptsPerAccount: 10,
+      recoveryTimeoutMs: 28_800_000,
+      retryIntervalMs: 10_000,
+    });
+  });
+
   it("deduplicates responses and returns bounded interval aggregates", async () => {
     const repository = new SqliteTokenUsageRepository(database);
     const usage = {

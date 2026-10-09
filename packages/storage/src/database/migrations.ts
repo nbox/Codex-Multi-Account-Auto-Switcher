@@ -728,4 +728,83 @@ export const metadataMigrations: readonly SchemaMigration[] = [
       `);
     },
   },
+  {
+    version: 17,
+    name: "expanded-long-lived-recovery-bounds",
+    up(database) {
+      database.exec(`
+        ALTER TABLE automatic_routing_policy RENAME TO automatic_routing_policy_recovery_bounds;
+        CREATE TABLE automatic_routing_policy (
+          singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+          strategy TEXT NOT NULL CHECK (strategy IN ('active-first', 'quota-aware', 'round-robin')),
+          active_account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+          round_robin_cursor_account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+          updated_at TEXT NOT NULL,
+          account_pool_mode TEXT NOT NULL DEFAULT 'compatible'
+            CHECK (account_pool_mode IN ('compatible', 'paid', 'free', 'free-first', 'custom')),
+          custom_account_ids_json TEXT NOT NULL DEFAULT '[]',
+          require_model_compatibility INTEGER NOT NULL DEFAULT 1 CHECK (require_model_compatibility IN (0, 1)),
+          retry_transient_errors INTEGER NOT NULL DEFAULT 1 CHECK (retry_transient_errors IN (0, 1)),
+          retry_capacity_errors INTEGER NOT NULL DEFAULT 1 CHECK (retry_capacity_errors IN (0, 1)),
+          max_retry_attempts INTEGER NOT NULL DEFAULT 100 CHECK (max_retry_attempts BETWEEN 1 AND 5000),
+          max_retry_attempts_per_account INTEGER NOT NULL DEFAULT 5
+            CHECK (max_retry_attempts_per_account BETWEEN 1 AND 10),
+          recovery_timeout_ms INTEGER NOT NULL DEFAULT 600000
+            CHECK (recovery_timeout_ms BETWEEN 30000 AND 28800000),
+          retry_interval_ms INTEGER NOT NULL DEFAULT 5000
+            CHECK (retry_interval_ms BETWEEN 1000 AND 15000)
+        ) STRICT;
+        INSERT INTO automatic_routing_policy
+          (singleton_id, strategy, active_account_id, round_robin_cursor_account_id, updated_at,
+           account_pool_mode, custom_account_ids_json, require_model_compatibility,
+           retry_transient_errors, retry_capacity_errors, max_retry_attempts,
+           max_retry_attempts_per_account, recovery_timeout_ms, retry_interval_ms)
+        SELECT singleton_id, strategy, active_account_id, round_robin_cursor_account_id, updated_at,
+               account_pool_mode, custom_account_ids_json, require_model_compatibility,
+               retry_transient_errors, retry_capacity_errors, max_retry_attempts,
+               max_retry_attempts_per_account, recovery_timeout_ms, retry_interval_ms
+          FROM automatic_routing_policy_recovery_bounds;
+        DROP TABLE automatic_routing_policy_recovery_bounds;
+      `);
+    },
+    down(database) {
+      database.exec(`
+        ALTER TABLE automatic_routing_policy RENAME TO automatic_routing_policy_expanded_bounds;
+        CREATE TABLE automatic_routing_policy (
+          singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+          strategy TEXT NOT NULL CHECK (strategy IN ('active-first', 'quota-aware', 'round-robin')),
+          active_account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+          round_robin_cursor_account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+          updated_at TEXT NOT NULL,
+          account_pool_mode TEXT NOT NULL DEFAULT 'compatible'
+            CHECK (account_pool_mode IN ('compatible', 'paid', 'free', 'free-first', 'custom')),
+          custom_account_ids_json TEXT NOT NULL DEFAULT '[]',
+          require_model_compatibility INTEGER NOT NULL DEFAULT 1 CHECK (require_model_compatibility IN (0, 1)),
+          retry_transient_errors INTEGER NOT NULL DEFAULT 1 CHECK (retry_transient_errors IN (0, 1)),
+          retry_capacity_errors INTEGER NOT NULL DEFAULT 1 CHECK (retry_capacity_errors IN (0, 1)),
+          max_retry_attempts INTEGER NOT NULL DEFAULT 100 CHECK (max_retry_attempts BETWEEN 1 AND 200),
+          max_retry_attempts_per_account INTEGER NOT NULL DEFAULT 5
+            CHECK (max_retry_attempts_per_account BETWEEN 1 AND 10),
+          recovery_timeout_ms INTEGER NOT NULL DEFAULT 600000
+            CHECK (recovery_timeout_ms BETWEEN 30000 AND 1800000),
+          retry_interval_ms INTEGER NOT NULL DEFAULT 5000
+            CHECK (retry_interval_ms BETWEEN 1000 AND 15000)
+        ) STRICT;
+        INSERT INTO automatic_routing_policy
+          (singleton_id, strategy, active_account_id, round_robin_cursor_account_id, updated_at,
+           account_pool_mode, custom_account_ids_json, require_model_compatibility,
+           retry_transient_errors, retry_capacity_errors, max_retry_attempts,
+           max_retry_attempts_per_account, recovery_timeout_ms, retry_interval_ms)
+        SELECT singleton_id, strategy, active_account_id, round_robin_cursor_account_id, updated_at,
+               account_pool_mode, custom_account_ids_json, require_model_compatibility,
+               retry_transient_errors, retry_capacity_errors,
+               CASE WHEN max_retry_attempts > 200 THEN 200 ELSE max_retry_attempts END,
+               max_retry_attempts_per_account,
+               CASE WHEN recovery_timeout_ms > 1800000 THEN 1800000 ELSE recovery_timeout_ms END,
+               retry_interval_ms
+          FROM automatic_routing_policy_expanded_bounds;
+        DROP TABLE automatic_routing_policy_expanded_bounds;
+      `);
+    },
+  },
 ];

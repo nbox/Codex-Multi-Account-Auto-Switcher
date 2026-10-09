@@ -40,7 +40,7 @@ describe("metadata migrations", () => {
   it("creates the complete current secret-free schema", async () => {
     const database = await open();
 
-    expect(database.schemaVersion).toBe(16);
+    expect(database.schemaVersion).toBe(17);
     expect(tableNames(database)).toEqual([
       "account_model_capabilities",
       "accounts",
@@ -149,6 +149,11 @@ describe("metadata migrations", () => {
         name: "provider-scoped-account-identity",
         applied_at: "2026-07-21T00:00:00.000Z",
       },
+      {
+        version: 17,
+        name: "expanded-long-lived-recovery-bounds",
+        applied_at: "2026-07-21T00:00:00.000Z",
+      },
     ]);
   });
 
@@ -213,6 +218,48 @@ describe("metadata migrations", () => {
       recovery_timeout_ms: 600_000,
       retry_interval_ms: 5_000,
     });
+  });
+
+  it("widens long-lived recovery bounds without changing existing policy values", async () => {
+    const database = await open({ targetVersion: 16 });
+    const connection = getConnection(database);
+    connection
+      .prepare(
+        `UPDATE automatic_routing_policy
+            SET max_retry_attempts = 200,
+                max_retry_attempts_per_account = 10,
+                recovery_timeout_ms = 1800000
+          WHERE singleton_id = 1`,
+      )
+      .run();
+
+    database.migrateTo(17);
+
+    expect(
+      connection
+        .prepare(
+          "SELECT max_retry_attempts, max_retry_attempts_per_account, recovery_timeout_ms FROM automatic_routing_policy WHERE singleton_id = 1",
+        )
+        .get(),
+    ).toEqual({
+      max_retry_attempts: 200,
+      max_retry_attempts_per_account: 10,
+      recovery_timeout_ms: 1_800_000,
+    });
+    expect(() =>
+      connection
+        .prepare(
+          "UPDATE automatic_routing_policy SET max_retry_attempts = 5000 WHERE singleton_id = 1",
+        )
+        .run(),
+    ).not.toThrow();
+    expect(() =>
+      connection
+        .prepare(
+          "UPDATE automatic_routing_policy SET recovery_timeout_ms = 28800000 WHERE singleton_id = 1",
+        )
+        .run(),
+    ).not.toThrow();
   });
 
   it("adds a normal routing priority to existing accounts", async () => {

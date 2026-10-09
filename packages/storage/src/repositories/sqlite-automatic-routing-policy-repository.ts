@@ -8,6 +8,7 @@ import {
   type AsyncMutex,
   DEFAULT_RECOVERY_TIMEOUT_MS,
   DEFAULT_RETRY_INTERVAL_MS,
+  MAX_RECOVERY_TIMEOUT_MS,
   MAX_RETRY_ATTEMPTS,
   MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
   createAsyncMutex,
@@ -89,7 +90,7 @@ function decode(row: Record<string, unknown> | undefined): AutomaticRoutingPolic
     typeof recoveryTimeoutMs !== "number" ||
     !Number.isSafeInteger(recoveryTimeoutMs) ||
     recoveryTimeoutMs < 30_000 ||
-    recoveryTimeoutMs > 1_800_000 ||
+    recoveryTimeoutMs > MAX_RECOVERY_TIMEOUT_MS ||
     typeof retryIntervalMs !== "number" ||
     !Number.isSafeInteger(retryIntervalMs) ||
     retryIntervalMs < 1_000 ||
@@ -136,7 +137,7 @@ function validate(policy: AutomaticRoutingPolicy): Required<AutomaticRoutingPoli
     maxRetryAttemptsPerAccount > MAX_RETRY_ATTEMPTS_PER_ACCOUNT ||
     !Number.isSafeInteger(recoveryTimeoutMs) ||
     recoveryTimeoutMs < 30_000 ||
-    recoveryTimeoutMs > 1_800_000 ||
+    recoveryTimeoutMs > MAX_RECOVERY_TIMEOUT_MS ||
     !Number.isSafeInteger(retryIntervalMs) ||
     retryIntervalMs < 1_000 ||
     retryIntervalMs > 15_000

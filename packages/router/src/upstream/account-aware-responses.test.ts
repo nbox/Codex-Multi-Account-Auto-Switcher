@@ -684,6 +684,10 @@ describe("account-aware response handler", () => {
     const retryDelay = vi
       .fn<(milliseconds: number, signal: AbortSignal) => Promise<void>>()
       .mockResolvedValue(undefined);
+    const recoveryAdmission = {
+      pause: vi.fn(() => true),
+      resume: vi.fn().mockResolvedValue(undefined),
+    };
     const handler = createAccountAwareResponsesHandler({
       ...state,
       retryPolicy: () =>
@@ -696,13 +700,51 @@ describe("account-aware response handler", () => {
       retryDelay,
     });
 
-    await expect(handler(request())).resolves.toMatchObject({
+    await expect(handler({ ...request(), recoveryAdmission })).resolves.toMatchObject({
       status: 200,
       body: "data: recovered\n\n",
     });
     expect(state.upstreamMock).toHaveBeenCalledTimes(2);
     expect(state.selectorMock).toHaveBeenCalledOnce();
     expect(retryDelay).toHaveBeenCalledWith(3_600_000, expect.any(AbortSignal));
+    expect(recoveryAdmission.pause).toHaveBeenCalledOnce();
+    expect(recoveryAdmission.resume).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the normal profile's provider wait cap", async () => {
+    const state = ports();
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream", "retry-after": "3600" },
+        body: `data: ${JSON.stringify({
+          type: "response.failed",
+          response: {
+            id: "resp_capacity_default",
+            status: "failed",
+            error: {
+              code: "server_error",
+              type: "server_error",
+              message: "Selected model is at capacity. Please try a different model.",
+            },
+          },
+        })}\n\n`,
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: "data: recovered\n\n",
+      });
+    const retryDelay = vi.fn().mockResolvedValue(undefined);
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      retryPolicy: () =>
+        Promise.resolve({ retryTransientErrors: true, retryCapacityErrors: true, maxAttempts: 2 }),
+      retryDelay,
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({ status: 200 });
+    expect(retryDelay).toHaveBeenCalledWith(60_000, expect.any(AbortSignal));
   });
 
   it("retries a structured server error delivered by an HTTP-200 failed event", async () => {

@@ -44,6 +44,7 @@ import {
   type OneRunAccountPinResolver,
 } from "./one-run-pin.js";
 import { requestAbortReason } from "../transport/request-cancellation.js";
+import type { RecoveryAdmissionPort } from "../admission/recovery-admission.js";
 
 const DEFAULT_MAX_BODY_BYTES = DEFAULT_MAX_INGRESS_BODY_BYTES;
 const MAX_CLIENT_TOKEN_BYTES = 4 * 1024;
@@ -90,6 +91,7 @@ export interface ResponsesProxyRequest {
   readonly sessionKey?: string;
   readonly oneRunAccountId?: AccountId;
   readonly signal: AbortSignal;
+  readonly recoveryAdmission?: RecoveryAdmissionPort;
 }
 
 export interface UnaryProxyRequest {
@@ -101,6 +103,7 @@ export interface UnaryProxyRequest {
   readonly sessionKey?: string;
   readonly oneRunAccountId?: AccountId;
   readonly signal: AbortSignal;
+  readonly recoveryAdmission?: RecoveryAdmissionPort;
 }
 
 export type ProxyRequestBody = Record<string, unknown> | ReplayableJsonBody;
@@ -860,6 +863,29 @@ export class LoopbackProxyServer {
     request.once("aborted", abortRequest);
     response.once("close", abortResponse);
     let admissionLease: AdmissionLease | undefined;
+    let recoveryParked = false;
+    const recoveryAdmission: RecoveryAdmissionPort = {
+      pause: () => {
+        if (admissionLease === undefined || recoveryParked) return false;
+        if (!this.#admission.park()) return false;
+        admissionLease.release();
+        admissionLease = undefined;
+        recoveryParked = true;
+        return true;
+      },
+      resume: async () => {
+        if (!recoveryParked || admissionLease !== undefined) return;
+        try {
+          admissionLease = await this.#admission.acquire({
+            requestId,
+            signal: controller.signal,
+          });
+        } finally {
+          this.#admission.unpark();
+          recoveryParked = false;
+        }
+      },
+    };
     let requestBody: ProxyRequestBody | undefined;
     try {
       admissionLease = await this.#admission.acquire({
@@ -895,6 +921,7 @@ export class LoopbackProxyServer {
           ...(requestSessionKey === undefined ? {} : { sessionKey: requestSessionKey }),
           ...(oneRunAccountId === undefined ? {} : { oneRunAccountId }),
           signal: controller.signal,
+          recoveryAdmission,
         };
         if (unaryRoute !== null) {
           return (
@@ -998,6 +1025,10 @@ export class LoopbackProxyServer {
     } finally {
       if (requestBody !== undefined && isReplayableJsonBody(requestBody)) {
         await requestBody.dispose();
+      }
+      if (recoveryParked) {
+        this.#admission.unpark();
+        recoveryParked = false;
       }
       admissionLease?.release();
       request.off("aborted", abortRequest);

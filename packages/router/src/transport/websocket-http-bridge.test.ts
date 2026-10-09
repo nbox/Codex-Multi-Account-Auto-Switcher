@@ -57,6 +57,11 @@ describe("createWebSocketHttpBridge", () => {
     vi.useFakeTimers();
     try {
       const state = connection(new AbortController(), undefined);
+      const recoveryAdmission = {
+        pause: vi.fn(() => true),
+        resume: vi.fn().mockResolvedValue(undefined),
+      };
+      state.value.recoveryAdmission = recoveryAdmission;
       const traces: RouterProtocolTraceEvent[] = [];
       let resolveResponse:
         ((value: { readonly status: number; readonly body: string }) => void) | undefined;
@@ -91,6 +96,9 @@ describe("createWebSocketHttpBridge", () => {
         body: 'data: {"type":"response.completed"}\n\n',
       });
       await pending;
+      expect(responses).toHaveBeenCalledWith(
+        expect.objectContaining({ recoveryAdmission }),
+      );
       await vi.advanceTimersByTimeAsync(45_000);
 
       expect(state.sent.map((payload) => JSON.parse(payload) as unknown)).toEqual([

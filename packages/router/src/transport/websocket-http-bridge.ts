@@ -524,6 +524,9 @@ export function createWebSocketHttpBridge(
               ? {}
               : { oneRunAccountId: connection.oneRunAccountId }),
             signal: connection.signal,
+            ...(connection.recoveryAdmission === undefined
+              ? {}
+              : { recoveryAdmission: connection.recoveryAdmission }),
           });
         } catch {
           await sendTerminalError(connection, "upstream_unavailable");
@@ -588,6 +591,9 @@ export function createWebSocketHttpBridge(
           ? {}
           : { oneRunAccountId: connection.oneRunAccountId }),
         signal: connection.signal,
+        ...(connection.recoveryAdmission === undefined
+          ? {}
+          : { recoveryAdmission: connection.recoveryAdmission }),
       });
     } catch {
       await sendTerminalError(connection, "upstream_unavailable");

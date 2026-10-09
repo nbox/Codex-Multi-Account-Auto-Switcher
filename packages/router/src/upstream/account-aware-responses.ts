@@ -10,6 +10,7 @@ import {
   MAX_RETRY_ATTEMPTS,
   MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
   MAX_PROVIDER_RETRY_AFTER_MS,
+  MAX_LONG_RECOVERY_RETRY_AFTER_MS,
   requestId,
   type AccountId,
   type AccountRoutingPriority,
@@ -659,6 +660,7 @@ function retryDelayMilliseconds(
   retryAfterMs: number | null,
   retryIntervalMs: number,
   random: () => number,
+  maxProviderRetryAfterMs: number,
 ): number {
   // Retry-After is a provider not-before constraint. The shared finite bound
   // prevents an untrusted header from creating an unbounded timer; the request
@@ -668,7 +670,7 @@ function retryDelayMilliseconds(
   const jitteredInterval = Math.round(retryIntervalMs * (0.9 + normalizedSample * 0.2));
   const requested =
     retryAfterMs === null ? jitteredInterval : Math.max(jitteredInterval, retryAfterMs);
-  return Math.min(MAX_PROVIDER_RETRY_AFTER_MS, requested);
+  return Math.min(maxProviderRetryAfterMs, requested);
 }
 
 interface MaterializedFailureResponse {
@@ -1594,7 +1596,24 @@ export function createAccountAwareResponsesHandler(options: {
       retryIntervalMs: boundedRetryInterval(configuredRetryPolicy?.retryIntervalMs),
     };
     const recoveryDeadline = now().getTime() + retryPolicy.recoveryTimeoutMs;
+    const maxProviderRetryAfterMs =
+      retryPolicy.recoveryTimeoutMs > 30 * 60_000
+        ? MAX_LONG_RECOVERY_RETRY_AFTER_MS
+        : MAX_PROVIDER_RETRY_AFTER_MS;
     const recoveryExpired = () => now().getTime() >= recoveryDeadline;
+    const waitForRecovery = async (delayMs: number): Promise<boolean> => {
+      const parking = request.recoveryAdmission;
+      const parked = parking === undefined ? false : parking.pause();
+      if (parking !== undefined && !parked) return false;
+      try {
+        await (options.retryDelay ?? abortableDelay)(delayMs, request.signal);
+        if (request.signal.aborted) return false;
+        if (parked) await parking!.resume();
+        return true;
+      } catch {
+        return false;
+      }
+    };
 
     let currentBody: ProxyRequestBody = isReplayableJsonBody(request.body)
       ? request.body
@@ -1696,15 +1715,14 @@ export function createAccountAwareResponsesHandler(options: {
             null,
             retryPolicy.retryIntervalMs,
             options.retryJitter ?? Math.random,
+            maxProviderRetryAfterMs,
           ),
         );
         trace("recovery-heartbeat", {
           retryDelayMs: delayMs,
           failureCode: "pool-temporarily-unavailable",
         });
-        await (options.retryDelay ?? abortableDelay)(delayMs, request.signal).catch(
-          () => undefined,
-        );
+        if (!(await waitForRecovery(delayMs))) break;
         if (request.signal.aborted || recoveryExpired()) break;
         try {
           const available = await select(requiredAccountId);
@@ -1734,9 +1752,15 @@ export function createAccountAwareResponsesHandler(options: {
       const poolBackoffMs = Math.max(0, (poolBackoff?.until ?? 0) - now().getTime());
       if (poolBackoffMs > 0) {
         trace("account-selection", { failureCode: "pool-unavailable-backoff" });
-        await (options.retryDelay ?? abortableDelay)(poolBackoffMs, request.signal).catch(
-          () => undefined,
-        );
+        if (!(await waitForRecovery(poolBackoffMs))) {
+          if (request.signal.aborted) {
+            const reasonCode = cancellationReason();
+            trace("terminal", { failureCode: reasonCode });
+            record("request-cancelled", reasonCode);
+            return errorResponse(499, "request_cancelled");
+          }
+          return errorResponse(429, "recovery_capacity");
+        }
         if (request.signal.aborted) {
           const reasonCode = cancellationReason();
           trace("terminal", { failureCode: reasonCode });
@@ -2382,6 +2406,7 @@ export function createAccountAwareResponsesHandler(options: {
           decision.cooldownMs,
           retryPolicy.retryIntervalMs,
           options.retryJitter ?? Math.random,
+          maxProviderRetryAfterMs,
         );
         trace("replay", {
           attempt,
@@ -2397,15 +2422,14 @@ export function createAccountAwareResponsesHandler(options: {
               : "transient-retry",
         });
         if (response !== null) releaseFailedResponse(response, failure);
-        const delay = options.retryDelay ?? abortableDelay;
         const remainingMs = Math.max(0, recoveryDeadline - now().getTime());
         if (remainingMs <= 0) {
           trace("terminal", { attempt, failureCode: "recovery-timeout" });
           record("request-failed", "recovery-timeout", currentSelection.accountId);
           return errorResponse(504, "retry_timeout");
         }
-        await delay(Math.min(delayMs, remainingMs), request.signal).catch(() => undefined);
-        if (request.signal.aborted) {
+        if (!(await waitForRecovery(Math.min(delayMs, remainingMs)))) {
+          if (!request.signal.aborted) return errorResponse(429, "recovery_capacity");
           const reasonCode = cancellationReason();
           trace("terminal", { attempt, failureCode: reasonCode });
           record("request-cancelled", reasonCode, currentSelection.accountId);
@@ -2437,6 +2461,7 @@ export function createAccountAwareResponsesHandler(options: {
           decision.cooldownMs,
           retryPolicy.retryIntervalMs,
           options.retryJitter ?? Math.random,
+          maxProviderRetryAfterMs,
         );
         trace("replay", {
           attempt,
@@ -2450,15 +2475,14 @@ export function createAccountAwareResponsesHandler(options: {
           failureCode: "pool-exhausted-retry",
         });
         if (response !== null) releaseFailedResponse(response, failure);
-        const delay = options.retryDelay ?? abortableDelay;
         const remainingMs = Math.max(0, recoveryDeadline - now().getTime());
         if (remainingMs <= 0) {
           trace("terminal", { attempt, failureCode: "recovery-timeout" });
           record("request-failed", "recovery-timeout", currentSelection.accountId);
           return errorResponse(504, "retry_timeout");
         }
-        await delay(Math.min(delayMs, remainingMs), request.signal).catch(() => undefined);
-        if (request.signal.aborted) {
+        if (!(await waitForRecovery(Math.min(delayMs, remainingMs)))) {
+          if (!request.signal.aborted) return errorResponse(429, "recovery_capacity");
           const reasonCode = cancellationReason();
           trace("terminal", { attempt, failureCode: reasonCode });
           record("request-cancelled", reasonCode, currentSelection.accountId);

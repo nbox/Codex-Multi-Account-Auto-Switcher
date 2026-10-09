@@ -92,6 +92,24 @@ describe("WorkAdmissionController", () => {
     expect(controller.metrics).toMatchObject({ active: 0, releasedTotal: 1 });
   });
 
+  it("bounds parked recovery requests without consuming active slots", async () => {
+    const controller = new WorkAdmissionController({ maxActive: 1, maxParked: 1 });
+    const lease = await controller.acquire({ requestId: "active" });
+    expect(controller.park()).toBe(true);
+    expect(controller.metrics).toMatchObject({ active: 1, parked: 1, maxParked: 1 });
+    expect(controller.park()).toBe(false);
+    lease.release();
+    let drained = false;
+    const shutdown = controller.shutdown().then(() => {
+      drained = true;
+    });
+    await Promise.resolve();
+    expect(drained).toBe(false);
+    controller.unpark();
+    await shutdown;
+    expect(controller.metrics).toMatchObject({ state: "closed", active: 0, parked: 0 });
+  });
+
   it("rejects queued and future work during shutdown, then drains active leases", async () => {
     const controller = new WorkAdmissionController({ maxActive: 1, maxQueued: 1 });
     const active = await controller.acquire({ requestId: "active" });

@@ -189,6 +189,7 @@ export {
   MIN_RETRY_INTERVAL_MS,
   MAX_RETRY_INTERVAL_MS,
   MAX_PROVIDER_RETRY_AFTER_MS,
+  MAX_LONG_RECOVERY_RETRY_AFTER_MS,
   boundedRetrySetting,
   boundedRecoveryTimeout,
   boundedRetryInterval,

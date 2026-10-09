@@ -18,6 +18,7 @@ const RECOVERY_TIMEOUT_OPTIONS = [
   [600_000, "10m"],
   [900_000, "15m"],
   [1_800_000, "30m"],
+  [28_800_000, "8h (opt-in)"],
 ] as const;
 const RETRY_INTERVAL_OPTIONS = [
   [1_000, "1s"],
@@ -224,7 +225,7 @@ export function AutomaticRoutingSettings({
                 {count}
               </option>
             ))}
-            {[100, 150, 200].map((count) => (
+            {[100, 150, 200, 500, 1000, 2000, 3000, 5000].map((count) => (
               <option key={count} value={count}>
                 {count}
               </option>

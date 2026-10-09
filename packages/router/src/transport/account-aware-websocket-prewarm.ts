@@ -593,6 +593,19 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
     const recoveryDeadline =
       now().getTime() + boundedRecoveryTimeout(configuredRetryPolicy?.recoveryTimeoutMs);
     const recoveryExpired = () => now().getTime() >= recoveryDeadline;
+    const waitForRecovery = async (delayMs: number): Promise<boolean> => {
+      const parking = downstream.recoveryAdmission;
+      const parked = parking === undefined ? false : parking.pause();
+      if (parking !== undefined && !parked) return false;
+      try {
+        await (options.retryDelay ?? abortablePrewarmDelay)(delayMs, downstream.signal);
+        if (downstream.signal.aborted) return false;
+        if (parked) await parking!.resume();
+        return true;
+      } catch {
+        return false;
+      }
+    };
     const excludedAccountIds = new Set<AccountId>();
     const accountAttemptCounts = new Map<AccountId, number>();
     let retrySelection: SelectedAccount | null = null;
@@ -829,11 +842,11 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
             await closeWithFailure(downstream, "retry_timeout");
             return;
           }
-          await (options.retryDelay ?? abortablePrewarmDelay)(
-            Math.min(delayMs, remainingMs),
-            downstream.signal,
-          ).catch(() => undefined);
-          if (downstream.signal.aborted) {
+          if (!(await waitForRecovery(Math.min(delayMs, remainingMs)))) {
+            if (!downstream.signal.aborted) {
+              await closeWithFailure(downstream, "recovery_capacity");
+              return;
+            }
             trace("terminal", { attempt, failureCode: "request-cancelled" });
             record("request-cancelled", "request-cancelled", selected.accountId);
             return;

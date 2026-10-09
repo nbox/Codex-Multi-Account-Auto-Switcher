@@ -5,6 +5,8 @@ import {
   classifyUpstreamFailure,
   DEFAULT_MAX_RETRY_ATTEMPTS,
   MAX_RETRY_ATTEMPTS,
+  MAX_PROVIDER_RETRY_AFTER_MS,
+  MAX_LONG_RECOVERY_RETRY_AFTER_MS,
   parseRetryAfterBodyMs,
   parseRetryAfterHeaderMs,
   requestId,
@@ -36,8 +38,6 @@ import { isSafeUpstreamResponseHeader } from "./response-headers.js";
 
 const MAX_FAILURE_BODY_BYTES = 256 * 1024;
 const MAX_MODEL_BYTES = 256;
-const MAX_UNARY_RETRY_DELAY_MS = 60_000;
-
 function abortableDelay(milliseconds: number, signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.reject(new Error("aborted"));
   return new Promise<void>((resolve, reject) => {
@@ -455,7 +455,25 @@ export function createAccountAwareUnaryHandler(options: {
       MAX_RETRY_ATTEMPTS,
     );
     const retryIntervalMs = boundedRetryInterval(configured?.retryIntervalMs);
-    const recoveryDeadline = Date.now() + boundedRecoveryTimeout(configured?.recoveryTimeoutMs);
+    const recoveryTimeoutMs = boundedRecoveryTimeout(configured?.recoveryTimeoutMs);
+    const recoveryDeadline = Date.now() + recoveryTimeoutMs;
+    const maxProviderRetryAfterMs =
+      recoveryTimeoutMs > 30 * 60_000
+        ? MAX_LONG_RECOVERY_RETRY_AFTER_MS
+        : MAX_PROVIDER_RETRY_AFTER_MS;
+    const waitForRecovery = async (delayMs: number): Promise<boolean> => {
+      const parking = request.recoveryAdmission;
+      const parked = parking === undefined ? false : parking.pause();
+      if (parking !== undefined && !parked) return false;
+      try {
+        await (options.retryDelay ?? abortableDelay)(delayMs, request.signal);
+        if (request.signal.aborted) return false;
+        if (parked) await parking!.resume();
+        return true;
+      } catch {
+        return false;
+      }
+    };
     const replayTransient = async (
       attempt: number,
       selected: SelectedAccount,
@@ -474,7 +492,7 @@ export function createAccountAwareUnaryHandler(options: {
       const retryAfterMs = failure?.retryAfterMs ?? 0;
       const delayMs = Math.min(
         remainingMs,
-        MAX_UNARY_RETRY_DELAY_MS,
+        maxProviderRetryAfterMs,
         Math.max(retryIntervalMs, retryAfterMs),
       );
       trace("replay", {
@@ -485,8 +503,8 @@ export function createAccountAwareUnaryHandler(options: {
         replay: true,
         failureCode: failure === null ? "transient-transport" : failure.kind,
       });
-      await (options.retryDelay ?? abortableDelay)(delayMs, request.signal).catch(() => undefined);
-      if (!request.signal.aborted) return true;
+      if (await waitForRecovery(delayMs)) return true;
+      if (!request.signal.aborted) return false;
       trace("terminal", { attempt, failureCode: "request-cancelled" });
       record("request-cancelled", "request-cancelled", selected.accountId);
       return false;

@@ -99,6 +99,7 @@ export {
   type AdmissionRejectionCode,
   type WorkAdmissionControllerOptions,
 } from "./admission/admission-controller.js";
+export type { RecoveryAdmissionPort } from "./admission/recovery-admission.js";
 export {
   SessionAffinityStore,
   type SessionAffinityOptions,

@@ -157,10 +157,14 @@ export class AccountCircuitBreaker {
       this.#failures = this.#failures.slice(-this.#config.failureThreshold);
     }
 
-    if (reason === "rate-limit") {
+    // A provider Retry-After is a not-before constraint for every retryable
+    // failure, not only HTTP 429. Preserve it when a server/network/timeout
+    // response carries one; threshold-based feedback remains the fallback
+    // when no provider cooldown was supplied.
+    if (reason === "rate-limit" || options.cooldownMs !== undefined) {
       this.#open(
         nowMs,
-        "rate-limit",
+        reason === "rate-limit" ? "rate-limit" : "failure-threshold",
         cooldownDuration(options.cooldownMs, this.#config.resetTimeoutMs),
       );
     } else if (this.#state === "half-open") {

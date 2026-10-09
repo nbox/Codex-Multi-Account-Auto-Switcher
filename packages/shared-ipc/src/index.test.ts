@@ -30,6 +30,8 @@ import {
   recordRendererTraceRequestSchema,
   removeAccountRequestSchema,
   removeActiveNativeAccountRequestSchema,
+  suggestActiveAccountReplacementRequestSchema,
+  suggestActiveAccountReplacementResponseSchema,
   routingStatusResponseSchema,
   setAutomaticRoutingPreferencesRequestSchema,
   setAccountRoutingPriorityRequestSchema,
@@ -366,7 +368,7 @@ describe("shared IPC contract", () => {
       setAutomaticRoutingPreferencesRequestSchema.parse({
         apiVersion: IPC_API_VERSION,
         ...automaticPreferences,
-        maxRetryAttempts: 201,
+        maxRetryAttempts: 5001,
       }),
     ).toThrow();
     expect(() =>
@@ -603,6 +605,39 @@ describe("shared IPC contract", () => {
       accountTokenUsageResponseSchema.parse({
         ...response,
         accessToken: "must-not-cross-ipc",
+      }),
+    ).toThrow();
+  });
+
+  it("keeps replacement suggestions read-only and free of credentials", () => {
+    const accountId = "00000000-0000-4000-8000-000000000081";
+    expect(
+      suggestActiveAccountReplacementRequestSchema.parse({ apiVersion: 1, accountId }),
+    ).toEqual({
+      apiVersion: 1,
+      accountId,
+    });
+    expect(() =>
+      suggestActiveAccountReplacementRequestSchema.parse({
+        apiVersion: 1,
+        accountId,
+        confirmed: true,
+      }),
+    ).toThrow();
+    expect(() =>
+      suggestActiveAccountReplacementRequestSchema.parse({ apiVersion: 1, accountId: "invalid" }),
+    ).toThrow();
+    expect(
+      suggestActiveAccountReplacementResponseSchema.parse({
+        apiVersion: 1,
+        replacementAccountId: null,
+      }),
+    ).toEqual({ apiVersion: 1, replacementAccountId: null });
+    expect(() =>
+      suggestActiveAccountReplacementResponseSchema.parse({
+        apiVersion: 1,
+        replacementAccountId: accountId,
+        accessToken: "secret",
       }),
     ).toThrow();
   });

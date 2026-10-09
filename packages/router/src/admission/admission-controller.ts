@@ -1,8 +1,10 @@
 const DEFAULT_MAX_ACTIVE_REQUESTS = 16;
 const DEFAULT_MAX_QUEUED_REQUESTS = 64;
+const DEFAULT_MAX_PARKED_REQUESTS = 64;
 const DEFAULT_ACQUISITION_TIMEOUT_MS = 10_000;
 const MAX_ACTIVE_REQUESTS = 1_024;
 const MAX_QUEUED_REQUESTS = 65_536;
+const MAX_PARKED_REQUESTS = 65_536;
 const MAX_ACQUISITION_TIMEOUT_MS = 300_000;
 const MAX_REQUEST_ID_LENGTH = 256;
 
@@ -26,8 +28,10 @@ export interface AdmissionMetrics {
   readonly state: AdmissionControllerState;
   readonly active: number;
   readonly queued: number;
+  readonly parked: number;
   readonly maxActive: number;
   readonly maxQueued: number;
+  readonly maxParked: number;
   readonly saturated: boolean;
   readonly peakActive: number;
   readonly peakQueued: number;
@@ -39,6 +43,7 @@ export interface AdmissionMetrics {
 export interface WorkAdmissionControllerOptions {
   readonly maxActive?: number;
   readonly maxQueued?: number;
+  readonly maxParked?: number;
   readonly acquisitionTimeoutMs?: number;
   readonly onMetrics?: (metrics: AdmissionMetrics) => void;
 }
@@ -100,6 +105,7 @@ class ControllerLease implements AdmissionLease {
 export class WorkAdmissionController {
   readonly #maxActive: number;
   readonly #maxQueued: number;
+  readonly #maxParked: number;
   readonly #acquisitionTimeoutMs: number;
   readonly #onMetrics: ((metrics: AdmissionMetrics) => void) | undefined;
   readonly #queue: QueueEntry[] = [];
@@ -112,6 +118,7 @@ export class WorkAdmissionController {
   };
   #state: AdmissionControllerState = "accepting";
   #active = 0;
+  #parked = 0;
   #peakActive = 0;
   #peakQueued = 0;
   #admittedTotal = 0;
@@ -130,6 +137,12 @@ export class WorkAdmissionController {
       MAX_QUEUED_REQUESTS,
       "Maximum queued admission",
     );
+    this.#maxParked = integerInRange(
+      options.maxParked ?? DEFAULT_MAX_PARKED_REQUESTS,
+      0,
+      MAX_PARKED_REQUESTS,
+      "Maximum parked recovery requests",
+    );
     this.#acquisitionTimeoutMs = integerInRange(
       options.acquisitionTimeoutMs ?? DEFAULT_ACQUISITION_TIMEOUT_MS,
       1,
@@ -144,8 +157,10 @@ export class WorkAdmissionController {
       state: this.#state,
       active: this.#active,
       queued: this.#queue.length,
+      parked: this.#parked,
       maxActive: this.#maxActive,
       maxQueued: this.#maxQueued,
+      maxParked: this.#maxParked,
       saturated: this.#active >= this.#maxActive,
       peakActive: this.#peakActive,
       peakQueued: this.#peakQueued,
@@ -199,6 +214,23 @@ export class WorkAdmissionController {
     });
   }
 
+  /** Reserve a bounded logical recovery slot without consuming active work. */
+  public park(): boolean {
+    if (this.#state !== "accepting" || this.#parked >= this.#maxParked) return false;
+    this.#parked += 1;
+    this.#notifyMetrics();
+    return true;
+  }
+
+  /** Release a previously reserved recovery slot. Idempotence is caller-owned. */
+  public unpark(): void {
+    if (this.#parked <= 0) throw new Error("Admission parked count underflow");
+    this.#parked -= 1;
+    this.#finishShutdownIfIdle();
+    this.#notifyMetrics();
+    this.#notifyIdleIfNeeded();
+  }
+
   public shutdown(): Promise<void> {
     if (this.#state === "accepting") {
       this.#state = "draining";
@@ -210,7 +242,8 @@ export class WorkAdmissionController {
   }
 
   public waitForIdle(): Promise<void> {
-    if (this.#active === 0 && this.#queue.length === 0) return Promise.resolve();
+    if (this.#active === 0 && this.#queue.length === 0 && this.#parked === 0)
+      return Promise.resolve();
     return new Promise((resolve) => this.#idleWaiters.add(resolve));
   }
 
@@ -268,13 +301,18 @@ export class WorkAdmissionController {
   }
 
   #finishShutdownIfIdle(): void {
-    if (this.#state === "draining" && this.#active === 0 && this.#queue.length === 0) {
+    if (
+      this.#state === "draining" &&
+      this.#active === 0 &&
+      this.#queue.length === 0 &&
+      this.#parked === 0
+    ) {
       this.#state = "closed";
     }
   }
 
   #notifyIdleIfNeeded(): void {
-    if (this.#active !== 0 || this.#queue.length !== 0) return;
+    if (this.#active !== 0 || this.#queue.length !== 0 || this.#parked !== 0) return;
     for (const resolve of this.#idleWaiters) resolve();
     this.#idleWaiters.clear();
   }

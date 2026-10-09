@@ -41,6 +41,9 @@ Notable user-visible changes are recorded here.
 - Pre-visible response inspection now treats complete provider control/keepalive events as
   activity, preventing healthy long-starting streams from being retried after a fixed ten-second
   total timer while retaining the shared recovery deadline.
+- Automatic routing can opt into a bounded long-recovery profile. Waiting retries release active
+  admission capacity, honor provider `Retry-After` within the selected deadline, and remain
+  cancellable without replaying visible output or tool effects.
 
 - Bounded account-token statistics loading with partial results and retry, and moved large local
   usage summaries to a read-only background worker with a bounded refresh queue.

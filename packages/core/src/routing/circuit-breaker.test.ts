@@ -86,6 +86,25 @@ describe("AccountCircuitBreaker", () => {
     expect(breaker.tryAcquire()).toMatchObject({ allowed: false, retryAfterMs: 1_000 });
   });
 
+  it("honors provider cooldowns on non-rate-limit failures", () => {
+    const clock = new MutableClock();
+    const breaker = new AccountCircuitBreaker(ACCOUNT, clock, {
+      failureThreshold: 3,
+      resetTimeoutMs: 30_000,
+    });
+
+    const snapshot = breaker.recordFailure("network", { cooldownMs: 3_600_000 });
+    expect(snapshot).toMatchObject({
+      state: "open",
+      openReason: "failure-threshold",
+      retryAt: "2026-07-22T01:00:00.000Z",
+    });
+    expect(breaker.tryAcquire()).toMatchObject({
+      allowed: false,
+      retryAfterMs: 3_600_000,
+    });
+  });
+
   it("prunes failures outside the configured window and handles backwards time safely", () => {
     const clock = new MutableClock();
     const breaker = new AccountCircuitBreaker(ACCOUNT, clock, {

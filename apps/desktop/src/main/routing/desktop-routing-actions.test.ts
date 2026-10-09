@@ -173,16 +173,16 @@ describe("DesktopRoutingActions", () => {
       requireModelCompatibility: true,
       retryTransientErrors: true,
       retryCapacityErrors: true,
-      maxRetryAttempts: 200,
+      maxRetryAttempts: 3000,
       maxRetryAttemptsPerAccount: 10,
-      recoveryTimeoutMs: 1_800_000,
+      recoveryTimeoutMs: 28_800_000,
       retryIntervalMs: 15_000,
     });
 
     await expect(actions.status()).resolves.toMatchObject({
-      maxRetryAttempts: 200,
+      maxRetryAttempts: 3000,
       maxRetryAttemptsPerAccount: 10,
-      recoveryTimeoutMs: 1_800_000,
+      recoveryTimeoutMs: 28_800_000,
       retryIntervalMs: 15_000,
     });
   });

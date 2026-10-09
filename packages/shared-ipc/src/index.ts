@@ -41,6 +41,7 @@ export const ipcChannels = {
   importNativeAccount: "codex-switcher:integration:mode:import-native-account",
   resolveNativeCredentialConflict: "codex-switcher:integration:mode:resolve-native-conflict",
   activateNativeAccount: "codex-switcher:integration:mode:native-account",
+  suggestActiveAccountReplacement: "codex-switcher:integration:mode:suggest-account-replacement",
   removeActiveNativeAccount: "codex-switcher:integration:mode:remove-active-native-account",
   activateAutomaticIntegration: "codex-switcher:integration:mode:automatic",
   recoverNativeIntegration: "codex-switcher:integration:mode:recover-native",
@@ -532,9 +533,9 @@ export const routingStatusResponseSchema = z
     requireModelCompatibility: z.boolean(),
     retryTransientErrors: z.boolean(),
     retryCapacityErrors: z.boolean(),
-    maxRetryAttempts: z.number().int().min(1).max(200).optional(),
+    maxRetryAttempts: z.number().int().min(1).max(5000).optional(),
     maxRetryAttemptsPerAccount: z.number().int().min(1).max(10).optional(),
-    recoveryTimeoutMs: z.number().int().min(30_000).max(1_800_000).optional(),
+    recoveryTimeoutMs: z.number().int().min(30_000).max(28_800_000).optional(),
     retryIntervalMs: z.number().int().min(1_000).max(15_000).optional(),
   })
   .strict();
@@ -556,9 +557,9 @@ export const setAutomaticRoutingPreferencesRequestSchema = z
     requireModelCompatibility: z.boolean(),
     retryTransientErrors: z.boolean(),
     retryCapacityErrors: z.boolean(),
-    maxRetryAttempts: z.number().int().min(1).max(200).optional(),
+    maxRetryAttempts: z.number().int().min(1).max(5000).optional(),
     maxRetryAttemptsPerAccount: z.number().int().min(1).max(10).optional(),
-    recoveryTimeoutMs: z.number().int().min(30_000).max(1_800_000).optional(),
+    recoveryTimeoutMs: z.number().int().min(30_000).max(28_800_000).optional(),
     retryIntervalMs: z.number().int().min(1_000).max(15_000).optional(),
   })
   .strict();
@@ -1088,6 +1089,21 @@ export const activateNativeAccountRequestSchema = z
     accountId: accountIdSchema,
   })
   .strict();
+export const suggestActiveAccountReplacementRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    accountId: accountIdSchema,
+  })
+  .strict();
+export const suggestActiveAccountReplacementResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    replacementAccountId: accountIdSchema.nullable(),
+  })
+  .strict();
+export type SuggestActiveAccountReplacementResponse = z.infer<
+  typeof suggestActiveAccountReplacementResponseSchema
+>;
 export const removeActiveNativeAccountRequestSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
@@ -1588,6 +1604,9 @@ export interface RendererApi {
     choice: "codex" | "saved";
   }): Promise<IntegrationModeMutationResponse>;
   activateNativeAccount(accountId: string): Promise<IntegrationModeMutationResponse>;
+  suggestActiveAccountReplacement(
+    accountId: string,
+  ): Promise<SuggestActiveAccountReplacementResponse>;
   removeActiveNativeAccount(
     accountId: string,
     replacementAccountId: string | null,

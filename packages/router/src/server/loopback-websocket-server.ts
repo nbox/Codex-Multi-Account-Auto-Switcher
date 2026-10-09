@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { Socket } from "node:net";
 
 import type { AccountId } from "@codex-switcher/core";
+import type { RecoveryAdmissionPort } from "../admission/recovery-admission.js";
 import {
   codexStreamingRouteForLocalPath,
   type CodexStreamingRouteId,
@@ -125,6 +126,7 @@ export interface LoopbackWebSocketConnection {
   readonly oneRunAccountId: AccountId | undefined;
   readonly upstreamHeaders: Readonly<Record<string, string>>;
   readonly route?: CodexStreamingRouteId;
+  recoveryAdmission?: RecoveryAdmissionPort;
   sendText(payload: string): Promise<void>;
   close(code?: number, reason?: string): Promise<void>;
 }
@@ -259,6 +261,7 @@ class WebSocketConnection implements LoopbackWebSocketConnection {
   readonly oneRunAccountId: AccountId | undefined;
   readonly upstreamHeaders: Readonly<Record<string, string>>;
   readonly route: CodexStreamingRouteId;
+  recoveryAdmission?: RecoveryAdmissionPort;
   readonly #socket: Socket;
   readonly #maxFrameBytes: number;
   readonly #maxBufferedBytes: number;
@@ -964,6 +967,29 @@ export class LoopbackWebSocketServer {
       await connection.close(1013, "router overloaded").catch(() => undefined);
       return;
     }
+    let parked = false;
+    const recoveryAdmission: RecoveryAdmissionPort = {
+      pause: () => {
+        if (parked) return false;
+        if (!this.#admission.park()) return false;
+        lease.release();
+        parked = true;
+        return true;
+      },
+      resume: async () => {
+        if (!parked) return;
+        try {
+          lease = await this.#admission.acquire({
+            requestId: randomUUID(),
+            signal: connection.signal,
+          });
+        } finally {
+          this.#admission.unpark();
+          parked = false;
+        }
+      },
+    };
+    connection.recoveryAdmission = recoveryAdmission;
     const release = () => lease.release();
     connection.signal.addEventListener("abort", release, { once: true });
     try {
@@ -971,6 +997,11 @@ export class LoopbackWebSocketServer {
       else if (typeof payload !== "string") await payload.dispose();
     } finally {
       connection.signal.removeEventListener("abort", release);
+      if (parked) {
+        this.#admission.unpark();
+        parked = false;
+      }
+      delete connection.recoveryAdmission;
       release();
     }
   }

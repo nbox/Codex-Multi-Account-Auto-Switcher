@@ -15,6 +15,8 @@ import {
 import {
   QuotaRefreshCoordinator,
   QuotaRefreshProbeError,
+  RefreshCoordinator,
+  OAuthRefreshClientError,
   type OAuthCredentialVaultPort,
   type OAuthStoredCredential,
   type QuotaRefreshProbe,
@@ -206,6 +208,313 @@ function service(
 }
 
 describe("QuotaRefreshCoordinator", () => {
+  it("keeps a healthy account recoverable after a temporary quota outage", async () => {
+    const probe = vi
+      .fn<QuotaRefreshProbe["probe"]>()
+      .mockRejectedValueOnce(new QuotaRefreshProbeError("server", "fixture"))
+      .mockResolvedValueOnce({ snapshot: snapshot(IDS[0]), httpStatus: 200 });
+    const state = service([{ ...account(IDS[0]), status: "ready" }], { probe }, { maxAttempts: 1 });
+    await expect(state.coordinator.refresh(IDS[0])).resolves.toMatchObject({
+      status: "retry-scheduled",
+    });
+    expect(state.repository.records.get(IDS[0])?.entity).toMatchObject({
+      status: "cooldown",
+      issue: { code: "service-unavailable" },
+    });
+    await state.coordinator.refresh(IDS[0]);
+    expect(state.repository.records.get(IDS[0])?.entity.status).toBe("ready");
+    expect(state.repository.records.get(IDS[0])?.entity).not.toHaveProperty("issue");
+    await state.coordinator.dispose();
+  });
+
+  it.each(["refresh-rejected", "credential-missing"] as const)(
+    "does not lose a newly proven %s refresh chain behind an older quota error",
+    async (code) => {
+      const state = service(
+        [
+          {
+            ...account(IDS[0]),
+            status: "error",
+            issue: { code: "response-invalid", source: "quota-refresh", observedAt: NOW },
+          },
+        ],
+        {
+          probe: vi.fn(() => Promise.resolve({ snapshot: snapshot(IDS[0]), httpStatus: 200 })),
+        },
+      );
+      if (code === "credential-missing")
+        await state.vault.put(IDS[0], { ...credential(IDS[0]), refreshToken: "" });
+      const refresh = new RefreshCoordinator({
+        repository: state.repository,
+        vault: state.vault,
+        clock: new TestClock(),
+        client: {
+          refresh: () => Promise.reject(new OAuthRefreshClientError("invalid-grant", "fixture")),
+        },
+      });
+      await refresh.refresh(IDS[0]);
+      expect(state.repository.records.get(IDS[0])?.entity).toMatchObject({
+        status: "reauth-required",
+        issue: { code, source: "credential-refresh" },
+      });
+      await state.coordinator.refresh(IDS[0]);
+      expect(state.repository.records.get(IDS[0])?.entity).toMatchObject({
+        status: "reauth-required",
+        issue: { code, source: "credential-refresh" },
+      });
+      await Promise.all([refresh.dispose(), state.coordinator.dispose()]);
+    },
+  );
+
+  it.each(["success", "auth"] as const)(
+    "ignores an old quota %s after its admission context changes",
+    async (outcome) => {
+      for (const replaceCredential of [false, true]) {
+        let resolve!: (result: ProbeResult) => void;
+        let reject!: (error: Error) => void;
+        const probe = vi.fn(
+          () =>
+            new Promise<ProbeResult>((success, failure) => {
+              resolve = success;
+              reject = failure;
+            }),
+        );
+        const state = service([account(IDS[0])], { probe });
+        const pending = state.coordinator.refresh(IDS[0]);
+        await vi.waitFor(() => expect(probe).toHaveBeenCalledOnce());
+        if (replaceCredential)
+          await state.vault.put(IDS[0], {
+            ...credential(IDS[0]),
+            accessToken: "new-fixture-access",
+            accountId: "new-fixture-provider",
+            tokenVersion: 2,
+          });
+        const current = {
+          ...account(IDS[0]),
+          status: "reauth-required" as const,
+          issue: {
+            code: "authentication-rejected" as const,
+            source: "quota-refresh" as const,
+            observedAt: "2026-07-22T00:01:00.000Z",
+            providerCode: "new_failure",
+          },
+        };
+        await state.repository.update(current, 1);
+        if (outcome === "success") resolve({ snapshot: snapshot(IDS[0]), httpStatus: 200 });
+        else reject(new QuotaRefreshProbeError("auth", "old fixture"));
+        await expect(pending).resolves.toMatchObject({
+          status: "cancelled",
+          reason: "observation-obsolete",
+        });
+        expect(state.repository.records.get(IDS[0])).toEqual({ entity: current, revision: 2 });
+        expect(state.quotaSnapshots.saved).toHaveLength(0);
+        expect(state.resetScheduler.scheduled).toHaveLength(0);
+        await state.coordinator.dispose();
+      }
+    },
+  );
+
+  it.each(["reauth-required", "error"] as const)(
+    "preserves %s and its original cause across repeated inconclusive quota failures",
+    async (status) => {
+      const original = {
+        ...account(IDS[0]),
+        status,
+        issue: {
+          code: "refresh-rejected" as const,
+          source: "credential-refresh" as const,
+          observedAt: NOW,
+          httpStatus: 400,
+          providerCode: "refresh_token_invalidated",
+        },
+      };
+      let kind: ConstructorParameters<typeof QuotaRefreshProbeError>[0] = "server";
+      const state = service(
+        [original],
+        { probe: vi.fn(() => Promise.reject(new QuotaRefreshProbeError(kind, "fixture"))) },
+        { sleep: () => Promise.resolve() },
+      );
+      const previousSnapshot = snapshot(IDS[0]);
+      await state.quotaSnapshots.save(previousSnapshot);
+      for (kind of [
+        "server",
+        "network",
+        "timeout",
+        "protocol",
+        "no-data",
+        "entitlement",
+        "auth",
+      ] as const) {
+        await state.coordinator.refresh(IDS[0]);
+        expect(state.repository.records.get(IDS[0])?.entity).toEqual(original);
+        expect(state.repository.records.get(IDS[0])?.revision).toBe(1);
+        expect(await state.quotaSnapshots.latestForAccount(IDS[0])).toBe(previousSnapshot);
+      }
+      await state.coordinator.dispose();
+    },
+  );
+
+  it.each(["available", "exhausted"] as const)(
+    "uses genuine %s quota evidence only to repair a quota-origin attention cause",
+    async (availability) => {
+      const observation = snapshot(IDS[0], {
+        windows: [
+          {
+            ...snapshot(IDS[0]).windows[0]!,
+            usedPercent: availability === "exhausted" ? 100 : 25,
+            remainingPercent: availability === "exhausted" ? 0 : 75,
+          },
+        ],
+      });
+      for (const source of ["quota-refresh", "credential-refresh", "account-check"] as const) {
+        const original = {
+          ...account(IDS[0]),
+          status: "error" as const,
+          issue: { code: "response-invalid" as const, source, observedAt: NOW },
+        };
+        const state = service([original], {
+          probe: vi.fn(() => Promise.resolve({ snapshot: observation, httpStatus: 200 })),
+        });
+        await expect(state.coordinator.refresh(IDS[0])).resolves.toMatchObject({
+          status: "refreshed",
+        });
+        const updated = state.repository.records.get(IDS[0])!.entity;
+        if (source === "quota-refresh") {
+          expect(updated.status).toBe(availability === "exhausted" ? "quota-exhausted" : "ready");
+          expect(updated).not.toHaveProperty("issue");
+        } else expect(updated).toEqual(original);
+        expect(await state.quotaSnapshots.latestForAccount(IDS[0])).toBe(observation);
+        await state.coordinator.dispose();
+      }
+    },
+  );
+
+  it("does not let a quota 200 repair an invalid refresh-token chain", async () => {
+    const original = {
+      ...account(IDS[0]),
+      status: "reauth-required" as const,
+      issue: {
+        code: "refresh-rejected" as const,
+        source: "credential-refresh" as const,
+        observedAt: NOW,
+      },
+    };
+    const state = service([original], {
+      probe: vi.fn(() => Promise.resolve({ snapshot: snapshot(IDS[0]), httpStatus: 200 })),
+    });
+    await expect(state.coordinator.refresh(IDS[0])).resolves.toMatchObject({ status: "refreshed" });
+    expect(state.repository.records.get(IDS[0])?.entity).toEqual(original);
+    await state.coordinator.dispose();
+  });
+
+  it.each(["unknown", "contradictory"] as const)(
+    "rejects an incomplete or %s quota 200 without replacing the last good observation",
+    async (availability) => {
+      const incomplete = snapshot(IDS[0], {
+        windows:
+          availability === "unknown"
+            ? []
+            : [{ ...snapshot(IDS[0]).windows[0]!, remainingPercent: 90 }],
+      });
+      const state = service([account(IDS[0])], {
+        probe: vi.fn(() => Promise.resolve({ snapshot: incomplete, httpStatus: 200 })),
+      });
+      const good = snapshot(IDS[0]);
+      await state.quotaSnapshots.save(good);
+      await expect(state.coordinator.refresh(IDS[0])).resolves.toMatchObject({
+        status: "failed",
+        reason: availability === "unknown" ? "probe-no-data" : "probe-protocol",
+      });
+      expect(state.repository.records.get(IDS[0])?.entity.status).toBe("error");
+      expect(await state.quotaSnapshots.latestForAccount(IDS[0])).toBe(good);
+      expect(state.resetScheduler.scheduled).toHaveLength(0);
+      await state.coordinator.dispose();
+    },
+  );
+
+  it.each(["rate-limit", "quota-exhausted"] as const)(
+    "keeps an unresolved attention cause during %s upstream feedback",
+    async (kind) => {
+      const original = {
+        ...account(IDS[0]),
+        status: "reauth-required" as const,
+        issue: {
+          code: "refresh-rejected" as const,
+          source: "credential-refresh" as const,
+          observedAt: NOW,
+        },
+      };
+      const state = service(
+        [original],
+        { probe: vi.fn(() => new Promise<never>(() => {})) },
+        { shutdownGraceMs: 1 },
+      );
+      await state.coordinator.recordUpstreamFailure({ accountId: IDS[0], kind });
+      expect(state.repository.records.get(IDS[0])?.entity).toEqual(original);
+      await state.coordinator.dispose();
+    },
+  );
+
+  it("honors attention or disabled state committed while a quota probe is pending", async () => {
+    for (const status of ["reauth-required", "disabled"] as const) {
+      let release!: (result: ProbeResult) => void;
+      const probe = vi.fn(
+        () =>
+          new Promise<ProbeResult>((resolve) => {
+            release = resolve;
+          }),
+      );
+      const state = service([account(IDS[0])], { probe });
+      const pending = state.coordinator.refresh(IDS[0]);
+      await vi.waitFor(() => expect(probe).toHaveBeenCalledOnce());
+      const concurrent = {
+        ...account(IDS[0], status !== "disabled"),
+        status,
+        issue: {
+          code: "refresh-rejected" as const,
+          source: "credential-refresh" as const,
+          observedAt: NOW,
+        },
+      };
+      await state.repository.update(concurrent, 1);
+      release({ snapshot: snapshot(IDS[0]), httpStatus: 200 });
+      await pending;
+      expect(state.repository.records.get(IDS[0])?.entity).toEqual(concurrent);
+      await state.coordinator.dispose();
+    }
+  });
+
+  it("does not mutate attention on cancellation or an overall probe deadline", async () => {
+    for (const cancel of [true, false]) {
+      const original = {
+        ...account(IDS[0]),
+        status: "reauth-required" as const,
+        issue: {
+          code: "refresh-rejected" as const,
+          source: "credential-refresh" as const,
+          observedAt: NOW,
+        },
+      };
+      const probe = vi.fn(
+        ({ signal }: Parameters<QuotaRefreshProbe["probe"]>[0]) =>
+          new Promise<ProbeResult>((_, reject) => {
+            signal.addEventListener(
+              "abort",
+              () => reject(new QuotaRefreshProbeError("cancelled", "fixture")),
+              { once: true },
+            );
+          }),
+      );
+      const state = service([original], { probe }, { timeoutMs: 100, shutdownGraceMs: 1 });
+      const pending = state.coordinator.refresh(IDS[0]);
+      await vi.waitFor(() => expect(probe).toHaveBeenCalledOnce());
+      if (cancel) state.coordinator.cancel(IDS[0]);
+      await expect(pending).resolves.toMatchObject({ status: cancel ? "cancelled" : "timed-out" });
+      expect(state.repository.records.get(IDS[0])?.entity).toEqual(original);
+      await state.coordinator.dispose();
+    }
+  });
+
   it("drains admitted local health feedback before disposal without starting a late probe", async () => {
     const probe = vi.fn<QuotaRefreshProbe["probe"]>(() => new Promise<never>(() => {}));
     const state = service([account(IDS[0])], { probe }, { shutdownGraceMs: 5 });
@@ -433,6 +742,7 @@ describe("QuotaRefreshCoordinator", () => {
     await expect(state.coordinator.refresh(IDS[2])).resolves.toMatchObject({
       status: "queue-full",
     });
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
     releases.shift()?.();
     await Promise.all([first, duplicate]);
     await vi.waitFor(() => expect(releases).toHaveLength(1));

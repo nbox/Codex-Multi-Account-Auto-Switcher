@@ -1,8 +1,8 @@
 import {
-  canTransitionAccountAvailability,
   planQuotaCapacity,
   QuotaResetScheduler,
-  withAccountAvailability,
+  withAccountAvailabilityObservation,
+  type AccountAvailabilityEvidence,
   type AccountId,
   type AccountIssue,
   type AccountQuotaSnapshot,
@@ -13,7 +13,14 @@ import {
   type QuotaSnapshotRepository,
 } from "@codex-switcher/core";
 
-import type { OAuthCredentialVaultPort } from "../accounts/account-enrollment.js";
+import type {
+  OAuthCredentialVaultPort,
+  OAuthStoredCredential,
+} from "../accounts/account-enrollment.js";
+import {
+  credentialUnchanged,
+  withCredentialMutationLock,
+} from "../accounts/credential-mutation-lock.js";
 
 const DEFAULT_MAX_CONCURRENT = 2;
 const DEFAULT_MAX_PENDING = 32;
@@ -126,6 +133,12 @@ interface QuotaRefreshTask {
   state: "done" | "queued" | "running";
 }
 
+interface QuotaObservationContext {
+  readonly revision: number;
+  readonly credential: OAuthStoredCredential | null;
+  readonly signal: AbortSignal;
+}
+
 function defaultSleep(delayMs: number, signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.reject(new Error("Quota refresh cancelled"));
   return new Promise((resolve, reject) => {
@@ -159,20 +172,6 @@ function withAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
       },
     );
   });
-}
-
-function statusAfter(
-  current: ManagedAccount["status"],
-  target: ManagedAccount["status"],
-): ManagedAccount["status"] {
-  if (current === target || canTransitionAccountAvailability(current, target)) return target;
-  if (
-    canTransitionAccountAvailability(current, "refreshing") &&
-    canTransitionAccountAvailability("refreshing", target)
-  ) {
-    return target;
-  }
-  return current;
 }
 
 function isRetryable(kind: QuotaRefreshProbeFailureKind): boolean {
@@ -498,21 +497,45 @@ export class QuotaRefreshCoordinator {
       return { accountId, status: "cancelled", attempts: 0, reason: "cancelled" };
     }
     await this.#beforeCredentialRead(accountId);
-    const credential = await this.#vault.get(accountId);
+    const admission = await withCredentialMutationLock(this.#vault, accountId, async () => ({
+      account: await this.#repository.findById(accountId),
+      credential: await this.#vault.get(accountId),
+    }));
     if (signal.aborted) {
       return { accountId, status: "cancelled", attempts: 0, reason: "cancelled" };
     }
+    if (
+      admission.account === null ||
+      !admission.account.entity.enabled ||
+      admission.account.entity.status === "disabled"
+    ) {
+      return { accountId, status: "cancelled", attempts: 0, reason: "account-changed" };
+    }
+    const credential = admission.credential;
+    const context: QuotaObservationContext = {
+      revision: admission.account.revision,
+      credential,
+      signal,
+    };
     if (
       credential === null ||
       credential.accessToken.length === 0 ||
       credential.accountId === undefined ||
       credential.accountId.trim().length === 0
     ) {
-      await this.#updateStatus(accountId, "reauth-required", {
-        code: "credential-missing",
-        source: "quota-refresh",
-        observedAt: this.#clock.now().toISOString(),
-      });
+      if (
+        !(await this.#updateStatus(
+          accountId,
+          "reauth-required",
+          {
+            code: "credential-missing",
+            source: "quota-refresh",
+            observedAt: this.#clock.now().toISOString(),
+          },
+          { context },
+        ))
+      )
+        return { accountId, status: "cancelled", attempts: 0, reason: "observation-obsolete" };
       return {
         accountId,
         status: "missing-credential",
@@ -537,15 +560,28 @@ export class QuotaRefreshCoordinator {
         if (signal.aborted) {
           return { accountId, status: "cancelled", attempts, reason: "cancelled" };
         }
-        await this.#quotaSnapshots.save(result.snapshot);
         const plan = planQuotaCapacity(result.snapshot);
+        if (plan.availability === "unknown" || plan.availability === "contradictory") {
+          throw new QuotaRefreshProbeError(
+            plan.availability === "unknown" ? "no-data" : "protocol",
+            "Quota observation does not establish usable capacity data",
+          );
+        }
         const rateLimited = result.httpStatus === 429;
         const status = rateLimited
           ? "cooldown"
           : plan.availability === "exhausted"
             ? "quota-exhausted"
             : "ready";
-        await this.#updateStatus(accountId, status);
+        if (
+          !(await this.#updateStatus(accountId, status, undefined, {
+            context,
+            evidence: "quota-refresh",
+            snapshot: result.snapshot,
+          }))
+        ) {
+          return { accountId, status: "cancelled", attempts, reason: "observation-obsolete" };
+        }
         this.#resetScheduler.schedule({
           accountId,
           snapshot: result.snapshot,
@@ -566,31 +602,43 @@ export class QuotaRefreshCoordinator {
         }
         const kind = error instanceof QuotaRefreshProbeError ? error.kind : "protocol";
         if (kind === "auth") {
-          await this.#updateStatus(
-            accountId,
-            "reauth-required",
-            issueForFailure(kind, this.#clock.now().toISOString()),
-          );
+          if (
+            !(await this.#updateStatus(
+              accountId,
+              "reauth-required",
+              issueForFailure(kind, this.#clock.now().toISOString()),
+              { context },
+            ))
+          )
+            return { accountId, status: "cancelled", attempts, reason: "observation-obsolete" };
           return { accountId, status: "reauth-required", attempts, reason: "probe-auth-failure" };
         }
         if (kind === "cancelled") {
           return { accountId, status: "cancelled", attempts, reason: "cancelled" };
         }
         if (!isRetryable(kind)) {
-          await this.#updateStatus(
-            accountId,
-            "error",
-            issueForFailure(kind, this.#clock.now().toISOString()),
-          );
+          if (
+            !(await this.#updateStatus(
+              accountId,
+              "error",
+              issueForFailure(kind, this.#clock.now().toISOString()),
+              { context },
+            ))
+          )
+            return { accountId, status: "cancelled", attempts, reason: "observation-obsolete" };
           return { accountId, status: "failed", attempts, reason: `probe-${kind}` };
         }
         const delayMs = this.#backoff(attempts);
         if (attempts >= this.#maxAttempts) {
-          await this.#updateStatus(
-            accountId,
-            "cooldown",
-            issueForFailure(kind, this.#clock.now().toISOString()),
-          );
+          if (
+            !(await this.#updateStatus(
+              accountId,
+              "cooldown",
+              issueForFailure(kind, this.#clock.now().toISOString()),
+              { context },
+            ))
+          )
+            return { accountId, status: "cancelled", attempts, reason: "observation-obsolete" };
           return {
             accountId,
             status: "retry-scheduled",
@@ -613,23 +661,45 @@ export class QuotaRefreshCoordinator {
     accountId: AccountId,
     target: ManagedAccount["status"],
     issue?: AccountIssue,
-  ): Promise<void> {
-    const account = await this.#repository.findById(accountId);
-    if (account === null) return;
-    const status = statusAfter(account.entity.status, target);
-    if (
-      status === account.entity.status &&
-      issue === undefined &&
-      account.entity.issue === undefined
-    )
-      return;
-    await this.#repository.update(
-      {
-        ...withAccountAvailability(account.entity, status, issue),
-        updatedAt: this.#clock.now().toISOString(),
-      },
-      account.revision,
-    );
+    observation: {
+      readonly context?: QuotaObservationContext;
+      readonly evidence?: AccountAvailabilityEvidence;
+      readonly snapshot?: AccountQuotaSnapshot;
+    } = {},
+  ): Promise<boolean> {
+    return withCredentialMutationLock(this.#vault, accountId, async () => {
+      const account = await this.#repository.findById(accountId);
+      if (account === null || !account.entity.enabled || account.entity.status === "disabled")
+        return false;
+      const context = observation.context;
+      if (context !== undefined) {
+        if (context.signal.aborted || context.revision !== account.revision) return false;
+        const current = await this.#vault.get(accountId);
+        if (
+          context.credential === null
+            ? current !== null
+            : !credentialUnchanged(context.credential, current)
+        )
+          return false;
+      }
+      if (observation.snapshot !== undefined) await this.#quotaSnapshots.save(observation.snapshot);
+      const updated = withAccountAvailabilityObservation(
+        account.entity,
+        target,
+        observation.evidence ?? "failure",
+        issue,
+      );
+      if (
+        updated === account.entity ||
+        (updated.status === account.entity.status && updated.issue === account.entity.issue)
+      )
+        return true;
+      await this.#repository.update(
+        { ...updated, updatedAt: this.#clock.now().toISOString() },
+        account.revision,
+      );
+      return true;
+    });
   }
 
   #backoff(attempt: number): number {

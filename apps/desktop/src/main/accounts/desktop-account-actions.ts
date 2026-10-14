@@ -864,19 +864,12 @@ export class DesktopAccountActions implements AccountActions {
       nativeSyncStarted = true;
       await this.#onCredentialAuthorized(result.account.entity.id);
       nativeSyncStarted = false;
-      const quotaResult = await this.#quotaRefresh
+      await this.#quotaRefresh
         .refresh(result.account.entity.id, undefined, "account-change")
         .catch(() => null);
-      let current = await this.#requireAccount(result.account.entity.id);
-      if (quotaResult?.status !== "refreshed" && current.entity.status === "reauth-required") {
-        current = await this.#repository.update(
-          {
-            ...withAccountAvailability(current.entity, "ready"),
-            updatedAt: this.#clock.now().toISOString(),
-          },
-          current.revision,
-        );
-      }
+      // Enrollment already replaced the credential and cleared the old auth issue.
+      // A fresh quota rejection is independent evidence and must remain visible.
+      const current = await this.#requireAccount(result.account.entity.id);
       session.response = {
         apiVersion: IPC_API_VERSION,
         account: toDto(

@@ -119,6 +119,183 @@ function service(
 }
 
 describe("AccountHealthService", () => {
+  it("preserves the original attention cause across health probe failures", async () => {
+    const original = {
+      ...managed(ID_A),
+      status: "reauth-required" as const,
+      issue: {
+        code: "refresh-rejected" as const,
+        source: "credential-refresh" as const,
+        observedAt: "2026-07-22T00:00:00.000Z",
+        providerCode: "refresh_token_invalidated",
+      },
+    };
+    const repository = new FakeRepository([original]);
+    const vault = new FakeVault();
+    vault.records.set(ID_A, stored("fixture"));
+    let kind: ConstructorParameters<typeof AccountHealthProbeError>[0] = "network";
+    const health = service(repository, vault, {
+      probe: vi.fn(() => Promise.reject(new AccountHealthProbeError(kind, "fixture"))),
+    });
+    for (kind of ["network", "rate-limited", "protocol", "auth"] as const) {
+      await health.testAccount(ID_A);
+      expect(repository.records.get(ID_A)?.entity).toEqual(original);
+    }
+    await health.dispose();
+  });
+
+  it.each(["account-check", "quota-refresh", "credential-refresh"] as const)(
+    "uses access health success only to repair a matching %s attention cause",
+    async (source) => {
+      const original = {
+        ...managed(ID_A),
+        status: "error" as const,
+        issue: {
+          code: "response-invalid" as const,
+          source,
+          observedAt: "2026-07-22T00:00:00.000Z",
+        },
+      };
+      const repository = new FakeRepository([original]);
+      const vault = new FakeVault();
+      vault.records.set(ID_A, stored("fixture"));
+      const health = service(repository, vault, { probe: vi.fn(async () => {}) });
+      await expect(health.testAccount(ID_A)).resolves.toMatchObject({ status: "healthy" });
+      const updated = repository.records.get(ID_A)!.entity;
+      if (source === "account-check") {
+        expect(updated.status).toBe("ready");
+        expect(updated).not.toHaveProperty("issue");
+      } else expect(updated).toMatchObject({ status: original.status, issue: original.issue });
+      await health.dispose();
+    },
+  );
+
+  it("does not lose a concurrently recorded attention cause after an access health success", async () => {
+    const repository = new FakeRepository([managed(ID_A)]);
+    const vault = new FakeVault();
+    vault.records.set(ID_A, stored("fixture"));
+    let release!: () => void;
+    const probe = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const health = service(repository, vault, { probe });
+    const pending = health.testAccount(ID_A);
+    await vi.waitFor(() => expect(probe).toHaveBeenCalledOnce());
+    const concurrent = {
+      ...managed(ID_A),
+      status: "reauth-required" as const,
+      issue: {
+        code: "refresh-rejected" as const,
+        source: "credential-refresh" as const,
+        observedAt: "2026-07-22T00:00:00.000Z",
+      },
+    };
+    await repository.update(concurrent, 1);
+    release();
+    await expect(pending).resolves.toMatchObject({ status: "failed", reason: "metadata-conflict" });
+    expect(repository.records.get(ID_A)?.entity).toMatchObject({
+      status: concurrent.status,
+      issue: concurrent.issue,
+    });
+    await health.dispose();
+  });
+
+  it("keeps the disabled row untouched when a pending health check succeeds", async () => {
+    const repository = new FakeRepository([managed(ID_A)]);
+    const vault = new FakeVault();
+    vault.records.set(ID_A, stored("fixture"));
+    let release!: () => void;
+    const probe = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const health = service(repository, vault, { probe });
+    const pending = health.testAccount(ID_A);
+    await vi.waitFor(() => expect(probe).toHaveBeenCalledOnce());
+    const disabled = { ...managed(ID_A, false), status: "disabled" as const };
+    await repository.update(disabled, 1);
+    release();
+    await pending;
+    expect(repository.records.get(ID_A)).toEqual({ entity: disabled, revision: 2 });
+    await health.dispose();
+  });
+
+  it.each(["success", "auth"] as const)(
+    "ignores an old health %s after a new credential or same-source issue",
+    async (outcome) => {
+      for (const replaceCredential of [false, true]) {
+        const repository = new FakeRepository([managed(ID_A)]);
+        const vault = new FakeVault();
+        vault.records.set(ID_A, stored("old-fixture"));
+        let resolve!: () => void;
+        let reject!: (error: Error) => void;
+        const probe = vi.fn(
+          () =>
+            new Promise<void>((success, failure) => {
+              resolve = success;
+              reject = failure;
+            }),
+        );
+        const health = service(repository, vault, { probe });
+        const pending = health.testAccount(ID_A);
+        await vi.waitFor(() => expect(probe).toHaveBeenCalledOnce());
+        if (replaceCredential) await vault.put(ID_A, stored("new-fixture"));
+        const current = {
+          ...managed(ID_A),
+          status: "reauth-required" as const,
+          issue: {
+            code: "authentication-rejected" as const,
+            source: "account-check" as const,
+            observedAt: "2026-07-22T00:01:00.000Z",
+            providerCode: "new_failure",
+          },
+        };
+        await repository.update(current, 1);
+        if (outcome === "success") resolve();
+        else reject(new AccountHealthProbeError("auth", "old fixture"));
+        await expect(pending).resolves.toMatchObject({
+          status: "failed",
+          reason: "metadata-conflict",
+        });
+        expect(repository.records.get(ID_A)).toEqual({ entity: current, revision: 2 });
+        await health.dispose();
+      }
+    },
+  );
+
+  it("preserves attention and its cause when an access health check times out", async () => {
+    const original = {
+      ...managed(ID_A),
+      status: "reauth-required" as const,
+      issue: {
+        code: "refresh-rejected" as const,
+        source: "credential-refresh" as const,
+        observedAt: "2026-07-22T00:00:00.000Z",
+      },
+    };
+    const repository = new FakeRepository([original]);
+    const vault = new FakeVault();
+    vault.records.set(ID_A, stored("fixture"));
+    const health = service(
+      repository,
+      vault,
+      { probe: vi.fn(() => new Promise<void>(() => {})) },
+      new TestClock(),
+      { timeoutMs: 5, shutdownGraceMs: 1 },
+    );
+    await expect(health.testAccount(ID_A)).resolves.toMatchObject({
+      status: "degraded",
+      reason: "timeout",
+    });
+    expect(repository.records.get(ID_A)?.entity).toEqual(original);
+    await health.dispose();
+  });
+
   it("tests an account through the injected main-process probe and stores only health metadata", async () => {
     const repository = new FakeRepository([managed(ID_A)]);
     const vault = new FakeVault();

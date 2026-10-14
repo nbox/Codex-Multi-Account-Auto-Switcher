@@ -1,8 +1,7 @@
 import {
   accountId,
-  canTransitionAccountAvailability,
   normalizeAccountEmail,
-  withAccountAvailability,
+  withAccountAvailabilityObservation,
   type AccountId,
   type AccountIssue,
   type AccountRepository,
@@ -122,20 +121,6 @@ function abortMessage(error: unknown): boolean {
   return (
     error instanceof Error && (error.name === "AbortError" || error.message === "Refresh cancelled")
   );
-}
-
-function statusAfter(
-  current: ManagedAccount["status"],
-  target: ManagedAccount["status"],
-): ManagedAccount["status"] {
-  if (current === target || canTransitionAccountAvailability(current, target)) return target;
-  if (
-    canTransitionAccountAvailability(current, "refreshing") &&
-    canTransitionAccountAvailability("refreshing", target)
-  ) {
-    return target;
-  }
-  return current;
 }
 
 function expiresAt(clock: Clock, expiresInSeconds: number): string {
@@ -580,11 +565,20 @@ export class RefreshCoordinator {
 
     const previous = await this.#vault.get(id);
     if (previous === null || previous.refreshToken.length === 0) {
-      await this.#setStatus(account, "reauth-required", {
-        code: "credential-missing",
-        source: "credential-refresh",
-        observedAt: this.#clock.now().toISOString(),
-      });
+      if (
+        !(await this.#setStatus(
+          account,
+          "reauth-required",
+          {
+            code: "credential-missing",
+            source: "credential-refresh",
+            observedAt: this.#clock.now().toISOString(),
+          },
+          previous,
+          signal,
+        ))
+      )
+        return { accountId: id, status: "cancelled", attempts: 0, reason: "observation-obsolete" };
       return {
         accountId: id,
         status: "missing-credential",
@@ -620,13 +614,22 @@ export class RefreshCoordinator {
         if (error instanceof RefreshCoordinatorError) throw error;
         if (error instanceof OAuthRefreshClientError && error.kind === "invalid-grant") {
           const providerCode = safeProviderCode(error);
-          await this.#setStatus(account, "reauth-required", {
-            code: "refresh-rejected",
-            source: "credential-refresh",
-            observedAt: this.#clock.now().toISOString(),
-            ...(error.statusCode === undefined ? {} : { httpStatus: error.statusCode }),
-            ...(providerCode === undefined ? {} : { providerCode }),
-          });
+          if (
+            !(await this.#setStatus(
+              account,
+              "reauth-required",
+              {
+                code: "refresh-rejected",
+                source: "credential-refresh",
+                observedAt: this.#clock.now().toISOString(),
+                ...(error.statusCode === undefined ? {} : { httpStatus: error.statusCode }),
+                ...(providerCode === undefined ? {} : { providerCode }),
+              },
+              previous,
+              signal,
+            ))
+          )
+            return { accountId: id, status: "cancelled", attempts, reason: "observation-obsolete" };
           return {
             accountId: id,
             status: "reauth-required",
@@ -635,11 +638,20 @@ export class RefreshCoordinator {
           };
         }
         if (error instanceof OAuthRefreshClientError && error.kind === "ambiguous-outcome") {
-          await this.#setStatus(account, "cooldown", {
-            code: "service-unavailable",
-            source: "credential-refresh",
-            observedAt: this.#clock.now().toISOString(),
-          });
+          if (
+            !(await this.#setStatus(
+              account,
+              "cooldown",
+              {
+                code: "service-unavailable",
+                source: "credential-refresh",
+                observedAt: this.#clock.now().toISOString(),
+              },
+              previous,
+              signal,
+            ))
+          )
+            return { accountId: id, status: "cancelled", attempts, reason: "observation-obsolete" };
           return {
             accountId: id,
             status: "retry-scheduled",
@@ -653,14 +665,28 @@ export class RefreshCoordinator {
         const retryable = error instanceof OAuthRefreshClientError && error.kind === "transient";
         if (!retryable || attempts >= this.#maxAttempts) {
           if (retryable) {
-            await this.#setStatus(account, "cooldown", {
-              code: "service-unavailable",
-              source: "credential-refresh",
-              observedAt: this.#clock.now().toISOString(),
-              ...(error instanceof OAuthRefreshClientError && error.statusCode !== undefined
-                ? { httpStatus: error.statusCode }
-                : {}),
-            });
+            if (
+              !(await this.#setStatus(
+                account,
+                "cooldown",
+                {
+                  code: "service-unavailable",
+                  source: "credential-refresh",
+                  observedAt: this.#clock.now().toISOString(),
+                  ...(error instanceof OAuthRefreshClientError && error.statusCode !== undefined
+                    ? { httpStatus: error.statusCode }
+                    : {}),
+                },
+                previous,
+                signal,
+              ))
+            )
+              return {
+                accountId: id,
+                status: "cancelled",
+                attempts,
+                reason: "observation-obsolete",
+              };
             const retryAt = new Date(
               this.#clock.now().getTime() + this.#backoffDelay(attempts),
             ).toISOString();
@@ -672,11 +698,20 @@ export class RefreshCoordinator {
               retryAt,
             };
           }
-          await this.#setStatus(account, "error", {
-            code: "response-invalid",
-            source: "credential-refresh",
-            observedAt: this.#clock.now().toISOString(),
-          });
+          if (
+            !(await this.#setStatus(
+              account,
+              "error",
+              {
+                code: "response-invalid",
+                source: "credential-refresh",
+                observedAt: this.#clock.now().toISOString(),
+              },
+              previous,
+              signal,
+            ))
+          )
+            return { accountId: id, status: "cancelled", attempts, reason: "observation-obsolete" };
           return {
             accountId: id,
             status: "failed",
@@ -710,61 +745,75 @@ export class RefreshCoordinator {
     // refresh token back in the vault and make the next request unauthentic.
     // Once a successful response has arrived, cancellation must not discard
     // its replacement while waiting for the credential mutation lock.
-    const committed = await withCredentialMutationLock(this.#vault, id, async () => {
+    return withCredentialMutationLock(this.#vault, id, async () => {
       if (!credentialUnchanged(previous, await this.#vault.get(id))) return false;
       await this.#vault.put(id, replacement);
+      // Metadata is secondary to the credential chain. Re-read it after the
+      // vault commit so a concurrent quota/status update does not cause a
+      // revision conflict. If metadata remains unavailable, keep the new
+      // credential authoritative; startup reconciliation can repair metadata
+      // later without invalidating the rotated token.
+      const refreshedIdentity = extractOAuthIdentity(replacement.accessToken, replacement.idToken);
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (signal.aborted) return true;
+        let current: VersionedEntity<ManagedAccount> | null;
+        try {
+          current = await this.#repository.findById(id);
+        } catch {
+          return true;
+        }
+        if (current === null) return true;
+        if (!current.entity.enabled || current.entity.status === "disabled") return true;
+        const enriched =
+          mergeAccountIdentityMetadata(current.entity, refreshedIdentity, replacement.accountId) ??
+          current.entity;
+        const updated: ManagedAccount = {
+          ...withAccountAvailabilityObservation(
+            enriched,
+            "ready",
+            current.revision === versioned.revision ? "credential-refresh" : "failure",
+          ),
+          updatedAt: this.#clock.now().toISOString(),
+        };
+        try {
+          await this.#repository.update(updated, current.revision);
+          return true;
+        } catch {
+          // Re-read and retry. This covers optimistic revision conflicts and
+          // harmlessly bounds other transient metadata failures as well.
+        }
+      }
       return true;
     });
-    if (!committed) return false;
-
-    // Metadata is secondary to the credential chain. Re-read it after the
-    // vault commit so a concurrent quota/status update does not cause a
-    // revision conflict. If metadata remains unavailable, keep the new
-    // credential authoritative; startup reconciliation can repair metadata
-    // later without invalidating the rotated token.
-    const refreshedIdentity = extractOAuthIdentity(replacement.accessToken, replacement.idToken);
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      if (signal.aborted) return true;
-      let current: VersionedEntity<ManagedAccount> | null;
-      try {
-        current = await this.#repository.findById(id);
-      } catch {
-        return true;
-      }
-      if (current === null) return true;
-      const enriched =
-        mergeAccountIdentityMetadata(current.entity, refreshedIdentity, replacement.accountId) ??
-        current.entity;
-      const updated: ManagedAccount = {
-        ...withAccountAvailability(enriched, statusAfter(current.entity.status, "ready")),
-        updatedAt: this.#clock.now().toISOString(),
-      };
-      try {
-        await this.#repository.update(updated, current.revision);
-        return true;
-      } catch {
-        // Re-read and retry. This covers optimistic revision conflicts and
-        // harmlessly bounds other transient metadata failures as well.
-      }
-    }
-    return true;
   }
 
   async #setStatus(
     versioned: VersionedEntity<ManagedAccount>,
     target: ManagedAccount["status"],
     issue: AccountIssue,
-  ): Promise<void> {
-    if (versioned.entity.status === "disabled") return;
-    const updated = {
-      ...withAccountAvailability(
-        versioned.entity,
-        statusAfter(versioned.entity.status, target),
-        issue,
-      ),
-      updatedAt: this.#clock.now().toISOString(),
-    };
-    await this.#repository.update(updated, versioned.revision);
+    credential: OAuthStoredCredential | null,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    return withCredentialMutationLock(this.#vault, versioned.entity.id, async () => {
+      const current = await this.#repository.findById(versioned.entity.id);
+      const currentCredential = await this.#vault.get(versioned.entity.id);
+      if (
+        signal.aborted ||
+        current === null ||
+        current.revision !== versioned.revision ||
+        (credential === null
+          ? currentCredential !== null
+          : !credentialUnchanged(credential, currentCredential))
+      )
+        return false;
+      const observed = withAccountAvailabilityObservation(current.entity, target, "failure", issue);
+      if (observed === current.entity) return true;
+      await this.#repository.update(
+        { ...observed, updatedAt: this.#clock.now().toISOString() },
+        current.revision,
+      );
+      return true;
+    });
   }
 
   #backoffDelay(attempt: number): number {

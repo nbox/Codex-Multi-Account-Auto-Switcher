@@ -38,6 +38,10 @@ Notable user-visible changes are recorded here.
 
 ### Fixed
 
+- Accounts with unresolved sign-in or quota-check problems stay in **Needs attention** during
+  failed checks. Only matching recovery evidence clears the cause; delayed results from older
+  credentials cannot overwrite a newer sign-in, and incomplete quota data preserves the last
+  valid snapshot.
 - Pre-visible response inspection now treats complete provider control/keepalive events as
   activity, preventing healthy long-starting streams from being retried after a fixed ten-second
   total timer while retaining the shared recovery deadline.

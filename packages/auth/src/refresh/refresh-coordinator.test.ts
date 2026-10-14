@@ -173,6 +173,137 @@ function coordinator(
 }
 
 describe("RefreshCoordinator", () => {
+  it("ignores a refresh rejection after the credential or initiating row has changed", async () => {
+    for (const replaceCredential of [false, true]) {
+      const repository = new FakeRepository([account(IDS[0])]);
+      const vault = new FakeVault();
+      vault.records.set(IDS[0], credential("old-fixture"));
+      let reject!: (error: Error) => void;
+      const refresh = vi.fn(
+        () =>
+          new Promise<ReturnType<typeof success>>((_, failure) => {
+            reject = failure;
+          }),
+      );
+      const service = coordinator(repository, vault, { refresh });
+      const pending = service.refresh(IDS[0]);
+      await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+      if (replaceCredential) await vault.put(IDS[0], credential("new-fixture"));
+      const current = { ...account(IDS[0]), displayName: "New fixture state" };
+      await repository.update(current, 1);
+      reject(new OAuthRefreshClientError("invalid-grant", "old fixture"));
+      await expect(pending).resolves.toMatchObject({
+        status: "cancelled",
+        reason: "observation-obsolete",
+      });
+      expect(repository.records.get(IDS[0])).toEqual({ entity: current, revision: 2 });
+      await service.dispose();
+    }
+  });
+
+  it("does not let an old credential success clear a newly recorded same-source blocker", async () => {
+    const repository = new FakeRepository([account(IDS[0])]);
+    const vault = new FakeVault();
+    vault.records.set(IDS[0], credential("fixture"));
+    const response = deferred<ReturnType<typeof success>>();
+    const refresh = vi.fn(() => response.promise);
+    const service = coordinator(repository, vault, { refresh });
+    const pending = service.refresh(IDS[0]);
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    const issue = {
+      code: "refresh-rejected" as const,
+      source: "credential-refresh" as const,
+      observedAt: "2026-07-22T00:01:00.000Z",
+    };
+    await repository.update({ ...account(IDS[0], "reauth-required"), issue }, 1);
+    response.resolve(success("fixture"));
+    await expect(pending).resolves.toMatchObject({ status: "refreshed" });
+    expect(vault.records.get(IDS[0])?.refreshToken).toBe("fixture-rotated");
+    expect(repository.records.get(IDS[0])?.entity).toMatchObject({
+      status: "reauth-required",
+      issue,
+    });
+    await service.dispose();
+  });
+
+  it("preserves an original attention cause through every failed credential refresh", async () => {
+    const original = {
+      ...account(IDS[0], "reauth-required"),
+      issue: {
+        code: "refresh-rejected" as const,
+        source: "credential-refresh" as const,
+        observedAt: "2026-07-22T00:00:00.000Z",
+        httpStatus: 400,
+        providerCode: "refresh_token_invalidated",
+      },
+    };
+    const repository = new FakeRepository([original]);
+    const vault = new FakeVault();
+    vault.records.set(IDS[0], credential("fixture"));
+    let kind: ConstructorParameters<typeof OAuthRefreshClientError>[0] = "transient";
+    const service = coordinator(
+      repository,
+      vault,
+      {
+        refresh: vi.fn(() => Promise.reject(new OAuthRefreshClientError(kind, "fixture"))),
+      },
+      new TestClock(),
+      { sleep: () => Promise.resolve() },
+    );
+    for (kind of ["transient", "ambiguous-outcome", "protocol", "invalid-grant"] as const) {
+      await service.refresh(IDS[0]);
+      expect(repository.records.get(IDS[0])?.entity).toEqual(original);
+    }
+    await service.dispose();
+  });
+
+  it.each(["credential-refresh", "quota-refresh", "account-check"] as const)(
+    "repairs only a matching %s attention cause after committing a credential chain",
+    async (source) => {
+      const original = {
+        ...account(IDS[0], "error"),
+        issue: {
+          code: "response-invalid" as const,
+          source,
+          observedAt: "2026-07-22T00:00:00.000Z",
+        },
+      };
+      const repository = new FakeRepository([original]);
+      const vault = new FakeVault();
+      vault.records.set(IDS[0], credential("fixture"));
+      const service = coordinator(repository, vault, {
+        refresh: vi.fn(() => Promise.resolve(success("fixture"))),
+      });
+      await expect(service.refresh(IDS[0])).resolves.toMatchObject({ status: "refreshed" });
+      expect(vault.records.get(IDS[0])?.refreshToken).toBe("fixture-rotated");
+      const updated = repository.records.get(IDS[0])!.entity;
+      if (source === "credential-refresh") {
+        expect(updated.status).toBe("ready");
+        expect(updated).not.toHaveProperty("issue");
+      } else expect(updated).toMatchObject({ status: original.status, issue: original.issue });
+      await service.dispose();
+    },
+  );
+
+  it("does not reactivate an account disabled during credential refresh", async () => {
+    const repository = new FakeRepository([account(IDS[0])]);
+    const vault = new FakeVault();
+    vault.records.set(IDS[0], credential("fixture"));
+    const response = deferred<ReturnType<typeof success>>();
+    const refresh = vi.fn(() => response.promise);
+    const service = coordinator(repository, vault, { refresh });
+    const pending = service.refresh(IDS[0]);
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    await repository.update({ ...account(IDS[0], "disabled"), enabled: false }, 1);
+    response.resolve(success("fixture"));
+    await pending;
+    expect(repository.records.get(IDS[0])?.entity).toMatchObject({
+      enabled: false,
+      status: "disabled",
+    });
+    await service.dispose();
+  });
+
   it("never rotates a token owned by native Codex, including scheduled refresh", async () => {
     const repository = new FakeRepository([account(IDS[0]), account(IDS[1])]);
     const vault = new FakeVault();

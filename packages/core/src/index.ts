@@ -30,6 +30,10 @@ export {
   type ManagedAccount,
 } from "./domain/account.js";
 export {
+  withAccountAvailabilityObservation,
+  type AccountAvailabilityEvidence,
+} from "./state/account-availability-observation.js";
+export {
   accountId,
   requestId,
   runtimeSessionId,

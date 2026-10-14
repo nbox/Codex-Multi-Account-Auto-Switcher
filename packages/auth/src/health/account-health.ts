@@ -1,6 +1,5 @@
 import {
-  canTransitionAccountAvailability,
-  withAccountAvailability,
+  withAccountAvailabilityObservation,
   type AccountId,
   type AccountIssue,
   type AccountRepository,
@@ -8,7 +7,14 @@ import {
   type ManagedAccount,
 } from "@codex-switcher/core";
 
-import type { OAuthCredentialVaultPort } from "../accounts/account-enrollment.js";
+import type {
+  OAuthCredentialVaultPort,
+  OAuthStoredCredential,
+} from "../accounts/account-enrollment.js";
+import {
+  credentialUnchanged,
+  withCredentialMutationLock,
+} from "../accounts/credential-mutation-lock.js";
 
 const DEFAULT_MAX_CONCURRENT = 2;
 const DEFAULT_MAX_PENDING = 32;
@@ -76,22 +82,13 @@ interface HealthTask {
   state: "queued" | "running" | "done";
 }
 
-function checkedAt(clock: Clock): string {
-  return clock.now().toISOString();
+interface HealthObservationContext {
+  readonly account: { readonly entity: ManagedAccount; readonly revision: number };
+  readonly credential: OAuthStoredCredential | null;
 }
 
-function statusAfter(
-  current: ManagedAccount["status"],
-  target: ManagedAccount["status"],
-): ManagedAccount["status"] {
-  if (current === target || canTransitionAccountAvailability(current, target)) return target;
-  if (
-    canTransitionAccountAvailability(current, "refreshing") &&
-    canTransitionAccountAvailability("refreshing", target)
-  ) {
-    return target;
-  }
-  return current;
+function checkedAt(clock: Clock): string {
+  return clock.now().toISOString();
 }
 
 function withAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
@@ -266,19 +263,26 @@ export class AccountHealthService {
           task.controller.abort();
         }, this.#timeoutMs);
       });
-      const execution = this.#test(task.accountId, task.controller.signal);
+      let context: HealthObservationContext | undefined;
+      const execution = this.#test(task.accountId, task.controller.signal, (admission) => {
+        context = admission;
+      });
       let result = await Promise.race([execution, timedOut]);
       if (timeoutId !== undefined) clearTimeout(timeoutId);
       void execution.catch(() => undefined);
       if (result.status === "degraded" && result.reason === "timeout") {
-        const account = await this.#repository.findById(task.accountId);
         if (
-          account !== null &&
-          !(await this.#setStatus(account, "error", {
-            code: "request-timeout",
-            source: "account-check",
-            observedAt: this.#clock.now().toISOString(),
-          }))
+          context !== undefined &&
+          !(await this.#setStatus(
+            context.account,
+            "error",
+            {
+              code: "request-timeout",
+              source: "account-check",
+              observedAt: this.#clock.now().toISOString(),
+            },
+            context.credential,
+          ))
         ) {
           result = {
             accountId: task.accountId,
@@ -299,7 +303,11 @@ export class AccountHealthService {
     }
   }
 
-  async #test(id: AccountId, signal: AbortSignal): Promise<AccountHealthResult> {
+  async #test(
+    id: AccountId,
+    signal: AbortSignal,
+    onContext: (context: HealthObservationContext) => void,
+  ): Promise<AccountHealthResult> {
     const account = await this.#repository.findById(id);
     if (account === null) {
       return {
@@ -326,13 +334,27 @@ export class AccountHealthService {
       };
     }
     const credential = await this.#vault.get(id);
+    onContext({ account, credential });
+    if (signal.aborted)
+      return {
+        accountId: id,
+        status: "cancelled",
+        checkedAt: checkedAt(this.#clock),
+        reason: "cancelled",
+      };
     if (credential === null || credential.accessToken.length === 0) {
       if (
-        !(await this.#setStatus(account, "reauth-required", {
-          code: "credential-missing",
-          source: "account-check",
-          observedAt: checkedAt(this.#clock),
-        }))
+        !(await this.#setStatus(
+          account,
+          "reauth-required",
+          {
+            code: "credential-missing",
+            source: "account-check",
+            observedAt: checkedAt(this.#clock),
+          },
+          credential,
+          signal,
+        ))
       ) {
         return {
           accountId: id,
@@ -361,17 +383,18 @@ export class AccountHealthService {
       }
       const now = checkedAt(this.#clock);
       try {
-        await this.#updateAccount(
-          account,
-          withAccountAvailability(
+        if (account.entity.enabled && account.entity.status !== "disabled") {
+          await this.#updateAccount(
+            account,
             {
-              ...account.entity,
+              ...withAccountAvailabilityObservation(account.entity, "ready", "account-check"),
               lastSuccessfulRequestAt: now,
               updatedAt: now,
             },
-            statusAfter(account.entity.status, "ready"),
-          ),
-        );
+            credential,
+            signal,
+          );
+        }
       } catch {
         return {
           accountId: id,
@@ -398,11 +421,17 @@ export class AccountHealthService {
       const kind = error instanceof AccountHealthProbeError ? error.kind : "protocol";
       if (kind === "auth") {
         if (
-          !(await this.#setStatus(account, "reauth-required", {
-            code: "authentication-rejected",
-            source: "account-check",
-            observedAt: checkedAt(this.#clock),
-          }))
+          !(await this.#setStatus(
+            account,
+            "reauth-required",
+            {
+              code: "authentication-rejected",
+              source: "account-check",
+              observedAt: checkedAt(this.#clock),
+            },
+            credential,
+            signal,
+          ))
         ) {
           return {
             accountId: id,
@@ -432,6 +461,8 @@ export class AccountHealthService {
             source: "account-check",
             observedAt: checkedAt(this.#clock),
           },
+          credential,
+          signal,
         ))
       ) {
         return {
@@ -459,17 +490,23 @@ export class AccountHealthService {
     versioned: { readonly entity: ManagedAccount; readonly revision: number },
     status: ManagedAccount["status"],
     issue: AccountIssue,
+    credential: OAuthStoredCredential | null,
+    signal?: AbortSignal,
   ): Promise<boolean> {
-    if (versioned.entity.status === "disabled") return true;
-    const nextStatus = statusAfter(versioned.entity.status, status);
     try {
+      const observed = withAccountAvailabilityObservation(
+        versioned.entity,
+        status,
+        "failure",
+        issue,
+      );
       await this.#updateAccount(
         versioned,
-        withAccountAvailability(
-          { ...versioned.entity, updatedAt: checkedAt(this.#clock) },
-          nextStatus,
-          issue,
-        ),
+        observed === versioned.entity
+          ? observed
+          : { ...observed, updatedAt: checkedAt(this.#clock) },
+        credential,
+        signal,
       );
       return true;
     } catch {
@@ -479,8 +516,26 @@ export class AccountHealthService {
 
   async #updateAccount(
     versioned: { readonly entity: ManagedAccount; readonly revision: number },
-    patch: Partial<ManagedAccount>,
+    updated: ManagedAccount,
+    credential: OAuthStoredCredential | null,
+    signal?: AbortSignal,
   ): Promise<void> {
-    await this.#repository.update({ ...versioned.entity, ...patch }, versioned.revision);
+    await withCredentialMutationLock(this.#vault, versioned.entity.id, async () => {
+      const current = await this.#repository.findById(versioned.entity.id);
+      const currentCredential = await this.#vault.get(versioned.entity.id);
+      if (
+        signal?.aborted ||
+        current === null ||
+        current.revision !== versioned.revision ||
+        (credential === null
+          ? currentCredential !== null
+          : !credentialUnchanged(credential, currentCredential))
+      ) {
+        throw new Error("Health observation is obsolete");
+      }
+      if (updated === versioned.entity) return;
+      // A cleared issue must stay absent, not be merged back from the previous row.
+      await this.#repository.update(updated, versioned.revision);
+    });
   }
 }

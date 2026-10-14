@@ -761,6 +761,41 @@ describe("DesktopAccountActions", () => {
     await expect(state.actions.authorize()).resolves.toMatchObject({ account: { id: ID } });
   });
 
+  it("keeps a fresh quota authentication rejection after completing a successful login", async () => {
+    const state = setup();
+    const issue = {
+      code: "authentication-rejected" as const,
+      source: "quota-refresh" as const,
+      observedAt: "2026-07-22T00:05:00.000Z",
+    };
+    state.quotaRefreshMock.mockImplementationOnce(async () => {
+      await state.repository.update(
+        { ...ACCOUNT, status: "reauth-required", issue },
+        state.repository.record.revision,
+      );
+      return quotaResult("reauth-required");
+    });
+    const started = await state.actions.startAuthorization(ID);
+    await vi.waitFor(() =>
+      expect(state.actions.authorizationStatus(started.flowId).state).toBe("completed"),
+    );
+    expect(state.actions.authorizationStatus(started.flowId).result?.account).toMatchObject({
+      status: "reauth-required",
+      issue,
+    });
+    expect(state.repository.record.entity).toMatchObject({ status: "reauth-required", issue });
+  });
+
+  it("completes a valid login despite an inconclusive initial quota outage", async () => {
+    const state = setup();
+    state.quotaRefreshMock.mockRejectedValueOnce(new Error("fixture outage"));
+    const started = await state.actions.startAuthorization(ID);
+    await vi.waitFor(() =>
+      expect(state.actions.authorizationStatus(started.flowId).state).toBe("completed"),
+    );
+    expect(state.actions.authorizationStatus(started.flowId).result?.account.status).toBe("ready");
+  });
+
   it("exposes a cancellable authorization session without blocking the IPC call", async () => {
     const state = setup();
     const started = await state.actions.startAuthorization();

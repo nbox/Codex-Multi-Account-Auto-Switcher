@@ -427,6 +427,17 @@ async function startDesktopApplication(): Promise<void> {
         } else {
           logger.info("QUOTA_REFRESH_COMPLETED", "Quota refresh completed", details);
         }
+        if (
+          outcome.status === "refreshed" ||
+          outcome.status === "reauth-required" ||
+          outcome.status === "missing-credential" ||
+          outcome.status === "failed" ||
+          outcome.status === "retry-scheduled"
+        ) {
+          // The coordinator publishes these outcomes after committing account
+          // health or quota. Existing renderer listeners coalesce invalidations.
+          notifyUsageChanged();
+        }
       },
       onNativeAuthModeStep: (event) => {
         notifyNativeSwitchGuardChanged();

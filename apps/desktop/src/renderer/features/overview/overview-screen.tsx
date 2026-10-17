@@ -98,18 +98,26 @@ export function OverviewScreen({
   const [routing, setRouting] = useState<RoutingStatusResponse | null>(null);
   const [accountSort, setAccountSort] = useState<OverviewAccountSort>(storedAccountSort);
   const routingReadRevision = useRef(0);
+  // Account lists and individual quota replies share one local ordering fence.
+  // IPC DTOs have no repository revision, so an older response must not replace
+  // a newer observation (especially a newly confirmed Attention state).
+  const accountsReadRevision = useRef(0);
+  const scheduleAccountsRefresh = useRef<() => void>(() => undefined);
 
   const loadAccounts = useCallback(async () => {
+    const revision = ++accountsReadRevision.current;
     const response = await window.codexSwitcher.listAccounts();
-    setAccounts(response.accounts);
+    if (revision === accountsReadRevision.current) setAccounts(response.accounts);
   }, []);
 
   useEffect(() => {
     let active = true;
+    const accountRevision = ++accountsReadRevision.current;
     void window.codexSwitcher
       .listAccounts()
       .then((response) => {
-        if (active) setAccounts(response.accounts);
+        if (active && accountRevision === accountsReadRevision.current)
+          setAccounts(response.accounts);
       })
       .catch(() => {
         if (active) setNotice({ kind: "error", text: t("renderer:accounts.loadError") });
@@ -137,13 +145,22 @@ export function OverviewScreen({
       });
     return () => {
       active = false;
+      accountsReadRevision.current += 1;
     };
   }, [t]);
 
   useEffect(() => {
     let active = true;
     let refreshInFlight = false;
+    let summaryTimer: ReturnType<typeof setTimeout> | null = null;
     const attemptedAt = new Map<string, number>();
+    const scheduleSummaryChanged = () => {
+      if (!active || summaryTimer !== null) return;
+      summaryTimer = setTimeout(() => {
+        summaryTimer = null;
+        if (active) notifyAppSummaryChanged();
+      }, 100);
+    };
     const refreshObservedNativeAccount = async () => {
       if (refreshInFlight) return;
       refreshInFlight = true;
@@ -151,38 +168,109 @@ export function OverviewScreen({
         // Reading native mode first synchronizes a token rotated by Codex back
         // into the encrypted vault before a quota probe uses it.
         const routingRevision = ++routingReadRevision.current;
-        const [modeResponse, accountResponse, routingResponse] = await Promise.all([
-          window.codexSwitcher.getIntegrationMode(),
-          window.codexSwitcher.listAccounts(),
-          window.codexSwitcher.getRoutingStatus(),
-        ]);
+        void window.codexSwitcher
+          .getRoutingStatus()
+          .then((response) => {
+            if (active && routingRevision === routingReadRevision.current) setRouting(response);
+          })
+          .catch(() => undefined);
+        const accountRevision = ++accountsReadRevision.current;
+        const modeRead = window.codexSwitcher.getIntegrationMode();
+        const accountRead = window.codexSwitcher.listAccounts().then((response) => {
+          // Show the cached list immediately; only provider probes must wait
+          // for native credential reconciliation to finish.
+          if (active && accountRevision === accountsReadRevision.current) {
+            setAccounts(response.accounts);
+          }
+          return response;
+        });
+        const [modeResult, accountResult] = await Promise.allSettled([modeRead, accountRead]);
         if (!active) return;
-        setIntegrationMode(modeResponse);
-        setAccounts(accountResponse.accounts);
-        if (routingRevision === routingReadRevision.current) setRouting(routingResponse);
+        if (accountRevision !== accountsReadRevision.current) return;
+        // Native credential reconciliation is necessary for a safe probe, but
+        // routing diagnostics are not. A failed mode read keeps cached data.
+        if (modeResult.status !== "fulfilled" || accountResult.status !== "fulfilled") return;
+        setIntegrationMode(modeResult.value);
 
-        const now = Date.now();
-        const staleAccounts = accountResponse.accounts.filter((account) => {
+        const isStaleEligible = (account: AccountDto) => {
           const previousAttempt = attemptedAt.get(account.id) ?? Number.NEGATIVE_INFINITY;
           return (
             account.enabled &&
             !hasBlockingAccountIssue(account) &&
             account.quota?.assessment !== "fresh" &&
-            now - previousAttempt >= 60_000
+            Date.now() - previousAttempt >= 60_000
           );
-        });
-        if (staleAccounts.length === 0) return;
-        for (const account of staleAccounts) attemptedAt.set(account.id, now);
-        await Promise.allSettled(
-          staleAccounts.map((account) =>
-            window.codexSwitcher.refreshQuota(account.id, "window-focus"),
-          ),
-        );
-        if (!active) return;
-        const refreshed = await window.codexSwitcher.listAccounts();
-        if (!active) return;
-        setAccounts(refreshed.accounts);
-        notifyAppSummaryChanged();
+        };
+        let candidates = accountResult.value.accounts;
+        let candidatesRevision = accountRevision;
+        const visited = new Set<string>();
+        const batchLimit = candidates.length;
+        let reconciliationBudget = batchLimit;
+        const reconcileCandidates = async () => {
+          // Concurrent observations may supersede a list while it is in flight.
+          // Reconcile at most once per original account across this whole batch,
+          // so continuous invalidations cannot produce an unbounded read loop.
+          while (active && reconciliationBudget > 0) {
+            reconciliationBudget -= 1;
+            const revision = ++accountsReadRevision.current;
+            try {
+              const latest = await window.codexSwitcher.listAccounts();
+              if (!active) return false;
+              if (revision !== accountsReadRevision.current) continue;
+              candidates = latest.accounts;
+              candidatesRevision = revision;
+              setAccounts(latest.accounts);
+              return true;
+            } catch {
+              return false;
+            }
+          }
+          return false;
+        };
+        // Submit one account at a time instead of flooding the bounded main
+        // process queue. Each account is visited at most once per focus batch,
+        // even when a refused/cancelled attempt does not warrant a cooldown.
+        for (let index = 0; index < batchLimit; index += 1) {
+          if (!active) return;
+          if (
+            candidatesRevision !== accountsReadRevision.current &&
+            !(await reconcileCandidates())
+          ) {
+            scheduleAccountsRefresh.current();
+            return;
+          }
+          const account = candidates.find(
+            (entry) => !visited.has(entry.id) && isStaleEligible(entry),
+          );
+          if (account === undefined) return;
+          visited.add(account.id);
+          try {
+            const quotaRevision = accountsReadRevision.current;
+            const response = await window.codexSwitcher.refreshQuota(account.id, "window-focus");
+            if (!active) return;
+            if (response.result !== "queue-full" && response.result !== "cancelled") {
+              attemptedAt.set(account.id, Date.now());
+            }
+            if (quotaRevision !== accountsReadRevision.current) {
+              // A later list/read may already contain a newer quota or a new
+              // authentication failure. Reconcile rather than merging this row.
+              if (!(await reconcileCandidates())) {
+                scheduleAccountsRefresh.current();
+                return;
+              }
+              continue;
+            }
+            accountsReadRevision.current += 1;
+            candidatesRevision = accountsReadRevision.current;
+            setAccounts((current) =>
+              current.map((entry) => (entry.id === response.account.id ? response.account : entry)),
+            );
+            scheduleSummaryChanged();
+          } catch {
+            // An IPC failure does not establish that a probe was admitted.
+            // Keep other accounts progressing and allow a later focus to retry.
+          }
+        }
       } catch {
         // Cached account data remains visible when background revalidation fails.
       } finally {
@@ -195,6 +283,7 @@ export function OverviewScreen({
     return () => {
       active = false;
       window.removeEventListener("focus", onFocus);
+      if (summaryTimer !== null) clearTimeout(summaryTimer);
     };
   }, []);
 
@@ -204,17 +293,20 @@ export function OverviewScreen({
 
     const refreshRoutingReadModel = async () => {
       const routingRevision = ++routingReadRevision.current;
+      void window.codexSwitcher
+        .getRoutingStatus()
+        .then((response) => {
+          if (active && routingRevision === routingReadRevision.current) setRouting(response);
+        })
+        .catch(() => undefined);
       try {
         // A routed quota observation is published immediately before the
         // selector commits its accepted account. Debouncing keeps both reads
         // on the same post-commit snapshot and coalesces streaming updates.
-        const [accountResponse, routingResponse] = await Promise.all([
-          window.codexSwitcher.listAccounts(),
-          window.codexSwitcher.getRoutingStatus(),
-        ]);
-        if (!active || routingRevision !== routingReadRevision.current) return;
+        const accountRevision = ++accountsReadRevision.current;
+        const accountResponse = await window.codexSwitcher.listAccounts();
+        if (!active || accountRevision !== accountsReadRevision.current) return;
         setAccounts(accountResponse.accounts);
-        setRouting(routingResponse);
       } catch {
         // The existing read model remains valid until the next invalidation or focus refresh.
       }
@@ -228,10 +320,13 @@ export function OverviewScreen({
       }, 100);
     };
 
+    scheduleAccountsRefresh.current = scheduleRefresh;
     const unsubscribeUsage = window.codexSwitcher.onUsageChanged(scheduleRefresh);
     return () => {
       active = false;
       routingReadRevision.current += 1;
+      accountsReadRevision.current += 1;
+      scheduleAccountsRefresh.current = () => undefined;
       unsubscribeUsage();
       if (refreshTimer !== null) clearTimeout(refreshTimer);
     };

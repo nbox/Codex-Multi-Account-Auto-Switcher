@@ -42,6 +42,9 @@ Notable user-visible changes are recorded here.
   the queue boundary. Stopping background work also prevents delayed checks from starting.
 - Automatic quota checks account for snapshot freshness, all exhausted quota windows, and
   bounded retry backoff. Pausing background work also stops pending reset callbacks.
+- Cached accounts appear while native synchronization is pending, quota rows update
+  progressively, and background observations reach the dashboard. Delayed replies cannot
+  overwrite newer account state, and routing-diagnostic failures do not block quota checks.
 - Accounts with unresolved sign-in or quota-check problems stay in **Needs attention** during
   failed checks. Only matching recovery evidence clears the cause; delayed results from older
   credentials cannot overwrite a newer sign-in, and incomplete quota data preserves the last

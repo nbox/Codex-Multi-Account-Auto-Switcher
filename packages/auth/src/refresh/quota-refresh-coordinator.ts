@@ -133,6 +133,11 @@ interface QuotaRefreshTask {
   state: "done" | "queued" | "running";
 }
 
+interface QuotaRefreshSweep {
+  readonly controller: AbortController;
+  readonly promise: Promise<readonly QuotaRefreshOutcome[]>;
+}
+
 interface QuotaObservationContext {
   readonly revision: number;
   readonly credential: OAuthStoredCredential | null;
@@ -231,7 +236,11 @@ export class QuotaRefreshCoordinator {
   readonly #queue: QuotaRefreshTask[] = [];
   readonly #active = new Set<AccountId>();
   readonly #healthCommits = new Set<Promise<void>>();
+  readonly #sweeps = new Map<boolean, QuotaRefreshSweep>();
+  readonly #capacityWaiters = new Set<() => void>();
   #timer: ReturnType<typeof setInterval> | undefined;
+  #cycleGeneration = 0;
+  #sweepCursor: AccountId | undefined;
   #cycleRunning = false;
   #disposed = false;
 
@@ -285,12 +294,14 @@ export class QuotaRefreshCoordinator {
     const existing = this.#tasks.get(accountId);
     if (existing !== undefined) return withAbort(existing.promise, signal);
     if (this.#tasks.size >= this.#maxConcurrent + this.#maxPending) {
-      return Promise.resolve({
+      const outcome: QuotaRefreshOutcome = {
         accountId,
         status: "queue-full",
         attempts: 0,
         reason: "quota-refresh-queue-capacity",
-      });
+      };
+      this.#observe({ accountId, trigger }, outcome, Date.now());
+      return Promise.resolve(outcome);
     }
     let resolveTask!: (outcome: QuotaRefreshOutcome) => void;
     let rejectTask!: (error: unknown) => void;
@@ -313,14 +324,90 @@ export class QuotaRefreshCoordinator {
     return withAbort(promise, signal);
   }
 
-  public async refreshAll(
+  /** A rolling sweep keeps only a fixed number of account requests in flight. */
+  public refreshAll(
     signal?: AbortSignal,
     trigger: QuotaRefreshTrigger = "manual-all",
-  ): Promise<readonly Promise<QuotaRefreshOutcome>[]> {
+  ): Promise<readonly QuotaRefreshOutcome[]> {
+    if (this.#disposed) return Promise.reject(new Error("Quota refresh coordinator is disposed"));
+    // Forced/manual sweeps must remain independent of the automatic schedule.
+    const automatic = trigger === "background";
+    const existing = this.#sweeps.get(automatic);
+    if (existing !== undefined) return withAbort(existing.promise, signal);
+    const controller = new AbortController();
+    const promise = this.#refreshAll(controller.signal, trigger);
+    const sweep = { controller, promise };
+    this.#sweeps.set(automatic, sweep);
+    const cleanup = () => {
+      if (this.#sweeps.get(automatic) === sweep) this.#sweeps.delete(automatic);
+    };
+    void promise.then(cleanup, cleanup);
+    // As with refresh(), one caller aborts only its observation of shared work.
+    return withAbort(promise, signal);
+  }
+
+  async #refreshAll(
+    signal: AbortSignal,
+    trigger: QuotaRefreshTrigger,
+  ): Promise<readonly QuotaRefreshOutcome[]> {
     const accounts = await this.#repository.list();
-    return accounts
-      .filter((account) => account.entity.enabled)
-      .map((account) => this.refresh(account.entity.id, signal, trigger));
+    if (signal.aborted || this.#disposed) return [];
+    const eligible = accounts.filter((account) => account.entity.enabled);
+    const cursor = eligible.findIndex((account) => account.entity.id === this.#sweepCursor);
+    const ordered = [...eligible.slice(cursor + 1), ...eligible.slice(0, cursor + 1)];
+    const outcomes: QuotaRefreshOutcome[] = [];
+    let next = 0;
+    const worker = async () => {
+      while (!signal.aborted && !this.#disposed) {
+        const account = ordered[next++];
+        if (account === undefined) return;
+        const id = account.entity.id;
+        while (
+          !signal.aborted &&
+          !this.#disposed &&
+          !this.#tasks.has(id) &&
+          this.#tasks.size >= this.#maxConcurrent + this.#maxPending
+        ) {
+          await this.#waitForCapacity(signal);
+        }
+        if (signal.aborted || this.#disposed) return;
+        this.#sweepCursor = id;
+        try {
+          outcomes.push(await this.refresh(id, signal, trigger));
+        } catch {
+          if (signal.aborted || this.#disposed) return;
+          outcomes.push({
+            accountId: id,
+            status: "failed",
+            attempts: 0,
+            reason: "quota-refresh-failed",
+          });
+        }
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(this.#maxConcurrent, ordered.length) }, worker),
+    );
+    return outcomes;
+  }
+
+  #waitForCapacity(signal: AbortSignal): Promise<void> {
+    if (
+      signal.aborted ||
+      this.#disposed ||
+      this.#tasks.size < this.#maxConcurrent + this.#maxPending
+    ) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      const wake = () => {
+        this.#capacityWaiters.delete(wake);
+        signal.removeEventListener("abort", wake);
+        resolve();
+      };
+      this.#capacityWaiters.add(wake);
+      signal.addEventListener("abort", wake, { once: true });
+    });
   }
 
   /**
@@ -357,9 +444,10 @@ export class QuotaRefreshCoordinator {
   }
 
   public stop(): void {
-    if (this.#timer === undefined) return;
-    clearInterval(this.#timer);
+    this.#cycleGeneration += 1;
+    if (this.#timer !== undefined) clearInterval(this.#timer);
     this.#timer = undefined;
+    this.#sweeps.get(true)?.controller.abort();
   }
 
   public cancel(accountId: AccountId): boolean {
@@ -374,6 +462,7 @@ export class QuotaRefreshCoordinator {
     if (this.#disposed) return;
     this.#disposed = true;
     this.stop();
+    for (const sweep of this.#sweeps.values()) sweep.controller.abort();
     this.#resetScheduler.dispose();
     await Promise.allSettled(this.#healthCommits);
     const running = [...this.#tasks.values()].filter((task) => task.state === "running");
@@ -419,15 +508,19 @@ export class QuotaRefreshCoordinator {
 
   async #runCycle(): Promise<void> {
     if (this.#cycleRunning || this.#disposed) return;
+    const generation = this.#cycleGeneration;
     this.#cycleRunning = true;
     try {
       await this.#beforeAutomaticCycle();
-      const jobs = await this.refreshAll(undefined, "background");
-      await Promise.allSettled(jobs);
+      if (this.#disposed || generation !== this.#cycleGeneration) return;
+      await this.refreshAll(undefined, "background");
     } catch {
       // A failed preparation step skips this cycle without stopping later cycles.
     } finally {
       this.#cycleRunning = false;
+      if (!this.#disposed && this.#timer !== undefined && generation !== this.#cycleGeneration) {
+        void this.#runCycle();
+      }
     }
   }
 
@@ -469,10 +562,15 @@ export class QuotaRefreshCoordinator {
       this.#active.delete(task.accountId);
       this.#tasks.delete(task.accountId);
       this.#pump();
+      for (const wake of this.#capacityWaiters) wake();
     }
   }
 
-  #observe(task: QuotaRefreshTask, outcome: QuotaRefreshOutcome, startedAt: number): void {
+  #observe(
+    task: Pick<QuotaRefreshTask, "accountId" | "trigger">,
+    outcome: QuotaRefreshOutcome,
+    startedAt: number,
+  ): void {
     try {
       this.#onOutcome({
         accountId: task.accountId,

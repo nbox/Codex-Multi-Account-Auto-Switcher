@@ -208,6 +208,223 @@ function service(
 }
 
 describe("QuotaRefreshCoordinator", () => {
+  it.each([80, 200])(
+    "refreshes every account in a %i-account sweep without overflowing the queue",
+    async (count) => {
+      const accounts = Array.from({ length: count }, (_, index) =>
+        account(accountId(`00000000-0000-4000-8000-${String(index).padStart(12, "0")}`)),
+      );
+      let maximumActive = 0;
+      let maximumPending = 0;
+      const probe = vi.fn<QuotaRefreshProbe["probe"]>(({ accountId: id }) => {
+        maximumActive = Math.max(maximumActive, state.coordinator.activeCount);
+        maximumPending = Math.max(maximumPending, state.coordinator.pendingCount);
+        return Promise.resolve({ snapshot: snapshot(id), httpStatus: 200 });
+      });
+      const state = service(accounts, { probe });
+      try {
+        for (let cycle = 0; cycle < 2; cycle += 1) {
+          const outcomes = await state.coordinator.refreshAll();
+          expect(outcomes).toHaveLength(count);
+          expect(outcomes.every((outcome) => outcome.status === "refreshed")).toBe(true);
+        }
+        expect(probe).toHaveBeenCalledTimes(count * 2);
+        expect(maximumActive).toBeLessThanOrEqual(2);
+        expect(maximumPending).toBeLessThanOrEqual(32);
+        expect(state.coordinator.activeCount).toBe(0);
+        expect(state.coordinator.pendingCount).toBe(0);
+      } finally {
+        await state.coordinator.dispose();
+      }
+    },
+  );
+
+  it.each(["preparation", "account-list"] as const)(
+    "does not start a stopped automatic sweep after delayed %s",
+    async (stage) => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const probe = vi.fn<QuotaRefreshProbe["probe"]>(({ accountId: id }) =>
+        Promise.resolve({ snapshot: snapshot(id), httpStatus: 200 }),
+      );
+      const state = service(
+        [account(IDS[0])],
+        { probe },
+        {
+        ...(stage === "preparation" ? { beforeAutomaticCycle: () => gate } : {}),
+        },
+      );
+      const list = vi.spyOn(state.repository, "list");
+      if (stage === "account-list") {
+        list.mockImplementation(async () => {
+          await gate;
+          return [...state.repository.records.values()];
+        });
+      }
+      state.coordinator.start();
+      if (stage === "account-list") await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+      state.coordinator.stop();
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(probe).not.toHaveBeenCalled();
+      await state.coordinator.dispose();
+    },
+  );
+
+  it("waits for capacity occupied by independent work instead of dropping sweep accounts", async () => {
+    const releases = new Map<AccountId, () => void>();
+    const probe = vi.fn<QuotaRefreshProbe["probe"]>(
+      ({ accountId: id }) =>
+        new Promise((resolve) => {
+          releases.set(id, () => resolve({ snapshot: snapshot(id), httpStatus: 200 }));
+        }),
+    );
+    const state = service(
+      IDS.map((id) => account(id)),
+      { probe },
+      { maxConcurrent: 1, maxPending: 0 },
+    );
+    const manual = state.coordinator.refresh(IDS[2]);
+    await vi.waitFor(() => expect(releases.has(IDS[2])).toBe(true));
+    const sweep = state.coordinator.refreshAll();
+    const duplicate = state.coordinator.refreshAll();
+    expect(sweep).toBe(duplicate);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(state.coordinator.pendingCount).toBe(0);
+    releases.get(IDS[2])?.();
+    await manual;
+    await vi.waitFor(() => expect(releases.has(IDS[0])).toBe(true));
+    releases.get(IDS[0])?.();
+    await vi.waitFor(() => expect(releases.has(IDS[1])).toBe(true));
+    releases.get(IDS[1])?.();
+    // The external account was also in the sweep's target list, so it is checked again
+    // after the original independent work has already completed.
+    await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(4));
+    releases.get(IDS[2])?.();
+    const outcomes = await sweep;
+    expect(outcomes).toHaveLength(3);
+    expect(outcomes.every((outcome) => outcome.status === "refreshed")).toBe(true);
+    await state.coordinator.dispose();
+  });
+
+  it.each(["stop", "dispose"] as const)(
+    "%s releases a capacity-blocked automatic sweep without starting its tail",
+    async (action) => {
+      let release!: () => void;
+      const probe = vi.fn<QuotaRefreshProbe["probe"]>(
+        ({ accountId: id }) =>
+          new Promise((resolve) => {
+            release = () => resolve({ snapshot: snapshot(id), httpStatus: 200 });
+          }),
+      );
+      const state = service(
+        IDS.map((id) => account(id)),
+        { probe },
+        {
+          maxConcurrent: 1,
+          maxPending: 0,
+          shutdownGraceMs: 0,
+        },
+      );
+      const manual = state.coordinator.refresh(IDS[2]);
+      await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(1));
+      const sweep = state.coordinator.refreshAll(undefined, "background");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (action === "stop") state.coordinator.stop();
+      else await state.coordinator.dispose();
+      await expect(sweep).resolves.toEqual([]);
+      release();
+      await manual;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(probe).toHaveBeenCalledTimes(1);
+      await state.coordinator.dispose();
+    },
+  );
+
+  it("stops future automatic admissions but preserves manual work and rotates the next sweep", async () => {
+    const releases = new Map<AccountId, () => void>();
+    const probe = vi.fn<QuotaRefreshProbe["probe"]>(
+      ({ accountId: id }) =>
+        new Promise((resolve) => {
+          releases.set(id, () => resolve({ snapshot: snapshot(id), httpStatus: 200 }));
+        }),
+    );
+    const state = service(
+      IDS.map((id) => account(id)),
+      { probe },
+      { maxConcurrent: 1 },
+    );
+    const sweep = state.coordinator.refreshAll(undefined, "background");
+    await vi.waitFor(() => expect(releases.has(IDS[0])).toBe(true));
+    const manual = state.coordinator.refresh(IDS[0]);
+    state.coordinator.stop();
+    await expect(sweep).resolves.toEqual([]);
+    releases.get(IDS[0])?.();
+    await expect(manual).resolves.toMatchObject({ status: "refreshed" });
+    expect(probe).toHaveBeenCalledTimes(1);
+    const nextSweep = state.coordinator.refreshAll();
+    for (const id of [IDS[1], IDS[2], IDS[0]]) {
+      await vi.waitFor(() => expect(probe.mock.calls.at(-1)?.[0].accountId).toBe(id));
+      releases.get(id)?.();
+    }
+    expect(await nextSweep).toHaveLength(3);
+    await state.coordinator.dispose();
+  });
+
+  it("does not abort a shared sweep when one caller stops observing it", async () => {
+    let release!: () => void;
+    const probe = vi.fn<QuotaRefreshProbe["probe"]>(
+      ({ accountId: id }) =>
+        new Promise((resolve) => {
+          release = () => resolve({ snapshot: snapshot(id), httpStatus: 200 });
+        }),
+    );
+    const state = service([account(IDS[0])], { probe });
+    const controller = new AbortController();
+    const observer = state.coordinator.refreshAll(controller.signal);
+    const shared = state.coordinator.refreshAll();
+    const rejected = expect(observer).rejects.toThrow("cancelled");
+    controller.abort();
+    await rejected;
+    await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(1));
+    release();
+    expect(await shared).toMatchObject([{ status: "refreshed" }]);
+    await state.coordinator.dispose();
+  });
+
+  it("reports rejected individual admissions without claiming a probe occurred", async () => {
+    const observations: QuotaRefreshObservation[] = [];
+    let release!: () => void;
+    const state = service(
+      IDS.map((id) => account(id)),
+      {
+        probe: ({ accountId: id }) =>
+          new Promise((resolve) => {
+            release = () => resolve({ snapshot: snapshot(id), httpStatus: 200 });
+          }),
+      },
+      {
+        maxConcurrent: 1,
+        maxPending: 0,
+        onOutcome: (observation) => observations.push(observation),
+      },
+    );
+    const active = state.coordinator.refresh(IDS[0]);
+    await expect(
+      state.coordinator.refresh(IDS[1], undefined, "window-focus"),
+    ).resolves.toMatchObject({ status: "queue-full" });
+    expect(observations).toMatchObject([
+      { trigger: "window-focus", outcome: { status: "queue-full", attempts: 0 } },
+    ]);
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    release();
+    await active;
+    await state.coordinator.dispose();
+  });
+
   it("keeps a healthy account recoverable after a temporary quota outage", async () => {
     const probe = vi
       .fn<QuotaRefreshProbe["probe"]>()
@@ -825,9 +1042,8 @@ describe("QuotaRefreshCoordinator", () => {
     await expect(state.coordinator.refresh(IDS[0])).resolves.toMatchObject({
       status: "missing-credential",
     });
-    const jobs = await state.coordinator.refreshAll();
-    expect(jobs).toHaveLength(1);
-    await Promise.all(jobs);
+    const outcomes = await state.coordinator.refreshAll();
+    expect(outcomes).toHaveLength(1);
     expect(probeMock).not.toHaveBeenCalled();
     await state.coordinator.dispose();
   });

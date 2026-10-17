@@ -1,4 +1,5 @@
 import {
+  assessQuotaSnapshot,
   planQuotaCapacity,
   QuotaResetScheduler,
   withAccountAvailabilityObservation,
@@ -28,7 +29,9 @@ const DEFAULT_MAX_ATTEMPTS = 3;
 const DEFAULT_BASE_BACKOFF_MS = 1_000;
 const DEFAULT_MAX_BACKOFF_MS = 30_000;
 const DEFAULT_TIMEOUT_MS = 15_000;
-const DEFAULT_INTERVAL_MS = 5 * 60_000;
+const DEFAULT_INTERVAL_MS = 60_000;
+const REFRESH_AHEAD_MS = 60_000;
+const AUTOMATIC_RETRY_DELAY_MS = 5 * 60_000;
 const DEFAULT_SHUTDOWN_GRACE_MS = 10_000;
 
 export type QuotaRefreshProbeFailureKind =
@@ -238,7 +241,9 @@ export class QuotaRefreshCoordinator {
   readonly #healthCommits = new Set<Promise<void>>();
   readonly #sweeps = new Map<boolean, QuotaRefreshSweep>();
   readonly #capacityWaiters = new Set<() => void>();
+  readonly #automaticRetryAt = new Map<AccountId, number>();
   #timer: ReturnType<typeof setInterval> | undefined;
+  #automaticPaused = false;
   #cycleGeneration = 0;
   #sweepCursor: AccountId | undefined;
   #cycleRunning = false;
@@ -332,6 +337,7 @@ export class QuotaRefreshCoordinator {
     if (this.#disposed) return Promise.reject(new Error("Quota refresh coordinator is disposed"));
     // Forced/manual sweeps must remain independent of the automatic schedule.
     const automatic = trigger === "background";
+    if (automatic && this.#automaticPaused) return Promise.resolve([]);
     const existing = this.#sweeps.get(automatic);
     if (existing !== undefined) return withAbort(existing.promise, signal);
     const controller = new AbortController();
@@ -353,6 +359,10 @@ export class QuotaRefreshCoordinator {
     const accounts = await this.#repository.list();
     if (signal.aborted || this.#disposed) return [];
     const eligible = accounts.filter((account) => account.entity.enabled);
+    const enabledIds = new Set(eligible.map((account) => account.entity.id));
+    for (const id of this.#automaticRetryAt.keys()) {
+      if (!enabledIds.has(id)) this.#automaticRetryAt.delete(id);
+    }
     const cursor = eligible.findIndex((account) => account.entity.id === this.#sweepCursor);
     const ordered = [...eligible.slice(cursor + 1), ...eligible.slice(0, cursor + 1)];
     const outcomes: QuotaRefreshOutcome[] = [];
@@ -362,26 +372,31 @@ export class QuotaRefreshCoordinator {
         const account = ordered[next++];
         if (account === undefined) return;
         const id = account.entity.id;
-        while (
-          !signal.aborted &&
-          !this.#disposed &&
-          !this.#tasks.has(id) &&
-          this.#tasks.size >= this.#maxConcurrent + this.#maxPending
-        ) {
-          await this.#waitForCapacity(signal);
-        }
-        if (signal.aborted || this.#disposed) return;
-        this.#sweepCursor = id;
         try {
+          let admitted = false;
+          while (!signal.aborted && !this.#disposed) {
+            if (trigger === "background" && !(await this.#isAutomaticallyDue(id))) break;
+            if (signal.aborted || this.#disposed) return;
+            if (this.#tasks.has(id) || this.#tasks.size < this.#maxConcurrent + this.#maxPending) {
+              admitted = true;
+              break;
+            }
+            await this.#waitForCapacity(signal);
+          }
+          if (signal.aborted || this.#disposed) return;
+          if (!admitted) continue;
+          this.#sweepCursor = id;
           outcomes.push(await this.refresh(id, signal, trigger));
         } catch {
           if (signal.aborted || this.#disposed) return;
-          outcomes.push({
+          const outcome: QuotaRefreshOutcome = {
             accountId: id,
             status: "failed",
             attempts: 0,
             reason: "quota-refresh-failed",
-          });
+          };
+          this.#recordAutomaticBackoff(outcome);
+          outcomes.push(outcome);
         }
       }
     };
@@ -389,6 +404,83 @@ export class QuotaRefreshCoordinator {
       Array.from({ length: Math.min(this.#maxConcurrent, ordered.length) }, worker),
     );
     return outcomes;
+  }
+
+  async #isAutomaticallyDue(accountId: AccountId): Promise<boolean> {
+    if ((this.#automaticRetryAt.get(accountId) ?? 0) > this.#clock.now().getTime()) return false;
+    const snapshot = await this.#quotaSnapshots.latestForAccount(accountId);
+    const now = this.#clock.now();
+    const nowMs = now.getTime();
+    // Another trigger may have completed while the snapshot read was pending.
+    if ((this.#automaticRetryAt.get(accountId) ?? 0) > nowMs) return false;
+    if (snapshot === null || snapshot.accountId !== accountId) return true;
+    const assessment = assessQuotaSnapshot(snapshot, now);
+    if (assessment.hasContradiction || assessment.hasLowConfidence) return true;
+    const capturedAtMs = Date.parse(snapshot.capturedAt);
+    const plan = planQuotaCapacity(snapshot);
+    if (plan.availability === "exhausted") {
+      const resets = plan.windows
+        .filter((window) => window.state === "exhausted")
+        .map((window) => (window.resetsAt === null ? Number.NaN : Date.parse(window.resetsAt)));
+      const lastReset = Math.max(...resets);
+      if (resets.length > 0 && resets.every(Number.isFinite) && lastReset > capturedAtMs) {
+        // Every independent exhausted window must reset before capacity can recover.
+        return nowMs >= lastReset;
+      }
+      // Missing resets, or a new observation still exhausted after its reported
+      // reset, need conservative reconciliation rather than a minute-by-minute loop.
+      return nowMs >= capturedAtMs + AUTOMATIC_RETRY_DELAY_MS;
+    }
+    if (nowMs >= Date.parse(snapshot.staleAfter) - REFRESH_AHEAD_MS) return true;
+    // A reset callback may have been omitted by the bounded scheduler, or lost
+    // during a pause. A known reset is a reason to probe, never proof of quota.
+    return plan.windows.some((window) => {
+      const resetAtMs = window.resetsAt === null ? Number.NaN : Date.parse(window.resetsAt);
+      return resetAtMs > capturedAtMs && resetAtMs <= nowMs;
+    });
+  }
+
+  #recordAutomaticBackoff(outcome: QuotaRefreshOutcome): void {
+    if (outcome.status === "refreshed" && !outcome.rateLimited) {
+      this.#automaticRetryAt.delete(outcome.accountId);
+    } else if (
+      outcome.status === "refreshed" ||
+      outcome.status === "failed" ||
+      outcome.status === "missing-credential" ||
+      outcome.status === "reauth-required" ||
+      outcome.status === "retry-scheduled" ||
+      outcome.status === "timed-out"
+    ) {
+      const retryAt = outcome.status === "retry-scheduled" ? Date.parse(outcome.retryAt ?? "") : 0;
+      this.#automaticRetryAt.set(
+        outcome.accountId,
+        Math.max(
+          this.#clock.now().getTime() + AUTOMATIC_RETRY_DELAY_MS,
+          Number.isFinite(retryAt) ? retryAt : 0,
+        ),
+      );
+    } else if (outcome.status === "account-not-found" || outcome.status === "disabled") {
+      this.#automaticRetryAt.delete(outcome.accountId);
+    }
+  }
+
+  #scheduleReset(accountId: AccountId, snapshot: AccountQuotaSnapshot): void {
+    if (this.#automaticPaused || this.#disposed) return;
+    const generation = this.#cycleGeneration;
+    this.#resetScheduler.schedule({
+      accountId,
+      snapshot,
+      onReset: () => {
+        void this.#refreshAfterReset(accountId, generation).catch(() => undefined);
+      },
+    });
+  }
+
+  async #refreshAfterReset(accountId: AccountId, generation: number): Promise<void> {
+    if (this.#automaticPaused || this.#disposed || generation !== this.#cycleGeneration) return;
+    if (!(await this.#isAutomaticallyDue(accountId))) return;
+    if (this.#automaticPaused || this.#disposed || generation !== this.#cycleGeneration) return;
+    await this.refresh(accountId, undefined, "quota-reset");
   }
 
   #waitForCapacity(signal: AbortSignal): Promise<void> {
@@ -438,6 +530,7 @@ export class QuotaRefreshCoordinator {
   public start(intervalMs = DEFAULT_INTERVAL_MS): void {
     if (this.#disposed || this.#timer !== undefined) return;
     const interval = boundedInteger(intervalMs, DEFAULT_INTERVAL_MS, 30_000, "intervalMs");
+    this.#automaticPaused = false;
     this.#timer = setInterval(() => void this.#runCycle(), interval);
     if (typeof this.#timer === "object" && "unref" in this.#timer) this.#timer.unref();
     void this.#runCycle();
@@ -445,9 +538,11 @@ export class QuotaRefreshCoordinator {
 
   public stop(): void {
     this.#cycleGeneration += 1;
+    this.#automaticPaused = true;
     if (this.#timer !== undefined) clearInterval(this.#timer);
     this.#timer = undefined;
     this.#sweeps.get(true)?.controller.abort();
+    this.#resetScheduler.cancel();
   }
 
   public cancel(accountId: AccountId): boolean {
@@ -552,9 +647,18 @@ export class QuotaRefreshCoordinator {
       });
       const outcome = await Promise.race([execution, timedOut]);
       void execution.catch(() => undefined);
+      this.#recordAutomaticBackoff(outcome);
       task.resolve(outcome);
       this.#observe(task, outcome, startedAt);
     } catch (error) {
+      if (!task.controller.signal.aborted) {
+        this.#recordAutomaticBackoff({
+          accountId: task.accountId,
+          status: "failed",
+          attempts: 0,
+          reason: "quota-refresh-failed",
+        });
+      }
       task.reject(error);
     } finally {
       if (timeout !== undefined) clearTimeout(timeout);
@@ -680,13 +784,7 @@ export class QuotaRefreshCoordinator {
         ) {
           return { accountId, status: "cancelled", attempts, reason: "observation-obsolete" };
         }
-        this.#resetScheduler.schedule({
-          accountId,
-          snapshot: result.snapshot,
-          onReset: () => {
-            void this.refresh(accountId).catch(() => undefined);
-          },
-        });
+        this.#scheduleReset(accountId, result.snapshot);
         return {
           accountId,
           status: "refreshed",

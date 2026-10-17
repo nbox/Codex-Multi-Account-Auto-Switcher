@@ -40,6 +40,8 @@ Notable user-visible changes are recorded here.
 
 - Background quota sweeps check large account pools without repeatedly dropping accounts at
   the queue boundary. Stopping background work also prevents delayed checks from starting.
+- Automatic quota checks account for snapshot freshness, all exhausted quota windows, and
+  bounded retry backoff. Pausing background work also stops pending reset callbacks.
 - Accounts with unresolved sign-in or quota-check problems stay in **Needs attention** during
   failed checks. Only matching recovery evidence clears the cause; delayed results from older
   credentials cannot overwrite a newer sign-in, and incomplete quota data preserves the last

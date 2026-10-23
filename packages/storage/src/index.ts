@@ -4,6 +4,7 @@ export {
   type OpenMetadataDatabaseOptions,
 } from "./database/metadata-database.js";
 export { MigrationError, type MigrationErrorCode } from "./database/migration-runner.js";
+export { SqliteContinuationDenyFenceReader } from "./repositories/sqlite-continuation-deny-fence-reader.js";
 export { SqliteAccountRepository } from "./repositories/sqlite-account-repository.js";
 export { SqliteAutomaticRoutingPolicyRepository } from "./repositories/sqlite-automatic-routing-policy-repository.js";
 export { SqliteAccountModelCapabilityRepository } from "./repositories/sqlite-account-model-capability-repository.js";

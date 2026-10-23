@@ -528,6 +528,7 @@ async function startDesktopApplication(): Promise<void> {
     notifyUsageChanged,
   );
   const router = new DesktopRouterRuntime({
+    continuationFenceReader: accounts.routerPorts.continuationFenceReader,
     host: runtimeConfig.router.host,
     port: runtimeConfig.router.port,
     localToken: identity.token,

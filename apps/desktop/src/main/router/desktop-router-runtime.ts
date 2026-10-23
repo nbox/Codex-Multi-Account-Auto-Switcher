@@ -29,6 +29,11 @@ import {
 } from "@codex-switcher/codex-integration";
 import { requestId as routingRequestId, type RoutingEvent } from "@codex-switcher/core";
 
+import {
+  PersistedContinuationGuard,
+  blockedContinuationResponse,
+  type ContinuationFenceLookup,
+} from "./persisted-continuation-guard.js";
 import type { LifecycleService } from "../bootstrap/service-lifecycle.js";
 import { GPT_61_SOL_CODEX_MODEL } from "./codex-emergency-models.js";
 import { FetchAccountUnaryUpstream, FetchAccountUpstream } from "./fetch-account-upstream.js";
@@ -185,6 +190,7 @@ export interface DesktopRouterRuntimeOptions {
   readonly host: "127.0.0.1";
   readonly port: number;
   readonly localToken: string;
+  readonly continuationFenceReader?: ContinuationFenceLookup;
   readonly selector: AccountSelectionPort;
   readonly credentials: AccountCredentialPort;
   readonly events: RoutingEventSink;
@@ -268,6 +274,10 @@ export class DesktopRouterRuntime implements LifecycleService {
 
   #createServer(lifetime: RouterLocalLifetime): LoopbackCodexRouterServer {
     const options = this.#options;
+    const continuationGuard =
+      options.continuationFenceReader === undefined
+        ? undefined
+        : new PersistedContinuationGuard(options.continuationFenceReader);
     const local = <T>(operation: () => T | Promise<T>, fallback: T): Promise<T> =>
       lifetime.accepting ? this.#trackLocal(lifetime, operation) : Promise.resolve(fallback);
     const selector: AccountSelectionPort = {
@@ -372,9 +382,14 @@ export class DesktopRouterRuntime implements LifecycleService {
       ...(retryPolicy === undefined ? {} : { retryPolicy }),
     });
     const responses: typeof responseHandler = (request) =>
-      this.#requestScope(lifetime, request.requestId, request.signal, () =>
-        responseHandler(request),
-      );
+      this.#requestScope(lifetime, request.requestId, request.signal, async () => {
+        if (
+          continuationGuard !== undefined &&
+          !(await continuationGuard.allows(request.headers["x-codex-turn-metadata"]))
+        )
+          return blockedContinuationResponse();
+        return responseHandler(request);
+      });
     const models = createModelCatalogProvider(() => Promise.resolve(LOCAL_MODELS));
     const unaryHandler = createAccountAwareUnaryHandler({
       selector,
@@ -391,7 +406,16 @@ export class DesktopRouterRuntime implements LifecycleService {
       ...(retryPolicy === undefined ? {} : { retryPolicy }),
     });
     const unary: typeof unaryHandler = (request) =>
-      this.#requestScope(lifetime, request.requestId, request.signal, () => unaryHandler(request));
+      this.#requestScope(lifetime, request.requestId, request.signal, async () => {
+        const metadata = request.headers["x-codex-turn-metadata"];
+        if (
+          continuationGuard !== undefined &&
+          (request.route === "responses-compact" || metadata !== undefined) &&
+          !(await continuationGuard.allows(metadata))
+        )
+          return blockedContinuationResponse();
+        return unaryHandler(request);
+      });
     const prewarmHandler = createAccountAwareWebSocketPrewarmHandler({
       selector,
       credentials,
@@ -407,9 +431,20 @@ export class DesktopRouterRuntime implements LifecycleService {
       ...(protocolTrace === undefined ? {} : { protocolTrace }),
     });
     const nativePrewarm: typeof prewarmHandler = (connection, payload, requestId) =>
-      this.#requestScope(lifetime, requestId, connection.signal, () =>
-        prewarmHandler(connection, payload, requestId),
-      );
+      this.#requestScope(lifetime, requestId, connection.signal, async () => {
+        if (
+          continuationGuard !== undefined &&
+          !(await continuationGuard.allowsPrewarm(payload, connection.upstreamHeaders))
+        ) {
+          const rejection = JSON.parse(blockedContinuationResponse().body) as {
+            error: { code: string; message: string; type: string };
+          };
+          await connection.sendText(JSON.stringify({ type: "error", ...rejection }));
+          await connection.close(1008, "stopped turn cannot be resumed");
+          return;
+        }
+        return prewarmHandler(connection, payload, requestId);
+      });
     return new LoopbackCodexRouterServer({
       host: options.host,
       port: options.port,

@@ -66,6 +66,7 @@ import {
   FileVaultDocumentStore,
   openEncryptedCredentialVault,
   openMetadataDatabase,
+  SqliteContinuationDenyFenceReader,
   SqliteAccountRepository,
   SqliteAccountModelCapabilityRepository,
   SqliteAutomaticRoutingPolicyRepository,
@@ -393,6 +394,7 @@ export interface AccountRuntime {
   readonly refreshTransitionBarrierState: () => RefreshTransitionBarrierState;
   readonly automaticPoolQuota: AutomaticPoolQuotaProjectionSource;
   readonly routerPorts: {
+    readonly continuationFenceReader: SqliteContinuationDenyFenceReader;
     readonly selector: AccountSelectionPort;
     readonly credentials: AccountCredentialPort;
     readonly events: RoutingEventSink;
@@ -1166,6 +1168,7 @@ export async function createAccountRuntime(
       modelAccess: modelCatalog,
     }),
     routerPorts: {
+      continuationFenceReader: new SqliteContinuationDenyFenceReader(database),
       selector: sessionSelector,
       credentials: routerCredentials,
       events: routingEvents,

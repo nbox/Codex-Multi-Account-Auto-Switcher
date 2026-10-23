@@ -4,6 +4,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
+import { readCodexProfileIdentity } from "@codex-switcher/codex-integration";
 import { accountId, type RoutingEvent } from "@codex-switcher/core";
 import {
   openMetadataDatabase,
@@ -169,6 +170,7 @@ describe("desktop router shutdown owner boundary", () => {
         JSON.stringify({
           schemaVersion: 1,
           mode: "automatic-router",
+          profileIdentity: await readCodexProfileIdentity(codexHome),
           activeAccountId: null,
           interfaceAccountId: ACCOUNT,
           originalAuthCiphertext: null,

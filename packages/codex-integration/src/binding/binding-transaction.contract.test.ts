@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, stat, writeFile, rename, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -99,6 +99,34 @@ afterEach(async () => {
   );
 });
 
+describe("profile ownership boundary", () => {
+  it.each(["connect", "disconnect", "repair"] as const)(
+    "blocks %s against a replacement profile and preserves the old artifacts",
+    async (operation) => {
+      const f = await fixture();
+      const integration = service(f.paths);
+      await integration.connect({ consent: true, connection: CONNECTION });
+      const state = await readFile(f.paths.statePath, "utf8");
+      const backup = await readFile(f.paths.backupPath, "utf8");
+      const home = join(f.paths.configPath, "..");
+      await rename(home, home + "-preserved");
+      await mkdir(home);
+      await writeFile(f.paths.configPath, "[desktop]\n");
+      expect(await integration.inspect()).toMatchObject({ code: "repair-required" });
+      const action =
+        operation === "connect"
+          ? integration.connect({ consent: true, connection: CONNECTION })
+          : operation === "repair"
+            ? integration.repair({ strategy: "restore-native" })
+            : integration.disconnect();
+      await expect(action).rejects.toMatchObject({ code: "repair-required" });
+      expect(await readFile(f.paths.configPath, "utf8")).toBe("[desktop]\n");
+      expect(await readFile(f.paths.statePath, "utf8")).toBe(state);
+      expect(await readFile(f.paths.backupPath, "utf8")).toBe(backup);
+    },
+  );
+});
+
 describe("CodexIntegrationService transaction contract", () => {
   it("verifies the router through the dedicated capability header only", async () => {
     const diagnostics: CodexRouterVerificationDiagnostic[] = [];
@@ -130,6 +158,38 @@ describe("CodexIntegrationService transaction contract", () => {
       expect(diagnostics[0]?.receivedResponseBytes).toBeTypeOf("number");
     } finally {
       request.mockRestore();
+    }
+  });
+
+  it("uses the injected HTTP transport without reaching global fetch", async () => {
+    const globalRequest = vi.spyOn(globalThis, "fetch").mockImplementation(() => {
+      throw new Error("Router verification must use its injected HTTP transport");
+    });
+    const request = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify({ status: "ok", service: "codex-switcher-router" }), {
+        headers: { "content-type": "application/json" },
+        status: 200,
+      }),
+    );
+    const controller = new AbortController();
+    try {
+      await expect(
+        new HttpCodexRouterVerifier({ fetch: request }).verify(CONNECTION, controller.signal),
+      ).resolves.toBe(true);
+      expect(globalRequest).not.toHaveBeenCalled();
+      expect(request).toHaveBeenCalledTimes(1);
+      const [input, init] = request.mock.calls[0] ?? [];
+      expect(input === undefined ? undefined : fetchInputUrl(input)).toBe(
+        `${CONNECTION.baseUrl}/health`,
+      );
+      expect(init?.method).toBe("GET");
+      expect(init?.signal).toBe(controller.signal);
+      expect(init?.redirect).toBeUndefined();
+      const headers = new Headers(init?.headers);
+      expect(headers.get("x-codex-switcher-client-token")).toBe(CONNECTION.bearerToken);
+      expect(headers.has("authorization")).toBe(false);
+    } finally {
+      globalRequest.mockRestore();
     }
   });
 

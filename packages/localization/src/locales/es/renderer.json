@@ -539,7 +539,10 @@
       "recover": "Recuperar y reiniciar Codex",
       "recovering": "Recuperando…",
       "recoverySucceeded": "Se recuperó la sesión nativa y se restauró la integración automática.",
-      "recoveryFailed": "No se pudo recuperar la integración nativa. Abre Diagnóstico antes de volver a cambiar de modo."
+      "recoveryFailed": "No se pudo recuperar la integración nativa. Abre Diagnóstico antes de volver a cambiar de modo.",
+      "nativeAuthDrift": "El inicio de sesión actual de Codex no coincide con el estado guardado por Switcher. El cambio de cuenta está bloqueado hasta revisar esta diferencia. La sesión actual y las copias de seguridad no se modifican.",
+      "nativeAuthMissing": "Switcher no pudo verificar un inicio de sesión nativo completo en el archivo de credenciales compatible de Codex. El cambio de cuenta está bloqueado. Esto no demuestra que Codex haya cerrado la sesión.",
+      "nativeProfileChanged": "El directorio del perfil de Codex cambió o no se pudo verificar su relación con el estado guardado de Switcher. Los cambios de cuenta están bloqueados hasta que se concilie explícitamente el nuevo perfil. Tu sesión actual y las copias de seguridad se conservan."
     },
     "routing": {
       "kicker": "Modo automático",

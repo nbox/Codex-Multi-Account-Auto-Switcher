@@ -527,7 +527,10 @@
       "recover": "복구 후 Codex 다시 시작",
       "recovering": "복구 중…",
       "recoverySucceeded": "네이티브 로그인과 자동 통합이 복원되었습니다.",
-      "recoveryFailed": "네이티브 통합을 복구하지 못했습니다. 모드를 다시 변경하기 전에 진단을 여세요."
+      "recoveryFailed": "네이티브 통합을 복구하지 못했습니다. 모드를 다시 변경하기 전에 진단을 여세요.",
+      "nativeAuthDrift": "현재 Codex 로그인은 Switcher에 저장된 상태와 일치하지 않습니다. 이 차이를 검토할 때까지 계정 전환이 차단됩니다. 현재 로그인과 백업은 변경되지 않습니다.",
+      "nativeAuthMissing": "Switcher가 지원되는 Codex 자격 증명 파일에서 완전한 네이티브 로그인을 확인하지 못했습니다. 계정 전환이 차단됩니다. 이것만으로 Codex에서 로그아웃되었다고 볼 수는 없습니다.",
+      "nativeProfileChanged": "Codex 프로필 폴더가 변경되었거나 저장된 Switcher 상태와의 연결을 확인할 수 없습니다. 새 프로필을 명시적으로 확인할 때까지 계정 전환이 차단됩니다. 현재 로그인과 백업은 보존됩니다."
     },
     "routing": {
       "kicker": "자동 모드",

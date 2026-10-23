@@ -44,6 +44,7 @@ import { installDefaultDenyPermissionPolicy } from "./session-security.js";
 import { ElectronTrayService } from "./tray/electron-tray-service.js";
 import { isTrustedExternalUrl, shouldHideWindowOnClose } from "./window-policy.js";
 import {
+  assertNoPendingNativeProfileRepair,
   CodexIntegrationService,
   CodexSessionRetagService,
   CodexStorageCleanerService,
@@ -283,6 +284,7 @@ async function startDesktopApplication(): Promise<void> {
             ? { roamingAppDataDirectory: app.getPath("appData") }
             : {}),
         }));
+  await assertNoPendingNativeProfileRepair(path.join(applicationDataDirectory, "integration"));
   const localization = new DesktopLocalizationService(
     new FileLocalePreferenceStore(
       path.join(applicationDataDirectory, "locale-preferences.json"),
@@ -655,6 +657,7 @@ async function startDesktopApplication(): Promise<void> {
     owner: "desktop",
   });
   const integration = new CodexIntegrationService({
+    assertProfileOwnership: () => accounts.nativeAuthMode.assertProfileOwnership(),
     paths: bindingPaths,
     leaseManager: integrationLease,
     routerVerifier: new HttpCodexRouterVerifier({

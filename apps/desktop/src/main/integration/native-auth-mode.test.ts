@@ -1,5 +1,6 @@
 import {
   accountId,
+  MutexAcquisitionAbortedError,
   type AccountId,
   type AccountRepository,
   type AutomaticRoutingPolicy,
@@ -9,7 +10,7 @@ import {
 import type { AccountEnrollmentResult, ImportOAuthAccountInput } from "@codex-switcher/auth";
 import type { CredentialVault, OAuthCredentialSecret } from "@codex-switcher/storage";
 import { atomicWriteFile } from "@codex-switcher/platform-node";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -216,33 +217,38 @@ async function interfaceRaceFixture(
     resume: vi.fn(),
     resumeQuota: vi.fn(),
   };
-  const manager = await NativeAuthModeManager.open({
-    dataDirectory: path.join(root, "data"),
-    codexHome,
-    accounts: options?.accountRepository ?? accounts(),
-    vault,
-    metadata,
-    ...(options?.ensureFreshCredential === undefined
-      ? {}
-      : { ensureFreshCredential: options.ensureFreshCredential }),
-    background,
-    secureStorage: options?.secureStorage ?? secureStorage,
-    platform: "darwin",
-    now: () => new Date("2026-07-26T00:00:00.000Z"),
-    writeFile: async (target, data, writeOptions) => {
-      if (target === path.join(root, "data", "native-auth-mode.json") && typeof data === "string") {
-        await options?.beforeStateWrite?.(data);
-      }
-      if (target === path.join(codexHome, "auth.json") && typeof data === "string") {
-        await options?.beforeAuthWrite?.(data);
-      }
-      await atomicWriteFile(target, data, writeOptions);
-      if (target === path.join(codexHome, "auth.json") && typeof data === "string") {
-        afterAuthWrite?.(data);
-      }
-    },
-  });
-  return { manager, vault, background, codexHome, dataDirectory: path.join(root, "data") };
+  const open = () =>
+    NativeAuthModeManager.open({
+      dataDirectory: path.join(root, "data"),
+      codexHome,
+      accounts: options?.accountRepository ?? accounts(),
+      vault,
+      metadata,
+      ...(options?.ensureFreshCredential === undefined
+        ? {}
+        : { ensureFreshCredential: options.ensureFreshCredential }),
+      background,
+      secureStorage: options?.secureStorage ?? secureStorage,
+      platform: "darwin",
+      now: () => new Date("2026-07-26T00:00:00.000Z"),
+      writeFile: async (target, data, writeOptions) => {
+        if (
+          target === path.join(root, "data", "native-auth-mode.json") &&
+          typeof data === "string"
+        ) {
+          await options?.beforeStateWrite?.(data);
+        }
+        if (target === path.join(codexHome, "auth.json") && typeof data === "string") {
+          await options?.beforeAuthWrite?.(data);
+        }
+        await atomicWriteFile(target, data, writeOptions);
+        if (target === path.join(codexHome, "auth.json") && typeof data === "string") {
+          afterAuthWrite?.(data);
+        }
+      },
+    });
+  const manager = await open();
+  return { manager, open, vault, background, codexHome, dataDirectory: path.join(root, "data") };
 }
 
 afterEach(async () => {
@@ -254,6 +260,471 @@ afterEach(async () => {
 });
 
 describe("NativeAuthModeManager", () => {
+  it.each(["a", "new-sign-in", "other-account"])(
+    "does not inherit trust or baseline after replacing the profile (%s)",
+    async (suffix) => {
+      const f = await interfaceRaceFixture({ reconcileAccount: vi.fn() });
+      await f.manager.activateInterfaceAccountWhileStopped(ACCOUNT_A);
+      await f.manager.close();
+      const statePath = path.join(f.dataDirectory, "native-auth-mode.json");
+      const originalState = await fs.readFile(statePath, "utf8");
+      const originalHome = f.codexHome + "-preserved";
+      await fs.rename(f.codexHome, originalHome);
+      await fs.mkdir(f.codexHome);
+      const currentAuth = auth(suffix === "other-account" ? "provider-b" : "provider-a", suffix);
+      await fs.writeFile(path.join(f.codexHome, "auth.json"), currentAuth);
+      const put = vi.spyOn(f.vault, "putIfUnchanged");
+      const manager = await f.open();
+      expect(await manager.status()).toMatchObject({
+        available: false,
+        errorCode: "native-profile-changed",
+      });
+      await expect(manager.interfaceCredential(ACCOUNT_A)).rejects.toMatchObject({
+        code: "native-profile-changed",
+      });
+      await expect(manager.activateInterfaceAccountWhileStopped(ACCOUNT_B)).rejects.toMatchObject({
+        code: "native-profile-changed",
+      });
+      await expect(manager.preflightAutomaticRestore()).rejects.toMatchObject({
+        code: "native-profile-changed",
+      });
+      expect(put).not.toHaveBeenCalled();
+      expect(await fs.readFile(statePath, "utf8")).toBe(originalState);
+      expect(await fs.readFile(path.join(f.codexHome, "auth.json"), "utf8")).toBe(currentAuth);
+      await manager.close();
+    },
+  );
+
+  it("requires explicit reconciliation for legacy ownership without a profile identity", async () => {
+    const f = await interfaceRaceFixture({ reconcileAccount: vi.fn() });
+    await f.manager.activateInterfaceAccountWhileStopped(ACCOUNT_A);
+    await f.manager.close();
+    const statePath = path.join(f.dataDirectory, "native-auth-mode.json");
+    const state = JSON.parse(await fs.readFile(statePath, "utf8")) as Record<string, unknown>;
+    delete state["profileIdentity"];
+    const legacy = JSON.stringify(state);
+    await fs.writeFile(statePath, legacy);
+    const manager = await f.open();
+    expect(await manager.status()).toMatchObject({
+      available: false,
+      errorCode: "native-profile-changed",
+    });
+    expect(await fs.readFile(statePath, "utf8")).toBe(legacy);
+    await manager.close();
+  });
+
+  it("fences a replaced profile before a pending native vault CAS", async () => {
+    const f = await interfaceRaceFixture({ reconcileAccount: vi.fn() });
+    await f.manager.activateInterfaceAccountWhileStopped(ACCOUNT_A);
+    await fs.writeFile(path.join(f.codexHome, "auth.json"), auth("provider-a", "rotated"));
+    const entered = deferred(),
+      release = deferred();
+    const get = f.vault.get.bind(f.vault);
+    let reads = 0;
+    vi.spyOn(f.vault, "get").mockImplementation(async (id) => {
+      const value = await get(id);
+      if (id === ACCOUNT_A && ++reads === 2) {
+        entered.resolve();
+        await release.promise;
+      }
+      return value;
+    });
+    const put = vi.spyOn(f.vault, "putIfUnchanged");
+    const pending = f.manager.interfaceCredential(ACCOUNT_A);
+    const result = pending.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    await entered.promise;
+    await fs.rename(f.codexHome, f.codexHome + "-preserved");
+    await fs.mkdir(f.codexHome);
+    await fs.writeFile(path.join(f.codexHome, "auth.json"), auth("provider-a", "new-sign-in"));
+    release.resolve();
+    expect(await result).toMatchObject({ code: "native-profile-changed" });
+    expect(put).not.toHaveBeenCalled();
+    await f.manager.close();
+  });
+
+  it("fences a native vault update when repair starts during the preceding read", async () => {
+    const fixture = await interfaceRaceFixture({ reconcileAccount: vi.fn() });
+    await fixture.manager.activateInterfaceAccountWhileStopped(ACCOUNT_A);
+    await fs.writeFile(path.join(fixture.codexHome, "auth.json"), auth("provider-a", "rotated"));
+    const entered = deferred(),
+      release = deferred();
+    const get = fixture.vault.get.bind(fixture.vault);
+    let reads = 0;
+    vi.spyOn(fixture.vault, "get").mockImplementation(async (id) => {
+      const value = await get(id);
+      if (id === ACCOUNT_A && ++reads === 2) {
+        entered.resolve();
+        await release.promise;
+      }
+      return value;
+    });
+    const put = vi.spyOn(fixture.vault, "putIfUnchanged");
+    const operation = fixture.manager.interfaceCredential(ACCOUNT_A);
+    const outcome = operation.then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    );
+    await entered.promise;
+    const integration = path.join(fixture.dataDirectory, "integration");
+    await fs.mkdir(integration, { recursive: true });
+    await fs.writeFile(path.join(integration, "native-profile-repair.active.json"), "{}");
+    release.resolve();
+    const result = await outcome;
+    const error = "error" in result ? result.error : undefined;
+    expect(error).toBeInstanceOf(Error);
+    expect(error instanceof Error && error.message).toContain("Native profile repair");
+    expect(put).not.toHaveBeenCalled();
+    await fixture.manager.close();
+  });
+  it("establishes a new native baseline only from the current exactly verified login", async () => {
+    const fixture = await interfaceRaceFixture({ reconcileAccount: vi.fn() });
+    await fixture.manager.activateInterfaceAccountWhileStopped(ACCOUNT_A);
+    await fixture.manager.close();
+    const statePath = path.join(fixture.dataDirectory, "native-auth-mode.json");
+    const oldMode = await fs.readFile(statePath, "utf8");
+    const archive = path.join(fixture.dataDirectory, "old-mode-preserved.json");
+    await fs.rename(statePath, archive);
+    await fs.writeFile(path.join(fixture.codexHome, "auth.json"), auth("provider-b", "b"));
+    await fs.writeFile(
+      statePath,
+      JSON.stringify({
+        schemaVersion: 1,
+        mode: "native-manual",
+        activeAccountId: null,
+        interfaceAccountId: null,
+        originalAuthCiphertext: null,
+        installedAuthSha256: null,
+        trustedVaultCredentialDigest: null,
+        operation: null,
+        updatedAt: "2026-07-26T00:00:00.000Z",
+      }),
+    );
+    const manager = await NativeAuthModeManager.open({
+      dataDirectory: fixture.dataDirectory,
+      codexHome: fixture.codexHome,
+      accounts: accounts(),
+      vault: fixture.vault,
+      background: fixture.background,
+      secureStorage,
+      platform: "darwin",
+      now: () => new Date("2026-07-26T00:00:00.000Z"),
+    });
+    const put = vi.spyOn(fixture.vault, "putIfUnchanged");
+    await expect(manager.preflightAutomaticRestore()).rejects.toMatchObject({
+      code: "recovery-required",
+    });
+    expect(await manager.status()).toMatchObject({
+      mode: "native-manual",
+      activeAccountId: ACCOUNT_B,
+      available: true,
+      errorCode: null,
+    });
+    expect(put).not.toHaveBeenCalled();
+    await expect(manager.preflightAutomaticRestore()).resolves.toBeUndefined();
+    const encrypt = vi.spyOn(secureStorage, "encryptString");
+    await manager.restoreAutomaticWhileStopped();
+    expect(encrypt).toHaveBeenCalledWith(auth("provider-b", "b"));
+    expect(await fs.readFile(path.join(fixture.codexHome, "auth.json"), "utf8")).toBe(
+      auth("provider-b", "b"),
+    );
+    const next = JSON.parse(await fs.readFile(statePath, "utf8")) as {
+      originalAuthCiphertext: string;
+    };
+    expect(next.originalAuthCiphertext).toBeNull();
+    expect(await fs.readFile(archive, "utf8")).toBe(oldMode);
+    await manager.close();
+  });
+
+  it("does not trust a different saved token bundle merely because the new native account matches", async () => {
+    const fixture = await interfaceRaceFixture({ reconcileAccount: vi.fn() });
+    await fixture.manager.close();
+    await fs.mkdir(fixture.dataDirectory, { recursive: true });
+    await fs.writeFile(
+      path.join(fixture.dataDirectory, "native-auth-mode.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        mode: "native-manual",
+        activeAccountId: null,
+        interfaceAccountId: null,
+        originalAuthCiphertext: null,
+        installedAuthSha256: null,
+        trustedVaultCredentialDigest: null,
+        operation: null,
+        updatedAt: "2026-07-26T00:00:00.000Z",
+      }),
+    );
+    const before = auth("provider-b", "externally-signed-in");
+    await fs.writeFile(path.join(fixture.codexHome, "auth.json"), before);
+    const manager = await NativeAuthModeManager.open({
+      dataDirectory: fixture.dataDirectory,
+      codexHome: fixture.codexHome,
+      accounts: accounts(),
+      vault: fixture.vault,
+      background: fixture.background,
+      secureStorage,
+      platform: "darwin",
+    });
+    const put = vi.spyOn(fixture.vault, "putIfUnchanged");
+    expect(await manager.status()).toMatchObject({
+      mode: "native-manual",
+      available: false,
+      errorCode: "native-auth-drift",
+      credentialConflict: { accountId: ACCOUNT_B },
+    });
+    await expect(manager.preflightAutomaticRestore()).rejects.toMatchObject({
+      code: "recovery-required",
+    });
+    expect(put).not.toHaveBeenCalled();
+    expect(await fs.readFile(path.join(fixture.codexHome, "auth.json"), "utf8")).toBe(before);
+    await manager.close();
+  });
+  it("refuses status writes and reopening while offline profile repair is incomplete", async () => {
+    const fixture = await interfaceRaceFixture({ reconcileAccount: vi.fn() });
+    await fixture.manager.activateInterfaceAccountWhileStopped(ACCOUNT_A);
+    const statePath = path.join(fixture.dataDirectory, "native-auth-mode.json");
+    const state = await fs.readFile(statePath, "utf8");
+    const integration = path.join(fixture.dataDirectory, "integration");
+    await fs.mkdir(integration, { recursive: true });
+    await fs.writeFile(path.join(integration, "native-profile-repair.active.json"), "{}");
+    const put = vi.spyOn(fixture.vault, "putIfUnchanged");
+    await expect(fixture.manager.status()).rejects.toThrow("Native profile repair");
+    await expect(
+      NativeAuthModeManager.open({
+        dataDirectory: fixture.dataDirectory,
+        codexHome: fixture.codexHome,
+        accounts: accounts(),
+        vault: fixture.vault,
+        background: fixture.background,
+        secureStorage,
+        platform: "darwin",
+      }),
+    ).rejects.toThrow("Native profile repair");
+    expect(put).not.toHaveBeenCalled();
+    expect(await fs.readFile(statePath, "utf8")).toBe(state);
+    await fixture.manager.close();
+  });
+  it("removes an aborted queued interface read without duplicating native work", async () => {
+    expectTypeOf<Parameters<NativeAuthModeManager["interfaceCredential"]>>().toEqualTypeOf<
+      [id: AccountId, signal?: AbortSignal]
+    >();
+    const entered = deferred();
+    const release = deferred();
+    const metadata = vi.fn(async () => {
+      entered.resolve();
+      await release.promise;
+      return "updated" as const;
+    });
+    const { manager, vault, codexHome } = await interfaceRaceFixture({
+      reconcileAccount: metadata,
+    });
+    await manager.activateInterfaceAccountWhileStopped(ACCOUNT_A);
+    metadata.mockClear();
+    await fs.writeFile(path.join(codexHome, "auth.json"), auth("provider-a", "rotated"));
+    const get = vi.spyOn(vault, "get");
+    const running = manager.interfaceCredential(ACCOUNT_A);
+    await entered.promise;
+    const callsBeforeAbort = get.mock.calls.length;
+    const controller = new AbortController();
+    let queuedError: unknown;
+    const queued = manager.interfaceCredential(ACCOUNT_A, controller.signal).catch((error) => {
+      queuedError = error;
+    });
+    controller.abort(new Error("caller deadline"));
+    try {
+      await vi.waitFor(() => expect(queuedError).toBeInstanceOf(MutexAcquisitionAbortedError));
+      expect(get).toHaveBeenCalledTimes(callsBeforeAbort);
+    } finally {
+      release.resolve();
+      await Promise.allSettled([running, queued]);
+    }
+    expect(get).toHaveBeenCalledTimes(callsBeforeAbort);
+    expect(metadata).toHaveBeenCalledOnce();
+  });
+
+  it("fences vault synchronization after a cancelled native observation await", async () => {
+    const repository = accounts();
+    const { manager, vault, codexHome } = await interfaceRaceFixture(
+      { reconcileAccount: vi.fn() },
+      undefined,
+      undefined,
+      { accountRepository: repository },
+    );
+    await manager.activateInterfaceAccountWhileStopped(ACCOUNT_A);
+    await fs.writeFile(path.join(codexHome, "auth.json"), auth("provider-a", "rotated"));
+    const entered = deferred();
+    const release = deferred();
+    const list = repository.list.bind(repository);
+    vi.spyOn(repository, "list").mockImplementationOnce(async () => {
+      entered.resolve();
+      await release.promise;
+      return list();
+    });
+    const get = vi.spyOn(vault, "get");
+    const put = vi.spyOn(vault, "putIfUnchanged");
+    const controller = new AbortController();
+    const deadline = new Error("caller deadline");
+    const running = manager.interfaceCredential(ACCOUNT_A, controller.signal);
+    const outcome = running.then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    );
+    await entered.promise;
+    controller.abort(deadline);
+    release.resolve();
+    await expect(outcome).resolves.toEqual({ error: deadline });
+    expect(get).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("fences writes after a cancelled synchronization vault read", async () => {
+    const metadata = vi.fn().mockResolvedValue("updated");
+    const { manager, vault, codexHome, dataDirectory } = await interfaceRaceFixture({
+      reconcileAccount: metadata,
+    });
+    await manager.activateInterfaceAccountWhileStopped(ACCOUNT_A);
+    metadata.mockClear();
+    const statePath = path.join(dataDirectory, "native-auth-mode.json");
+    const beforeState = await fs.readFile(statePath, "utf8");
+    await fs.writeFile(path.join(codexHome, "auth.json"), auth("provider-a", "rotated"));
+    const entered = deferred();
+    const release = deferred();
+    const get = vault.get.bind(vault);
+    let reads = 0;
+    vi.spyOn(vault, "get").mockImplementation(async (id) => {
+      // Observation matches A and B, then synchronization reloads A.
+      if (++reads === 3) {
+        entered.resolve();
+        await release.promise;
+      }
+      return get(id);
+    });
+    const put = vi.spyOn(vault, "putIfUnchanged");
+    const controller = new AbortController();
+    const deadline = new Error("caller deadline");
+    const running = manager.interfaceCredential(ACCOUNT_A, controller.signal);
+    const outcome = running.then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    );
+    await entered.promise;
+    controller.abort(deadline);
+    release.resolve();
+    await expect(outcome).resolves.toEqual({ error: deadline });
+    expect(put).not.toHaveBeenCalled();
+    expect(metadata).not.toHaveBeenCalled();
+    expect(await fs.readFile(statePath, "utf8")).toBe(beforeState);
+  });
+
+  it("retains the lock until an aborted running vault write actually settles", async () => {
+    const entered = deferred();
+    const release = deferred();
+    const metadata = vi.fn().mockResolvedValue("updated");
+    const { manager, vault, codexHome, dataDirectory } = await interfaceRaceFixture(
+      { reconcileAccount: metadata },
+      async (_id, value) => {
+        if (value.accessToken === "access.rotated.token") {
+          entered.resolve();
+          await release.promise;
+        }
+      },
+    );
+    await manager.activateInterfaceAccountWhileStopped(ACCOUNT_A);
+    metadata.mockClear();
+    const statePath = path.join(dataDirectory, "native-auth-mode.json");
+    const beforeState = await fs.readFile(statePath, "utf8");
+    await fs.writeFile(path.join(codexHome, "auth.json"), auth("provider-a", "rotated"));
+    const get = vi.spyOn(vault, "get");
+    const controller = new AbortController();
+    const deadline = new Error("caller deadline");
+    const running = manager.interfaceCredential(ACCOUNT_A, controller.signal);
+    const outcome = running.then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    );
+    await entered.promise;
+    const callsBeforeAbort = get.mock.calls.length;
+    controller.abort(deadline);
+    let queuedSettled = false;
+    const queued = manager.interfaceCredential(ACCOUNT_B).then((value) => {
+      queuedSettled = true;
+      return value;
+    });
+    try {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(queuedSettled).toBe(false);
+      expect(get).toHaveBeenCalledTimes(callsBeforeAbort);
+      expect(await fs.readFile(statePath, "utf8")).toBe(beforeState);
+    } finally {
+      release.resolve();
+      await Promise.allSettled([running, queued]);
+    }
+    await expect(outcome).resolves.toEqual({ error: deadline });
+    expect(get).toHaveBeenCalledTimes(callsBeforeAbort);
+    expect(metadata).not.toHaveBeenCalled();
+    expect(await fs.readFile(statePath, "utf8")).toBe(beforeState);
+    expect((await vault.get(ACCOUNT_A))?.accessToken).toBe("access.rotated.token");
+  });
+
+  it("finishes an admitted state write under lock but does not start metadata after abort", async () => {
+    const entered = deferred();
+    const release = deferred();
+    let holdStateWrite = false;
+    const metadata = vi.fn().mockResolvedValue("updated");
+    const { manager, vault, codexHome, dataDirectory } = await interfaceRaceFixture(
+      { reconcileAccount: metadata },
+      undefined,
+      undefined,
+      {
+        beforeStateWrite: async () => {
+          if (!holdStateWrite) return;
+          entered.resolve();
+          await release.promise;
+        },
+      },
+    );
+    await manager.activateInterfaceAccountWhileStopped(ACCOUNT_A);
+    metadata.mockClear();
+    const statePath = path.join(dataDirectory, "native-auth-mode.json");
+    const beforeState = await fs.readFile(statePath, "utf8");
+    await fs.writeFile(path.join(codexHome, "auth.json"), auth("provider-a", "rotated"));
+    holdStateWrite = true;
+    const controller = new AbortController();
+    const deadline = new Error("caller deadline");
+    const running = manager.interfaceCredential(ACCOUNT_A, controller.signal);
+    const outcome = running.then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    );
+    await entered.promise;
+    controller.abort(deadline);
+    let queuedSettled = false;
+    const queued = manager.interfaceCredential(ACCOUNT_B).then((value) => {
+      queuedSettled = true;
+      return value;
+    });
+    try {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(queuedSettled).toBe(false);
+      expect(await fs.readFile(statePath, "utf8")).toBe(beforeState);
+    } finally {
+      release.resolve();
+      await Promise.allSettled([running, queued]);
+    }
+    await expect(outcome).resolves.toEqual({ error: deadline });
+    expect(metadata).not.toHaveBeenCalled();
+    expect(await fs.readFile(statePath, "utf8")).not.toBe(beforeState);
+    expect((await vault.get(ACCOUNT_A))?.accessToken).toBe("access.rotated.token");
+    // A completed disk write must still be reflected in memory despite abort.
+    holdStateWrite = false;
+    await expect(manager.interfaceCredential(ACCOUNT_A)).resolves.toMatchObject({
+      accessToken: "access.rotated.token",
+    });
+    expect(metadata).not.toHaveBeenCalled();
+  });
+
   it("does not treat an untracked but parseable automatic-mode auth.json as no native owner", async () => {
     const { manager } = await interfaceRaceFixture({
       reconcileAccount: () => Promise.resolve("unchanged"),

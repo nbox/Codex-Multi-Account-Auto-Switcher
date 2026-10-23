@@ -539,7 +539,10 @@
       "recover": "Récupérer et redémarrer Codex",
       "recovering": "Récupération…",
       "recoverySucceeded": "La connexion native et l’intégration automatique ont été restaurées.",
-      "recoveryFailed": "L’intégration native n’a pas pu être récupérée. Ouvrez les diagnostics avant de changer à nouveau de mode."
+      "recoveryFailed": "L’intégration native n’a pas pu être récupérée. Ouvrez les diagnostics avant de changer à nouveau de mode.",
+      "nativeAuthDrift": "La connexion actuelle de Codex ne correspond pas à l’état enregistré par Switcher. Le changement de compte est bloqué jusqu’à examen de cet écart. La connexion actuelle et les sauvegardes restent inchangées.",
+      "nativeAuthMissing": "Switcher n’a pas pu vérifier une connexion native complète dans le fichier d’identifiants pris en charge par Codex. Le changement de compte est bloqué. Cela ne signifie pas que Codex est déconnecté.",
+      "nativeProfileChanged": "Le dossier du profil Codex a changé ou son lien avec l’état enregistré de Switcher n’a pas pu être vérifié. Le changement de compte est bloqué jusqu’à la validation explicite du nouveau profil. Votre connexion actuelle et vos sauvegardes sont conservées."
     },
     "routing": {
       "kicker": "Mode automatique",

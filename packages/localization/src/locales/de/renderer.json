@@ -533,7 +533,10 @@
       "recover": "Codex wiederherstellen und neu starten",
       "recovering": "Wiederherstellung…",
       "recoverySucceeded": "Die native Anmeldung und die automatische Integration wurden wiederhergestellt.",
-      "recoveryFailed": "Die native Integration konnte nicht wiederhergestellt werden. Öffnen Sie die Diagnose, bevor Sie den Modus erneut wechseln."
+      "recoveryFailed": "Die native Integration konnte nicht wiederhergestellt werden. Öffnen Sie die Diagnose, bevor Sie den Modus erneut wechseln.",
+      "nativeAuthDrift": "Die aktuelle Codex-Anmeldung stimmt nicht mit dem von Switcher gespeicherten Zustand überein. Kontowechsel bleiben gesperrt, bis diese Abweichung geprüft wurde. Ihre aktuelle Anmeldung und Sicherungen bleiben unverändert.",
+      "nativeAuthMissing": "Switcher konnte keine vollständige native Anmeldung in der unterstützten Codex-Anmeldedatei bestätigen. Kontowechsel sind gesperrt. Daraus folgt nicht, dass Codex abgemeldet ist.",
+      "nativeProfileChanged": "Das Codex-Profilverzeichnis wurde geändert oder seine Verbindung zum gespeicherten Switcher-Zustand konnte nicht bestätigt werden. Kontowechsel sind gesperrt, bis das neue Profil ausdrücklich abgeglichen wurde. Ihre aktuelle Anmeldung und Sicherungen bleiben unverändert."
     },
     "routing": {
       "kicker": "Automatischer Modus",

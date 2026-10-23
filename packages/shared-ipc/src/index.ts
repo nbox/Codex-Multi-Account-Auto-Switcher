@@ -1002,6 +1002,7 @@ const integrationModeErrorCodeSchema = z
     "credential-store-unsupported",
     "native-auth-missing",
     "native-auth-drift",
+    "native-profile-changed",
     "background-work-timeout",
     "secure-storage-unavailable",
     "recovery-required",

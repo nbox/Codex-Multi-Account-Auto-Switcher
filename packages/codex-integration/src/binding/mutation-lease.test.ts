@@ -1,4 +1,14 @@
-import { chmod, mkdtemp, open, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import {
+  symlink,
+  chmod,
+  mkdtemp,
+  open,
+  readFile,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -41,6 +51,53 @@ afterEach(async () => {
 });
 
 describe("ConfigurationMutationLeaseManager", () => {
+  it("treats a dangling repair-journal symlink as present", async () => {
+    const leasePath = await temporaryLeasePath();
+    await symlink(
+      "missing-target.json",
+      join(leasePath, "..", "native-profile-repair.active.json"),
+    );
+    let caught: unknown;
+    try {
+      const lease = await manager(leasePath, "desktop").acquire({ operation: "connect" });
+      await lease.release();
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).toContain("Native profile repair");
+  });
+  it("blocks ordinary writers during an incomplete native profile repair", async () => {
+    const leasePath = await temporaryLeasePath();
+    const journal = join(leasePath, "..", "native-profile-repair.active.json");
+    await writeFile(journal, "{}");
+    for (const operation of [
+      "connect",
+      "disconnect",
+      "repair",
+      "session-retag",
+      "session-restore",
+      "storage-cleanup",
+      "storage-restore",
+      "storage-backup-delete",
+    ] as const) {
+      let caught: unknown;
+      try {
+        const lease = await manager(leasePath, "desktop").acquire({ operation });
+        await lease.release();
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(Error);
+      expect((caught as Error).message).toContain("Native profile repair");
+    }
+    const repair = await manager(leasePath, "codex-routerctl").acquire({
+      operation: "native-profile-repair",
+    });
+    await repair.release();
+    expect(await readFile(journal, "utf8")).toBe("{}");
+  });
+
   it("serializes desktop and codex-routerctl mutations", async () => {
     const leasePath = await temporaryLeasePath();
     const desktop = manager(leasePath, "desktop");

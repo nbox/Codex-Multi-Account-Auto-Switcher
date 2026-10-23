@@ -807,4 +807,30 @@ export const metadataMigrations: readonly SchemaMigration[] = [
       `);
     },
   },
+  {
+    version: 18,
+    name: "continuation-rebuild-deny-fences",
+    up(database) {
+      database.exec(`
+        CREATE TABLE continuation_deny_fences (
+          scope_hash TEXT PRIMARY KEY CHECK (
+            length(scope_hash) = 64 AND scope_hash NOT GLOB '*[^0-9a-f]*'
+          ),
+          runtime_epoch TEXT NOT NULL CHECK (length(runtime_epoch) = 36),
+          created_at_ms INTEGER NOT NULL CHECK (
+            created_at_ms BETWEEN 0 AND 9007199254740991
+          )
+        ) STRICT;
+      `);
+    },
+    down(database) {
+      const row = database.prepare("SELECT COUNT(*) AS count FROM continuation_deny_fences").get();
+      if (row?.["count"] !== 0) {
+        // An old capability can still submit a late rebuild. Downgrade must not
+        // remove its protection just because the original deadline has passed.
+        throw new Error("Cannot downgrade while continuation deny fences exist");
+      }
+      database.exec("DROP TABLE continuation_deny_fences");
+    },
+  },
 ];

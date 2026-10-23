@@ -19,6 +19,13 @@ import {
   type CodexConfigBindingOptions,
 } from "../config/toml-binding.js";
 
+import {
+  readCodexProfileIdentity,
+  sameCodexProfile,
+  isCodexProfileIdentity,
+  type CodexProfileIdentity,
+} from "./profile-identity.js";
+
 const STATE_VERSION = 1;
 const BACKUP_VERSION = 1;
 const ROUTER_VERIFICATION_RESPONSE_LIMIT_BYTES = 4 * 1_024;
@@ -39,6 +46,7 @@ export interface ResolveCodexBindingPathsInput {
 
 export interface CodexBindingState {
   readonly version: 1;
+  readonly profileIdentity?: CodexProfileIdentity;
   readonly configPath: string;
   readonly backupPath: string;
   readonly baseUrl: string;
@@ -50,6 +58,7 @@ export interface CodexBindingState {
 
 export interface CodexBindingBackup {
   readonly version: 1;
+  readonly profileIdentity?: CodexProfileIdentity;
   readonly configPath: string;
   readonly existed: boolean;
   readonly content: string;
@@ -109,6 +118,7 @@ export interface CodexRouterVerificationDiagnostic {
 }
 
 export interface HttpCodexRouterVerifierOptions {
+  readonly fetch?: typeof fetch;
   readonly onDiagnostic?: (diagnostic: CodexRouterVerificationDiagnostic) => void;
 }
 
@@ -125,6 +135,7 @@ export interface CodexIntegrationServiceOptions {
   readonly fileSystem?: Partial<CodexBindingFileSystem>;
   readonly backupRotation?: CodexBackupRotationStore;
   readonly now?: () => number;
+  readonly assertProfileOwnership?: () => Promise<void>;
 }
 
 export interface ConnectCodexOptions {
@@ -262,7 +273,12 @@ function parseJsonRecord(raw: string): Record<string, unknown> | null {
 
 export function parseCodexBindingState(raw: string): CodexBindingState | null {
   const record = parseJsonRecord(raw);
-  if (record === null || record["version"] !== STATE_VERSION) return null;
+  if (
+    record === null ||
+    record["version"] !== STATE_VERSION ||
+    (record["profileIdentity"] !== undefined && !isCodexProfileIdentity(record["profileIdentity"]))
+  )
+    return null;
   const configPath = readString(record, "configPath");
   const backupPath = readString(record, "backupPath");
   const baseUrl = readString(record, "baseUrl");
@@ -286,6 +302,9 @@ export function parseCodexBindingState(raw: string): CodexBindingState | null {
   }
   return {
     version: STATE_VERSION,
+    ...(isCodexProfileIdentity(record["profileIdentity"])
+      ? { profileIdentity: record["profileIdentity"] }
+      : {}),
     configPath,
     backupPath,
     baseUrl,
@@ -298,7 +317,12 @@ export function parseCodexBindingState(raw: string): CodexBindingState | null {
 
 export function parseCodexBindingBackup(raw: string): CodexBindingBackup | null {
   const record = parseJsonRecord(raw);
-  if (record === null || record["version"] !== BACKUP_VERSION) return null;
+  if (
+    record === null ||
+    record["version"] !== BACKUP_VERSION ||
+    (record["profileIdentity"] !== undefined && !isCodexProfileIdentity(record["profileIdentity"]))
+  )
+    return null;
   const configPath = readString(record, "configPath");
   const content = typeof record["content"] === "string" ? record["content"] : null;
   const contentHash = readString(record, "contentHash");
@@ -316,6 +340,9 @@ export function parseCodexBindingBackup(raw: string): CodexBindingBackup | null 
   }
   return {
     version: BACKUP_VERSION,
+    ...(isCodexProfileIdentity(record["profileIdentity"])
+      ? { profileIdentity: record["profileIdentity"] }
+      : {}),
     configPath,
     existed: record["existed"],
     content,
@@ -425,9 +452,11 @@ async function readBoundedResponseBody(
 }
 
 export class HttpCodexRouterVerifier implements CodexRouterVerifier {
+  readonly #fetch: typeof fetch;
   readonly #onDiagnostic: ((diagnostic: CodexRouterVerificationDiagnostic) => void) | undefined;
 
   public constructor(options: HttpCodexRouterVerifierOptions = {}) {
+    this.#fetch = options.fetch ?? globalThis.fetch;
     this.#onDiagnostic = options.onDiagnostic;
   }
 
@@ -464,7 +493,7 @@ export class HttpCodexRouterVerifier implements CodexRouterVerifier {
     }
     const endpoint = healthUrl.toString();
     try {
-      const response = await fetch(healthUrl, {
+      const response = await this.#fetch(healthUrl, {
         method: "GET",
         headers: { [CODEX_SWITCHER_CLIENT_TOKEN_HEADER]: connection.bearerToken },
         ...(signal === undefined ? {} : { signal }),
@@ -537,6 +566,7 @@ export class CodexIntegrationService {
   private readonly fileSystem: CodexBindingFileSystem;
   private readonly backupRotation: CodexBackupRotationStore;
   private readonly now: () => number;
+  private readonly assertNativeProfile: (() => Promise<void>) | undefined;
 
   public constructor(options: CodexIntegrationServiceOptions) {
     validatePaths(options.paths);
@@ -550,15 +580,16 @@ export class CodexIntegrationService {
         directory: options.paths.backupDirectory ?? path.dirname(options.paths.backupPath),
       });
     this.now = options.now ?? Date.now;
+    this.assertNativeProfile = options.assertProfileOwnership;
   }
 
   public async inspect(): Promise<CodexIntegrationStatus> {
-    return this.statusFromArtifacts(await this.readArtifacts(), "not-checked");
+    return this.profileStatus(await this.readArtifacts());
   }
 
   public async verify(options: VerifyCodexOptions = {}): Promise<CodexIntegrationStatus> {
     const artifacts = await this.readArtifacts();
-    const inspected = this.statusFromArtifacts(artifacts, "not-checked");
+    const inspected = await this.profileStatus(artifacts);
     if (
       artifacts.state === null ||
       options.bearerToken === undefined ||
@@ -623,7 +654,39 @@ export class CodexIntegrationService {
     });
     let operationFailure: unknown;
     try {
-      return await action(lease);
+      const before = await this.readArtifacts();
+      // Only a new, explicitly consented connection may create a missing directory.
+      if (
+        operation === "connect" &&
+        !before.stateFile.exists &&
+        !before.backupFile.exists &&
+        !before.config.exists
+      ) {
+        await fs.mkdir(path.dirname(this.paths.configPath), { recursive: true, mode: 0o700 });
+      }
+      const profile = await this.assertProfileArtifacts(before);
+      const guardedLease: ConfigurationMutationLease = {
+        ...lease,
+        assertOwned: async () => {
+          await lease.assertOwned();
+          await this.assertNativeProfile?.();
+          if (
+            !sameCodexProfile(
+              profile,
+              await readCodexProfileIdentity(path.dirname(this.paths.configPath)),
+            )
+          ) {
+            throw new CodexIntegrationError(
+              "repair-required",
+              "Codex profile changed during integration mutation",
+            );
+          }
+        },
+      };
+      await guardedLease.assertOwned();
+      const result = await action(guardedLease);
+      await guardedLease.assertOwned();
+      return result;
     } catch (error) {
       operationFailure = error;
       throw error;
@@ -658,6 +721,7 @@ export class CodexIntegrationService {
       ? before.backup
       : {
           version: BACKUP_VERSION,
+          profileIdentity: await readCodexProfileIdentity(path.dirname(this.paths.configPath)),
           configPath: this.paths.configPath,
           existed: before.config.exists,
           content: before.config.content,
@@ -668,6 +732,7 @@ export class CodexIntegrationService {
     const createdAt = before.state?.createdAt ?? this.now();
     const state: CodexBindingState = {
       version: STATE_VERSION,
+      profileIdentity: await readCodexProfileIdentity(path.dirname(this.paths.configPath)),
       configPath: this.paths.configPath,
       backupPath: this.paths.backupPath,
       baseUrl: connection.baseUrl,
@@ -825,6 +890,39 @@ export class CodexIntegrationService {
       await this.rollbackOrThrow(lease, before, mutated, error);
       throw error;
     }
+  }
+
+  private async profileStatus(artifacts: ArtifactSet): Promise<CodexIntegrationStatus> {
+    const status = this.statusFromArtifacts(artifacts, "not-checked");
+    if (artifacts.state === null && artifacts.backup === null) return status;
+    try {
+      await this.assertProfileArtifacts(artifacts);
+      return status;
+    } catch {
+      return { ...status, code: "repair-required", router: "not-checked" };
+    }
+  }
+
+  private async assertProfileArtifacts(artifacts: ArtifactSet): Promise<CodexProfileIdentity> {
+    await this.assertNativeProfile?.();
+    let current: CodexProfileIdentity;
+    try {
+      current = await readCodexProfileIdentity(path.dirname(this.paths.configPath));
+    } catch {
+      throw new CodexIntegrationError("repair-required", "Codex profile identity is unavailable");
+    }
+    for (const item of [artifacts.state, artifacts.backup]) {
+      if (
+        item !== null &&
+        (item.profileIdentity === undefined || !sameCodexProfile(item.profileIdentity, current))
+      ) {
+        throw new CodexIntegrationError(
+          "repair-required",
+          "Binding belongs to an unverified or replaced Codex profile",
+        );
+      }
+    }
+    return current;
   }
 
   private assertArtifactsUsableForConnect(artifacts: ArtifactSet): void {

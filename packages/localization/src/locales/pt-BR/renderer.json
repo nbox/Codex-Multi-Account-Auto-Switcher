@@ -539,7 +539,10 @@
       "recover": "Recuperar e reiniciar o Codex",
       "recovering": "Recuperando…",
       "recoverySucceeded": "O login nativo e a integração automática foram restaurados.",
-      "recoveryFailed": "Não foi possível recuperar a integração nativa. Abra Diagnóstico antes de tentar outra troca de modo."
+      "recoveryFailed": "Não foi possível recuperar a integração nativa. Abra Diagnóstico antes de tentar outra troca de modo.",
+      "nativeAuthDrift": "O login atual do Codex não corresponde ao estado salvo pelo Switcher. A troca de conta está bloqueada até que essa diferença seja analisada. O login atual e os backups permanecem inalterados.",
+      "nativeAuthMissing": "O Switcher não conseguiu verificar um login nativo completo no arquivo de credenciais compatível do Codex. A troca de conta está bloqueada. Isso não comprova que o Codex tenha encerrado a sessão.",
+      "nativeProfileChanged": "O diretório do perfil do Codex mudou ou sua relação com o estado salvo do Switcher não pôde ser verificada. A troca de contas está bloqueada até que o novo perfil seja conciliado explicitamente. Seu login atual e os backups são preservados."
     },
     "routing": {
       "kicker": "Modo automático",

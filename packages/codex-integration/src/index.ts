@@ -186,3 +186,15 @@ export {
   type ProtocolCompatibilityMode,
   type ProtocolFeatureFlags,
 } from "./compatibility/protocol-features.js";
+
+export {
+  assertNoPendingNativeProfileRepair,
+  NATIVE_PROFILE_REPAIR_JOURNAL,
+} from "./binding/native-profile-repair-guard.js";
+
+export {
+  readCodexProfileIdentity,
+  sameCodexProfile,
+  isCodexProfileIdentity,
+  type CodexProfileIdentity,
+} from "./binding/profile-identity.js";

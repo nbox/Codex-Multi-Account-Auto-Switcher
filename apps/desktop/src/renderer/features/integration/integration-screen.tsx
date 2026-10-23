@@ -1109,6 +1109,21 @@ export function IntegrationScreen() {
       </div>
     </section>
   );
+  const nativeStatusNotice =
+    !mode.available &&
+    (mode.errorCode === "native-auth-drift" ||
+      mode.errorCode === "native-auth-missing" ||
+      mode.errorCode === "native-profile-changed") ? (
+      <div className="notice notice--warning" role="alert">
+        {t(
+          mode.errorCode === "native-profile-changed"
+            ? "renderer:integration.mode.nativeProfileChanged"
+            : mode.errorCode === "native-auth-drift"
+              ? "renderer:integration.mode.nativeAuthDrift"
+              : "renderer:integration.mode.nativeAuthMissing",
+        )}
+      </div>
+    ) : null;
   const nativeRecoveryNotice =
     mode.errorCode === "recovery-required" ? (
       <div className="notice notice--warning integration-native-recovery" role="alert">
@@ -1135,6 +1150,7 @@ export function IntegrationScreen() {
       <section className="integration-panel">
         {modeChooser}
         {nativeRecoveryNotice}
+        {nativeStatusNotice}
         <ModeTransitionErrorNotice failure={recoveryFailure} message={error} />
         <section
           aria-labelledby="integration-mode-tab-automatic automatic-mode-confirmation-title"
@@ -1240,6 +1256,7 @@ export function IntegrationScreen() {
       <section className="integration-panel">
         {modeChooser}
         {nativeRecoveryNotice}
+        {nativeStatusNotice}
         <ModeTransitionErrorNotice failure={recoveryFailure} message={error} />
         {platform === "win32" &&
         !mode.available &&
@@ -1417,6 +1434,7 @@ export function IntegrationScreen() {
     <>
       {modeChooser}
       {nativeRecoveryNotice}
+      {nativeStatusNotice}
       <div className="notice" role="note">
         {t("renderer:integration.mode.nativeProfileNote")}
       </div>

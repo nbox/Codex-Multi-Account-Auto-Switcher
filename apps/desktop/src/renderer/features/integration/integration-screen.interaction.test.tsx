@@ -453,6 +453,64 @@ describe("IntegrationPanel interactions", () => {
     ).toBeInstanceOf(HTMLElement);
   });
 
+  it.each([
+    ["automatic-router", "native-profile-changed"],
+    ["native-manual", "native-profile-changed"],
+    ["automatic-router", "native-auth-drift"],
+    ["automatic-router", "native-auth-missing"],
+    ["native-manual", "native-auth-drift"],
+    ["native-manual", "native-auth-missing"],
+  ] as const)(
+    "explains unavailable %s mode with %s without authorizing account changes",
+    async (mode, errorCode) => {
+      const activateNativeAccount = vi.fn<RendererApi["activateNativeAccount"]>();
+      const activateAutomaticIntegration = vi.fn<RendererApi["activateAutomaticIntegration"]>();
+      const recoverNativeIntegration = vi.fn<RendererApi["recoverNativeIntegration"]>();
+      installRendererApi({
+        activateNativeAccount,
+        activateAutomaticIntegration,
+        recoverNativeIntegration,
+        getIntegrationMode: vi.fn<RendererApi["getIntegrationMode"]>().mockResolvedValue({
+          ...modeStatus(mode, FIRST_ACCOUNT_ID),
+          available: false,
+          errorCode,
+        }),
+        getIntegrationStatus: vi.fn().mockResolvedValue({
+          ...NOT_CONNECTED,
+          configExists: true,
+          managed: true,
+          code: "configuration-drift",
+        }),
+        getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+        getSessionHistoryStatus: vi.fn().mockResolvedValue(HISTORY),
+        listAccounts: vi.fn().mockResolvedValue({ accounts: ACCOUNTS, apiVersion: 1 }),
+      });
+      render(<IntegrationScreen />);
+      const explanation =
+        errorCode === "native-profile-changed"
+          ? "The Codex profile directory changed or its connection to the saved Switcher state could not be verified. Account changes are blocked until the new profile is explicitly reconciled. Your current sign-in and backups remain unchanged."
+          : errorCode === "native-auth-drift"
+            ? "The current Codex sign-in does not match the state saved by Switcher. Account changes are blocked until this difference is reviewed. Your current sign-in and backups remain unchanged."
+            : "Switcher could not verify a complete native sign-in in the supported Codex credential file. Account changes are blocked. This does not establish that Codex is signed out.";
+      expect(await screen.findByText(explanation)).toBeInstanceOf(HTMLElement);
+      const nativeTab = await screen.findByRole<HTMLButtonElement>("tab", {
+        name: "Native manual",
+      });
+      const user = userEvent.setup();
+      await waitFor(() => expect(nativeTab.disabled).toBe(false));
+      await user.click(nativeTab);
+      expect(screen.getByText(explanation)).toBeInstanceOf(HTMLElement);
+      expect(
+        screen
+          .getAllByRole<HTMLButtonElement>("button", { name: "Use and restart Codex" })
+          .every((button) => button.disabled),
+      ).toBe(true);
+      expect(activateNativeAccount).not.toHaveBeenCalled();
+      expect(activateAutomaticIntegration).not.toHaveBeenCalled();
+      expect(recoverNativeIntegration).not.toHaveBeenCalled();
+    },
+  );
+
   it("offers explicit recovery for an interrupted native-auth transition", async () => {
     const recoverNativeIntegration = vi
       .fn<RendererApi["recoverNativeIntegration"]>()

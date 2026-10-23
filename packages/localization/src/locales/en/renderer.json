@@ -533,7 +533,10 @@
       "recover": "Recover and restart Codex",
       "recovering": "Recovering…",
       "recoverySucceeded": "Native sign-in was recovered and automatic integration was restored.",
-      "recoveryFailed": "Native integration could not be recovered. Open diagnostics before trying another mode change."
+      "recoveryFailed": "Native integration could not be recovered. Open diagnostics before trying another mode change.",
+      "nativeAuthDrift": "The current Codex sign-in does not match the state saved by Switcher. Account changes are blocked until this difference is reviewed. Your current sign-in and backups remain unchanged.",
+      "nativeAuthMissing": "Switcher could not verify a complete native sign-in in the supported Codex credential file. Account changes are blocked. This does not establish that Codex is signed out.",
+      "nativeProfileChanged": "The Codex profile directory changed or its connection to the saved Switcher state could not be verified. Account changes are blocked until the new profile is explicitly reconciled. Your current sign-in and backups remain unchanged."
     },
     "routing": {
       "kicker": "Automatic mode",

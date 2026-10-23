@@ -1,4 +1,11 @@
 import {
+  readCodexProfileIdentity,
+  sameCodexProfile,
+  isCodexProfileIdentity,
+  type CodexProfileIdentity,
+  assertNoPendingNativeProfileRepair,
+} from "@codex-switcher/codex-integration";
+import {
   accountId,
   assessQuotaSnapshot,
   classifyAccountPlan,
@@ -36,6 +43,7 @@ export type NativeAuthModeErrorCode =
   | "credential-store-unsupported"
   | "native-auth-missing"
   | "native-auth-drift"
+  | "native-profile-changed"
   | "background-work-timeout"
   | "secure-storage-unavailable"
   | "recovery-required"
@@ -43,6 +51,7 @@ export type NativeAuthModeErrorCode =
 
 interface NativeAuthModeState {
   readonly schemaVersion: 1;
+  readonly profileIdentity?: CodexProfileIdentity | null;
   readonly mode: IntegrationMode;
   readonly activeAccountId: string | null;
   /** Native login shown by Codex while model requests use the automatic router. */
@@ -134,6 +143,17 @@ export class NativeAuthModeError extends Error {
     super(message, options);
     this.name = "NativeAuthModeError";
   }
+}
+
+function hasProfileOwnership(state: NativeAuthModeState): boolean {
+  return (
+    state.operation !== null ||
+    state.activeAccountId !== null ||
+    state.interfaceAccountId != null ||
+    state.originalAuthCiphertext !== null ||
+    state.installedAuthSha256 !== null ||
+    state.trustedVaultCredentialDigest != null
+  );
 }
 
 function initialState(now: () => Date): NativeAuthModeState {
@@ -313,6 +333,9 @@ function decodeState(value: unknown): NativeAuthModeState | null {
   const state = record(value);
   if (
     state?.["schemaVersion"] !== STATE_SCHEMA_VERSION ||
+    (state["profileIdentity"] !== undefined &&
+      state["profileIdentity"] !== null &&
+      !isCodexProfileIdentity(state["profileIdentity"])) ||
     (state["mode"] !== "automatic-router" && state["mode"] !== "native-manual") ||
     (state["activeAccountId"] !== null && typeof state["activeAccountId"] !== "string") ||
     (state["interfaceAccountId"] !== undefined &&
@@ -356,6 +379,8 @@ export class NativeAuthModeManager {
   private constructor(
     private readonly options: {
       readonly statePath: string;
+      readonly codexHome: string;
+      readonly openedProfile: CodexProfileIdentity | null;
       readonly authPath: string;
       readonly configPath: string;
       readonly accounts: AccountRepository;
@@ -400,6 +425,7 @@ export class NativeAuthModeManager {
     readonly removeFile?: (target: string) => Promise<void>;
     readonly onDiagnosticStep?: (event: NativeAuthModeStepDiagnostic) => void;
   }): Promise<NativeAuthModeManager> {
+    await assertNoPendingNativeProfileRepair(path.join(options.dataDirectory, "integration"));
     const now = options.now ?? (() => new Date());
     const statePath = path.join(options.dataDirectory, "native-auth-mode.json");
     let state = initialState(now);
@@ -414,9 +440,36 @@ export class NativeAuthModeManager {
         state = { ...initialState(now), operation: "installing" };
       }
     }
+    let openedProfile: CodexProfileIdentity | null = null;
+    try {
+      openedProfile = await readCodexProfileIdentity(options.codexHome);
+    } catch {
+      /* Status fails closed. */
+    }
+    // Only a state without credentials, baseline or installation intent is fresh.
+    // Legacy ownership must be repaired explicitly; an account ID is not profile proof.
+    if (state.profileIdentity == null && !hasProfileOwnership(state) && openedProfile !== null) {
+      state = { ...state, profileIdentity: openedProfile };
+    }
+    const assertProfile = async () => {
+      await assertNoPendingNativeProfileRepair(path.join(options.dataDirectory, "integration"));
+      if (
+        state.profileIdentity == null ||
+        openedProfile === null ||
+        !sameCodexProfile(state.profileIdentity, openedProfile) ||
+        !sameCodexProfile(openedProfile, await readCodexProfileIdentity(options.codexHome))
+      ) {
+        throw new NativeAuthModeError(
+          "native-profile-changed",
+          "Codex profile changed; explicit profile reconciliation is required",
+        );
+      }
+    };
     return new NativeAuthModeManager(
       {
         statePath,
+        codexHome: options.codexHome,
+        openedProfile,
         authPath: path.join(options.codexHome, "auth.json"),
         configPath: path.join(options.codexHome, "config.toml"),
         accounts: options.accounts,
@@ -438,8 +491,16 @@ export class NativeAuthModeManager {
         secureStorage: options.secureStorage ?? safeStorage,
         platform: options.platform ?? process.platform,
         now,
-        writeFile: options.writeFile ?? atomicWriteFile,
-        removeFile: options.removeFile ?? fs.unlink,
+        writeFile: async (target, data, writeOptions) => {
+          await assertProfile();
+          await (options.writeFile ?? atomicWriteFile)(target, data, writeOptions);
+          await assertProfile();
+        },
+        removeFile: async (target) => {
+          await assertProfile();
+          await (options.removeFile ?? fs.unlink)(target);
+          await assertProfile();
+        },
         ...(options.onDiagnosticStep === undefined
           ? {}
           : { onDiagnosticStep: options.onDiagnosticStep }),
@@ -448,7 +509,35 @@ export class NativeAuthModeManager {
     );
   }
 
+  public async assertProfileOwnership(): Promise<void> {
+    if (this.#state.profileIdentity == null && this.#state.operation !== null) {
+      throw new NativeAuthModeError("recovery-required", "Native mode recovery is required");
+    }
+    try {
+      const expected = this.#state.profileIdentity;
+      if (
+        expected == null ||
+        this.options.openedProfile === null ||
+        !sameCodexProfile(expected, this.options.openedProfile) ||
+        !sameCodexProfile(expected, await readCodexProfileIdentity(this.options.codexHome))
+      ) {
+        throw new Error("Profile identity mismatch");
+      }
+    } catch {
+      throw new NativeAuthModeError(
+        "native-profile-changed",
+        "Codex profile changed; explicit profile reconciliation is required",
+      );
+    }
+  }
+
   public isNativeManual(): boolean {
+    if (
+      this.#state.profileIdentity == null ||
+      this.options.openedProfile === null ||
+      !sameCodexProfile(this.#state.profileIdentity, this.options.openedProfile)
+    )
+      return true;
     return this.#state.mode === "native-manual" || this.#state.operation !== null;
   }
 
@@ -527,7 +616,10 @@ export class NativeAuthModeManager {
   }
 
   /** Codex owns this credential while it is the native or interface login. */
-  public interfaceCredential(id: AccountId): Promise<
+  public interfaceCredential(
+    id: AccountId,
+    signal?: AbortSignal,
+  ): Promise<
     | {
         accessToken: string;
         providerAccountId: string;
@@ -535,10 +627,15 @@ export class NativeAuthModeManager {
     | null
     | undefined
   > {
-    return this.#credentialMutex.runExclusive(() => this.#interfaceCredential(id));
+    // Abort queued admission, but keep an active operation locked until its
+    // actual disk/vault work settles. Callers may bound their own wait.
+    return this.#credentialMutex.runExclusive(() => this.#interfaceCredential(id, signal), signal);
   }
 
-  async #interfaceCredential(id: AccountId): Promise<
+  async #interfaceCredential(
+    id: AccountId,
+    signal?: AbortSignal,
+  ): Promise<
     | {
         accessToken: string;
         providerAccountId: string;
@@ -546,6 +643,7 @@ export class NativeAuthModeManager {
     | null
     | undefined
   > {
+    signal?.throwIfAborted();
     if (this.#state.operation !== null) return null;
     const nativeId =
       this.#state.mode === "native-manual"
@@ -555,11 +653,13 @@ export class NativeAuthModeManager {
         : this.interfaceAccountId();
     if (nativeId !== id)
       return this.#state.mode === "native-manual" && nativeId === null ? null : undefined;
-    const observed = await this.#observeCurrentCredential();
+    const observed = await this.#observeCurrentCredential(signal);
+    signal?.throwIfAborted();
     if (observed.accountId !== id) {
       throw new NativeAuthModeError("native-auth-drift", "Native interface account changed");
     }
-    await this.#synchronizeObservedCredential(observed);
+    await this.#synchronizeObservedCredential(observed, signal);
+    signal?.throwIfAborted();
     const expiry = jwtExpiry(observed.credential.accessToken);
     if (expiry !== undefined && Date.parse(expiry) <= this.options.now().getTime()) return null;
     return {
@@ -711,6 +811,9 @@ export class NativeAuthModeManager {
   }
 
   async #readStatus(): Promise<NativeAuthModeStatus> {
+    await assertNoPendingNativeProfileRepair(
+      path.join(path.dirname(this.options.statePath), "integration"),
+    );
     if (this.#state.operation !== null) {
       return {
         mode: this.#state.mode,
@@ -719,6 +822,17 @@ export class NativeAuthModeManager {
         observedAccount: null,
         available: false,
         errorCode: "recovery-required",
+      };
+    }
+    try {
+      await this.assertProfileOwnership();
+    } catch {
+      return {
+        mode: this.#state.mode,
+        activeAccountId: null,
+        observedAccount: null,
+        available: false,
+        errorCode: "native-profile-changed",
       };
     }
     const secureStorageAvailable = this.options.secureStorage.isEncryptionAvailable();
@@ -935,6 +1049,10 @@ export class NativeAuthModeManager {
           ...(stored.workspaceId === undefined ? {} : { workspaceId: stored.workspaceId }),
           tokenVersion: stored.tokenVersion + 1,
         };
+        await this.assertProfileOwnership();
+        await assertNoPendingNativeProfileRepair(
+          path.join(path.dirname(this.options.statePath), "integration"),
+        );
         if (!(await this.options.vault.putIfUnchanged(id, stored, next))) {
           throw new NativeAuthModeError(
             "native-auth-drift",
@@ -1079,6 +1197,10 @@ export class NativeAuthModeManager {
     }
     let result: AccountEnrollmentResult;
     try {
+      await this.assertProfileOwnership();
+      await assertNoPendingNativeProfileRepair(
+        path.join(path.dirname(this.options.statePath), "integration"),
+      );
       result = await this.options.enrollment.importCredential({
         credential: {
           accessToken: observed.credential.accessToken,
@@ -1551,6 +1673,7 @@ export class NativeAuthModeManager {
     readonly id: AccountId;
     readonly nextAuth: string;
   }> {
+    await this.assertProfileOwnership();
     const prepared = await this.#prepareStoredCredential(accountId(rawAccountId), purpose);
     const current = await this.#readAuthForReplacement();
     if (current === null) {
@@ -1595,6 +1718,7 @@ export class NativeAuthModeManager {
     if ((await this.options.accounts.findById(id)) === null) {
       throw new NativeAuthModeError("account-not-found", "Account was not found");
     }
+    await this.assertProfileOwnership();
     const ownedByRunningNativeCodex =
       (this.#state.mode === "native-manual" && this.#state.activeAccountId === id) ||
       this.interfaceAccountId() === id;
@@ -2009,6 +2133,7 @@ export class NativeAuthModeManager {
   public async preflightAutomaticRestore(
     diagnostic?: NativeAuthModeDiagnosticContext,
   ): Promise<void> {
+    await this.assertProfileOwnership();
     if (this.#state.mode === "automatic-router" && this.#state.operation === null) return;
     if (this.#state.operation !== null) {
       throw new NativeAuthModeError("recovery-required", "Native mode recovery is required");
@@ -2128,6 +2253,7 @@ export class NativeAuthModeManager {
   }
 
   async #pauseBackground(): Promise<void> {
+    await this.assertProfileOwnership();
     try {
       await this.options.background.pause();
     } catch (error) {
@@ -2160,8 +2286,10 @@ export class NativeAuthModeManager {
     await this.#synchronizeObservedCredential(observed);
   }
 
-  async #observeCurrentCredential(): Promise<ObservedNativeCredential> {
-    const raw = await this.#readAuth();
+  async #observeCurrentCredential(signal?: AbortSignal): Promise<ObservedNativeCredential> {
+    signal?.throwIfAborted();
+    const raw = await this.#readAuth(signal);
+    signal?.throwIfAborted();
     const credential = parseNativeCredential(raw);
     const identity = nativeIdentity(credential);
     return {
@@ -2169,7 +2297,7 @@ export class NativeAuthModeManager {
       digest: sha256(raw),
       credential,
       identity,
-      accountId: await this.#matchStoredAccount(credential, identity, raw, true),
+      accountId: await this.#matchStoredAccount(credential, identity, raw, true, signal),
     };
   }
 
@@ -2178,14 +2306,18 @@ export class NativeAuthModeManager {
     identity: OAuthIdentity,
     raw: string,
     allowInstalledTieBreak: boolean,
+    signal?: AbortSignal,
   ): Promise<AccountId | null> {
+    signal?.throwIfAborted();
     let contextCount = 0;
     const matches: Array<{
       readonly accountId: AccountId;
       readonly score: number;
     }> = [];
     for (const { entity } of await this.options.accounts.list()) {
+      signal?.throwIfAborted();
       const stored = await this.options.vault.get(entity.id);
+      signal?.throwIfAborted();
       if (stored?.accountId !== credential.providerAccountId) continue;
       contextCount += 1;
 
@@ -2268,7 +2400,15 @@ export class NativeAuthModeManager {
     );
   }
 
-  async #synchronizeObservedCredential(observed: ObservedNativeCredential): Promise<void> {
+  async #synchronizeObservedCredential(
+    observed: ObservedNativeCredential,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.assertProfileOwnership();
+    await assertNoPendingNativeProfileRepair(
+      path.join(path.dirname(this.options.statePath), "integration"),
+    );
+    signal?.throwIfAborted();
     if (observed.accountId === null) {
       throw new NativeAuthModeError("account-not-found", "Observed account was not found");
     }
@@ -2281,6 +2421,8 @@ export class NativeAuthModeManager {
       throw new NativeAuthModeError("native-auth-drift", "Native interface account changed");
     }
     const stored = await this.options.vault.get(observed.accountId);
+    signal?.throwIfAborted();
+    await this.assertProfileOwnership();
     if (
       stored === null ||
       stored.accountId === undefined ||
@@ -2335,7 +2477,14 @@ export class NativeAuthModeManager {
         ...(stored.workspaceId === undefined ? {} : { workspaceId: stored.workspaceId }),
         tokenVersion: stored.tokenVersion + 1,
       };
-      if (!(await this.options.vault.putIfUnchanged(observed.accountId, stored, next))) {
+      signal?.throwIfAborted();
+      await this.assertProfileOwnership();
+      await assertNoPendingNativeProfileRepair(
+        path.join(path.dirname(this.options.statePath), "integration"),
+      );
+      const committed = await this.options.vault.putIfUnchanged(observed.accountId, stored, next);
+      signal?.throwIfAborted();
+      if (!committed) {
         throw new NativeAuthModeError(
           "native-auth-drift",
           "Stored credential changed during native synchronization",
@@ -2343,6 +2492,7 @@ export class NativeAuthModeManager {
       }
       nextDigest = vaultCredentialDigest(next);
     }
+    signal?.throwIfAborted();
     await this.#writeState({
       ...this.#state,
       ...(this.#state.mode === "native-manual"
@@ -2352,6 +2502,7 @@ export class NativeAuthModeManager {
       trustedVaultCredentialDigest: nextDigest,
       updatedAt: this.options.now().toISOString(),
     });
+    signal?.throwIfAborted();
     if (credentialChanged) {
       const identityCredential: AccountIdentityCredential = {
         accessToken: observed.credential.accessToken,
@@ -2397,6 +2548,7 @@ export class NativeAuthModeManager {
   }
 
   async #readAuthForReplacement(): Promise<string | null> {
+    await this.assertProfileOwnership();
     let stat;
     try {
       stat = await fs.lstat(this.options.authPath);
@@ -2410,13 +2562,16 @@ export class NativeAuthModeManager {
     return fs.readFile(this.options.authPath, "utf8");
   }
 
-  async #readAuth(): Promise<string> {
+  async #readAuth(signal?: AbortSignal): Promise<string> {
+    await this.assertProfileOwnership();
+    signal?.throwIfAborted();
     let stat;
     try {
       stat = await fs.lstat(this.options.authPath);
     } catch {
       throw new NativeAuthModeError("native-auth-missing", "Native auth file is missing");
     }
+    signal?.throwIfAborted();
     if (!stat.isFile() || stat.isSymbolicLink() || stat.size <= 0 || stat.size > MAX_AUTH_BYTES) {
       throw new NativeAuthModeError("native-auth-drift", "Native auth path is unsafe");
     }
@@ -2424,6 +2579,11 @@ export class NativeAuthModeManager {
   }
 
   async #writeState(state: NativeAuthModeState): Promise<void> {
+    await this.assertProfileOwnership();
+    await assertNoPendingNativeProfileRepair(
+      path.join(path.dirname(this.options.statePath), "integration"),
+    );
+    state = { ...state, profileIdentity: this.options.openedProfile };
     await this.options.writeFile(this.options.statePath, `${JSON.stringify(state, null, 2)}\n`, {
       platform: this.options.platform,
     });

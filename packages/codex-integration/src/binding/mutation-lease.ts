@@ -4,6 +4,8 @@ import path from "node:path";
 
 import { ensurePrivateDirectory, withFileOperationRetry } from "@codex-switcher/platform-node";
 
+import { assertNoPendingNativeProfileRepair } from "./native-profile-repair-guard.js";
+
 const LEASE_SCHEMA_VERSION = 1;
 const LEASE_KIND = "codex-configuration-mutation";
 const DEFAULT_LEASE_TTL_MS = 30_000;
@@ -14,6 +16,7 @@ export type ConfigurationMutation =
   | "connect"
   | "disconnect"
   | "repair"
+  | "native-profile-repair"
   | "session-retag"
   | "session-restore"
   | "storage-cleanup"
@@ -79,6 +82,7 @@ export interface ConfigurationMutationLeaseFileSystem {
   rename(source: string, destination: string): Promise<void>;
   unlink(target: string): Promise<void>;
   stat(target: string): Promise<LeasePathStat>;
+  lstat(target: string): Promise<LeasePathStat>;
 }
 
 export interface ConfigurationMutationLeaseRuntime {
@@ -116,6 +120,7 @@ const nodeFileSystem: ConfigurationMutationLeaseFileSystem = {
   rename: fs.rename,
   unlink: fs.unlink,
   stat: fs.stat,
+  lstat: fs.lstat,
 };
 
 function abortableSleep(delayMs: number, signal?: AbortSignal): Promise<void> {
@@ -200,6 +205,7 @@ function parseMetadata(raw: string): ConfigurationMutationLeaseMetadata | null {
     (operation !== "connect" &&
       operation !== "disconnect" &&
       operation !== "repair" &&
+      operation !== "native-profile-repair" &&
       operation !== "session-retag" &&
       operation !== "session-restore" &&
       operation !== "storage-cleanup" &&
@@ -285,6 +291,11 @@ export class ConfigurationMutationLeaseManager {
     if (isAborted(options.signal)) {
       throw new ConfigurationMutationLeaseError("aborted", "Configuration mutation was aborted");
     }
+    if (options.operation !== "native-profile-repair") {
+      await assertNoPendingNativeProfileRepair(path.dirname(this.leasePath), (target) =>
+        this.fileSystem.lstat(target),
+      );
+    }
     try {
       await ensurePrivateDirectory(path.dirname(this.leasePath), {
         ...(options.signal === undefined ? {} : { signal: options.signal }),
@@ -300,8 +311,25 @@ export class ConfigurationMutationLeaseManager {
 
     const deadline = this.runtime.now() + this.waitTimeoutMs;
     while (true) {
+      if (options.operation !== "native-profile-repair") {
+        await assertNoPendingNativeProfileRepair(path.dirname(this.leasePath), (target) =>
+          this.fileSystem.lstat(target),
+        );
+      }
       const acquired = await this.tryCreate(options.operation);
-      if (acquired !== null) return acquired;
+      if (acquired !== null) {
+        try {
+          if (options.operation !== "native-profile-repair") {
+            await assertNoPendingNativeProfileRepair(path.dirname(this.leasePath), (target) =>
+              this.fileSystem.lstat(target),
+            );
+          }
+          return acquired;
+        } catch (error) {
+          await acquired.release();
+          throw error;
+        }
+      }
 
       await this.recoverIfStale();
       if (this.runtime.now() >= deadline) {

@@ -40,11 +40,12 @@ describe("metadata migrations", () => {
   it("creates the complete current secret-free schema", async () => {
     const database = await open();
 
-    expect(database.schemaVersion).toBe(17);
+    expect(database.schemaVersion).toBe(18);
     expect(tableNames(database)).toEqual([
       "account_model_capabilities",
       "accounts",
       "automatic_routing_policy",
+      "continuation_deny_fences",
       "integration_backups",
       "quota_snapshots",
       "request_events",
@@ -152,6 +153,11 @@ describe("metadata migrations", () => {
       {
         version: 17,
         name: "expanded-long-lived-recovery-bounds",
+        applied_at: "2026-07-21T00:00:00.000Z",
+      },
+      {
+        version: 18,
+        name: "continuation-rebuild-deny-fences",
         applied_at: "2026-07-21T00:00:00.000Z",
       },
     ]);

@@ -527,7 +527,10 @@
       "recover": "恢复并重启 Codex",
       "recovering": "正在恢复…",
       "recoverySucceeded": "原生登录和自动集成已恢复。",
-      "recoveryFailed": "无法恢复原生集成。再次切换模式前请打开诊断。"
+      "recoveryFailed": "无法恢复原生集成。再次切换模式前请打开诊断。",
+      "nativeAuthDrift": "当前 Codex 登录与 Switcher 保存的状态不一致。在核查此差异之前，账号切换已被阻止。当前登录和备份均保持不变。",
+      "nativeAuthMissing": "Switcher 无法在受支持的 Codex 凭据文件中确认完整的原生登录。账号切换已被阻止。这并不表示 Codex 已退出登录。",
+      "nativeProfileChanged": "Codex 配置目录已更改，或无法验证其与 Switcher 保存状态的关联。在明确核对新配置之前，账户切换将被阻止。当前登录和备份均保持不变。"
     },
     "routing": {
       "kicker": "自动模式",

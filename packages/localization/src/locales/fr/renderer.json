@@ -319,6 +319,13 @@
     }
   },
   "quota": {
+    "lastObserved": "Dernières données de quota : {{date}}",
+    "lastObservedUnknown": "Date des données de quota inconnue",
+    "refreshQueued": "Vérification du quota en file d’attente",
+    "refreshChecking": "Vérification du quota…",
+    "refreshPaused": "Vérifications du quota en pause",
+    "nextCheckNotBefore": "Prochaine vérification en arrière-plan au plus tôt le {{date}}",
+    "nextCheckUnknown": "Heure de la prochaine vérification en arrière-plan inconnue",
     "title": "Quota",
     "windows": "Fenêtres de quota",
     "noData": "Aucune donnée",

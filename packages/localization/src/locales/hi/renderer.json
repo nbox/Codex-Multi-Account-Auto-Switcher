@@ -317,6 +317,13 @@
     }
   },
   "quota": {
+    "lastObserved": "कोटा का नवीनतम डेटा: {{date}}",
+    "lastObservedUnknown": "कोटा डेटा प्राप्त होने का समय अज्ञात है",
+    "refreshQueued": "कोटा की जाँच कतार में है",
+    "refreshChecking": "कोटा की जाँच हो रही है…",
+    "refreshPaused": "कोटा की जाँच रोकी गई है",
+    "nextCheckNotBefore": "अगली पृष्ठभूमि जाँच {{date}} से पहले नहीं होगी",
+    "nextCheckUnknown": "अगली पृष्ठभूमि जाँच का समय अज्ञात है",
     "title": "कोटा",
     "windows": "कोटा अवधियाँ",
     "noData": "कोई डेटा नहीं",

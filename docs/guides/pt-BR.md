@@ -142,6 +142,13 @@ original: cancelar, desconectar ou reiniciar encerra a recuperação, sem retoma
 
 ## Consultar cotas e créditos de redefinição
 
+Com as verificações de cota ativadas, voltar ao Switcher a partir de qualquer tela verifica
+as contas habilitadas operacionais. Verificações dos últimos 60 segundos são reutilizadas e
+as esperas após erros são respeitadas. Um indicador compacto mostra dados antigos ou verificações
+na fila/em andamento. Passe o mouse ou use o foco do teclado na cota para ver o horário dos dados,
+o estado e o primeiro horário possível de verificação em segundo plano. Isso não garante
+conclusão nem cota recuperada. O foco não remove estados que precisam de atenção.
+
 As janelas de cota vêm do provedor; nem todos os planos têm a mesma janela de cinco horas,
 semanal ou de outro tipo. O roteamento usa o percentual restante conhecido mais restritivo.
 Os nomes de planos e o acesso a modelos são evidências separadas, não promessas inferidas

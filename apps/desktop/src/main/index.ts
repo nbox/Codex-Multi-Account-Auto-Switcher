@@ -186,6 +186,7 @@ function createWindow(
   config: RuntimeConfig,
   shouldHideOnClose: () => boolean,
   title: string,
+  onFocus: () => void,
 ): BrowserWindow {
   const workArea = screen.getPrimaryDisplay().workAreaSize;
   const preferredWidth = 1_280;
@@ -210,6 +211,8 @@ function createWindow(
       preload: path.join(currentDirectory, "../preload/index.cjs"),
     },
   });
+
+  window.on("focus", onFocus);
 
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (isTrustedExternalUrl(url, [])) {
@@ -320,6 +323,15 @@ async function startDesktopApplication(): Promise<void> {
             quitRequested,
           }),
         localization.t("common:brand.accessibleName"),
+        () => {
+          const runtime = accountRuntimeForLaunch.current;
+          if (quitRequested || runtime === undefined) return;
+          void runtime.refreshQuotasOnFocus().catch((error: unknown) => {
+            logger.warn("QUOTA_FOCUS_REFRESH_FAILED", "Window focus quota refresh failed", {
+              error,
+            });
+          });
+        },
       );
       window.once("closed", () => {
         window = undefined;
@@ -359,6 +371,18 @@ async function startDesktopApplication(): Promise<void> {
     const target = window?.webContents;
     if (target === undefined || target.isDestroyed()) return;
     target.send(ipcChannels.nativeSwitchGuardChanged, { apiVersion: IPC_API_VERSION });
+  };
+  let quotaStateNotification: ReturnType<typeof setTimeout> | undefined;
+  const notifyQuotaRefreshChanged = () => {
+    if (quotaStateNotification !== undefined) return;
+    quotaStateNotification = setTimeout(() => {
+      quotaStateNotification = undefined;
+      const target = window?.webContents;
+      if (target !== undefined && !target.isDestroyed()) {
+        target.send(ipcChannels.quotaRefreshChanged, { apiVersion: IPC_API_VERSION });
+      }
+    }, 100);
+    quotaStateNotification.unref?.();
   };
   const quotaPoolOverlayPreferenceStore = new FileQuotaPoolOverlayPreferenceStore(
     path.join(applicationDataDirectory, "quota-pool-overlay-preferences.json"),
@@ -441,6 +465,7 @@ async function startDesktopApplication(): Promise<void> {
           notifyUsageChanged();
         }
       },
+      onQuotaRefreshStateChanged: notifyQuotaRefreshChanged,
       onNativeAuthModeStep: (event) => {
         notifyNativeSwitchGuardChanged();
         if (!detailedLogging.isEnabled()) return;

@@ -32,6 +32,7 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_INTERVAL_MS = 60_000;
 const REFRESH_AHEAD_MS = 60_000;
 const AUTOMATIC_RETRY_DELAY_MS = 5 * 60_000;
+const FOCUS_REVALIDATION_INTERVAL_MS = 60_000;
 const DEFAULT_SHUTDOWN_GRACE_MS = 10_000;
 
 export type QuotaRefreshProbeFailureKind =
@@ -99,6 +100,8 @@ export interface QuotaResetSchedulePort {
 }
 
 export interface QuotaRefreshCoordinatorOptions {
+  /** Disables provider probes and scheduling, not authoritative upstream health feedback. */
+  readonly enabled?: boolean;
   readonly repository: AccountRepository;
   readonly quotaSnapshots: QuotaSnapshotRepository;
   readonly vault: OAuthCredentialVaultPort;
@@ -117,6 +120,7 @@ export interface QuotaRefreshCoordinatorOptions {
   readonly beforeAutomaticCycle?: () => Promise<void>;
   readonly beforeCredentialRead?: (accountId: AccountId) => Promise<void>;
   readonly onOutcome?: (observation: QuotaRefreshObservation) => void;
+  readonly onStateChanged?: () => void;
 }
 
 export interface QuotaRefreshObservation {
@@ -124,6 +128,12 @@ export interface QuotaRefreshObservation {
   readonly durationMs: number;
   readonly outcome: QuotaRefreshOutcome;
   readonly trigger: QuotaRefreshTrigger;
+}
+
+export interface QuotaRefreshStatus {
+  readonly state: "idle" | "queued" | "checking" | "paused";
+  /** Background eligibility estimate, not a completion promise; focus/manual checks may run earlier. */
+  readonly nextCheckNotBefore: string | null;
 }
 
 interface QuotaRefreshTask {
@@ -140,6 +150,8 @@ interface QuotaRefreshSweep {
   readonly controller: AbortController;
   readonly promise: Promise<readonly QuotaRefreshOutcome[]>;
 }
+
+type QuotaRefreshSweepScope = "background" | "focus" | "manual";
 
 interface QuotaObservationContext {
   readonly revision: number;
@@ -217,6 +229,7 @@ function boundedInteger(
 
 /** Main-process quota refresh orchestration with bounded work and no secret-bearing results. */
 export class QuotaRefreshCoordinator {
+  readonly #enabled: boolean;
   readonly #repository: AccountRepository;
   readonly #quotaSnapshots: QuotaSnapshotRepository;
   readonly #vault: OAuthCredentialVaultPort;
@@ -235,13 +248,15 @@ export class QuotaRefreshCoordinator {
   readonly #beforeAutomaticCycle: () => Promise<void>;
   readonly #beforeCredentialRead: (accountId: AccountId) => Promise<void>;
   readonly #onOutcome: (observation: QuotaRefreshObservation) => void;
+  readonly #onStateChanged: () => void;
   readonly #tasks = new Map<AccountId, QuotaRefreshTask>();
   readonly #queue: QuotaRefreshTask[] = [];
   readonly #active = new Set<AccountId>();
   readonly #healthCommits = new Set<Promise<void>>();
-  readonly #sweeps = new Map<boolean, QuotaRefreshSweep>();
+  readonly #sweeps = new Map<QuotaRefreshSweepScope, QuotaRefreshSweep>();
   readonly #capacityWaiters = new Set<() => void>();
   readonly #automaticRetryAt = new Map<AccountId, number>();
+  readonly #lastAttemptAt = new Map<AccountId, number>();
   #timer: ReturnType<typeof setInterval> | undefined;
   #automaticPaused = false;
   #cycleGeneration = 0;
@@ -254,6 +269,7 @@ export class QuotaRefreshCoordinator {
     if (!Number.isSafeInteger(maxConcurrent) || maxConcurrent < 1) {
       throw new RangeError("maxConcurrent must be a positive integer");
     }
+    this.#enabled = options.enabled ?? true;
     this.#repository = options.repository;
     this.#quotaSnapshots = options.quotaSnapshots;
     this.#vault = options.vault;
@@ -288,6 +304,28 @@ export class QuotaRefreshCoordinator {
     this.#beforeAutomaticCycle = options.beforeAutomaticCycle ?? (() => Promise.resolve());
     this.#beforeCredentialRead = options.beforeCredentialRead ?? (() => Promise.resolve());
     this.#onOutcome = options.onOutcome ?? (() => undefined);
+    this.#onStateChanged = options.onStateChanged ?? (() => undefined);
+  }
+
+  /** Read-only projection using the caller's existing snapshot, with no repository or provider work. */
+  public statusFor(
+    accountId: AccountId,
+    snapshot: AccountQuotaSnapshot | null,
+  ): QuotaRefreshStatus {
+    if (this.#disposed || !this.#enabled) return { state: "paused", nextCheckNotBefore: null };
+    const task = this.#tasks.get(accountId);
+    if (task?.state === "queued") return { state: "queued", nextCheckNotBefore: null };
+    if (task?.state === "running") return { state: "checking", nextCheckNotBefore: null };
+    if (this.#automaticPaused || this.#timer === undefined) {
+      return { state: "paused", nextCheckNotBefore: null };
+    }
+    const now = this.#clock.now();
+    return {
+      state: "idle",
+      nextCheckNotBefore: new Date(
+        Math.max(now.getTime(), this.#eligibilityAt(accountId, snapshot, now)),
+      ).toISOString(),
+    };
   }
 
   public refresh(
@@ -296,6 +334,14 @@ export class QuotaRefreshCoordinator {
     trigger: QuotaRefreshTrigger = "manual",
   ): Promise<QuotaRefreshOutcome> {
     if (this.#disposed) return Promise.reject(new Error("Quota refresh coordinator is disposed"));
+    if (!this.#enabled) {
+      return Promise.resolve({
+        accountId,
+        status: "cancelled",
+        attempts: 0,
+        reason: "quota-probes-disabled",
+      });
+    }
     const existing = this.#tasks.get(accountId);
     if (existing !== undefined) return withAbort(existing.promise, signal);
     if (this.#tasks.size >= this.#maxConcurrent + this.#maxPending) {
@@ -325,6 +371,7 @@ export class QuotaRefreshCoordinator {
     };
     this.#tasks.set(accountId, task);
     this.#queue.push(task);
+    this.#notifyStateChanged();
     this.#pump();
     return withAbort(promise, signal);
   }
@@ -335,60 +382,110 @@ export class QuotaRefreshCoordinator {
     trigger: QuotaRefreshTrigger = "manual-all",
   ): Promise<readonly QuotaRefreshOutcome[]> {
     if (this.#disposed) return Promise.reject(new Error("Quota refresh coordinator is disposed"));
+    if (!this.#enabled) return Promise.resolve([]);
+    if (trigger === "window-focus") return this.refreshOnFocus(signal);
     // Forced/manual sweeps must remain independent of the automatic schedule.
     const automatic = trigger === "background";
     if (automatic && this.#automaticPaused) return Promise.resolve([]);
-    const existing = this.#sweeps.get(automatic);
+    const scope = automatic ? "background" : "manual";
+    const existing = this.#sweeps.get(scope);
     if (existing !== undefined) return withAbort(existing.promise, signal);
     const controller = new AbortController();
     const promise = this.#refreshAll(controller.signal, trigger);
     const sweep = { controller, promise };
-    this.#sweeps.set(automatic, sweep);
+    this.#sweeps.set(scope, sweep);
     const cleanup = () => {
-      if (this.#sweeps.get(automatic) === sweep) this.#sweeps.delete(automatic);
+      if (this.#sweeps.get(scope) === sweep) this.#sweeps.delete(scope);
     };
     void promise.then(cleanup, cleanup);
     // As with refresh(), one caller aborts only its observation of shared work.
     return withAbort(promise, signal);
   }
 
+  /** Revalidate the working pool on application focus without forcing probes or token rotation. */
+  public refreshOnFocus(signal?: AbortSignal): Promise<readonly QuotaRefreshOutcome[]> {
+    if (this.#disposed) return Promise.reject(new Error("Quota refresh coordinator is disposed"));
+    if (!this.#enabled || this.#automaticPaused) return Promise.resolve([]);
+    const existing = this.#sweeps.get("focus");
+    if (existing !== undefined && !existing.controller.signal.aborted)
+      return withAbort(existing.promise, signal);
+    const controller = new AbortController();
+    const generation = this.#cycleGeneration;
+    const promise = (async () => {
+      // As with background work, adopt any native access-token rotation before
+      // reading credentials. A mode transition invalidates the entire batch.
+      await this.#beforeAutomaticCycle();
+      if (
+        controller.signal.aborted ||
+        this.#disposed ||
+        this.#automaticPaused ||
+        generation !== this.#cycleGeneration
+      )
+        return [];
+      return this.#refreshAll(controller.signal, "window-focus", generation);
+    })();
+    const sweep = { controller, promise };
+    this.#sweeps.set("focus", sweep);
+    const cleanup = () => {
+      if (this.#sweeps.get("focus") === sweep) this.#sweeps.delete("focus");
+    };
+    void promise.then(cleanup, cleanup);
+    return withAbort(promise, signal);
+  }
+
   async #refreshAll(
     signal: AbortSignal,
     trigger: QuotaRefreshTrigger,
+    focusGeneration?: number,
   ): Promise<readonly QuotaRefreshOutcome[]> {
+    const isActive = () =>
+      !signal.aborted &&
+      !this.#disposed &&
+      (focusGeneration === undefined ||
+        (!this.#automaticPaused && focusGeneration === this.#cycleGeneration));
     const accounts = await this.#repository.list();
-    if (signal.aborted || this.#disposed) return [];
-    const eligible = accounts.filter((account) => account.entity.enabled);
-    const enabledIds = new Set(eligible.map((account) => account.entity.id));
+    if (!isActive()) return [];
+    const enabled = accounts.filter((account) => account.entity.enabled);
+    const eligible = enabled.filter(
+      (account) =>
+        trigger !== "window-focus" ||
+        (account.entity.status !== "reauth-required" && account.entity.status !== "error"),
+    );
+    const enabledIds = new Set(enabled.map((account) => account.entity.id));
     for (const id of this.#automaticRetryAt.keys()) {
       if (!enabledIds.has(id)) this.#automaticRetryAt.delete(id);
+    }
+    for (const id of this.#lastAttemptAt.keys()) {
+      if (!enabledIds.has(id)) this.#lastAttemptAt.delete(id);
     }
     const cursor = eligible.findIndex((account) => account.entity.id === this.#sweepCursor);
     const ordered = [...eligible.slice(cursor + 1), ...eligible.slice(0, cursor + 1)];
     const outcomes: QuotaRefreshOutcome[] = [];
     let next = 0;
     const worker = async () => {
-      while (!signal.aborted && !this.#disposed) {
+      while (isActive()) {
         const account = ordered[next++];
         if (account === undefined) return;
         const id = account.entity.id;
         try {
           let admitted = false;
-          while (!signal.aborted && !this.#disposed) {
+          while (isActive()) {
             if (trigger === "background" && !(await this.#isAutomaticallyDue(id))) break;
-            if (signal.aborted || this.#disposed) return;
+            if (trigger === "window-focus" && !this.#tasks.has(id) && !(await this.#isFocusDue(id)))
+              break;
+            if (!isActive()) return;
             if (this.#tasks.has(id) || this.#tasks.size < this.#maxConcurrent + this.#maxPending) {
               admitted = true;
               break;
             }
             await this.#waitForCapacity(signal);
           }
-          if (signal.aborted || this.#disposed) return;
+          if (!isActive()) return;
           if (!admitted) continue;
           this.#sweepCursor = id;
           outcomes.push(await this.refresh(id, signal, trigger));
         } catch {
-          if (signal.aborted || this.#disposed) return;
+          if (!isActive()) return;
           const outcome: QuotaRefreshOutcome = {
             accountId: id,
             status: "failed",
@@ -406,16 +503,47 @@ export class QuotaRefreshCoordinator {
     return outcomes;
   }
 
+  async #isFocusDue(accountId: AccountId): Promise<boolean> {
+    const nowMs = this.#clock.now().getTime();
+    if ((this.#automaticRetryAt.get(accountId) ?? 0) > nowMs) return false;
+    const snapshot = await this.#quotaSnapshots.latestForAccount(accountId);
+    const currentMs = this.#clock.now().getTime();
+    if ((this.#automaticRetryAt.get(accountId) ?? 0) > currentMs) return false;
+    const capturedAtMs =
+      snapshot?.accountId === accountId ? Date.parse(snapshot.capturedAt) : Number.NaN;
+    const latestObservation =
+      Number.isFinite(capturedAtMs) && capturedAtMs <= currentMs
+        ? capturedAtMs
+        : Number.NEGATIVE_INFINITY;
+    // Focus asks for recent evidence, not the automatic schedule's exhaustion
+    // reset date. Shared failure backoff remains authoritative in both paths.
+    return (
+      currentMs -
+        Math.max(
+          latestObservation,
+          this.#lastAttemptAt.get(accountId) ?? Number.NEGATIVE_INFINITY,
+        ) >=
+      FOCUS_REVALIDATION_INTERVAL_MS
+    );
+  }
+
   async #isAutomaticallyDue(accountId: AccountId): Promise<boolean> {
     if ((this.#automaticRetryAt.get(accountId) ?? 0) > this.#clock.now().getTime()) return false;
     const snapshot = await this.#quotaSnapshots.latestForAccount(accountId);
     const now = this.#clock.now();
-    const nowMs = now.getTime();
     // Another trigger may have completed while the snapshot read was pending.
-    if ((this.#automaticRetryAt.get(accountId) ?? 0) > nowMs) return false;
-    if (snapshot === null || snapshot.accountId !== accountId) return true;
+    if ((this.#automaticRetryAt.get(accountId) ?? 0) > now.getTime()) return false;
+    // Eligibility is shared with the read-only status projection.
+    return now.getTime() >= this.#eligibilityAt(accountId, snapshot, now);
+  }
+
+  #eligibilityAt(accountId: AccountId, snapshot: AccountQuotaSnapshot | null, now: Date): number {
+    const nowMs = now.getTime();
+    const retryAtMs = this.#automaticRetryAt.get(accountId) ?? 0;
+    if (snapshot === null || snapshot.accountId !== accountId) return Math.max(nowMs, retryAtMs);
     const assessment = assessQuotaSnapshot(snapshot, now);
-    if (assessment.hasContradiction || assessment.hasLowConfidence) return true;
+    if (assessment.hasContradiction || assessment.hasLowConfidence)
+      return Math.max(nowMs, retryAtMs);
     const capturedAtMs = Date.parse(snapshot.capturedAt);
     const plan = planQuotaCapacity(snapshot);
     if (plan.availability === "exhausted") {
@@ -425,19 +553,23 @@ export class QuotaRefreshCoordinator {
       const lastReset = Math.max(...resets);
       if (resets.length > 0 && resets.every(Number.isFinite) && lastReset > capturedAtMs) {
         // Every independent exhausted window must reset before capacity can recover.
-        return nowMs >= lastReset;
+        return Math.max(lastReset, retryAtMs);
       }
       // Missing resets, or a new observation still exhausted after its reported
       // reset, need conservative reconciliation rather than a minute-by-minute loop.
-      return nowMs >= capturedAtMs + AUTOMATIC_RETRY_DELAY_MS;
+      return Math.max(capturedAtMs + AUTOMATIC_RETRY_DELAY_MS, retryAtMs);
     }
-    if (nowMs >= Date.parse(snapshot.staleAfter) - REFRESH_AHEAD_MS) return true;
     // A reset callback may have been omitted by the bounded scheduler, or lost
     // during a pause. A known reset is a reason to probe, never proof of quota.
-    return plan.windows.some((window) => {
-      const resetAtMs = window.resetsAt === null ? Number.NaN : Date.parse(window.resetsAt);
-      return resetAtMs > capturedAtMs && resetAtMs <= nowMs;
-    });
+    const nextReset = Math.min(
+      ...plan.windows
+        .map((window) => (window.resetsAt === null ? Number.NaN : Date.parse(window.resetsAt)))
+        .filter((resetAtMs) => resetAtMs > capturedAtMs),
+    );
+    return Math.max(
+      Math.min(Date.parse(snapshot.staleAfter) - REFRESH_AHEAD_MS, nextReset),
+      retryAtMs,
+    );
   }
 
   #recordAutomaticBackoff(outcome: QuotaRefreshOutcome): void {
@@ -528,11 +660,12 @@ export class QuotaRefreshCoordinator {
   }
 
   public start(intervalMs = DEFAULT_INTERVAL_MS): void {
-    if (this.#disposed || this.#timer !== undefined) return;
+    if (this.#disposed || !this.#enabled || this.#timer !== undefined) return;
     const interval = boundedInteger(intervalMs, DEFAULT_INTERVAL_MS, 30_000, "intervalMs");
     this.#automaticPaused = false;
     this.#timer = setInterval(() => void this.#runCycle(), interval);
     if (typeof this.#timer === "object" && "unref" in this.#timer) this.#timer.unref();
+    this.#notifyStateChanged();
     void this.#runCycle();
   }
 
@@ -541,8 +674,13 @@ export class QuotaRefreshCoordinator {
     this.#automaticPaused = true;
     if (this.#timer !== undefined) clearInterval(this.#timer);
     this.#timer = undefined;
-    this.#sweeps.get(true)?.controller.abort();
+    this.#sweeps.get("background")?.controller.abort();
+    this.#sweeps.get("focus")?.controller.abort();
+    for (const task of this.#tasks.values()) {
+      if (task.trigger === "window-focus") task.controller.abort();
+    }
     this.#resetScheduler.cancel();
+    this.#notifyStateChanged();
   }
 
   public cancel(accountId: AccountId): boolean {
@@ -550,6 +688,7 @@ export class QuotaRefreshCoordinator {
     const task = this.#tasks.get(accountId);
     if (task === undefined) return false;
     task.controller.abort();
+    this.#notifyStateChanged();
     return true;
   }
 
@@ -591,6 +730,7 @@ export class QuotaRefreshCoordinator {
       this.#active.delete(task.accountId);
       this.#tasks.delete(task.accountId);
     }
+    this.#notifyStateChanged();
   }
 
   public get pendingCount(): number {
@@ -625,6 +765,7 @@ export class QuotaRefreshCoordinator {
       if (task === undefined) return;
       task.state = "running";
       this.#active.add(task.accountId);
+      this.#notifyStateChanged();
       void this.#run(task);
     }
   }
@@ -633,7 +774,7 @@ export class QuotaRefreshCoordinator {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     const startedAt = Date.now();
     try {
-      const execution = this.#refreshAccount(task.accountId, task.controller.signal);
+      const execution = this.#refreshAccount(task.accountId, task.controller.signal, task.trigger);
       const timedOut = new Promise<QuotaRefreshOutcome>((resolve) => {
         timeout = setTimeout(() => {
           resolve({
@@ -647,6 +788,9 @@ export class QuotaRefreshCoordinator {
       });
       const outcome = await Promise.race([execution, timedOut]);
       void execution.catch(() => undefined);
+      if (outcome.status !== "cancelled" && outcome.attempts > 0) {
+        this.#lastAttemptAt.set(task.accountId, this.#clock.now().getTime());
+      }
       this.#recordAutomaticBackoff(outcome);
       task.resolve(outcome);
       this.#observe(task, outcome, startedAt);
@@ -667,6 +811,15 @@ export class QuotaRefreshCoordinator {
       this.#tasks.delete(task.accountId);
       this.#pump();
       for (const wake of this.#capacityWaiters) wake();
+      this.#notifyStateChanged();
+    }
+  }
+
+  #notifyStateChanged(): void {
+    try {
+      this.#onStateChanged();
+    } catch {
+      // A UI observer must never affect admission, cancellation, or completion.
     }
   }
 
@@ -687,7 +840,11 @@ export class QuotaRefreshCoordinator {
     }
   }
 
-  async #refreshAccount(accountId: AccountId, signal: AbortSignal): Promise<QuotaRefreshOutcome> {
+  async #refreshAccount(
+    accountId: AccountId,
+    signal: AbortSignal,
+    trigger: QuotaRefreshTrigger,
+  ): Promise<QuotaRefreshOutcome> {
     const account = await this.#repository.findById(accountId);
     if (account === null) {
       return { accountId, status: "account-not-found", attempts: 0, reason: "account-not-found" };
@@ -695,6 +852,11 @@ export class QuotaRefreshCoordinator {
     if (!account.entity.enabled) {
       return { accountId, status: "disabled", attempts: 0, reason: "account-disabled" };
     }
+    if (
+      trigger === "window-focus" &&
+      (account.entity.status === "reauth-required" || account.entity.status === "error")
+    )
+      return { accountId, status: "cancelled", attempts: 0, reason: "account-needs-attention" };
     if (signal.aborted) {
       return { accountId, status: "cancelled", attempts: 0, reason: "cancelled" };
     }
@@ -709,7 +871,10 @@ export class QuotaRefreshCoordinator {
     if (
       admission.account === null ||
       !admission.account.entity.enabled ||
-      admission.account.entity.status === "disabled"
+      admission.account.entity.status === "disabled" ||
+      (trigger === "window-focus" &&
+        (admission.account.entity.status === "reauth-required" ||
+          admission.account.entity.status === "error"))
     ) {
       return { accountId, status: "cancelled", attempts: 0, reason: "account-changed" };
     }

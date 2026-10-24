@@ -565,7 +565,7 @@ describe("OverviewScreen interactions", () => {
     expect(screen.queryByRole("combobox", { name: "Sort accounts" })).toBeNull();
   });
 
-  it("revalidates stale quota after native credential reconciliation", async () => {
+  it("reads committed quota data on focus without starting renderer-owned provider probes", async () => {
     const quota = (assessment: "fresh" | "stale", remainingPercent: number) => ({
       assessment,
       availability: "available" as const,
@@ -603,10 +603,7 @@ describe("OverviewScreen interactions", () => {
     const listAccounts = vi.fn<RendererApi["listAccounts"]>(() =>
       Promise.resolve({ apiVersion: 1, accounts: [refreshed ? freshAccount : staleAccount] }),
     );
-    const refreshQuota = vi.fn<RendererApi["refreshQuota"]>(() => {
-      refreshed = true;
-      return Promise.resolve({ apiVersion: 1, account: freshAccount, result: "refreshed" });
-    });
+    const refreshQuota = vi.fn<RendererApi["refreshQuota"]>();
     installRendererApi({
       getIntegrationMode: vi.fn().mockResolvedValue(
         nativeMode({
@@ -640,112 +637,102 @@ describe("OverviewScreen interactions", () => {
 
     render(<OverviewScreen />);
 
-    await waitFor(() => expect(refreshQuota).toHaveBeenCalledWith(FLOW_ID, "window-focus"));
+    await screen.findByText("100%");
+    await waitFor(() => expect(listAccounts).toHaveBeenCalledTimes(2));
+    refreshed = true;
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
     await waitFor(() => expect(screen.getByText("32%")).toBeTruthy());
+    expect(listAccounts).toHaveBeenCalledTimes(3);
+    expect(refreshQuota).not.toHaveBeenCalled();
   });
 
-  it("publishes each focus result while another account remains pending and bounds submissions", async () => {
+  it("publishes committed quota events while another account remains checking", async () => {
     const first = staleFocusAccount();
     const second = staleFocusAccount(REPLACEMENT_ID, "Second focus account");
     const fresh = { ...first, quota: replacementQuota(73) };
-    let resolveFirst!: (value: Awaited<ReturnType<RendererApi["refreshQuota"]>>) => void;
-    let resolveSecond!: (value: Awaited<ReturnType<RendererApi["refreshQuota"]>>) => void;
-    const refreshQuota = vi.fn<RendererApi["refreshQuota"]>(
-      (id) =>
-        new Promise((resolve) => {
-          if (id === first.id) resolveFirst = resolve;
-          else resolveSecond = resolve;
-        }),
+    let current: readonly AccountDto[] = [first, second];
+    let listener: (() => void) | undefined;
+    const refreshQuota = vi.fn<RendererApi["refreshQuota"]>();
+    const listAccounts = vi.fn<RendererApi["listAccounts"]>(() =>
+      Promise.resolve({ apiVersion: 1, accounts: [...current] }),
     );
-    installFocusAccounts([first, second], { refreshQuota });
-    render(<OverviewScreen />);
-
-    await waitFor(() => expect(refreshQuota).toHaveBeenCalledOnce());
-    expect(refreshQuota).toHaveBeenCalledWith(first.id, "window-focus");
-    act(() => {
-      resolveFirst({ apiVersion: 1, account: fresh, result: "refreshed" });
+    installFocusAccounts(current, {
+      listAccounts,
+      refreshQuota,
+      onQuotaRefreshChanged: (next) => {
+        listener = next;
+        return () => undefined;
+      },
     });
+    const { container } = render(<OverviewScreen />);
+    await screen.findByText("Second focus account");
+    current = [fresh, { ...second, quotaRefresh: { state: "checking", nextCheckNotBefore: null } }];
+    act(() => listener?.());
     await screen.findByText("73%");
-    expect(refreshQuota).toHaveBeenCalledTimes(2);
-    expect(refreshQuota).toHaveBeenLastCalledWith(second.id, "window-focus");
-
-    await act(async () => {
-      resolveSecond({ apiVersion: 1, account: second, result: "failed", reason: "probe-network" });
-      await Promise.resolve();
-    });
+    const secondRow = container.querySelector(`[data-account-id="${second.id}"]`);
+    expect(
+      secondRow?.querySelector(".overview-account-row__quota-indicator .activity-indicator"),
+    ).not.toBeNull();
+    expect(secondRow?.querySelector('[role="status"]')?.textContent).toBe("Checking quota…");
+    expect(refreshQuota).not.toHaveBeenCalled();
   });
 
-  it("refreshes quota when unrelated routing diagnostics fail", async () => {
+  it("rereads cached quotas on focus when unrelated routing diagnostics fail", async () => {
     const account = staleFocusAccount();
     const fresh = { ...account, quota: replacementQuota(64) };
-    const refreshQuota = vi.fn<RendererApi["refreshQuota"]>().mockResolvedValue({
-      apiVersion: 1,
-      account: fresh,
-      result: "refreshed",
-    });
+    let current = account;
+    const refreshQuota = vi.fn<RendererApi["refreshQuota"]>();
+    const listAccounts = vi.fn<RendererApi["listAccounts"]>(() =>
+      Promise.resolve({ apiVersion: 1, accounts: [current] }),
+    );
     installFocusAccounts([account], {
       getRoutingStatus: vi.fn().mockRejectedValue(new Error("Routing status unavailable")),
+      listAccounts,
       refreshQuota,
     });
     render(<OverviewScreen />);
 
+    await screen.findByText("15%");
+    await waitFor(() => expect(listAccounts).toHaveBeenCalledTimes(2));
+    current = fresh;
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
     await screen.findByText("64%");
-    expect(refreshQuota).toHaveBeenCalledWith(account.id, "window-focus");
+    expect(refreshQuota).not.toHaveBeenCalled();
   });
 
-  it.each(["queue-full", "cancelled"] as const)(
-    "does not suppress another focus after an unadmitted %s probe",
-    async (result) => {
-      const account = staleFocusAccount();
-      const fresh = { ...account, quota: replacementQuota(81) };
-      const refreshQuota = vi
-        .fn<RendererApi["refreshQuota"]>()
-        .mockResolvedValueOnce({ apiVersion: 1, account, result, reason: "not-admitted" })
-        .mockResolvedValue({ apiVersion: 1, account: fresh, result: "refreshed" });
-      installFocusAccounts([account], { refreshQuota });
-      render(<OverviewScreen />);
-      await waitFor(() => expect(refreshQuota).toHaveBeenCalledOnce());
-      await act(async () => {
-        await Promise.resolve();
-        window.dispatchEvent(new Event("focus"));
-      });
-
-      await screen.findByText("81%");
-      expect(refreshQuota).toHaveBeenCalledTimes(2);
-    },
-  );
-
-  it("continues the focus pool after an IPC failure and retries that account on the next focus", async () => {
-    const first = staleFocusAccount();
-    const second = staleFocusAccount(REPLACEMENT_ID, "Second focus account");
-    const refreshQuota = vi
-      .fn<RendererApi["refreshQuota"]>()
+  it("keeps cached quota after an IPC read failure and retries the read on the next focus", async () => {
+    const account = staleFocusAccount();
+    const fresh = { ...account, quota: replacementQuota(91) };
+    const refreshQuota = vi.fn<RendererApi["refreshQuota"]>();
+    const listAccounts = vi
+      .fn<RendererApi["listAccounts"]>()
+      .mockResolvedValueOnce({ apiVersion: 1, accounts: [account] })
+      .mockResolvedValueOnce({ apiVersion: 1, accounts: [account] })
       .mockRejectedValueOnce(new Error("IPC unavailable"))
-      .mockResolvedValueOnce({
-        apiVersion: 1,
-        account: second,
-        result: "failed",
-        reason: "probe-network",
-      })
-      .mockResolvedValue({
-        apiVersion: 1,
-        account: { ...first, quota: replacementQuota(91) },
-        result: "refreshed",
-      });
-    installFocusAccounts([first, second], { refreshQuota });
+      .mockResolvedValue({ apiVersion: 1, accounts: [fresh] });
+    installFocusAccounts([account], { listAccounts, refreshQuota });
     render(<OverviewScreen />);
-    await waitFor(() => expect(refreshQuota).toHaveBeenCalledTimes(2));
+    await screen.findByText("15%");
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(listAccounts).toHaveBeenCalledTimes(3));
+    expect(screen.getByText("15%")).toBeTruthy();
     await act(async () => {
       await Promise.resolve();
       window.dispatchEvent(new Event("focus"));
     });
 
     await screen.findByText("91%");
-    expect(refreshQuota).toHaveBeenCalledTimes(3);
-    expect(refreshQuota).toHaveBeenLastCalledWith(first.id, "window-focus");
+    expect(listAccounts).toHaveBeenCalledTimes(4);
+    expect(refreshQuota).not.toHaveBeenCalled();
   });
 
-  it("keeps native reconciliation as a prerequisite for quota probes", async () => {
+  it("shows cached accounts when native reconciliation fails without probing from the renderer", async () => {
     const account = staleFocusAccount();
     const refreshQuota = vi.fn<RendererApi["refreshQuota"]>();
     installFocusAccounts([account], {
@@ -765,46 +752,74 @@ describe("OverviewScreen interactions", () => {
     const mode = new Promise<IntegrationModeStatusResponse>((resolve) => {
       resolveMode = resolve;
     });
-    const refreshQuota = vi.fn<RendererApi["refreshQuota"]>().mockResolvedValue({
-      apiVersion: 1,
-      account: { ...account, quota: replacementQuota(81) },
-      result: "refreshed",
-    });
+    let current = account;
+    let listener: (() => void) | undefined;
+    const listAccounts = vi.fn<RendererApi["listAccounts"]>(() =>
+      Promise.resolve({ apiVersion: 1, accounts: [current] }),
+    );
+    const refreshQuota = vi.fn<RendererApi["refreshQuota"]>();
     installFocusAccounts([account], {
       getIntegrationMode: vi.fn().mockReturnValue(mode),
+      listAccounts,
       refreshQuota,
+      onUsageChanged: (next) => {
+        listener = next;
+        return () => undefined;
+      },
     });
     render(<OverviewScreen />);
 
     await screen.findByText("Focus account");
     expect(refreshQuota).not.toHaveBeenCalled();
+    current = { ...account, quota: replacementQuota(81) };
+    act(() => listener?.());
+    await screen.findByText("81%");
     await act(async () => {
       resolveMode(nativeMode(null));
       await Promise.resolve();
     });
-    await screen.findByText("81%");
-    expect(refreshQuota).toHaveBeenCalledOnce();
+    expect(screen.getByText("81%")).toBeTruthy();
+    expect(refreshQuota).not.toHaveBeenCalled();
   });
 
-  it("does not submit the remaining focus pool after the screen unmounts", async () => {
-    const first = staleFocusAccount();
-    const second = staleFocusAccount(REPLACEMENT_ID, "Second focus account");
-    let resolve!: (value: Awaited<ReturnType<RendererApi["refreshQuota"]>>) => void;
-    const refreshQuota = vi.fn<RendererApi["refreshQuota"]>(
-      () =>
-        new Promise((done) => {
-          resolve = done;
-        }),
-    );
-    installFocusAccounts([first, second], { refreshQuota });
+  it("removes focus and IPC listeners and cancels scheduled reads after unmount", async () => {
+    const account = staleFocusAccount();
+    const listAccounts = vi.fn<RendererApi["listAccounts"]>().mockResolvedValue({
+      apiVersion: 1,
+      accounts: [account],
+    });
+    const refreshQuota = vi.fn<RendererApi["refreshQuota"]>();
+    const unsubscribeUsage = vi.fn();
+    const unsubscribeQuota = vi.fn();
+    let usageListener: (() => void) | undefined;
+    let quotaListener: (() => void) | undefined;
+    installFocusAccounts([account], {
+      listAccounts,
+      refreshQuota,
+      onUsageChanged: (next) => {
+        usageListener = next;
+        return unsubscribeUsage;
+      },
+      onQuotaRefreshChanged: (next) => {
+        quotaListener = next;
+        return unsubscribeQuota;
+      },
+    });
     const { unmount } = render(<OverviewScreen />);
-    await waitFor(() => expect(refreshQuota).toHaveBeenCalledOnce());
+    await screen.findByText("15%");
+    await waitFor(() => expect(listAccounts).toHaveBeenCalledTimes(2));
+    act(() => usageListener?.());
     unmount();
     await act(async () => {
-      resolve({ apiVersion: 1, account: first, result: "refreshed" });
-      await Promise.resolve();
+      usageListener?.();
+      quotaListener?.();
+      window.dispatchEvent(new Event("focus"));
+      await new Promise((resolve) => setTimeout(resolve, 150));
     });
-    expect(refreshQuota).toHaveBeenCalledOnce();
+    expect(listAccounts).toHaveBeenCalledTimes(2);
+    expect(refreshQuota).not.toHaveBeenCalled();
+    expect(unsubscribeUsage).toHaveBeenCalledOnce();
+    expect(unsubscribeQuota).toHaveBeenCalledOnce();
   });
 
   it("coalesces background quota invalidations without depending on routing reads", async () => {
@@ -832,6 +847,45 @@ describe("OverviewScreen interactions", () => {
 
     await screen.findByText("92%");
     expect(listAccounts).toHaveBeenCalledTimes(3);
+  });
+
+  it("renders coalesced quota-state events without provider probes or statistics reads", async () => {
+    const account = { ...staleFocusAccount(), quota: replacementQuota(15) };
+    let current: AccountDto = account;
+    let listener: (() => void) | undefined;
+    const unsubscribe = vi.fn();
+    const listAccounts = vi.fn<RendererApi["listAccounts"]>(() =>
+      Promise.resolve({ apiVersion: 1, accounts: [current] }),
+    );
+    const refreshQuota = vi.fn<RendererApi["refreshQuota"]>();
+    const getUsageSummary = vi.fn<RendererApi["getUsageSummary"]>();
+    installFocusAccounts([account], {
+      listAccounts,
+      refreshQuota,
+      getUsageSummary,
+      onQuotaRefreshChanged: (next) => {
+        listener = next;
+        return unsubscribe;
+      },
+    });
+    const { container, unmount } = render(<OverviewScreen />);
+    await screen.findByText("15%");
+    await waitFor(() => expect(listAccounts).toHaveBeenCalledTimes(2));
+    current = { ...account, quotaRefresh: { state: "checking", nextCheckNotBefore: null } };
+    act(() => {
+      for (let index = 0; index < 10; index += 1) listener?.();
+    });
+    await waitFor(() =>
+      expect(
+        container.querySelector(".overview-account-row__quota-indicator .activity-indicator"),
+      ).not.toBeNull(),
+    );
+    expect(screen.getByRole("status").textContent).toBe("Checking quota…");
+    expect(listAccounts).toHaveBeenCalledTimes(3);
+    expect(refreshQuota).not.toHaveBeenCalled();
+    expect(getUsageSummary).not.toHaveBeenCalled();
+    unmount();
+    expect(unsubscribe).toHaveBeenCalledOnce();
   });
 
   it("does not let an older event list overwrite a newer event list", async () => {
@@ -871,7 +925,7 @@ describe("OverviewScreen interactions", () => {
     expect(screen.queryByText("15%")).toBeNull();
   });
 
-  it("does not let an older event list overwrite a progressively refreshed row", async () => {
+  it("does not let an older event list overwrite a newer focus read", async () => {
     const stale = staleFocusAccount();
     const old = { ...stale, quota: replacementQuota(15) };
     const fresh = { ...old, quota: replacementQuota(81) };
@@ -887,12 +941,9 @@ describe("OverviewScreen interactions", () => {
             resolveOld = resolve;
           }),
       )
-      .mockResolvedValue({ apiVersion: 1, accounts: [stale] });
+      .mockResolvedValue({ apiVersion: 1, accounts: [fresh] });
     installFocusAccounts([old], {
       listAccounts,
-      refreshQuota: vi
-        .fn()
-        .mockResolvedValue({ apiVersion: 1, account: fresh, result: "refreshed" }),
       onUsageChanged: (listener) => {
         usageListener = listener;
         return () => undefined;
@@ -914,23 +965,24 @@ describe("OverviewScreen interactions", () => {
     expect(screen.queryByText("15%")).toBeNull();
   });
 
-  it("does not let an older quota response clear a newer Attention state", async () => {
+  it("does not let an older focus read clear a newer committed Attention state", async () => {
     const stale = staleFocusAccount();
     const fresh = { ...stale, quota: replacementQuota(81) };
     const attention = { ...fresh, status: "reauth-required" as const };
-    let resolveQuota!: (value: Awaited<ReturnType<RendererApi["refreshQuota"]>>) => void;
+    let resolveFocus!: (value: Awaited<ReturnType<RendererApi["listAccounts"]>>) => void;
     let usageListener: (() => void) | undefined;
     const listAccounts = vi
       .fn<RendererApi["listAccounts"]>()
       .mockResolvedValueOnce({ apiVersion: 1, accounts: [stale] })
       .mockResolvedValueOnce({ apiVersion: 1, accounts: [stale] })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFocus = resolve;
+          }),
+      )
       .mockResolvedValue({ apiVersion: 1, accounts: [attention] });
-    const refreshQuota = vi.fn<RendererApi["refreshQuota"]>(
-      () =>
-        new Promise((resolve) => {
-          resolveQuota = resolve;
-        }),
-    );
+    const refreshQuota = vi.fn<RendererApi["refreshQuota"]>();
     installFocusAccounts([stale], {
       listAccounts,
       refreshQuota,
@@ -940,19 +992,22 @@ describe("OverviewScreen interactions", () => {
       },
     });
     const { container } = render(<OverviewScreen />);
-    await waitFor(() => expect(refreshQuota).toHaveBeenCalledOnce());
+    await screen.findByText("15%");
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(listAccounts).toHaveBeenCalledTimes(3));
     act(() => usageListener?.());
     const attentionRow = () =>
       container.querySelector(`.account-list--attention [data-account-id="${stale.id}"]`);
     await waitFor(() => expect(attentionRow()).not.toBeNull());
     await act(async () => {
-      resolveQuota({ apiVersion: 1, account: fresh, result: "refreshed" });
+      resolveFocus({ apiVersion: 1, accounts: [fresh] });
       await Promise.resolve();
     });
-    // A conflicting response requests one coalesced authoritative reread rather
-    // than guessing freshness from timestamps or replacing the Attention row.
-    await waitFor(() => expect(listAccounts).toHaveBeenCalledTimes(4));
+    expect(listAccounts).toHaveBeenCalledTimes(4);
     expect(attentionRow()).not.toBeNull();
+    expect(refreshQuota).not.toHaveBeenCalled();
   });
 
   it("does not let the initial account read overwrite a newer focus read", async () => {
@@ -979,111 +1034,40 @@ describe("OverviewScreen interactions", () => {
     expect(screen.queryByText("15%")).toBeNull();
   });
 
-  it.each([false, true])(
-    "reconciles its own quota invalidation and continues current eligible focus accounts (remaining Attention: %s)",
-    async (remainingNeedsAttention) => {
-      const first = staleFocusAccount();
-      const second = staleFocusAccount(REPLACEMENT_ID, "Second focus account");
-      const third = staleFocusAccount(ALTERNATIVE_ID, "Third focus account");
-      let current: AccountDto[] = [first, second, third];
-      let usageListener: (() => void) | undefined;
-      let resolveSecond!: (value: Awaited<ReturnType<RendererApi["refreshQuota"]>>) => void;
-      const fresh = (account: AccountDto) => ({ ...account, quota: replacementQuota(81) });
-      const listAccounts = vi.fn<RendererApi["listAccounts"]>(() =>
-        Promise.resolve({ apiVersion: 1, accounts: current }),
-      );
-      const refreshQuota = vi.fn<RendererApi["refreshQuota"]>((id) => {
-        if (id === second.id)
-          return new Promise((resolve) => {
-            resolveSecond = resolve;
-          });
-        const row = fresh(id === first.id ? first : third);
-        current = current.map((entry) => (entry.id === id ? row : entry));
-        if (remainingNeedsAttention && id === first.id) {
-          current = current.map((entry) =>
-            entry.id === third.id ? { ...entry, status: "reauth-required" } : entry,
-          );
-        }
-        // Reproduce main's quota-commit event, not a separate manual focus.
-        usageListener?.();
-        return Promise.resolve({ apiVersion: 1, account: row, result: "refreshed" });
-      });
-      installFocusAccounts(current, {
-        listAccounts,
-        refreshQuota,
-        onUsageChanged: (listener) => {
-          usageListener = listener;
-          return () => undefined;
-        },
-      });
-      const { container } = render(<OverviewScreen />);
-      await waitFor(() => expect(refreshQuota).toHaveBeenCalledTimes(2));
-      // A's 100ms coalesced event read completes while slow B is in flight.
-      await waitFor(() => expect(listAccounts).toHaveBeenCalledTimes(3));
-      await act(async () => {
-        const row = fresh(second);
-        current = current.map((entry) => (entry.id === second.id ? row : entry));
-        usageListener?.();
-        resolveSecond({ apiVersion: 1, account: row, result: "refreshed" });
-        await Promise.resolve();
-      });
-      await waitFor(() => expect(listAccounts.mock.calls.length).toBeGreaterThanOrEqual(4));
-      if (remainingNeedsAttention) {
-        expect(refreshQuota.mock.calls.map(([id]) => id)).toEqual([first.id, second.id]);
-        expect(
-          container.querySelector(`.account-list--attention [data-account-id="${third.id}"]`),
-        ).not.toBeNull();
-      } else {
-        await waitFor(() => expect(refreshQuota).toHaveBeenCalledWith(third.id, "window-focus"));
-        expect(refreshQuota.mock.calls.map(([id]) => id)).toEqual([first.id, second.id, third.id]);
-      }
-    },
-  );
-
-  it.each(["queue-full", "cancelled"] as const)(
-    "visits a %s account only once while reconciling the remaining focus batch",
-    async (result) => {
-      const first = staleFocusAccount();
-      const second = staleFocusAccount(REPLACEMENT_ID, "Second focus account");
-      const third = staleFocusAccount(ALTERNATIVE_ID, "Third focus account");
-      let current: AccountDto[] = [first, second, third];
-      let usageListener: (() => void) | undefined;
-      let resolveSecond!: (value: Awaited<ReturnType<RendererApi["refreshQuota"]>>) => void;
-      const listAccounts = vi.fn<RendererApi["listAccounts"]>(() =>
-        Promise.resolve({ apiVersion: 1, accounts: current }),
-      );
-      const refreshQuota = vi.fn<RendererApi["refreshQuota"]>((id) => {
-        if (id === first.id) return Promise.resolve({ apiVersion: 1, account: first, result });
-        if (id === second.id)
-          return new Promise((resolve) => {
-            resolveSecond = resolve;
-          });
-        const row = { ...third, quota: replacementQuota(81) };
-        current = current.map((entry) => (entry.id === third.id ? row : entry));
-        return Promise.resolve({ apiVersion: 1, account: row, result: "refreshed" });
-      });
-      installFocusAccounts(current, {
-        listAccounts,
-        refreshQuota,
-        onUsageChanged: (listener) => {
-          usageListener = listener;
-          return () => undefined;
-        },
-      });
-      render(<OverviewScreen />);
-      await waitFor(() => expect(refreshQuota).toHaveBeenCalledTimes(2));
-      act(() => usageListener?.());
-      await waitFor(() => expect(listAccounts).toHaveBeenCalledTimes(3));
-      await act(async () => {
-        const row = { ...second, quota: replacementQuota(81) };
-        current = current.map((entry) => (entry.id === second.id ? row : entry));
-        resolveSecond({ apiVersion: 1, account: row, result: "refreshed" });
-        await Promise.resolve();
-      });
-      await waitFor(() => expect(refreshQuota).toHaveBeenCalledWith(third.id, "window-focus"));
-      expect(refreshQuota.mock.calls.map(([id]) => id)).toEqual([first.id, second.id, third.id]);
-    },
-  );
+  it("coalesces a focus storm into one cached read without submitting provider work", async () => {
+    const old = staleFocusAccount();
+    const fresh = { ...old, quota: replacementQuota(81) };
+    let resolveFocus!: (value: Awaited<ReturnType<RendererApi["listAccounts"]>>) => void;
+    const listAccounts = vi
+      .fn<RendererApi["listAccounts"]>()
+      .mockResolvedValueOnce({ apiVersion: 1, accounts: [old] })
+      .mockResolvedValueOnce({ apiVersion: 1, accounts: [old] })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFocus = resolve;
+          }),
+      )
+      .mockResolvedValue({ apiVersion: 1, accounts: [fresh] });
+    const refreshQuota = vi.fn<RendererApi["refreshQuota"]>();
+    installFocusAccounts([old], { listAccounts, refreshQuota });
+    render(<OverviewScreen />);
+    await screen.findByText("15%");
+    act(() => {
+      for (let index = 0; index < 10; index += 1) window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(listAccounts).toHaveBeenCalledTimes(3));
+    await act(async () => {
+      resolveFocus({ apiVersion: 1, accounts: [fresh] });
+      await Promise.resolve();
+    });
+    await screen.findByText("81%");
+    expect(refreshQuota).not.toHaveBeenCalled();
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(listAccounts).toHaveBeenCalledTimes(4));
+  });
 
   it("reconciles the highlighted automatic account after routed usage changes", async () => {
     const exhausted: AccountDto = {

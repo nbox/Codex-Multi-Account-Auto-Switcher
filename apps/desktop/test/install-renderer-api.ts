@@ -45,6 +45,7 @@ const defaultApi: RendererApi = {
   listAccounts: unavailable,
   listCodexVersions: unavailable,
   onUsageChanged: () => () => undefined,
+  onQuotaRefreshChanged: () => () => undefined,
   onNativeSwitchGuardChanged: () => () => undefined,
   openManualUpgradePage: unavailable,
   openCodexVersionDownload: unavailable,

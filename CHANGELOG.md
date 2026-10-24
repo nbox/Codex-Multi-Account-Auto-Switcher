@@ -38,6 +38,10 @@ Notable user-visible changes are recorded here.
 
 ### Fixed
 
+- Bringing Switcher into focus from any screen rechecks enabled working accounts through the
+  existing bounded quota coordinator, reusing checks from the last 60 seconds and respecting
+  failure backoff. Compact indicators and keyboard-accessible quota details show freshness and
+  check status without adding account-row height.
 - Background quota sweeps check large account pools without repeatedly dropping accounts at
   the queue boundary. Stopping background work also prevents delayed checks from starting.
 - Automatic quota checks account for snapshot freshness, all exhausted quota windows, and

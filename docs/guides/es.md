@@ -143,6 +143,13 @@ cancelar, desconectar o reiniciar termina la recuperación, sin reanudar turnos 
 
 ## Consultar cuotas y créditos de restablecimiento
 
+Con las comprobaciones de cuota activadas, volver a Switcher desde cualquier pantalla revisa
+las cuentas habilitadas operativas. Se reutilizan las comprobaciones de los últimos 60 segundos
+y se respetan las esperas tras errores. Un indicador compacto señala datos antiguos o revisiones
+en cola/en curso. Al situar el cursor o el foco del teclado sobre la cuota se muestran la hora
+de los datos, el estado y la próxima comprobación de fondo más temprana. No garantiza su
+finalización ni cuota recuperada. El foco no elimina estados que requieren atención.
+
 Las ventanas de cuota proceden del proveedor; no todos los planes tienen la misma ventana de
 cinco horas, semanal o de otro tipo. El enrutamiento usa el porcentaje restante conocido más
 restrictivo. Las etiquetas de plan y el acceso a modelos son pruebas independientes, no promesas

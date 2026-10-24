@@ -7,6 +7,7 @@ import {
   accountInsightsResponseSchema,
   appStatusRequestSchema,
   appStatusResponseSchema,
+  quotaRefreshChangedEventSchema,
   authorizeAccountRequestSchema,
   authorizeAccountResponseSchema,
   authorizationStatusRequestSchema,
@@ -126,6 +127,18 @@ import {
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 
 const rendererApi: RendererApi = Object.freeze({
+  onQuotaRefreshChanged(listener: () => void) {
+    const handler = (_event: IpcRendererEvent, payload: unknown) => {
+      if (!quotaRefreshChangedEventSchema.safeParse(payload).success) return;
+      try {
+        listener();
+      } catch {
+        // A state-only observer must not affect quota work.
+      }
+    };
+    ipcRenderer.on(ipcChannels.quotaRefreshChanged, handler);
+    return () => ipcRenderer.removeListener(ipcChannels.quotaRefreshChanged, handler);
+  },
   async getAppStatus() {
     const request = appStatusRequestSchema.parse({ apiVersion: IPC_API_VERSION });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.getAppStatus, request);

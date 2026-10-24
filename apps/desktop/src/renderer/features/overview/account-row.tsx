@@ -404,6 +404,7 @@ export function OverviewAccountRow({
 }: OverviewAccountRowProps) {
   const { locale, t } = useAppLocalization();
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [quotaDetailsOpen, setQuotaDetailsOpen] = useState(false);
   const [insights, setInsights] = useState<
     | { readonly state: "idle" | "loading" | "failed" }
     | { readonly state: "ready"; readonly value: AccountInsightsResponse }
@@ -770,6 +771,32 @@ export function OverviewAccountRow({
     return `${formatQuotaWindowName(window, t)} · ${fullTime}`;
   };
   const detailsId = `account-details-${account.id}`;
+  const quotaDetailsId = `account-quota-${account.id}`;
+  const hasQuotaDetails = account.quota !== undefined || account.quotaRefresh !== undefined;
+  const quotaRefreshLabel =
+    account.quotaRefresh === undefined || account.quotaRefresh.state === "idle"
+      ? undefined
+      : t(
+          account.quotaRefresh.state === "checking"
+            ? "renderer:quota.refreshChecking"
+            : account.quotaRefresh.state === "queued"
+              ? "renderer:quota.refreshQueued"
+              : "renderer:quota.refreshPaused",
+        );
+  const quotaChecking =
+    account.quotaRefresh?.state === "checking" || account.quotaRefresh?.state === "queued";
+  const quotaAssessment = account.quota?.assessment;
+  const quotaIndicator = (
+    <span aria-hidden="true" className="overview-account-row__quota-indicator">
+      {quotaChecking ? (
+        <ActivityIndicator />
+      ) : quotaAssessment !== undefined && quotaAssessment !== "fresh" ? (
+        <span
+          className={`overview-account-row__quota-dot overview-account-row__quota-dot--${quotaAssessment}`}
+        />
+      ) : null}
+    </span>
+  );
 
   return (
     <li
@@ -812,13 +839,55 @@ export function OverviewAccountRow({
             </time>
           )}
         </div>
-        <div className="overview-account-row__quota">
-          {quotaWindow === undefined || account.quota?.assessment !== "fresh" ? (
+        <div
+          aria-describedby={hasQuotaDetails ? quotaDetailsId : undefined}
+          aria-label={t("renderer:quota.title")}
+          className="overview-account-row__quota"
+          onBlur={() => setQuotaDetailsOpen(false)}
+          onFocus={() => setQuotaDetailsOpen(true)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setQuotaDetailsOpen(false);
+          }}
+          onMouseEnter={() => setQuotaDetailsOpen(true)}
+          onMouseLeave={() => setQuotaDetailsOpen(false)}
+          role="group"
+          tabIndex={hasQuotaDetails ? 0 : undefined}
+        >
+          {quotaWindow === undefined ? (
             <div className="overview-account-row__quota-value">
-              {quotaWindow === undefined ? <strong>{quotaValue}</strong> : null}
-              {account.quota === undefined || account.quota.assessment === "fresh" ? null : (
-                <span className={`quota-state quota-state--${account.quota.assessment}`}>
-                  {t(`renderer:quota.assessment.${account.quota.assessment}`)}
+              <strong>{quotaValue}</strong>
+              {quotaIndicator}
+            </div>
+          ) : null}
+          <span className="visually-hidden" role="status">
+            {quotaRefreshLabel}
+          </span>
+          {hasQuotaDetails ? (
+            <div
+              className="overview-account-row__quota-tooltip"
+              hidden={!quotaDetailsOpen}
+              id={quotaDetailsId}
+              role="tooltip"
+            >
+              {quotaAssessment === undefined ? null : (
+                <span>{t(`renderer:quota.assessment.${quotaAssessment}`)}</span>
+              )}
+              <span>
+                {account.quota === undefined
+                  ? t("renderer:quota.lastObservedUnknown")
+                  : t("renderer:quota.lastObserved", {
+                      date: formatTimestamp(account.quota.capturedAt),
+                    })}
+              </span>
+              {quotaRefreshLabel === undefined ? null : <span>{quotaRefreshLabel}</span>}
+              {account.quotaRefresh === undefined ? null : (
+                <span>
+                  {account.quotaRefresh.nextCheckNotBefore !== null &&
+                  new Date(account.quotaRefresh.nextCheckNotBefore).getTime() > now.getTime()
+                    ? t("renderer:quota.nextCheckNotBefore", {
+                        date: formatTimestamp(account.quotaRefresh.nextCheckNotBefore),
+                      })
+                    : t("renderer:quota.nextCheckUnknown")}
                 </span>
               )}
             </div>
@@ -839,7 +908,10 @@ export function OverviewAccountRow({
                     title={resetFull}
                   >
                     <div className="overview-account-row__quota-window-topline">
-                      <span>{windowName}</span>
+                      <span className="overview-account-row__quota-window-label">
+                        <span>{windowName}</span>
+                        {index === 0 ? quotaIndicator : null}
+                      </span>
                       <strong title={formatQuotaValue(window, t, locale.formatLocale)}>
                         {percent === null
                           ? formatQuotaValue(window, t, locale.formatLocale)

@@ -143,6 +143,13 @@ oder Neustart beendet die Wiederherstellung; abgeschlossene Schritte werden nich
 
 ## Kontingente und Zurücksetzungen ablesen
 
+Bei aktivierten Kontingentprüfungen werden aktive, einsatzfähige Konten beim Zurückkehren zum
+Switcher-Fenster von jeder Ansicht aus geprüft. Prüfungen der letzten 60 Sekunden werden
+wiederverwendet; Wartezeiten nach Fehlern bleiben gültig. Ein kompaktes Symbol zeigt veraltete
+Daten oder wartende/laufende Prüfungen. Mit Mauszeiger oder Tastaturfokus auf dem Kontingent
+erscheinen Datenzeitpunkt, Status und frühester Hintergrundprüfzeitpunkt. Das ist keine Zusage
+für Abschluss oder neues Kontingent. Konten mit Handlungsbedarf werden durch Fokus nicht freigegeben.
+
 Der Anbieter bestimmt die Kontingentfenster; nicht jeder Tarif hat dieselben fünfstündigen,
 wöchentlichen oder anderen Fenster. Das Routing verwendet den restriktivsten bekannten Restwert.
 Tarifbezeichnungen und Modellzugriff sind getrennte Nachweise, keine aus dem Abonnementnamen

@@ -319,6 +319,13 @@
     }
   },
   "quota": {
+    "lastObserved": "Últimos datos de cuota: {{date}}",
+    "lastObservedUnknown": "Se desconoce cuándo se obtuvieron los datos de cuota",
+    "refreshQueued": "Comprobación de cuota en cola",
+    "refreshChecking": "Comprobando la cuota…",
+    "refreshPaused": "Comprobaciones de cuota en pausa",
+    "nextCheckNotBefore": "Próxima comprobación en segundo plano no antes de {{date}}",
+    "nextCheckUnknown": "Hora de la próxima comprobación en segundo plano desconocida",
     "title": "Cuota",
     "windows": "Ventanas de cuota",
     "noData": "Sin datos",

@@ -6,6 +6,7 @@ import type {
   OAuthCredentialVaultPort,
   OAuthFlowId,
   QuotaRefreshOutcome,
+  QuotaRefreshStatus,
   QuotaRefreshTrigger,
   RefreshCoordinator,
 } from "@codex-switcher/auth";
@@ -16,6 +17,7 @@ import {
   withAccountAvailability,
   selectNextQuotaResetCredit,
   type AccountId,
+  type AccountQuotaSnapshot,
   type AccountRepository,
   type Clock,
   type ManagedAccount,
@@ -87,6 +89,7 @@ export interface QuotaRefreshPort {
     trigger?: QuotaRefreshTrigger,
   ): Promise<QuotaRefreshOutcome>;
   cancel(accountId: AccountId): boolean;
+  statusFor?(accountId: AccountId, snapshot: AccountQuotaSnapshot | null): QuotaRefreshStatus;
 }
 
 export interface QuotaResetPort {
@@ -202,7 +205,11 @@ function toQuotaSummary(
   };
 }
 
-function toDto(account: ManagedAccount, quota?: QuotaSummaryDto): AccountDto {
+function toDto(
+  account: ManagedAccount,
+  quota?: QuotaSummaryDto,
+  quotaRefresh?: QuotaRefreshStatus,
+): AccountDto {
   return {
     id: account.id,
     email: account.email,
@@ -239,6 +246,7 @@ function toDto(account: ManagedAccount, quota?: QuotaSummaryDto): AccountDto {
       ? {}
       : { lastSuccessfulRequestAt: account.lastSuccessfulRequestAt }),
     ...(quota === undefined ? {} : { quota }),
+    ...(quotaRefresh === undefined ? {} : { quotaRefresh }),
   };
 }
 
@@ -314,18 +322,22 @@ export class DesktopAccountActions implements AccountActions {
 
   public async list(): Promise<ListAccountsResponse> {
     const accounts = await this.#repository.list();
-    const result = await Promise.all(
-      accounts.map(async (item) =>
-        toDto(
-          item.entity,
-          toQuotaSummary(
-            await this.#quotaSnapshots.latestForAccount(item.entity.id),
-            this.#clock.now(),
-          ),
-        ),
-      ),
-    );
+    const result = await Promise.all(accounts.map((item) => this.#toDto(item.entity)));
     return { apiVersion: IPC_API_VERSION, accounts: result };
+  }
+
+  async #toDto(account: ManagedAccount): Promise<AccountDto> {
+    const snapshot = await this.#quotaSnapshots.latestForAccount(account.id);
+    const refresh = this.#quotaRefresh.statusFor?.(account.id, snapshot);
+    return toDto(
+      account,
+      toQuotaSummary(snapshot, this.#clock.now()),
+      // Disabled accounts are excluded from automatic sweeps. Preserve a real
+      // manual queued/running check, but do not promise an automatic schedule.
+      !account.enabled && refresh?.state === "idle"
+        ? { state: "paused", nextCheckNotBefore: null }
+        : refresh,
+    );
   }
 
   public async importCredentialFile(): Promise<ImportCredentialFileResponse> {
@@ -478,13 +490,7 @@ export class DesktopAccountActions implements AccountActions {
           : "failed";
     return {
       apiVersion: IPC_API_VERSION,
-      account: toDto(
-        latest.entity,
-        toQuotaSummary(
-          await this.#quotaSnapshots.latestForAccount(latest.entity.id),
-          this.#clock.now(),
-        ),
-      ),
+      account: await this.#toDto(latest.entity),
       result: mapped,
       refreshTokenRotated:
         before?.refreshToken !== undefined && after?.refreshToken !== before?.refreshToken,
@@ -522,13 +528,7 @@ export class DesktopAccountActions implements AccountActions {
     const current = await this.#requireAccount(result.account.entity.id);
     return {
       apiVersion: IPC_API_VERSION,
-      account: toDto(
-        current.entity,
-        toQuotaSummary(
-          await this.#quotaSnapshots.latestForAccount(current.entity.id),
-          this.#clock.now(),
-        ),
-      ),
+      account: await this.#toDto(current.entity),
       kind: result.kind,
       browser: result.browser,
     };
@@ -623,13 +623,7 @@ export class DesktopAccountActions implements AccountActions {
     const latest = await this.#requireAccount(id);
     return {
       apiVersion: IPC_API_VERSION,
-      account: toDto(
-        latest.entity,
-        toQuotaSummary(
-          await this.#quotaSnapshots.latestForAccount(latest.entity.id),
-          this.#clock.now(),
-        ),
-      ),
+      account: await this.#toDto(latest.entity),
     };
   }
 
@@ -652,13 +646,7 @@ export class DesktopAccountActions implements AccountActions {
     const latest = await this.#requireAccount(id);
     return {
       apiVersion: IPC_API_VERSION,
-      account: toDto(
-        latest.entity,
-        toQuotaSummary(
-          await this.#quotaSnapshots.latestForAccount(latest.entity.id),
-          this.#clock.now(),
-        ),
-      ),
+      account: await this.#toDto(latest.entity),
     };
   }
 
@@ -682,13 +670,7 @@ export class DesktopAccountActions implements AccountActions {
         : "failed";
     return {
       apiVersion: IPC_API_VERSION,
-      account: toDto(
-        current.entity,
-        toQuotaSummary(
-          await this.#quotaSnapshots.latestForAccount(current.entity.id),
-          this.#clock.now(),
-        ),
-      ),
+      account: await this.#toDto(current.entity),
       result: mapped,
       ...(result.status === "refreshed" ? {} : { reason: result.reason }),
     };
@@ -714,13 +696,7 @@ export class DesktopAccountActions implements AccountActions {
         : "failed";
     return {
       apiVersion: IPC_API_VERSION,
-      account: toDto(
-        current.entity,
-        toQuotaSummary(
-          await this.#quotaSnapshots.latestForAccount(current.entity.id),
-          this.#clock.now(),
-        ),
-      ),
+      account: await this.#toDto(current.entity),
       result: mapped,
       ...(result.status === "refreshed" ? {} : { reason: result.reason }),
     };
@@ -763,10 +739,7 @@ export class DesktopAccountActions implements AccountActions {
     const latest = await this.#requireAccount(id);
     return {
       apiVersion: IPC_API_VERSION,
-      account: toDto(
-        latest.entity,
-        toQuotaSummary(await this.#quotaSnapshots.latestForAccount(id), this.#clock.now()),
-      ),
+      account: await this.#toDto(latest.entity),
       outcome,
     };
   }
@@ -872,13 +845,7 @@ export class DesktopAccountActions implements AccountActions {
       const current = await this.#requireAccount(result.account.entity.id);
       session.response = {
         apiVersion: IPC_API_VERSION,
-        account: toDto(
-          current.entity,
-          toQuotaSummary(
-            await this.#quotaSnapshots.latestForAccount(current.entity.id),
-            this.#clock.now(),
-          ),
-        ),
+        account: await this.#toDto(current.entity),
         kind: result.kind,
         browser: result.browser,
       };

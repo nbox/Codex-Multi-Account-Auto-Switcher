@@ -64,6 +64,151 @@ describe("OverviewAccountRow interactions", () => {
     vi.restoreAllMocks();
   });
 
+  it.each(["queued", "checking", "paused"] as const)(
+    "keeps quota observation and %s state in hover details without changing account health",
+    async (state) => {
+      const user = userEvent.setup();
+      const { container } = render(
+        <OverviewAccountRow
+          {...props({
+            account: {
+              ...ACCOUNT,
+              lastSuccessfulRequestAt: "2026-09-02T12:00:00.000Z",
+              quota: {
+                assessment: "stale",
+                availability: "available",
+                capturedAt: "2026-09-01T00:00:00.000Z",
+                staleAfter: "2026-09-01T01:00:00.000Z",
+                windows: [],
+                resetCredits: null,
+              },
+              quotaRefresh: { state, nextCheckNotBefore: "2026-09-03T00:10:00.000Z" },
+            },
+          })}
+        />,
+      );
+      const quota = container.querySelector(".overview-account-row__quota");
+      const tooltip = quota?.querySelector<HTMLElement>('[role="tooltip"]');
+      expect(tooltip?.hidden).toBe(true);
+      expect(quota?.querySelector("small")).toBeNull();
+      expect(quota?.querySelector(".quota-state")).toBeNull();
+      await user.hover(screen.getByRole("group", { name: "Quota" }));
+      expect(tooltip?.hidden).toBe(false);
+      expect(tooltip?.textContent).toContain("Last quota data:");
+      expect(tooltip?.textContent).toContain("Sep 1, 2026");
+      expect(tooltip?.textContent).not.toContain("Sep 2, 2026");
+      expect(tooltip?.textContent).toContain("Next background check no earlier than");
+      expect(tooltip?.textContent).toContain(
+        state === "queued"
+          ? "Quota check queued"
+          : state === "checking"
+            ? "Checking quota"
+            : "Quota checks paused",
+      );
+      expect(quota?.querySelector(".activity-indicator") !== null).toBe(state !== "paused");
+      expect(screen.getByText("Ready")).toBeTruthy();
+      expect(tooltip?.textContent).toContain("Stale");
+      expect(quota?.getAttribute("aria-describedby")).toBe(tooltip?.id);
+      await user.unhover(screen.getByRole("group", { name: "Quota" }));
+      expect(tooltip?.hidden).toBe(true);
+    },
+  );
+
+  it("exposes unknown quota metadata on keyboard focus and dismisses it with Escape", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <OverviewAccountRow
+        {...props({
+          account: { ...ACCOUNT, quotaRefresh: { state: "idle", nextCheckNotBefore: null } },
+        })}
+      />,
+    );
+    const quota = container.querySelector(".overview-account-row__quota");
+    const tooltip = quota?.querySelector<HTMLElement>('[role="tooltip"]');
+    expect(tooltip?.hidden).toBe(true);
+    for (let index = 0; index < 4; index += 1) await user.tab();
+    expect(document.activeElement).toBe(quota);
+    expect(tooltip?.hidden).toBe(false);
+    expect(tooltip?.textContent).toContain("Last quota data unavailable");
+    expect(tooltip?.textContent).toContain("Next background check time unavailable");
+    expect(tooltip?.textContent).not.toContain("Resets in");
+    expect(quota?.querySelector(".activity-indicator")).toBeNull();
+    await user.keyboard("{Escape}");
+    expect(tooltip?.hidden).toBe(true);
+    expect(document.activeElement).toBe(quota);
+    await user.tab();
+    expect(document.activeElement).not.toBe(quota);
+  });
+
+  it("keeps the first quota line stable while its quiet indicator changes", () => {
+    const quotaSnapshot: NonNullable<AccountDto["quota"]> = {
+      assessment: "fresh",
+      availability: "available",
+      capturedAt: "2026-09-03T00:00:00.000Z",
+      resetCredits: null,
+      staleAfter: "2026-09-03T01:00:00.000Z",
+      windows: [
+        {
+          absolute: null,
+          confidence: "exact",
+          durationSeconds: 18_000,
+          kind: "short",
+          observedAt: "2026-09-03T00:00:00.000Z",
+          remainingPercent: 62,
+          resetsAt: "2026-09-03T04:00:00.000Z",
+          source: "upstream",
+          state: "available",
+          usedPercent: 38,
+        },
+      ],
+    };
+    const account: AccountDto = {
+      ...ACCOUNT,
+      quota: quotaSnapshot,
+      quotaRefresh: { state: "idle", nextCheckNotBefore: null },
+    };
+    const { container, rerender } = render(<OverviewAccountRow {...props({ account })} />);
+    const quota = container.querySelector(".overview-account-row__quota");
+    const firstLine = quota?.querySelector(".overview-account-row__quota-window-topline");
+    const indicator = firstLine?.querySelector(".overview-account-row__quota-indicator");
+    expect(quota?.querySelector(".overview-account-row__quota-value")).toBeNull();
+    expect(indicator).toBeTruthy();
+    expect(indicator?.textContent).toBe("");
+    expect(indicator?.querySelector(".activity-indicator")).toBeNull();
+
+    rerender(
+      <OverviewAccountRow
+        {...props({
+          account: {
+            ...account,
+            quotaRefresh: { state: "checking", nextCheckNotBefore: null },
+          },
+        })}
+      />,
+    );
+    expect(quota?.querySelector(".overview-account-row__quota-window-topline")).toBe(firstLine);
+    expect(firstLine?.querySelector(".overview-account-row__quota-indicator")).toBe(indicator);
+    expect(indicator?.querySelector(".activity-indicator")).toBeTruthy();
+    expect(quota?.querySelector('[role="status"]')?.textContent).toBe("Checking quota…");
+
+    rerender(
+      <OverviewAccountRow
+        {...props({
+          account: {
+            ...account,
+            quota: { ...quotaSnapshot, assessment: "stale" },
+          },
+        })}
+      />,
+    );
+    expect(quota?.querySelector(".overview-account-row__quota-window-topline")).toBe(firstLine);
+    expect(firstLine?.querySelector(".overview-account-row__quota-indicator")).toBe(indicator);
+    expect(indicator?.querySelector(".activity-indicator")).toBeNull();
+    expect(indicator?.querySelector(".overview-account-row__quota-dot--stale")).toBeTruthy();
+    expect(firstLine?.textContent).toBe("5 hours62%");
+    expect(quota?.querySelector(".quota-state")).toBeNull();
+  });
+
   it("renders imported credentials with the full quota model and dedicated actions", async () => {
     const onRotateTokens = vi.fn();
     const onUseNative = vi.fn();

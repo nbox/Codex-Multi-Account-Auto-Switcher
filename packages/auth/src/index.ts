@@ -118,6 +118,7 @@ export {
   QuotaRefreshProbeError,
   type QuotaRefreshCoordinatorOptions,
   type QuotaRefreshObservation,
+  type QuotaRefreshStatus,
   type QuotaRefreshOutcome,
   type QuotaRefreshProbe,
   type QuotaRefreshProbeFailureKind,

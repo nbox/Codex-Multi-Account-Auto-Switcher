@@ -315,6 +315,13 @@
     }
   },
   "quota": {
+    "lastObserved": "最近的配额数据：{{date}}",
+    "lastObservedUnknown": "配额数据获取时间未知",
+    "refreshQueued": "配额检查已排队",
+    "refreshChecking": "正在检查配额…",
+    "refreshPaused": "配额检查已暂停",
+    "nextCheckNotBefore": "下次后台检查不早于 {{date}}",
+    "nextCheckUnknown": "下次后台检查时间未知",
     "title": "额度",
     "windows": "额度周期",
     "noData": "无数据",

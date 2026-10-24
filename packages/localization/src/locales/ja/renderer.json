@@ -315,6 +315,13 @@
     }
   },
   "quota": {
+    "lastObserved": "最新のクォータデータ：{{date}}",
+    "lastObservedUnknown": "クォータデータの取得時刻は不明です",
+    "refreshQueued": "クォータ確認は順番待ちです",
+    "refreshChecking": "クォータを確認中…",
+    "refreshPaused": "クォータ確認は一時停止中です",
+    "nextCheckNotBefore": "次のバックグラウンド確認は {{date}} 以降",
+    "nextCheckUnknown": "次のバックグラウンド確認時刻は不明です",
     "title": "クォータ",
     "windows": "クォータ枠",
     "noData": "データなし",

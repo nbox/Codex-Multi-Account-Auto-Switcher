@@ -5,6 +5,7 @@ export const IPC_API_VERSION = 1 as const;
 
 export const ipcChannels = {
   getAppStatus: "codex-switcher:app-status:get",
+  quotaRefreshChanged: "codex-switcher:quota-refresh:changed",
   listAccounts: "codex-switcher:accounts:list",
   importCredentialFile: "codex-switcher:accounts:import-credential-file",
   rotateAccountTokens: "codex-switcher:accounts:rotate-tokens",
@@ -91,6 +92,8 @@ export const routerStatusSchema = z
     errorCode: z.string().min(1).nullable(),
   })
   .strict();
+
+export const quotaRefreshChangedEventSchema = appStatusRequestSchema;
 
 export const appStatusResponseSchema = z
   .object({
@@ -212,6 +215,13 @@ export const accountDtoSchema = z
     lastAuthenticatedAt: timestampSchema.optional(),
     lastSuccessfulRequestAt: timestampSchema.optional(),
     quota: quotaSummaryDtoSchema.optional(),
+    quotaRefresh: z
+      .object({
+        state: z.enum(["idle", "queued", "checking", "paused"]),
+        nextCheckNotBefore: timestampSchema.nullable(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -1554,6 +1564,7 @@ export type ExportDiagnosticBundleResponse = z.infer<typeof exportDiagnosticBund
 
 export interface RendererApi {
   getAppStatus(): Promise<AppStatusResponse>;
+  onQuotaRefreshChanged(listener: () => void): () => void;
   listAccounts(): Promise<ListAccountsResponse>;
   importCredentialFile(): Promise<ImportCredentialFileResponse>;
   rotateAccountTokens(accountId: string): Promise<RotateAccountTokensResponse>;

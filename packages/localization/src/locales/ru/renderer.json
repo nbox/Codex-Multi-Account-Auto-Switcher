@@ -321,6 +321,13 @@
     }
   },
   "quota": {
+    "lastObserved": "Последние данные квоты: {{date}}",
+    "lastObservedUnknown": "Время получения данных квоты неизвестно",
+    "refreshQueued": "Проверка квоты в очереди",
+    "refreshChecking": "Проверка квоты…",
+    "refreshPaused": "Проверки квоты приостановлены",
+    "nextCheckNotBefore": "Следующая фоновая проверка не раньше {{date}}",
+    "nextCheckUnknown": "Время следующей фоновой проверки неизвестно",
     "title": "Лимиты",
     "windows": "Периоды лимитов",
     "noData": "Нет данных",

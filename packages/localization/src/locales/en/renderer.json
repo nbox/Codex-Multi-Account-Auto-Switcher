@@ -317,6 +317,13 @@
     }
   },
   "quota": {
+    "lastObserved": "Last quota data: {{date}}",
+    "lastObservedUnknown": "Last quota data unavailable",
+    "refreshQueued": "Quota check queued",
+    "refreshChecking": "Checking quota…",
+    "refreshPaused": "Quota checks paused",
+    "nextCheckNotBefore": "Next background check no earlier than {{date}}",
+    "nextCheckUnknown": "Next background check time unavailable",
     "title": "Quota",
     "windows": "Quota windows",
     "noData": "No data",

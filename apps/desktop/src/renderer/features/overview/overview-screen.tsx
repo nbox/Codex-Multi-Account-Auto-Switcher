@@ -102,7 +102,6 @@ export function OverviewScreen({
   // IPC DTOs have no repository revision, so an older response must not replace
   // a newer observation (especially a newly confirmed Attention state).
   const accountsReadRevision = useRef(0);
-  const scheduleAccountsRefresh = useRef<() => void>(() => undefined);
 
   const loadAccounts = useCallback(async () => {
     const revision = ++accountsReadRevision.current;
@@ -152,21 +151,12 @@ export function OverviewScreen({
   useEffect(() => {
     let active = true;
     let refreshInFlight = false;
-    let summaryTimer: ReturnType<typeof setTimeout> | null = null;
-    const attemptedAt = new Map<string, number>();
-    const scheduleSummaryChanged = () => {
-      if (!active || summaryTimer !== null) return;
-      summaryTimer = setTimeout(() => {
-        summaryTimer = null;
-        if (active) notifyAppSummaryChanged();
-      }, 100);
-    };
     const refreshObservedNativeAccount = async () => {
       if (refreshInFlight) return;
       refreshInFlight = true;
       try {
-        // Reading native mode first synchronizes a token rotated by Codex back
-        // into the encrypted vault before a quota probe uses it.
+        // Main owns focus revalidation for every route. This view only reads
+        // cached state; committed quota observations arrive through IPC events.
         const routingRevision = ++routingReadRevision.current;
         void window.codexSwitcher
           .getRoutingStatus()
@@ -177,8 +167,7 @@ export function OverviewScreen({
         const accountRevision = ++accountsReadRevision.current;
         const modeRead = window.codexSwitcher.getIntegrationMode();
         const accountRead = window.codexSwitcher.listAccounts().then((response) => {
-          // Show the cached list immediately; only provider probes must wait
-          // for native credential reconciliation to finish.
+          // Show the cached list without waiting for native reconciliation.
           if (active && accountRevision === accountsReadRevision.current) {
             setAccounts(response.accounts);
           }
@@ -187,90 +176,9 @@ export function OverviewScreen({
         const [modeResult, accountResult] = await Promise.allSettled([modeRead, accountRead]);
         if (!active) return;
         if (accountRevision !== accountsReadRevision.current) return;
-        // Native credential reconciliation is necessary for a safe probe, but
-        // routing diagnostics are not. A failed mode read keeps cached data.
+        // A failed native read keeps cached data and cannot suppress main's sweep.
         if (modeResult.status !== "fulfilled" || accountResult.status !== "fulfilled") return;
         setIntegrationMode(modeResult.value);
-
-        const isStaleEligible = (account: AccountDto) => {
-          const previousAttempt = attemptedAt.get(account.id) ?? Number.NEGATIVE_INFINITY;
-          return (
-            account.enabled &&
-            !hasBlockingAccountIssue(account) &&
-            account.quota?.assessment !== "fresh" &&
-            Date.now() - previousAttempt >= 60_000
-          );
-        };
-        let candidates = accountResult.value.accounts;
-        let candidatesRevision = accountRevision;
-        const visited = new Set<string>();
-        const batchLimit = candidates.length;
-        let reconciliationBudget = batchLimit;
-        const reconcileCandidates = async () => {
-          // Concurrent observations may supersede a list while it is in flight.
-          // Reconcile at most once per original account across this whole batch,
-          // so continuous invalidations cannot produce an unbounded read loop.
-          while (active && reconciliationBudget > 0) {
-            reconciliationBudget -= 1;
-            const revision = ++accountsReadRevision.current;
-            try {
-              const latest = await window.codexSwitcher.listAccounts();
-              if (!active) return false;
-              if (revision !== accountsReadRevision.current) continue;
-              candidates = latest.accounts;
-              candidatesRevision = revision;
-              setAccounts(latest.accounts);
-              return true;
-            } catch {
-              return false;
-            }
-          }
-          return false;
-        };
-        // Submit one account at a time instead of flooding the bounded main
-        // process queue. Each account is visited at most once per focus batch,
-        // even when a refused/cancelled attempt does not warrant a cooldown.
-        for (let index = 0; index < batchLimit; index += 1) {
-          if (!active) return;
-          if (
-            candidatesRevision !== accountsReadRevision.current &&
-            !(await reconcileCandidates())
-          ) {
-            scheduleAccountsRefresh.current();
-            return;
-          }
-          const account = candidates.find(
-            (entry) => !visited.has(entry.id) && isStaleEligible(entry),
-          );
-          if (account === undefined) return;
-          visited.add(account.id);
-          try {
-            const quotaRevision = accountsReadRevision.current;
-            const response = await window.codexSwitcher.refreshQuota(account.id, "window-focus");
-            if (!active) return;
-            if (response.result !== "queue-full" && response.result !== "cancelled") {
-              attemptedAt.set(account.id, Date.now());
-            }
-            if (quotaRevision !== accountsReadRevision.current) {
-              // A later list/read may already contain a newer quota or a new
-              // authentication failure. Reconcile rather than merging this row.
-              if (!(await reconcileCandidates())) {
-                scheduleAccountsRefresh.current();
-                return;
-              }
-              continue;
-            }
-            accountsReadRevision.current += 1;
-            candidatesRevision = accountsReadRevision.current;
-            setAccounts((current) =>
-              current.map((entry) => (entry.id === response.account.id ? response.account : entry)),
-            );
-            scheduleSummaryChanged();
-          } catch {
-            // An IPC failure does not establish that a probe was admitted.
-            // Keep other accounts progressing and allow a later focus to retry.
-          }
-        }
       } catch {
         // Cached account data remains visible when background revalidation fails.
       } finally {
@@ -283,7 +191,6 @@ export function OverviewScreen({
     return () => {
       active = false;
       window.removeEventListener("focus", onFocus);
-      if (summaryTimer !== null) clearTimeout(summaryTimer);
     };
   }, []);
 
@@ -320,14 +227,14 @@ export function OverviewScreen({
       }, 100);
     };
 
-    scheduleAccountsRefresh.current = scheduleRefresh;
     const unsubscribeUsage = window.codexSwitcher.onUsageChanged(scheduleRefresh);
+    const unsubscribeQuotaState = window.codexSwitcher.onQuotaRefreshChanged(scheduleRefresh);
     return () => {
       active = false;
       routingReadRevision.current += 1;
       accountsReadRevision.current += 1;
-      scheduleAccountsRefresh.current = () => undefined;
       unsubscribeUsage();
+      unsubscribeQuotaState();
       if (refreshTimer !== null) clearTimeout(refreshTimer);
     };
   }, []);

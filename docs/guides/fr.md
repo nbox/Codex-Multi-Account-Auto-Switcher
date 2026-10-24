@@ -147,6 +147,14 @@ relancer les tours terminés.
 
 ## Lire les quotas et les crédits de réinitialisation
 
+Lorsque les vérifications sont activées, revenir à Switcher depuis n’importe quel écran
+revérifie les comptes activés opérationnels. Les contrôles des 60 dernières secondes sont
+réutilisés et les délais après erreur sont respectés. Un petit indicateur signale les données
+anciennes et les contrôles en attente/en cours. Survolez le quota ou utilisez le clavier pour
+voir l’heure des données, l’état et la première vérification possible en arrière-plan.
+Cette estimation ne garantit ni la fin du contrôle ni un quota rétabli. Le focus ne supprime
+pas un état nécessitant une intervention.
+
 Les fenêtres de quota viennent du fournisseur ; tous les forfaits n’ont pas la même fenêtre de
 cinq heures, hebdomadaire ou autre. Le routage utilise le pourcentage restant connu le plus
 restrictif. Les noms de forfait et l’accès aux modèles sont des éléments distincts, pas des

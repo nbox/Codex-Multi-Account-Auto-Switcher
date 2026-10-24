@@ -317,6 +317,13 @@
     }
   },
   "quota": {
+    "lastObserved": "Letzte Kontingentdaten: {{date}}",
+    "lastObservedUnknown": "Zeitpunkt der Kontingentdaten unbekannt",
+    "refreshQueued": "Kontingentprüfung eingereiht",
+    "refreshChecking": "Kontingent wird geprüft…",
+    "refreshPaused": "Kontingentprüfungen pausiert",
+    "nextCheckNotBefore": "Nächste Hintergrundprüfung frühestens {{date}}",
+    "nextCheckUnknown": "Zeitpunkt der nächsten Hintergrundprüfung unbekannt",
     "title": "Kontingent",
     "windows": "Kontingentfenster",
     "noData": "Keine Daten",

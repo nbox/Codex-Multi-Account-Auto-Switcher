@@ -15,6 +15,7 @@ import type {
   OAuthCredentialVaultPort,
   OAuthStoredCredential,
   QuotaRefreshOutcome,
+  QuotaRefreshStatus,
   RefreshCoordinator,
   RefreshOutcome,
 } from "@codex-switcher/auth";
@@ -156,6 +157,10 @@ function setup(
     }>;
     readonly selectCredentialFile?: () => Promise<string | null>;
     readonly confirmCredentialReplacement?: (conflictCount: number) => Promise<boolean>;
+    readonly quotaStatusFor?: (
+      accountId: AccountId,
+      snapshot: AccountQuotaSnapshot | null,
+    ) => QuotaRefreshStatus;
   } = {},
 ) {
   const repository = new MemoryRepository();
@@ -184,7 +189,11 @@ function setup(
   const refresh: Pick<RefreshCoordinator, "refresh"> = { refresh: refreshMock };
   const quotaRefreshMock = vi.fn().mockResolvedValue(quotaResult("refreshed"));
   const quotaCancelMock = vi.fn().mockReturnValue(false);
-  const quotaRefresh = { refresh: quotaRefreshMock, cancel: quotaCancelMock };
+  const quotaRefresh = {
+    refresh: quotaRefreshMock,
+    cancel: quotaCancelMock,
+    ...(bulkOptions.quotaStatusFor === undefined ? {} : { statusFor: bulkOptions.quotaStatusFor }),
+  };
   const quotaResetMock = vi.fn().mockResolvedValue("reset" as const);
   const accountInsightsMock = vi.fn().mockImplementation(
     bulkOptions.accountInsights ??
@@ -257,6 +266,87 @@ function setup(
 }
 
 describe("DesktopAccountActions", () => {
+  it.each(["idle", "queued", "checking", "paused"] as const)(
+    "does not promise automatic checks for disabled accounts while preserving actual %s work",
+    async (projectedState) => {
+      const quotaStatusFor = vi.fn().mockReturnValue({
+        state: projectedState,
+        nextCheckNotBefore: projectedState === "idle" ? "2026-07-22T00:09:00.000Z" : null,
+      });
+      const state = setup(result("refreshed"), { quotaStatusFor });
+      state.repository.record = {
+        ...state.repository.record,
+        entity: { ...ACCOUNT, enabled: false },
+      };
+      await expect(state.actions.list()).resolves.toMatchObject({
+        accounts: [
+          {
+            enabled: false,
+            quotaRefresh: {
+              state: projectedState === "idle" ? "paused" : projectedState,
+              nextCheckNotBefore: null,
+            },
+          },
+        ],
+      });
+    },
+  );
+
+  it("projects quota refresh state from the exact snapshot already read for the list DTO", async () => {
+    const quotaStatusFor = vi.fn().mockReturnValue({ state: "queued", nextCheckNotBefore: null });
+    const state = setup(result("refreshed"), { quotaStatusFor });
+    const quota: AccountQuotaSnapshot = {
+      accountId: ID,
+      capturedAt: "2026-07-22T00:04:00.000Z",
+      staleAfter: "2026-07-22T00:09:00.000Z",
+      windows: [],
+    };
+    state.quotaSnapshots.snapshot = quota;
+    const read = vi.spyOn(state.quotaSnapshots, "latestForAccount");
+
+    const response = await state.actions.list();
+
+    expect(response.accounts[0]?.quotaRefresh).toEqual({
+      state: "queued",
+      nextCheckNotBefore: null,
+    });
+    expect(read).toHaveBeenCalledExactlyOnceWith(ID);
+    expect(quotaStatusFor).toHaveBeenCalledExactlyOnceWith(ID, quota);
+    expect(quotaStatusFor.mock.calls[0]?.[1]).toBe(quota);
+    expect(state.quotaRefreshMock).not.toHaveBeenCalled();
+    expect(response.accounts[0]?.status).toBe(ACCOUNT.status);
+  });
+
+  it("passes missing quota to the optional status projection and preserves compatibility without it", async () => {
+    const quotaStatusFor = vi.fn().mockReturnValue({ state: "paused", nextCheckNotBefore: null });
+    const state = setup(result("refreshed"), { quotaStatusFor });
+    const response = await state.actions.list();
+    expect(response.accounts[0]?.quotaRefresh).toEqual({
+      state: "paused",
+      nextCheckNotBefore: null,
+    });
+    expect(quotaStatusFor).toHaveBeenCalledExactlyOnceWith(ID, null);
+
+    const legacy = await setup().actions.list();
+    expect(legacy.accounts[0]).not.toHaveProperty("quotaRefresh");
+  });
+
+  it("keeps quota refresh projection on mutation and manual refresh replies without extra reads", async () => {
+    const status = { state: "idle" as const, nextCheckNotBefore: "2026-07-22T00:09:00.000Z" };
+    const quotaStatusFor = vi.fn().mockReturnValue(status);
+    const state = setup(result("refreshed"), { quotaStatusFor });
+    const read = vi.spyOn(state.quotaSnapshots, "latestForAccount");
+    const mutation = await state.actions.setRoutingPriority(ID, 4);
+    expect(mutation.account.quotaRefresh).toEqual(status);
+    expect(read).toHaveBeenCalledOnce();
+    expect(quotaStatusFor).toHaveBeenCalledExactlyOnceWith(ID, null);
+
+    const refresh = await state.actions.refreshQuota(ID);
+    expect(refresh.account.quotaRefresh).toEqual(status);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(quotaStatusFor).toHaveBeenCalledTimes(2);
+  });
+
   it("imports a credential file through enrollment without returning secrets", async () => {
     const accessToken = `${Buffer.from('{"alg":"none"}').toString("base64url")}.${Buffer.from(
       JSON.stringify({

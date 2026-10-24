@@ -315,6 +315,13 @@
     }
   },
   "quota": {
+    "lastObserved": "최근 할당량 데이터: {{date}}",
+    "lastObservedUnknown": "할당량 데이터 수집 시간을 알 수 없습니다",
+    "refreshQueued": "할당량 확인 대기열에 있음",
+    "refreshChecking": "할당량 확인 중…",
+    "refreshPaused": "할당량 확인 일시 중지됨",
+    "nextCheckNotBefore": "다음 백그라운드 확인은 {{date}} 이후",
+    "nextCheckUnknown": "다음 백그라운드 확인 시간을 알 수 없습니다",
     "title": "할당량",
     "windows": "할당량 한도",
     "noData": "데이터 없음",

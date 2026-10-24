@@ -319,6 +319,13 @@
     }
   },
   "quota": {
+    "lastObserved": "Últimos dados de cota: {{date}}",
+    "lastObservedUnknown": "Horário dos dados de cota desconhecido",
+    "refreshQueued": "Verificação de cota na fila",
+    "refreshChecking": "Verificando a cota…",
+    "refreshPaused": "Verificações de cota pausadas",
+    "nextCheckNotBefore": "Próxima verificação em segundo plano não antes de {{date}}",
+    "nextCheckUnknown": "Horário da próxima verificação em segundo plano desconhecido",
     "title": "Cota",
     "windows": "Janelas de cota",
     "noData": "Sem dados",

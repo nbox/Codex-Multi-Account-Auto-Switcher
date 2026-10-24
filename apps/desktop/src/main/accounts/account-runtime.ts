@@ -385,6 +385,7 @@ export function createQuotaRefreshProbe(clock: Clock, enabled = true): QuotaRefr
 }
 
 export interface AccountRuntime {
+  readonly refreshQuotasOnFocus: () => Promise<void>;
   readonly actions: AccountActions;
   readonly routingActions: RoutingActions;
   readonly usageActions: UsageActions;
@@ -860,6 +861,7 @@ export async function createAccountRuntime(
     readonly desktopRestarter: Pick<CodexDesktopRestarter, "restartWithCodexStopped">;
     readonly onAuthorizationSessionError?: (error: unknown, code: string) => void;
     readonly onQuotaRefresh?: (observation: QuotaRefreshObservation) => void;
+    readonly onQuotaRefreshStateChanged?: () => void;
     readonly onRefreshTransitionBarrierStateChanged?: (
       state: RefreshTransitionBarrierState,
     ) => void;
@@ -957,6 +959,10 @@ export async function createAccountRuntime(
   });
   const automaticSelectorRef: { current?: DesktopRouterAccountSelector } = {};
   const quotaRefresh = new QuotaRefreshCoordinator({
+    enabled: features.quotaProbes,
+    ...(nativeCredentialOptions?.onQuotaRefreshStateChanged === undefined
+      ? {}
+      : { onStateChanged: nativeCredentialOptions.onQuotaRefreshStateChanged }),
     repository,
     quotaSnapshots,
     vault,
@@ -1141,6 +1147,9 @@ export async function createAccountRuntime(
     fallback: automaticSelector,
   });
   return {
+    refreshQuotasOnFocus: async () => {
+      await quotaRefresh.refreshOnFocus();
+    },
     actions,
     routingActions,
     usageActions: new DesktopUsageActions(

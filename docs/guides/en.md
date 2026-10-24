@@ -127,6 +127,13 @@ disconnect or restart ends recovery, and finished turns are not resumed.
 
 ## Read quotas and reset credits
 
+With quota checks enabled, returning to Switcher from any screen rechecks enabled working
+accounts. Checks from the last 60 seconds are reused, and failure backoff is respected.
+A compact indicator marks stale data or queued/running checks. Hover over the quota or focus
+it with the keyboard for observation time, status, and the earliest background check time.
+That estimate does not promise completion or restored capacity. Accounts requiring attention
+are not automatically cleared by focusing the window.
+
 Quota windows come from the provider; not every plan has the same five-hour, weekly, or other
 window. Routing uses the most restrictive known remaining percentage. Plan labels and model
 access are separate evidence, not promises inferred from a subscription name.

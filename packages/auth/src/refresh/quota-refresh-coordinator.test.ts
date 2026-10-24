@@ -228,6 +228,312 @@ function timedSnapshot(
 }
 
 describe("QuotaRefreshCoordinator", () => {
+  it("keeps disabled quota checks paused across every trigger without reading or mutating account state", async () => {
+    const probe = vi
+      .fn<QuotaRefreshProbe["probe"]>()
+      .mockRejectedValue(
+        new QuotaRefreshProbeError("no-data", "Quota probing is disabled by the feature profile"),
+      );
+    const beforeAutomaticCycle = vi.fn().mockResolvedValue(undefined);
+    const beforeCredentialRead = vi.fn().mockResolvedValue(undefined);
+    const onStateChanged = vi.fn();
+    const state = service(
+      [account(IDS[0])],
+      { probe },
+      {
+        enabled: false,
+        beforeAutomaticCycle,
+        beforeCredentialRead,
+        onStateChanged,
+      },
+    );
+    const list = vi.spyOn(state.repository, "list");
+    const find = vi.spyOn(state.repository, "findById");
+    const update = vi.spyOn(state.repository, "update");
+    const readSnapshot = vi.spyOn(state.quotaSnapshots, "latestForAccount");
+    const saveSnapshot = vi.spyOn(state.quotaSnapshots, "save");
+    const readCredential = vi.spyOn(state.vault, "get");
+    const writeCredential = vi.spyOn(state.vault, "put");
+    try {
+      state.coordinator.start(30_000);
+      expect(state.coordinator.statusFor(IDS[0], null)).toEqual({
+        state: "paused",
+        nextCheckNotBefore: null,
+      });
+      for (const trigger of [
+        "manual",
+        "native-import",
+        "account-change",
+        "quota-reset",
+        "upstream-failure",
+      ] as const) {
+        await expect(state.coordinator.refresh(IDS[0], undefined, trigger)).resolves.toMatchObject({
+          accountId: IDS[0],
+          status: "cancelled",
+          attempts: 0,
+          reason: "quota-probes-disabled",
+        });
+      }
+      await expect(state.coordinator.refreshAll()).resolves.toEqual([]);
+      await expect(state.coordinator.refreshAll(undefined, "background")).resolves.toEqual([]);
+      await expect(state.coordinator.refreshAll(undefined, "window-focus")).resolves.toEqual([]);
+      await expect(state.coordinator.refreshOnFocus()).resolves.toEqual([]);
+      expect(probe).not.toHaveBeenCalled();
+      expect(beforeAutomaticCycle).not.toHaveBeenCalled();
+      expect(beforeCredentialRead).not.toHaveBeenCalled();
+      expect(onStateChanged).not.toHaveBeenCalled();
+      expect(list).not.toHaveBeenCalled();
+      expect(find).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+      expect(readSnapshot).not.toHaveBeenCalled();
+      expect(saveSnapshot).not.toHaveBeenCalled();
+      expect(readCredential).not.toHaveBeenCalled();
+      expect(writeCredential).not.toHaveBeenCalled();
+      expect(state.repository.records.get(IDS[0])?.entity).toEqual(account(IDS[0]));
+      expect(state.coordinator.activeCount).toBe(0);
+      expect(state.coordinator.pendingCount).toBe(0);
+    } finally {
+      await state.coordinator.dispose();
+    }
+  });
+
+  it("projects paused status without repository reads, probes, or observer effects", async () => {
+    const probe = vi.fn<QuotaRefreshProbe["probe"]>();
+    const onStateChanged = vi.fn();
+    const state = service([], { probe }, { onStateChanged });
+    const read = vi.spyOn(state.quotaSnapshots, "latestForAccount");
+    try {
+      expect(state.coordinator.statusFor(IDS[0], snapshot(IDS[0]))).toEqual({
+        state: "paused",
+        nextCheckNotBefore: null,
+      });
+      expect(read).not.toHaveBeenCalled();
+      expect(probe).not.toHaveBeenCalled();
+      expect(onStateChanged).not.toHaveBeenCalled();
+    } finally {
+      await state.coordinator.dispose();
+    }
+  });
+
+  it.each([
+    ["fresh quota lead", snapshot(IDS[0]), "2026-07-22T00:04:00.000Z"],
+    [
+      "earlier reset of available quota",
+      snapshot(IDS[0], {
+        windows: [{ ...snapshot(IDS[0]).windows[0]!, resetsAt: "2026-07-22T00:02:00.000Z" }],
+      }),
+      "2026-07-22T00:02:00.000Z",
+    ],
+    [
+      "all exhausted windows must reset",
+      snapshot(IDS[0], {
+        windows: [
+          {
+            ...snapshot(IDS[0]).windows[0]!,
+            remainingPercent: 0,
+            usedPercent: 100,
+            resetsAt: "2026-07-22T00:02:00.000Z",
+          },
+          {
+            ...snapshot(IDS[0]).windows[0]!,
+            kind: "weekly",
+            remainingPercent: 0,
+            usedPercent: 100,
+            resetsAt: "2026-07-22T00:08:00.000Z",
+          },
+        ],
+      }),
+      "2026-07-22T00:08:00.000Z",
+    ],
+    [
+      "exhausted unknown reset fallback",
+      snapshot(IDS[0], {
+        windows: [
+          {
+            kind: "short",
+            remainingPercent: 0,
+            usedPercent: 100,
+            observedAt: NOW,
+            source: "upstream",
+            confidence: "exact",
+          },
+        ],
+      }),
+      "2026-07-22T00:05:00.000Z",
+    ],
+    [
+      "exhausted already-observed reset fallback",
+      snapshot(IDS[0], {
+        windows: [
+          { ...snapshot(IDS[0]).windows[0]!, remainingPercent: 0, usedPercent: 100, resetsAt: NOW },
+        ],
+      }),
+      "2026-07-22T00:05:00.000Z",
+    ],
+    ["no snapshot", null, NOW],
+    ["foreign snapshot", snapshot(IDS[1]), NOW],
+    ["contradictory snapshot", snapshot(IDS[0], { staleAfter: "invalid-date" }), NOW],
+    [
+      "low-confidence snapshot",
+      snapshot(IDS[0], { windows: [{ ...snapshot(IDS[0]).windows[0]!, confidence: "unknown" }] }),
+      NOW,
+    ],
+  ] as const)(
+    "projects the same automatic eligibility policy: %s",
+    async (_name, quota, nextCheckNotBefore) => {
+      const state = service([], { probe: vi.fn<QuotaRefreshProbe["probe"]>() });
+      const read = vi.spyOn(state.quotaSnapshots, "latestForAccount");
+      try {
+        state.coordinator.start();
+        expect(state.coordinator.statusFor(IDS[0], quota)).toEqual({
+          state: "idle",
+          nextCheckNotBefore,
+        });
+        expect(read).not.toHaveBeenCalled();
+      } finally {
+        await state.coordinator.dispose();
+      }
+    },
+  );
+
+  it("clamps an overdue lower bound to now and clears it while automatic checks are stopped", async () => {
+    const clock = new MutableClock();
+    const state = service([], { probe: vi.fn<QuotaRefreshProbe["probe"]>() }, { clock });
+    try {
+      state.coordinator.start();
+      clock.milliseconds += 6 * 60_000;
+      expect(state.coordinator.statusFor(IDS[0], snapshot(IDS[0]))).toEqual({
+        state: "idle",
+        nextCheckNotBefore: clock.now().toISOString(),
+      });
+      state.coordinator.stop();
+      expect(state.coordinator.statusFor(IDS[0], snapshot(IDS[0]))).toEqual({
+        state: "paused",
+        nextCheckNotBefore: null,
+      });
+      state.coordinator.start();
+      expect(state.coordinator.statusFor(IDS[0], snapshot(IDS[0])).state).toBe("idle");
+    } finally {
+      await state.coordinator.dispose();
+    }
+    expect(state.coordinator.statusFor(IDS[0], null)).toEqual({
+      state: "paused",
+      nextCheckNotBefore: null,
+    });
+  });
+
+  it("projects shared failure backoff rather than an earlier quota reset", async () => {
+    const clock = new MutableClock();
+    const state = service(
+      [account(IDS[0])],
+      {
+        probe: () => Promise.reject(new QuotaRefreshProbeError("server", "unavailable")),
+      },
+      { clock, maxAttempts: 1 },
+    );
+    try {
+      await state.coordinator.refresh(IDS[0]);
+      state.coordinator.start();
+      const quota = snapshot(IDS[0], {
+        windows: [{ ...snapshot(IDS[0]).windows[0]!, resetsAt: "2026-07-22T00:01:00.000Z" }],
+      });
+      expect(state.coordinator.statusFor(IDS[0], quota)).toEqual({
+        state: "idle",
+        nextCheckNotBefore: "2026-07-22T00:05:00.000Z",
+      });
+    } finally {
+      await state.coordinator.dispose();
+    }
+  });
+
+  it("projects rate-limited probe backoff without treating its fresh capture as available quota", async () => {
+    const quota = snapshot(IDS[0]);
+    const state = service([account(IDS[0])], {
+      probe: () => Promise.resolve({ snapshot: quota, httpStatus: 429 }),
+    });
+    try {
+      await expect(state.coordinator.refresh(IDS[0])).resolves.toMatchObject({
+        status: "refreshed",
+        rateLimited: true,
+      });
+      state.coordinator.start();
+      expect(state.coordinator.statusFor(IDS[0], quota)).toEqual({
+        state: "idle",
+        nextCheckNotBefore: "2026-07-22T00:05:00.000Z",
+      });
+    } finally {
+      await state.coordinator.dispose();
+    }
+  });
+
+  it("notifies automatic start/stop without letting the observer disrupt either transition", async () => {
+    const seen: string[] = [];
+    const state = service(
+      [],
+      { probe: vi.fn<QuotaRefreshProbe["probe"]>() },
+      {
+        onStateChanged: () => {
+          seen.push(state.coordinator.statusFor(IDS[0], snapshot(IDS[0])).state);
+          throw new Error("UI observer failed");
+        },
+      },
+    );
+    state.coordinator.start();
+    expect(seen.at(-1)).toBe("idle");
+    state.coordinator.stop();
+    expect(seen.at(-1)).toBe("paused");
+    await state.coordinator.dispose();
+    expect(state.coordinator.statusFor(IDS[0], null).state).toBe("paused");
+  });
+
+  it("projects actual manual queued/checking work while paused and safely notifies transitions", async () => {
+    let releaseProbe!: () => void;
+    const probe = vi.fn<QuotaRefreshProbe["probe"]>(
+      ({ accountId: id }) =>
+        new Promise((resolve) => {
+          releaseProbe = () => resolve({ snapshot: snapshot(id), httpStatus: 200 });
+        }),
+    );
+    const seen: string[] = [];
+    const state = service(
+      [account(IDS[0]), account(IDS[1])],
+      { probe },
+      {
+        maxConcurrent: 1,
+        onStateChanged: () => {
+          seen.push(state.coordinator.statusFor(IDS[0], null).state);
+          throw new Error("UI observer must not affect quota refresh");
+        },
+      },
+    );
+    const first = state.coordinator.refresh(IDS[0]);
+    const second = state.coordinator.refresh(IDS[1]);
+    try {
+      expect(state.coordinator.statusFor(IDS[0], null)).toEqual({
+        state: "checking",
+        nextCheckNotBefore: null,
+      });
+      expect(state.coordinator.statusFor(IDS[1], null)).toEqual({
+        state: "queued",
+        nextCheckNotBefore: null,
+      });
+      await vi.waitFor(() => expect(probe).toHaveBeenCalledOnce());
+      expect(state.coordinator.cancel(IDS[1])).toBe(true);
+      releaseProbe();
+      await expect(first).resolves.toMatchObject({ status: "refreshed" });
+      await expect(second).resolves.toMatchObject({ status: "cancelled" });
+      expect(seen).toContain("queued");
+      expect(seen).toContain("checking");
+      expect(seen.at(-1)).toBe("paused");
+      expect(state.coordinator.statusFor(IDS[1], null)).toEqual({
+        state: "paused",
+        nextCheckNotBefore: null,
+      });
+    } finally {
+      await state.coordinator.dispose();
+    }
+  });
+
   it("checks freshness each minute and probes available quota before its five-minute expiry", async () => {
     vi.useFakeTimers();
     const clock = new MutableClock();
@@ -266,6 +572,391 @@ describe("QuotaRefreshCoordinator", () => {
         { status: "refreshed" },
       ]);
       expect(probe).toHaveBeenCalledOnce();
+    } finally {
+      await state.coordinator.dispose();
+    }
+  });
+
+  it("revalidates the whole enabled working pool on focus even while quota is still fresh", async () => {
+    const clock = new MutableClock();
+    const beforeAutomaticCycle = vi.fn().mockResolvedValue(undefined);
+    const probe = vi.fn<QuotaRefreshProbe["probe"]>(({ accountId: id }) =>
+      Promise.resolve({ snapshot: timedSnapshot(id, clock), httpStatus: 200 }),
+    );
+    const state = service(
+      [account(IDS[0]), account(IDS[1]), account(IDS[2], false)],
+      { probe },
+      { clock, beforeAutomaticCycle },
+    );
+    state.quotaSnapshots.saved.push(timedSnapshot(IDS[0], clock), timedSnapshot(IDS[1], clock));
+    clock.milliseconds += 120_000;
+    try {
+      await expect(state.coordinator.refreshOnFocus()).resolves.toMatchObject([
+        { status: "refreshed" },
+        { status: "refreshed" },
+      ]);
+      expect(new Set(probe.mock.calls.map(([input]) => input.accountId))).toEqual(
+        new Set([IDS[0], IDS[1]]),
+      );
+      expect(beforeAutomaticCycle).toHaveBeenCalledOnce();
+    } finally {
+      await state.coordinator.dispose();
+    }
+  });
+
+  it("centrally coalesces focus and uses observations and real attempts to avoid repeated probes", async () => {
+    const clock = new MutableClock();
+    let releasePreparation!: () => void;
+    const beforeAutomaticCycle = vi.fn(
+      () => new Promise<void>((resolve) => (releasePreparation = resolve)),
+    );
+    const probe = vi.fn<QuotaRefreshProbe["probe"]>(({ accountId: id }) =>
+      // A provider can return an observation captured earlier than this check.
+      Promise.resolve({ snapshot: snapshot(id), httpStatus: 200 }),
+    );
+    const state = service([account(IDS[0])], { probe }, { clock, beforeAutomaticCycle });
+    state.quotaSnapshots.saved.push(timedSnapshot(IDS[0], clock));
+    try {
+      const first = state.coordinator.refreshOnFocus();
+      expect(state.coordinator.refreshOnFocus()).toBe(first);
+      releasePreparation();
+      await expect(first).resolves.toEqual([]);
+      expect(probe).not.toHaveBeenCalled();
+      beforeAutomaticCycle.mockResolvedValue(undefined);
+      clock.milliseconds += 60_000;
+      await state.coordinator.refreshOnFocus();
+      expect(probe).toHaveBeenCalledOnce();
+      clock.milliseconds += 59_999;
+      await expect(state.coordinator.refreshOnFocus()).resolves.toEqual([]);
+      expect(probe).toHaveBeenCalledOnce();
+      clock.milliseconds += 1;
+      await state.coordinator.refreshOnFocus();
+      expect(probe).toHaveBeenCalledTimes(2);
+    } finally {
+      releasePreparation?.();
+      await state.coordinator.dispose();
+    }
+  });
+
+  it("checks exhausted quota on focus after sixty seconds without treating its future reset as proof", async () => {
+    const clock = new MutableClock();
+    const exhausted = timedSnapshot(IDS[0], clock, {
+      windows: [{ ...snapshot(IDS[0]).windows[0]!, usedPercent: 100, remainingPercent: 0 }],
+    });
+    const probe = vi.fn<QuotaRefreshProbe["probe"]>(() =>
+      Promise.resolve({ snapshot: exhausted, httpStatus: 200 }),
+    );
+    const state = service(
+      [{ ...account(IDS[0]), status: "quota-exhausted" }],
+      { probe },
+      { clock },
+    );
+    state.quotaSnapshots.saved.push(exhausted);
+    clock.milliseconds += 60_000;
+    try {
+      await expect(state.coordinator.refreshAll(undefined, "background")).resolves.toEqual([]);
+      await expect(state.coordinator.refreshOnFocus()).resolves.toMatchObject([
+        { status: "refreshed" },
+      ]);
+      expect(probe).toHaveBeenCalledOnce();
+      expect(state.repository.records.get(IDS[0])?.entity.status).toBe("quota-exhausted");
+    } finally {
+      await state.coordinator.dispose();
+    }
+  });
+
+  it.each(["server", "rate-limited"] as const)(
+    "does not bypass the shared five-minute %s backoff on focus",
+    async (kind) => {
+      const clock = new MutableClock();
+      const probe = vi.fn<QuotaRefreshProbe["probe"]>(({ accountId: id }) =>
+        kind === "rate-limited"
+          ? Promise.resolve({ snapshot: timedSnapshot(id, clock), httpStatus: 429 })
+          : Promise.reject(new QuotaRefreshProbeError("server", "Fixture outage")),
+      );
+      const state = service([account(IDS[0])], { probe }, { clock, maxAttempts: 1 });
+      try {
+        await state.coordinator.refresh(IDS[0]);
+        clock.milliseconds += 60_000;
+        await expect(state.coordinator.refreshOnFocus()).resolves.toEqual([]);
+        await expect(state.coordinator.refreshAll(undefined, "window-focus")).resolves.toEqual([]);
+        expect(probe).toHaveBeenCalledOnce();
+        clock.milliseconds += 240_000;
+        await state.coordinator.refreshOnFocus();
+        expect(probe).toHaveBeenCalledTimes(2);
+      } finally {
+        await state.coordinator.dispose();
+      }
+    },
+  );
+
+  it.each([80, 200])(
+    "bounds a focus sweep of %i accounts and keeps every account progressing",
+    async (count) => {
+      const clock = new MutableClock();
+      const accounts = Array.from({ length: count }, (_, index) =>
+        account(accountId(`00000000-0000-4000-8000-${String(index).padStart(12, "0")}`)),
+      );
+      let maximumActive = 0;
+      let maximumPending = 0;
+      const probe = vi.fn<QuotaRefreshProbe["probe"]>(({ accountId: id }) => {
+        maximumActive = Math.max(maximumActive, state.coordinator.activeCount);
+        maximumPending = Math.max(maximumPending, state.coordinator.pendingCount);
+        return Promise.resolve({ snapshot: timedSnapshot(id, clock), httpStatus: 200 });
+      });
+      const state = service(accounts, { probe }, { clock, maxPending: 0 });
+      try {
+        const outcomes = await state.coordinator.refreshOnFocus();
+        expect(outcomes).toHaveLength(count);
+        expect(outcomes.every((outcome) => outcome.status === "refreshed")).toBe(true);
+        expect(new Set(probe.mock.calls.map(([input]) => input.accountId)).size).toBe(count);
+        expect(maximumActive).toBeLessThanOrEqual(2);
+        expect(maximumPending).toBe(0);
+        await expect(state.coordinator.refreshOnFocus()).resolves.toEqual([]);
+        expect(probe).toHaveBeenCalledTimes(count);
+      } finally {
+        await state.coordinator.dispose();
+      }
+    },
+  );
+
+  it("does not start a focus sweep after pause while native preparation is pending", async () => {
+    let releasePreparation!: () => void;
+    const beforeAutomaticCycle = vi.fn(
+      () => new Promise<void>((resolve) => (releasePreparation = resolve)),
+    );
+    const probe = vi.fn<QuotaRefreshProbe["probe"]>(({ accountId: id }) =>
+      Promise.resolve({ snapshot: snapshot(id), httpStatus: 200 }),
+    );
+    const state = service([account(IDS[0])], { probe }, { beforeAutomaticCycle });
+    try {
+      const sweep = state.coordinator.refreshOnFocus();
+      state.coordinator.stop();
+      releasePreparation();
+      await expect(sweep).resolves.toEqual([]);
+      await expect(state.coordinator.refreshOnFocus()).resolves.toEqual([]);
+      expect(probe).not.toHaveBeenCalled();
+      expect(beforeAutomaticCycle).toHaveBeenCalledOnce();
+    } finally {
+      releasePreparation?.();
+      await state.coordinator.dispose();
+    }
+  });
+
+  it("cancels capacity-blocked focus admissions without cancelling shared manual work", async () => {
+    let releaseProbe!: () => void;
+    const probe = vi.fn<QuotaRefreshProbe["probe"]>(
+      ({ accountId: id }) =>
+        new Promise((resolve) => {
+          releaseProbe = () => resolve({ snapshot: snapshot(id), httpStatus: 200 });
+        }),
+    );
+    const state = service(
+      [account(IDS[0]), account(IDS[1])],
+      { probe },
+      { maxConcurrent: 1, maxPending: 0 },
+    );
+    const manual = state.coordinator.refresh(IDS[0]);
+    await vi.waitFor(() => expect(probe).toHaveBeenCalledOnce());
+    const sweep = state.coordinator.refreshOnFocus();
+    try {
+      await Promise.resolve();
+      state.coordinator.stop();
+      await expect(sweep).resolves.toEqual([]);
+      expect(probe).toHaveBeenCalledOnce();
+      releaseProbe();
+      await expect(manual).resolves.toMatchObject({ status: "refreshed" });
+      expect(probe).toHaveBeenCalledOnce();
+    } finally {
+      releaseProbe?.();
+      await state.coordinator.dispose();
+    }
+  });
+
+  it("keeps existing authentication failures in Attention instead of probing them on focus", async () => {
+    const probe = vi.fn<QuotaRefreshProbe["probe"]>(({ accountId: id }) =>
+      Promise.resolve({ snapshot: snapshot(id), httpStatus: 200 }),
+    );
+    const requiresLogin: ManagedAccount = {
+      ...account(IDS[0]),
+      status: "reauth-required",
+      issue: { code: "refresh-rejected", source: "credential-refresh", observedAt: NOW },
+    };
+    const state = service([requiresLogin, { ...account(IDS[1]), status: "error" }], { probe });
+    try {
+      await expect(state.coordinator.refreshOnFocus()).resolves.toEqual([]);
+      expect(probe).not.toHaveBeenCalled();
+      expect(state.repository.records.get(IDS[0])?.entity).toEqual(requiresLogin);
+      expect(state.repository.records.get(IDS[1])?.entity.status).toBe("error");
+    } finally {
+      await state.coordinator.dispose();
+    }
+  });
+
+  it("does not probe a working account that moves to Attention during credential preparation", async () => {
+    const probe = vi.fn<QuotaRefreshProbe["probe"]>(({ accountId: id }) =>
+      Promise.resolve({ snapshot: snapshot(id), httpStatus: 200 }),
+    );
+    const beforeCredentialRead = vi.fn(async (id: AccountId) => {
+      const current = state.repository.records.get(id)!;
+      await state.repository.update(
+        { ...current.entity, status: "reauth-required" },
+        current.revision,
+      );
+    });
+    const state = service([account(IDS[0])], { probe }, { beforeCredentialRead });
+    try {
+      await expect(state.coordinator.refreshOnFocus()).resolves.toMatchObject([
+        { status: "cancelled", reason: "account-changed" },
+      ]);
+      expect(probe).not.toHaveBeenCalled();
+      expect(state.repository.records.get(IDS[0])?.entity.status).toBe("reauth-required");
+    } finally {
+      await state.coordinator.dispose();
+    }
+  });
+
+  it("does not admit a focus account after pause during its freshness read", async () => {
+    let releaseSnapshot!: () => void;
+    const gate = new Promise<void>((resolve) => (releaseSnapshot = resolve));
+    const probe = vi.fn<QuotaRefreshProbe["probe"]>(({ accountId: id }) =>
+      Promise.resolve({ snapshot: snapshot(id), httpStatus: 200 }),
+    );
+    const state = service([account(IDS[0])], { probe });
+    const read = vi.spyOn(state.quotaSnapshots, "latestForAccount").mockImplementation(async () => {
+      await gate;
+      return null;
+    });
+    try {
+      const sweep = state.coordinator.refreshOnFocus();
+      await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+      state.coordinator.stop();
+      releaseSnapshot();
+      await expect(sweep).resolves.toEqual([]);
+      expect(probe).not.toHaveBeenCalled();
+    } finally {
+      releaseSnapshot?.();
+      await state.coordinator.dispose();
+    }
+  });
+
+  it("aborts an admitted focus probe on pause without publishing its late observation", async () => {
+    let releaseProbe!: () => void;
+    let probeSignal: AbortSignal | undefined;
+    const probe = vi.fn<QuotaRefreshProbe["probe"]>(
+      ({ accountId: id, signal }) =>
+        new Promise((resolve) => {
+          probeSignal = signal;
+          releaseProbe = () => resolve({ snapshot: snapshot(id), httpStatus: 200 });
+        }),
+    );
+    const state = service([account(IDS[0])], { probe });
+    try {
+      const sweep = state.coordinator.refreshOnFocus();
+      await vi.waitFor(() => expect(probe).toHaveBeenCalledOnce());
+      state.coordinator.stop();
+      expect(probeSignal?.aborted).toBe(true);
+      await expect(sweep).resolves.toEqual([]);
+      releaseProbe();
+      await vi.waitFor(() => expect(state.coordinator.activeCount).toBe(0));
+      expect(state.quotaSnapshots.saved).toEqual([]);
+    } finally {
+      releaseProbe?.();
+      await state.coordinator.dispose();
+    }
+  });
+
+  it("does not trust a future quota capture as a recent successful check on focus", async () => {
+    const clock = new MutableClock();
+    const probe = vi.fn<QuotaRefreshProbe["probe"]>(({ accountId: id }) =>
+      Promise.resolve({ snapshot: timedSnapshot(id, clock), httpStatus: 200 }),
+    );
+    const state = service([account(IDS[0])], { probe }, { clock });
+    state.quotaSnapshots.saved.push(snapshot(IDS[0], { capturedAt: "2026-07-23T00:00:00.000Z" }));
+    try {
+      await expect(state.coordinator.refreshOnFocus()).resolves.toMatchObject([
+        { status: "refreshed" },
+      ]);
+      expect(probe).toHaveBeenCalledOnce();
+    } finally {
+      await state.coordinator.dispose();
+    }
+  });
+
+  it("does not cancel the shared focus sweep when one observer stops waiting", async () => {
+    let releaseProbe!: () => void;
+    const probe = vi.fn<QuotaRefreshProbe["probe"]>(
+      ({ accountId: id }) =>
+        new Promise((resolve) => {
+          releaseProbe = () => resolve({ snapshot: snapshot(id), httpStatus: 200 });
+        }),
+    );
+    const state = service([account(IDS[0])], { probe });
+    const controller = new AbortController();
+    const observer = state.coordinator.refreshOnFocus(controller.signal);
+    const shared = state.coordinator.refreshOnFocus();
+    const cancelled = expect(observer).rejects.toThrow("Quota refresh cancelled");
+    try {
+      await vi.waitFor(() => expect(probe).toHaveBeenCalledOnce());
+      controller.abort();
+      await cancelled;
+      releaseProbe();
+      await expect(shared).resolves.toMatchObject([{ status: "refreshed" }]);
+      expect(probe).toHaveBeenCalledOnce();
+    } finally {
+      releaseProbe?.();
+      await state.coordinator.dispose();
+    }
+  });
+
+  it("does not give an obsolete cancelled probe a focus cooldown before checking new credentials", async () => {
+    let releaseProbe!: () => void;
+    const probe = vi.fn<QuotaRefreshProbe["probe"]>(
+      ({ accountId: id }) =>
+        new Promise((resolve) => {
+          releaseProbe = () => resolve({ snapshot: snapshot(id), httpStatus: 200 });
+        }),
+    );
+    const state = service([account(IDS[0])], { probe });
+    try {
+      const first = state.coordinator.refreshOnFocus();
+      await vi.waitFor(() => expect(probe).toHaveBeenCalledOnce());
+      await state.vault.put(IDS[0], {
+        ...credential(IDS[0]),
+        accessToken: "replacement-fixture-access-token",
+        tokenVersion: 2,
+      });
+      releaseProbe();
+      await expect(first).resolves.toMatchObject([
+        { status: "cancelled", reason: "observation-obsolete" },
+      ]);
+      const second = state.coordinator.refreshOnFocus();
+      await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(2));
+      releaseProbe();
+      await expect(second).resolves.toMatchObject([{ status: "refreshed" }]);
+    } finally {
+      releaseProbe?.();
+      await state.coordinator.dispose();
+    }
+  });
+
+  it("continues the focus pool after a provider failure without retrying that failure on the next focus", async () => {
+    const probe = vi.fn<QuotaRefreshProbe["probe"]>(({ accountId: id }) =>
+      id === IDS[0]
+        ? Promise.reject(new QuotaRefreshProbeError("server", "Fixture outage"))
+        : Promise.resolve({ snapshot: snapshot(id), httpStatus: 200 }),
+    );
+    const state = service([account(IDS[0]), account(IDS[1])], { probe }, { maxAttempts: 1 });
+    try {
+      await expect(state.coordinator.refreshOnFocus()).resolves.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ accountId: IDS[0], status: "retry-scheduled" }),
+          expect.objectContaining({ accountId: IDS[1], status: "refreshed" }),
+        ]),
+      );
+      expect(probe).toHaveBeenCalledTimes(2);
+      await expect(state.coordinator.refreshOnFocus()).resolves.toEqual([]);
+      expect(probe).toHaveBeenCalledTimes(2);
     } finally {
       await state.coordinator.dispose();
     }

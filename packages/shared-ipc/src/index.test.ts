@@ -25,6 +25,7 @@ import {
   manualUpgradeStatusResponseSchema,
   exportDiagnosticBundleResponseSchema,
   quotaSummaryDtoSchema,
+  quotaRefreshChangedEventSchema,
   refreshAllQuotasResponseSchema,
   refreshQuotaResponseSchema,
   recordRendererTraceRequestSchema,
@@ -51,6 +52,43 @@ import {
 } from "./index.js";
 
 describe("shared IPC contract", () => {
+  it("keeps quota notifications payload-free and quota state optional and strict", () => {
+    expect(ipcChannels.quotaRefreshChanged).toBe("codex-switcher:quota-refresh:changed");
+    expect(quotaRefreshChangedEventSchema.parse({ apiVersion: 1 })).toEqual({ apiVersion: 1 });
+    expect(() =>
+      quotaRefreshChangedEventSchema.parse({ apiVersion: 1, accountId: "private" }),
+    ).toThrow();
+    const account = {
+      id: "00000000-0000-4000-8000-000000000021",
+      email: "user@example.com",
+      status: "ready",
+      enabled: true,
+      createdAt: "2026-07-22T00:00:00.000Z",
+      updatedAt: "2026-07-22T00:00:00.000Z",
+    };
+    expect(accountDtoSchema.parse(account)).not.toHaveProperty("quotaRefresh");
+    for (const state of ["idle", "queued", "checking", "paused"]) {
+      expect(
+        accountDtoSchema.parse({
+          ...account,
+          quotaRefresh: { state, nextCheckNotBefore: null },
+        }).quotaRefresh?.state,
+      ).toBe(state);
+    }
+    expect(() =>
+      accountDtoSchema.parse({
+        ...account,
+        quotaRefresh: { state: "checking", nextCheckNotBefore: null, accessToken: "private" },
+      }),
+    ).toThrow();
+    expect(() =>
+      accountDtoSchema.parse({
+        ...account,
+        quotaRefresh: { state: "idle", nextCheckNotBefore: "invalid" },
+      }),
+    ).toThrow();
+  });
+
   it("uses a stable namespaced channel and versioned request", () => {
     expect(ipcChannels.getAppStatus).toBe("codex-switcher:app-status:get");
     expect(appStatusRequestSchema.parse({ apiVersion: IPC_API_VERSION })).toEqual({

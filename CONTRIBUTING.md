@@ -33,7 +33,7 @@ launching it. If that download fails, restore network access and run `npm run ru
 before building or running desktop tests. A lockfile-only or `--ignore-scripts` install does not
 prepare the binary.
 
-Run the required checks:
+The complete release-validation set is:
 
 ```sh
 npm run format:check
@@ -99,12 +99,22 @@ For a real manual session, use the compact local trace and analyzer described in
 
 ## Changes
 
-1. Create a focused branch.
+1. Use a focused branch, or stay on the existing branch explicitly selected by the maintainer.
 2. Add or update tests for behavior changes.
-3. Run format, public-doc checks, lint, typecheck, tests, coverage, chaos, runtime audit, and build. Report remaining
-   build-tool advisories and unperformed packaged/live checks honestly.
+3. Match validation to the change. For documentation-only work, run the public-doc checker and
+   formatting checks on changed documents. For a small code change, run the affected component
+   tests and scoped formatting/lint checks, followed by one final typecheck and build of the
+   candidate. Use the complete set above for release validation or when a specific risk requires
+   broader coverage; do not repeat full, coverage, chaos, or runtime-audit runs for unrelated
+   changes. Report unperformed packaged/live checks and remaining advisories honestly.
 4. Update public documentation and `CHANGELOG.md` when user-visible behavior changes.
 5. Describe risk, compatibility impact, and manual verification in the pull request.
+
+Keep maintenance changes separate from architecture experiments. Start with the existing
+implementation, identify the smallest behavior change, and record a focused commit before
+moving to the next task. If a fix needs a new client fork, storage layer, recovery mechanism,
+entrypoint, or test environment, explain the dependency and obtain agreement before expanding
+the task. Source checks alone do not establish that a live integration works.
 
 Do not include account credentials, private prompts/responses, diagnostic exports, personal paths,
 or generated release artifacts in commits.

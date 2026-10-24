@@ -29,7 +29,7 @@ import {
 import { atomicWriteFile } from "@codex-switcher/platform-node";
 import type { CredentialVault, OAuthCredentialSecret } from "@codex-switcher/storage";
 import { safeStorage } from "electron";
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 
@@ -613,6 +613,66 @@ export class NativeAuthModeManager {
   public async close(): Promise<void> {
     this.#credentialMutex.close();
     await this.#credentialMutex.waitForIdle();
+  }
+
+  /** Admit only the current trusted native UI login, without synchronizing credentials. */
+  public verifyInterfaceBearer(token: string, signal?: AbortSignal): Promise<boolean> {
+    const candidate = Buffer.from(token, "utf8");
+    if (
+      candidate.length === 0 ||
+      candidate.length > 8_192 ||
+      /[\s\u0000-\u001f\u007f]/u.test(token)
+    )
+      return Promise.resolve(false);
+    const matches = (expected: string): boolean => {
+      const bytes = Buffer.from(expected, "utf8");
+      return bytes.length === candidate.length && timingSafeEqual(candidate, bytes);
+    };
+    return this.#credentialMutex
+      .runExclusive(async () => {
+        signal?.throwIfAborted();
+        const state = this.#state;
+        const id = this.interfaceAccountId();
+        if (id === null || !this.options.secureStorage.isEncryptionAvailable()) return false;
+        await assertNoPendingNativeProfileRepair(
+          path.join(path.dirname(this.options.statePath), "integration"),
+        );
+        if (!(await this.#configuredFileCredentialStoreSupported())) return false;
+        // Reject unrelated requests before matching/decrypting the account pool.
+        if (!matches(parseNativeCredential(await this.#readAuth(signal)).accessToken)) return false;
+        const observed = await this.#observeCurrentCredential(signal);
+        if (observed.accountId !== id || !matches(observed.credential.accessToken)) return false;
+        const stored = await this.options.vault.get(id);
+        signal?.throwIfAborted();
+        if (stored?.accountId !== observed.credential.providerAccountId) return false;
+        const storedDigest = vaultCredentialDigest(stored);
+        const credentialChanged =
+          stored.accessToken !== observed.credential.accessToken ||
+          stored.refreshToken !== observed.credential.refreshToken ||
+          stored.idToken !== observed.credential.idToken;
+        // Codex may rotate its own bundle while the trusted vault remains unchanged.
+        // A newer independent vault credential must never be admitted this way.
+        if (credentialChanged && state.trustedVaultCredentialDigest !== storedDigest) return false;
+        const expiry =
+          jwtExpiry(observed.credential.accessToken) ??
+          (credentialChanged ? undefined : stored.expiresAt);
+        const latest = await this.options.vault.get(id);
+        if (latest === null || vaultCredentialDigest(latest) !== storedDigest) return false;
+        if ((await this.options.accounts.findById(id)) === null) return false;
+        if (sha256(await this.#readAuth(signal)) !== observed.digest) return false;
+        await this.assertProfileOwnership();
+        await assertNoPendingNativeProfileRepair(
+          path.join(path.dirname(this.options.statePath), "integration"),
+        );
+        signal?.throwIfAborted();
+        return (
+          this.#state === state &&
+          this.interfaceAccountId() === id &&
+          expiry !== undefined &&
+          Date.parse(expiry) > this.options.now().getTime()
+        );
+      }, signal)
+      .catch(() => false);
   }
 
   /** Codex owns this credential while it is the native or interface login. */

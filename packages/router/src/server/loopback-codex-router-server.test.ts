@@ -30,6 +30,75 @@ function readChunk(socket: Socket): Promise<string> {
 }
 
 describe("LoopbackCodexRouterServer", () => {
+  it.each([
+    { headers: ["Authorization: Bearer trusted-native"], accepted: true },
+    { headers: [`X-Codex-Switcher-Client-Token: ${TOKEN}`], accepted: true },
+    { headers: [], accepted: false },
+    { headers: ["Authorization: Bearer other-account"], accepted: false },
+    { headers: [`Authorization: Bearer ${TOKEN}`], accepted: false },
+    {
+      headers: ["X-Codex-Switcher-Client-Token: wrong", "Authorization: Bearer trusted-native"],
+      accepted: false,
+    },
+    {
+      headers: ["X-Codex-Switcher-Client-Token: ", "Authorization: Bearer trusted-native"],
+      accepted: false,
+    },
+    {
+      headers: ["Authorization: Bearer trusted-native", "Authorization: Bearer trusted-native"],
+      accepted: false,
+    },
+    {
+      headers: [
+        `X-Codex-Switcher-Client-Token: ${TOKEN}`,
+        `X-Codex-Switcher-Client-Token: ${TOKEN}`,
+      ],
+      accepted: false,
+    },
+  ])(
+    "applies exact native admission to HTTP and WS without invalid-header fallback: $headers",
+    async ({ headers, accepted }) => {
+      const server = new LoopbackCodexRouterServer({
+        clientTokenVerifier: createConstantTimeTokenVerifier(TOKEN),
+        clientTokenHeader: "x-codex-switcher-client-token",
+        nativeBearerVerifier: createConstantTimeTokenVerifier("trusted-native"),
+        models: () => Promise.resolve({ object: "list", data: [] }),
+        websocket: { path: "/v1/responses" },
+      });
+      servers.add(server);
+      await server.start();
+      const port = server.status.address!.port;
+      for (const websocket of [false, true]) {
+        const socket = await openSocket(port);
+        try {
+          const response = readChunk(socket);
+          socket.write(
+            [
+              `GET ${websocket ? "/v1/responses" : "/v1/models"} HTTP/1.1`,
+              `Host: 127.0.0.1:${String(port)}`,
+              ...(websocket
+                ? [
+                    "Connection: Upgrade",
+                    "Upgrade: websocket",
+                    "Sec-WebSocket-Version: 13",
+                    `Sec-WebSocket-Key: ${randomBytes(16).toString("base64")}`,
+                  ]
+                : ["Connection: close"]),
+              ...headers,
+              "",
+              "",
+            ].join("\r\n"),
+          );
+          expect(await response).toContain(
+            `HTTP/1.1 ${accepted ? (websocket ? "101" : "200") : "401"}`,
+          );
+        } finally {
+          socket.destroy();
+        }
+      }
+    },
+  );
+
   it("serves HTTP and authenticated WebSocket upgrades on one loopback port", async () => {
     const server = new LoopbackCodexRouterServer({
       host: "127.0.0.1",

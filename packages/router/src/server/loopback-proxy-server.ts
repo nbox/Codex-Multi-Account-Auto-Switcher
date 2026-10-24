@@ -168,6 +168,8 @@ export interface LoopbackProxyServerOptions {
    * ignored so a signed-in Codex client can retain its own identity.
    */
   readonly clientTokenHeader?: string;
+  /** Optional diagnostic admission for the exact trusted native UI bearer. */
+  readonly nativeBearerVerifier?: LocalClientTokenVerifier;
   readonly oneRunAccountPinResolver?: OneRunAccountPinResolver;
   readonly onRequestBodyEvent?: (event: RequestBodyEvent) => void;
   readonly onLocalRouteRejection?: (event: LocalRouteRejectionEvent) => void;
@@ -251,6 +253,12 @@ function headerValue(request: IncomingMessage, name: string): string | undefined
 }
 
 function bearerToken(request: IncomingMessage): string | undefined {
+  if (
+    request.rawHeaders.filter(
+      (value, index) => index % 2 === 0 && value.toLowerCase() === "authorization",
+    ).length !== 1
+  )
+    return undefined;
   const authorization = headerValue(request, "authorization");
   if (authorization === undefined || !/^Bearer [^\s]+$/u.test(authorization)) return undefined;
   const token = authorization.slice("Bearer ".length);
@@ -290,6 +298,29 @@ export function clientToken(
     !/[\u0000-\u0020\u007f]/u.test(value)
     ? value
     : undefined;
+}
+
+/** A supplied local header never falls back to native auth, even when invalid. */
+export async function verifyLocalClient(
+  request: IncomingMessage,
+  verifier: LocalClientTokenVerifier | undefined,
+  dedicatedHeader?: string,
+  nativeBearerVerifier?: LocalClientTokenVerifier,
+): Promise<boolean> {
+  const hasDedicatedHeader =
+    dedicatedHeader !== undefined &&
+    request.rawHeaders.some(
+      (value, index) => index % 2 === 0 && value.toLowerCase() === dedicatedHeader,
+    );
+  const native =
+    dedicatedHeader !== undefined && !hasDedicatedHeader && nativeBearerVerifier !== undefined;
+  const token = clientToken(request, native ? undefined : dedicatedHeader);
+  if (token === undefined) return false;
+  try {
+    return (await (native ? nativeBearerVerifier : verifier)?.verify(token)) === true;
+  } catch {
+    return false;
+  }
 }
 
 export function selectSafeUpstreamRequestHeaders(
@@ -588,6 +619,7 @@ export class LoopbackProxyServer {
   readonly #admission: WorkAdmissionController;
   readonly #tokenVerifier: LocalClientTokenVerifier | undefined;
   readonly #clientTokenHeader: string | undefined;
+  readonly #nativeBearerVerifier: LocalClientTokenVerifier | undefined;
   readonly #oneRunAccountPinResolver: OneRunAccountPinResolver | undefined;
   readonly #onRequestBodyEvent: ((event: RequestBodyEvent) => void) | undefined;
   readonly #onLocalRouteRejection: ((event: LocalRouteRejectionEvent) => void) | undefined;
@@ -614,6 +646,7 @@ export class LoopbackProxyServer {
       validateClientTokenHeader(options.clientTokenHeader);
     }
     this.#clientTokenHeader = options.clientTokenHeader;
+    this.#nativeBearerVerifier = options.nativeBearerVerifier;
     this.#oneRunAccountPinResolver = options.oneRunAccountPinResolver;
     this.#onRequestBodyEvent = options.onRequestBodyEvent;
     this.#onLocalRouteRejection = options.onLocalRouteRejection;
@@ -747,14 +780,12 @@ export class LoopbackProxyServer {
       });
       return;
     }
-    let authorized = false;
-    try {
-      authorized =
-        this.#tokenVerifier !== undefined &&
-        (await this.#tokenVerifier.verify(clientToken(request, this.#clientTokenHeader) ?? ""));
-    } catch {
-      authorized = false;
-    }
+    const authorized = await verifyLocalClient(
+      request,
+      this.#tokenVerifier,
+      this.#clientTokenHeader,
+      this.#nativeBearerVerifier,
+    );
     if (!authorized) {
       sendError(response, 401, "invalid_client", requestId);
       return;

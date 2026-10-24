@@ -4,6 +4,13 @@ Notable user-visible changes are recorded here.
 
 ## Unreleased
 
+### Diagnostic candidate — not release-ready
+
+- A limited built-in `openai` loopback binding for investigating missing Desktop dictation,
+  with exact trusted interface-bearer admission on HTTP/WebSocket and reversible configuration.
+  Live audio is unverified; native client retries differ from the custom-provider path.
+  See the trial restrictions in [Contributing](CONTRIBUTING.md#native-provider-diagnostic-candidate).
+
 ### Added
 
 - macOS arm64/x64 and Windows x64 desktop packaging.

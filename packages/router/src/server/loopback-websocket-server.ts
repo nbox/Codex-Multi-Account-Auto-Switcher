@@ -28,7 +28,7 @@ import {
   type LoopbackServerStatus,
 } from "./loopback-health-server.js";
 import {
-  clientToken,
+  verifyLocalClient,
   selectSafeUpstreamRequestHeaders,
   validateClientTokenHeader,
   type LocalClientTokenVerifier,
@@ -97,6 +97,7 @@ export interface LoopbackWebSocketServerOptions {
    * ignored so it cannot be confused with local router authentication.
    */
   readonly clientTokenHeader?: string;
+  readonly nativeBearerVerifier?: LocalClientTokenVerifier;
   readonly oneRunAccountPinResolver?: OneRunAccountPinResolver;
   /** If omitted, an Origin header is rejected. An absent Origin remains valid for CLI clients. */
   readonly allowedOrigins?: readonly string[];
@@ -841,6 +842,7 @@ export class LoopbackWebSocketServer {
   readonly #maxConnections: number;
   readonly #clientTokenVerifier: LocalClientTokenVerifier;
   readonly #clientTokenHeader: string | undefined;
+  readonly #nativeBearerVerifier: LocalClientTokenVerifier | undefined;
   readonly #oneRunAccountPinResolver: OneRunAccountPinResolver | undefined;
   readonly #allowedOrigins: ReadonlySet<string>;
   readonly #supportedProtocols: readonly string[];
@@ -901,6 +903,7 @@ export class LoopbackWebSocketServer {
       validateClientTokenHeader(options.clientTokenHeader);
     }
     this.#clientTokenHeader = options.clientTokenHeader;
+    this.#nativeBearerVerifier = options.nativeBearerVerifier;
     this.#oneRunAccountPinResolver = options.oneRunAccountPinResolver;
     this.#allowedOrigins = new Set(options.allowedOrigins ?? []);
     this.#supportedProtocols = options.supportedProtocols ?? [];
@@ -1109,13 +1112,8 @@ export class LoopbackWebSocketServer {
       rejectUpgrade(socket, 403, "Forbidden");
       return;
     }
-    const token = clientToken(request, this.#clientTokenHeader);
-    if (token === undefined) {
-      rejectUpgrade(socket, 401, "Unauthorized");
-      return;
-    }
     socket.pause();
-    void this.#completeUpgrade(request, socket, head, key, token);
+    void this.#completeUpgrade(request, socket, head, key);
   }
 
   async #completeUpgrade(
@@ -1123,14 +1121,13 @@ export class LoopbackWebSocketServer {
     socket: Socket,
     head: Buffer,
     key: string,
-    token: string,
   ): Promise<void> {
-    let verified = false;
-    try {
-      verified = await this.#clientTokenVerifier.verify(token);
-    } catch {
-      verified = false;
-    }
+    const verified = await verifyLocalClient(
+      request,
+      this.#clientTokenVerifier,
+      this.#clientTokenHeader,
+      this.#nativeBearerVerifier,
+    );
     if (!verified || socket.destroyed) {
       rejectUpgrade(socket, 401, "Unauthorized");
       return;

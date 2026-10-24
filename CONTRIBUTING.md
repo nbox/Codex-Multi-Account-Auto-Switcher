@@ -116,6 +116,22 @@ moving to the next task. If a fix needs a new client fork, storage layer, recove
 entrypoint, or test environment, explain the dependency and obtain agreement before expanding
 the task. Source checks alone do not establish that a live integration works.
 
+### Native-provider diagnostic candidate
+
+This branch's desktop candidate binds the built-in `openai` provider to the existing loopback
+router. The existing custom-provider table remains an ownership marker and control-plane
+capability, not an override of built-in provider retries. Only the current trusted interface
+account bearer is admitted; pool credentials and selection rules are unchanged.
+
+This is not a production-ready audio fix. Built-in Codex retries differ from the custom
+provider's `request_max_retries = 0`. Any separately approved live trial must use dictation into
+editable text, then a plain-text request, without tools, images, or parallel tasks. Starting this
+candidate can reconcile an existing managed binding; building it alone does not change the live
+profile. Do not simply switch back to older code after activation: restore/rebind the owned
+configuration using this candidate's existing integration service first. Synthetic checks cover
+custom → native diagnostic → custom, disconnect, and preservation of unrelated settings/history;
+they do not establish live dictation, native/manual transitions, or natural quota failover.
+
 Do not include account credentials, private prompts/responses, diagnostic exports, personal paths,
 or generated release artifacts in commits.
 

@@ -259,6 +259,104 @@ afterEach(async () => {
   );
 });
 
+describe("read-only native interface bearer admission", () => {
+  async function fixture() {
+    const metadata = vi.fn().mockResolvedValue("updated");
+    const f = await interfaceRaceFixture({ reconcileAccount: metadata });
+    await f.manager.activateInterfaceAccountWhileStopped(ACCOUNT_A);
+    metadata.mockClear();
+    const put = vi.spyOn(f.vault, "put");
+    const cas = vi.spyOn(f.vault, "putIfUnchanged");
+    return { ...f, metadata, put, cas };
+  }
+
+  async function snapshot(f: Awaited<ReturnType<typeof fixture>>) {
+    return {
+      auth: await fs.readFile(path.join(f.codexHome, "auth.json"), "utf8"),
+      state: await fs.readFile(path.join(f.dataDirectory, "native-auth-mode.json"), "utf8"),
+      credential: await f.vault.get(ACCOUNT_A),
+    };
+  }
+
+  it("admits only the exact trusted interface bearer, without credential or state writes", async () => {
+    const f = await fixture();
+    const before = await snapshot(f);
+    for (const token of ["", " ", "access.b.token", "access.unknown.token", "x".repeat(8_193)])
+      await expect(f.manager.verifyInterfaceBearer(token)).resolves.toBe(false);
+    await expect(f.manager.verifyInterfaceBearer("access.a.token")).resolves.toBe(true);
+    expect(await snapshot(f)).toEqual(before);
+    for (const spy of [f.metadata, f.put, f.cas]) expect(spy).not.toHaveBeenCalled();
+    await f.manager.close();
+    await expect(f.manager.verifyInterfaceBearer("access.a.token")).resolves.toBe(false);
+  });
+
+  it("accepts native rotation only against unchanged trusted vault and revokes the old bearer", async () => {
+    const f = await fixture();
+    const token = jwt({ exp: Date.parse("2026-07-27T00:00:00Z") / 1_000 });
+    const rotated = JSON.parse(auth("provider-a", "rotated")) as {
+      tokens: { access_token: string };
+    };
+    rotated.tokens.access_token = token;
+    await fs.writeFile(path.join(f.codexHome, "auth.json"), JSON.stringify(rotated));
+    const before = await snapshot(f);
+    await expect(f.manager.verifyInterfaceBearer(token)).resolves.toBe(true);
+    await expect(f.manager.verifyInterfaceBearer("access.a.token")).resolves.toBe(false);
+    expect(await snapshot(f)).toEqual(before);
+    expect(f.put).not.toHaveBeenCalled();
+    expect(f.cas).not.toHaveBeenCalled();
+    await f.vault.put(ACCOUNT_A, credential("provider-a", "independent-login"));
+    await expect(f.manager.verifyInterfaceBearer(token)).resolves.toBe(false);
+    await f.manager.close();
+  });
+
+  it.each([
+    "expired",
+    "unknown-expiry",
+    "other-account",
+    "keyring",
+    "pending-repair",
+    "replaced-profile",
+    "missing-vault",
+  ])("denies %s without repairing or synchronizing anything", async (condition) => {
+    const f = await fixture();
+    let token = "access.a.token";
+    if (condition === "expired" || condition === "unknown-expiry") {
+      token =
+        condition === "expired"
+          ? jwt({ exp: Date.parse("2026-07-25T00:00:00Z") / 1_000 })
+          : "unknown.expiry.token";
+      const raw = JSON.parse(auth("provider-a", "rotated")) as { tokens: { access_token: string } };
+      raw.tokens.access_token = token;
+      await fs.writeFile(path.join(f.codexHome, "auth.json"), JSON.stringify(raw));
+    }
+    if (condition === "other-account") {
+      token = "access.b.token";
+      await fs.writeFile(path.join(f.codexHome, "auth.json"), auth("provider-b", "b"));
+    }
+    if (condition === "keyring")
+      await fs.writeFile(
+        path.join(f.codexHome, "config.toml"),
+        'cli_auth_credentials_store = "keyring"\n',
+      );
+    if (condition === "pending-repair") {
+      const integration = path.join(f.dataDirectory, "integration");
+      await fs.mkdir(integration, { recursive: true });
+      await fs.writeFile(path.join(integration, "native-profile-repair.active.json"), "{}");
+    }
+    if (condition === "replaced-profile") {
+      await fs.rename(f.codexHome, `${f.codexHome}-preserved`);
+      await fs.mkdir(f.codexHome);
+      await fs.writeFile(path.join(f.codexHome, "auth.json"), auth("provider-a", "a"));
+    }
+    if (condition === "missing-vault") await f.vault.remove(ACCOUNT_A);
+    const before = await snapshot(f);
+    await expect(f.manager.verifyInterfaceBearer(token)).resolves.toBe(false);
+    expect(await snapshot(f)).toEqual(before);
+    for (const spy of [f.metadata, f.put, f.cas]) expect(spy).not.toHaveBeenCalled();
+    await f.manager.close();
+  });
+});
+
 describe("NativeAuthModeManager", () => {
   it.each(["a", "new-sign-in", "other-account"])(
     "does not inherit trust or baseline after replacing the profile (%s)",

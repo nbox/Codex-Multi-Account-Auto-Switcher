@@ -18,6 +18,51 @@ const options = {
 } as const;
 
 describe("Codex config TOML binding", () => {
+  it.each([
+    "",
+    'model_provider = "openai"\n',
+    'model_provider = "other"\nopenai_base_url = "https://example.com/v1"\n[mcp_servers.local]\ncommand = "server"\n',
+  ])(
+    "binds and restores the diagnostic native provider without losing original keys: %s",
+    (original) => {
+      const bound = createBoundCodexConfig(original, {
+        ...options,
+        nativeProviderDiagnostic: true,
+      });
+      expect(bound).toContain('model_provider = "openai"');
+      expect(bound).toContain(`openai_base_url = "${options.baseUrl}"`);
+      expect(hasCodexSwitcherBinding(bound)).toBe(true);
+      expect(createBoundCodexConfig(bound, { ...options, nativeProviderDiagnostic: true })).toBe(
+        bound,
+      );
+      expect(restoreCodexConfig(bound, original)).toBe(original);
+      const edited = bound.replace(
+        'model_provider = "openai"',
+        'model = "later-model"\nmodel_provider = "openai"',
+      );
+      expect(restoreCodexConfig(edited, original)).toContain('model = "later-model"');
+      expect(restoreCodexConfig(edited, original)).not.toContain(options.baseUrl);
+      const recovered = recoverCodexConfigWithoutBackup(bound);
+      expect(recovered).not.toContain("openai_base_url");
+      expect(recovered).not.toContain("codex-switcher");
+    },
+  );
+
+  it("detects diagnostic provider/base URL drift but ignores unrelated settings", () => {
+    const bound = createBoundCodexConfig("", { ...options, nativeProviderDiagnostic: true });
+    const material = codexSwitcherBindingMaterial(bound);
+    expect(codexSwitcherBindingMaterial(`model = "later"\n${bound}`)).toBe(material);
+    for (const changed of [
+      bound.replace('model_provider = "openai"', 'model_provider = "other"'),
+      bound.replace(
+        `openai_base_url = "${options.baseUrl}"`,
+        'openai_base_url = "http://127.0.0.1:9876/v1"',
+      ),
+      bound.replace(`openai_base_url = "${options.baseUrl}"`, ""),
+    ])
+      expect(codexSwitcherBindingMaterial(changed)).not.toBe(material);
+  });
+
   it("binds an empty config to the authenticated WebSocket provider", () => {
     const bound = createBoundCodexConfig("", options);
 

@@ -190,6 +190,7 @@ export interface DesktopRouterRuntimeOptions {
   readonly host: "127.0.0.1";
   readonly port: number;
   readonly localToken: string;
+  readonly verifyNativeBearer?: (token: string) => Promise<boolean>;
   readonly continuationFenceReader?: ContinuationFenceLookup;
   readonly selector: AccountSelectionPort;
   readonly credentials: AccountCredentialPort;
@@ -220,6 +221,7 @@ export interface DesktopRouterConnection {
   readonly baseUrl: string;
   readonly bearerToken: string;
   readonly supportsWebSockets: boolean;
+  readonly nativeProviderDiagnostic?: boolean;
 }
 
 interface RouterRequestScope {
@@ -450,6 +452,9 @@ export class DesktopRouterRuntime implements LifecycleService {
       port: options.port,
       clientTokenVerifier: createConstantTimeTokenVerifier(options.localToken),
       clientTokenHeader: CODEX_SWITCHER_CLIENT_TOKEN_HEADER,
+      ...(options.verifyNativeBearer === undefined
+        ? {}
+        : { nativeBearerVerifier: { verify: options.verifyNativeBearer } }),
       ...(options.onRequestBodyEvent === undefined
         ? {}
         : { onRequestBodyEvent: options.onRequestBodyEvent }),
@@ -579,6 +584,7 @@ export class DesktopRouterRuntime implements LifecycleService {
       baseUrl: `http://${this.#host}:${String(address.port)}${CODEX_BACKEND_BASE_PATH}`,
       bearerToken: this.#token,
       supportsWebSockets: this.#features.webSocketResponses,
+      ...(this.#options.verifyNativeBearer === undefined ? {} : { nativeProviderDiagnostic: true }),
     };
   }
 

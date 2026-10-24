@@ -128,6 +128,58 @@ describe("profile ownership boundary", () => {
 });
 
 describe("CodexIntegrationService transaction contract", () => {
+  it("rebinds custom → native diagnostic → custom and restores original config without touching history", async () => {
+    const f = await fixture();
+    await mkdir(join(f.root, "codex-home", "sessions"), { recursive: true });
+    const historyPath = join(f.root, "codex-home", "sessions", "history.jsonl");
+    const history = '{"type":"session_meta","payload":{"model_provider":"codex-switcher"}}\n';
+    await writeFile(historyPath, history);
+    const original = 'model_provider = "openai"\nopenai_base_url = "https://original.example/v1"\n';
+    await writeFile(f.paths.configPath, original);
+    const integration = service(f.paths);
+    await integration.connect({ consent: true, connection: CONNECTION });
+    const backup = await readFile(f.paths.backupPath, "utf8");
+    await integration.connect({
+      consent: true,
+      connection: { ...CONNECTION, nativeProviderDiagnostic: true },
+    });
+    expect(await integration.inspect()).toMatchObject({ managed: true });
+    const native = await readFile(f.paths.configPath, "utf8");
+    expect(native).toContain('model_provider = "openai"');
+    expect(native).toContain(`openai_base_url = "${CONNECTION.baseUrl}"`);
+    await writeFile(f.paths.configPath, `model = "later-setting"\n${native}`);
+    await integration.connect({ consent: true, connection: CONNECTION });
+    const custom = await readFile(f.paths.configPath, "utf8");
+    expect(custom).toContain('model_provider = "codex-switcher"');
+    expect(custom).toContain('openai_base_url = "https://original.example/v1"');
+    expect(await readFile(f.paths.backupPath, "utf8")).toBe(backup);
+    await integration.disconnect();
+    expect(await readFile(f.paths.configPath, "utf8")).toContain(original);
+    expect(await readFile(f.paths.configPath, "utf8")).toContain('model = "later-setting"');
+    expect(await readFile(historyPath, "utf8")).toBe(history);
+  });
+
+  it("disconnects the native diagnostic binding and detects root base URL drift", async () => {
+    const f = await fixture();
+    const integration = service(f.paths);
+    await integration.connect({
+      consent: true,
+      connection: { ...CONNECTION, nativeProviderDiagnostic: true },
+    });
+    const bound = await readFile(f.paths.configPath, "utf8");
+    await writeFile(
+      f.paths.configPath,
+      bound.replace(
+        `openai_base_url = "${CONNECTION.baseUrl}"`,
+        'openai_base_url = "http://127.0.0.1:9999/v1"',
+      ),
+    );
+    expect(await integration.inspect()).toMatchObject({ code: "configuration-drift" });
+    await writeFile(f.paths.configPath, bound);
+    await integration.disconnect();
+    expect(await exists(f.paths.configPath)).toBe(false);
+  });
+
   it("verifies the router through the dedicated capability header only", async () => {
     const diagnostics: CodexRouterVerificationDiagnostic[] = [];
     const request = vi.spyOn(globalThis, "fetch").mockResolvedValue(

@@ -129,6 +129,34 @@ afterEach(async () => {
 });
 
 describe("desktop router shutdown owner boundary", () => {
+  it("advertises diagnostic binding only with native admission and keeps selected upstream credentials separate", async () => {
+    const send = vi
+      .fn<AccountUpstreamPort["send"]>()
+      .mockResolvedValue({ status: 200, body: "data: ok\n\n" });
+    const verifyNativeBearer = vi.fn((token: string) =>
+      Promise.resolve(token === "trusted-native"),
+    );
+    const router = new DesktopRouterRuntime(options({ verifyNativeBearer, upstream: { send } }));
+    await router.start();
+    try {
+      expect(router.connection()).toMatchObject({ nativeProviderDiagnostic: true });
+      const response = await fetch(`${router.connection()!.baseUrl}/responses`, {
+        method: "POST",
+        headers: { authorization: "Bearer trusted-native", "content-type": "application/json" },
+        body: '{"model":"gpt-fixture","input":"fixture"}',
+      });
+      expect(response.status).toBe(200);
+      await response.text();
+      expect(verifyNativeBearer).toHaveBeenCalledWith("trusted-native");
+      expect(send).toHaveBeenCalledTimes(1);
+      const serialized = JSON.stringify(send.mock.calls[0]);
+      expect(serialized).toContain("fixture-secret");
+      expect(serialized).not.toContain("trusted-native");
+    } finally {
+      await router.stop();
+    }
+  });
+
   it.each(["http", "http-compact", "websocket", "prewarm"])(
     "drains real native/vault/SQLite ownership for %s without late callbacks",
     async (transport) => {

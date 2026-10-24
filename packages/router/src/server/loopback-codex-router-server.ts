@@ -14,6 +14,7 @@ export interface LoopbackCodexRouterServerOptions extends LoopbackProxyServerOpt
     | "server"
     | "clientTokenVerifier"
     | "clientTokenHeader"
+    | "nativeBearerVerifier"
     | "oneRunAccountPinResolver"
   >;
 }
@@ -51,6 +52,9 @@ export class LoopbackCodexRouterServer {
       ...(this.#options.port === undefined ? {} : { port: this.#options.port }),
       server,
       clientTokenVerifier: this.#options.clientTokenVerifier,
+      ...(this.#options.nativeBearerVerifier === undefined
+        ? {}
+        : { nativeBearerVerifier: this.#options.nativeBearerVerifier }),
       ...(this.#options.clientTokenHeader === undefined
         ? {}
         : { clientTokenHeader: this.#options.clientTokenHeader }),

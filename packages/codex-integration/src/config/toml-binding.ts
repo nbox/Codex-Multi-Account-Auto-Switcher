@@ -2,8 +2,7 @@ import { Buffer } from "node:buffer";
 
 export const CODEX_SWITCHER_PROVIDER_ID = "codex-switcher";
 // Codex uses this exact display name to recognize ChatGPT backend capabilities.
-// Authentication and quota selection belong to the local router in automatic
-// mode, so Codex must not bind its composer to the native auth.json account.
+// Upstream account selection still belongs to the local router.
 export const CODEX_SWITCHER_PROVIDER_NAME = "OpenAI";
 export const CODEX_SWITCHER_CLIENT_TOKEN_HEADER = "x-codex-switcher-client-token";
 
@@ -14,6 +13,8 @@ export interface CodexConfigBindingOptions {
   /** Local loopback capability; kept under the historical field name for API compatibility. */
   readonly bearerToken: string;
   readonly supportsWebSockets?: boolean;
+  /** Diagnostic only: retains Codex's built-in provider and its native retries. */
+  readonly nativeProviderDiagnostic?: boolean;
 }
 
 export interface CodexConfigMutationPlan {
@@ -67,6 +68,38 @@ function extractTopLevelModelProviderLine(config: string): string | null {
     if (/^\s*model_provider\s*=/u.test(line)) return line;
   }
   return null;
+}
+
+function rootLine(config: string, key: "model_provider" | "openai_base_url"): string | null {
+  for (const line of splitLines(config)) {
+    if (readTomlTableName(line) !== null) break;
+    if (new RegExp(`^\\s*${key}\\s*=`, "u").test(line)) return line;
+  }
+  return null;
+}
+
+function replaceRootLine(
+  config: string,
+  key: "model_provider" | "openai_base_url",
+  replacement: string | null,
+): string {
+  const lines = splitLines(config);
+  const firstTable = lines.findIndex((line) => readTomlTableName(line) !== null);
+  const rootEnd = firstTable === -1 ? lines.length : firstTable;
+  const index = lines.findIndex(
+    (line, position) => position < rootEnd && new RegExp(`^\\s*${key}\\s*=`, "u").test(line),
+  );
+  if (index !== -1) lines.splice(index, 1, ...(replacement === null ? [] : [replacement]));
+  else if (replacement !== null) lines.splice(rootEnd, 0, replacement);
+  return lines.join(lineEndingOf(config));
+}
+
+function hasNativeDiagnosticBinding(config: string): boolean {
+  return (
+    /^\s*model_provider\s*=\s*"openai"\s*(?:#.*)?$/u.test(
+      rootLine(config, "model_provider") ?? "",
+    ) && hasCodexSwitcherBinding(config)
+  );
 }
 
 function removeOwnedProviderTables(config: string): string {
@@ -172,6 +205,12 @@ function validateBindingOptions(options: CodexConfigBindingOptions): void {
   if (options.supportsWebSockets !== undefined && typeof options.supportsWebSockets !== "boolean") {
     throw new TypeError("Codex WebSocket support flag must be boolean");
   }
+  if (
+    options.nativeProviderDiagnostic !== undefined &&
+    typeof options.nativeProviderDiagnostic !== "boolean"
+  ) {
+    throw new TypeError("Codex native provider diagnostic flag must be boolean");
+  }
 }
 
 function providerBlock(options: CodexConfigBindingOptions, ending: "\n" | "\r\n"): string {
@@ -228,9 +267,20 @@ export function createBoundCodexConfig(
   validateBindingOptions(options);
   const ending = lineEndingOf(rawConfig);
   const withoutOwnedProvider = trimTrailingLineEndings(removeOwnedProviderTables(rawConfig));
-  const withProvider = trimTrailingLineEndings(
-    rewriteTopLevelModelProvider(withoutOwnedProvider, CODEX_SWITCHER_PROVIDER_ID),
+  let withProvider = rewriteTopLevelModelProvider(
+    withoutOwnedProvider,
+    options.nativeProviderDiagnostic === true ? "openai" : CODEX_SWITCHER_PROVIDER_ID,
   );
+  if (options.nativeProviderDiagnostic === true) {
+    withProvider = replaceRootLine(
+      withProvider,
+      "openai_base_url",
+      `openai_base_url = ${tomlStringLiteral(options.baseUrl)}`,
+    );
+  }
+  withProvider = trimTrailingLineEndings(withProvider);
+  // Keep the existing owned table as the binding marker/control-plane capability.
+  // It is inactive with the built-in provider; its retry settings do NOT apply there.
   return `${withProvider}${ending}${ending}${providerBlock(options, ending)}${ending}`;
 }
 
@@ -251,7 +301,17 @@ export function restoreCodexConfig(currentConfig: string, originalConfig: string
   validateConfigInput(originalConfig);
   const ending = lineEndingOf(currentConfig);
   const withoutOwnedProvider = removeOwnedProviderTables(currentConfig);
-  const restored = restoreTopLevelModelProvider(withoutOwnedProvider, originalConfig);
+  const restored = hasNativeDiagnosticBinding(currentConfig)
+    ? replaceRootLine(
+        replaceRootLine(
+          withoutOwnedProvider,
+          "model_provider",
+          rootLine(originalConfig, "model_provider"),
+        ),
+        "openai_base_url",
+        rootLine(originalConfig, "openai_base_url"),
+      )
+    : restoreTopLevelModelProvider(withoutOwnedProvider, originalConfig);
   if (trimTrailingLineEndings(restored) === trimTrailingLineEndings(originalConfig)) {
     return originalConfig;
   }
@@ -267,7 +327,9 @@ export function recoverCodexConfigWithoutBackup(
     throw new RangeError("Default Codex provider must be non-empty and bounded");
   }
   const ending = lineEndingOf(currentConfig);
-  const withoutOwnedProvider = removeOwnedProviderTables(currentConfig);
+  const withoutOwnedProvider = hasNativeDiagnosticBinding(currentConfig)
+    ? replaceRootLine(removeOwnedProviderTables(currentConfig), "openai_base_url", null)
+    : removeOwnedProviderTables(currentConfig);
   const currentProvider = extractTopLevelModelProviderLine(withoutOwnedProvider);
   const restored =
     currentProvider === null || isOwnedProviderAssignment(currentProvider)
@@ -301,6 +363,7 @@ export function hasCodexSwitcherBinding(rawConfig: string): boolean {
 export function codexSwitcherBindingMaterial(rawConfig: string): string | null {
   validateConfigInput(rawConfig);
   const providerTable = ownedProviderTable();
+  const nativeDiagnostic = hasNativeDiagnosticBinding(rawConfig);
   const root: string[] = [];
   const tables = new Map<string, string[]>();
   let inTopLevel = true;
@@ -315,6 +378,14 @@ export function codexSwitcherBindingMaterial(rawConfig: string): string | null {
       if (activeOwnedTable !== null && !tables.has(activeOwnedTable)) {
         tables.set(activeOwnedTable, []);
       }
+      continue;
+    }
+    if (
+      inTopLevel &&
+      nativeDiagnostic &&
+      /^\s*(?:model_provider|openai_base_url)\s*=/u.test(line)
+    ) {
+      root.push(line.trim());
       continue;
     }
     if (inTopLevel && isOwnedProviderAssignment(line)) {

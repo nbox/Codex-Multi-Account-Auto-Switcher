@@ -728,7 +728,12 @@ export class CodexIntegrationService {
           contentHash: hashContent(before.config.content),
           createdAt: this.now(),
         };
-    const plan = createCodexConfigBindingPlan(before.config.content, connection);
+    // Rebind from the original owned keys, preserving later unrelated settings.
+    // This also removes the diagnostic built-in base URL on return to custom binding.
+    const sourceConfig = existingPair
+      ? restoreCodexConfig(before.config.content, backup.content)
+      : before.config.content;
+    const plan = createCodexConfigBindingPlan(sourceConfig, connection);
     const createdAt = before.state?.createdAt ?? this.now();
     const state: CodexBindingState = {
       version: STATE_VERSION,

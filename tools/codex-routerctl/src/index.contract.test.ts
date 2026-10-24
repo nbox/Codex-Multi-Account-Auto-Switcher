@@ -130,6 +130,48 @@ afterEach(async () => {
 });
 
 describe("codex-routerctl filesystem contract", () => {
+  it("returns from the native diagnostic binding through existing connect without history or auth writes", async () => {
+    const state = await fixture();
+    await mkdir(join(state.root, ".codex", "sessions"), { recursive: true });
+    const historyPath = join(state.root, ".codex", "sessions", "unchanged.jsonl");
+    const authPath = join(state.root, ".codex", "auth.json");
+    const history = '{"type":"session_meta","payload":{"model_provider":"codex-switcher"}}\n';
+    const auth = '{"synthetic":"untouched-login"}\n';
+    await writeFile(historyPath, history);
+    await writeFile(authPath, auth);
+    await writeFile(state.configPath, 'model_provider = "openai"\n');
+    await state.dependencies.service.connect({
+      consent: true,
+      connection: { ...CONNECTION, nativeProviderDiagnostic: true },
+    });
+    const before = await readFile(state.configPath, "utf8");
+    const backup = await readFile(state.backupPath, "utf8");
+    expect(before).toContain(`openai_base_url = "${CONNECTION.baseUrl}"`);
+    const io = capture();
+
+    state.setHealthy(false);
+    await expect(
+      runRouterCtl(["connect", "--consent"], state.dependencies, io.io),
+    ).rejects.toMatchObject({ code: "router-unavailable" });
+    expect(await readFile(state.configPath, "utf8")).toBe(before);
+    state.setHealthy(true);
+    await expect(runRouterCtl(["connect", "--consent"], state.dependencies, io.io)).resolves.toBe(
+      0,
+    );
+    const restored = await readFile(state.configPath, "utf8");
+    expect(restored).toContain('model_provider = "codex-switcher"');
+    expect(restored).not.toContain("openai_base_url");
+    expect(await readFile(state.backupPath, "utf8")).toBe(backup);
+    expect(await state.dependencies.service.inspect()).toMatchObject({
+      managed: true,
+      bound: true,
+    });
+    expect(await readFile(historyPath, "utf8")).toBe(history);
+    expect(await readFile(authPath, "utf8")).toBe(auth);
+    expect(JSON.stringify(io.output)).not.toContain(CONNECTION.bearerToken);
+    expect(io.errors).toEqual([]);
+  });
+
   it("connects only to a healthy router and disconnects byte-for-byte without vault access", async () => {
     const state = await fixture();
     const original = [

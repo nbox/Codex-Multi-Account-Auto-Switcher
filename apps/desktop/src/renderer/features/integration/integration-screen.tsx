@@ -52,6 +52,8 @@ function actionError(
       return translate("renderer:integration.error.unknown");
     case null:
       return "";
+    default:
+      return modeActionError(errorCode, translate);
   }
 }
 
@@ -60,6 +62,14 @@ function modeActionError(
   translate: (key: TranslationKey) => string,
 ): string {
   switch (errorCode) {
+    case "configuration-conflict":
+      return translate("renderer:integration.error.configuration-conflict");
+    case "consent-required":
+      return translate("renderer:integration.error.consent-required");
+    case "invalid-artifact":
+      return translate("renderer:integration.error.invalid-artifact");
+    case "invalid-paths":
+      return translate("renderer:integration.error.invalid-paths");
     case "busy":
       return translate("renderer:integration.restartBusy");
     case "background-work-timeout":
@@ -72,6 +82,12 @@ function modeActionError(
       return translate("renderer:integration.historyRepairRequired");
     case "integration-repair-required":
       return translate("renderer:integration.error.repair-required");
+    case "native-auth-missing":
+      return translate("renderer:integration.mode.nativeAuthMissing");
+    case "native-auth-drift":
+      return translate("renderer:integration.mode.nativeAuthDrift");
+    case "native-profile-changed":
+      return translate("renderer:integration.mode.nativeProfileChanged");
     case null:
       return "";
     default:
@@ -152,7 +168,7 @@ function ModeTransitionErrorNotice({
       <span>{message}</span>
       {onRefresh === undefined ? null : (
         <button className="button" onClick={onRefresh} type="button">
-          {t("renderer:app.nativeSwitchGuard.retry")}
+          {t("renderer:integration.refreshStatus")}
         </button>
       )}
       {failure === null ? null : (
@@ -226,19 +242,6 @@ function restartOutcomeMessage(
   }
 }
 
-function withRecoveryDetails(
-  message: string,
-  result: Pick<RestartCodexResponse, "failureStage" | "failureCause">,
-  translate: (key: TranslationKey, options?: Readonly<Record<string, unknown>>) => string,
-): string {
-  return result.failureStage === undefined || result.failureStage === null
-    ? message
-    : `${message} ${translate("renderer:integration.historyRecoveryDetails", {
-        stage: result.failureStage,
-        cause: result.failureCause ?? "unknown",
-      })}`;
-}
-
 export interface IntegrationPanelProps {
   readonly status: IntegrationStatusResponse;
   readonly history: SessionHistoryStatusResponse | null;
@@ -249,7 +252,7 @@ export interface IntegrationPanelProps {
   readonly recoveryFailure?: IntegrationRecoveryFailure | null;
   readonly message: string | null;
   readonly onConnect: () => void;
-  readonly onDisconnect: () => void;
+  readonly onDisconnect: (restoreChats: boolean) => void;
   readonly onRepair: (strategy: "restore-native" | "reconnect") => void;
   readonly onAdoptHistory?: () => void;
   readonly onRetryHistory?: () => void;
@@ -510,6 +513,16 @@ export function IntegrationPanel({
                 {t("renderer:integration.migrateHistory")}
               </button>
             ) : null}
+            {migratedHistoryFound ? (
+              <button
+                className="button"
+                type="button"
+                disabled={historyActionBusy}
+                onClick={() => onDisconnect(true)}
+              >
+                {t("renderer:integration.restoreChats")}
+              </button>
+            ) : null}
           </section>
         ) : null}
         {connected ? (
@@ -535,24 +548,18 @@ export function IntegrationPanel({
                 : t("renderer:integration.connect")}
             </button>
           ) : null}
-          {connected || migratedHistoryFound || (needsRepair && canDisconnect) ? (
+          {connected || (needsRepair && canDisconnect) ? (
             <button
               aria-busy={pending === "disconnect"}
               className="button"
-              disabled={historyActionBusy || (!connected && !migratedHistoryFound && !consent)}
-              onClick={onDisconnect}
+              disabled={pending !== null || (!connected && !consent)}
+              onClick={() => onDisconnect(false)}
               type="button"
             >
               {pending === "disconnect" ? <ActivityIndicator /> : null}
               {pending === "disconnect"
                 ? t("renderer:integration.restoring")
-                : t(
-                    migratedHistoryFound && !connected
-                      ? "renderer:integration.restoreChats"
-                      : migratedHistoryFound
-                        ? "renderer:integration.restoreChatsDisconnect"
-                        : "renderer:integration.disconnect",
-                  )}
+                : t("renderer:integration.disconnect")}
             </button>
           ) : null}
           {needsRepair ? (
@@ -598,6 +605,7 @@ export function IntegrationScreen() {
   const [accounts, setAccounts] = useState<readonly AccountDto[]>([]);
   const mounted = useRef(true);
   const summaryRevision = useRef(0);
+  const actionInProgress = useRef(false);
   const historyRevision = useRef(0);
   const [nativeAccountChoice, setNativeAccountChoice] = useState<string | null>(null);
   const [routing, setRouting] = useState<RoutingStatusResponse | null>(null);
@@ -628,6 +636,7 @@ export function IntegrationScreen() {
   };
 
   const refreshSummary = useCallback(async () => {
+    if (actionInProgress.current) return null;
     const revision = ++summaryRevision.current;
     try {
       const [nextStatus, nextMode, app, accountResponse, nextRouting] = await withTimeout(
@@ -640,7 +649,8 @@ export function IntegrationScreen() {
         ]),
         HISTORY_STATUS_TIMEOUT_MS,
       );
-      if (!mounted.current || revision !== summaryRevision.current) return null;
+      if (!mounted.current || actionInProgress.current || revision !== summaryRevision.current)
+        return null;
       setStatus(nextStatus);
       setMode(nextMode);
       if (app !== null) setPlatform(app.platform);
@@ -702,6 +712,7 @@ export function IntegrationScreen() {
     operation: () => Promise<IntegrationMutationResponse>,
     successMessage: string,
   ) => {
+    actionInProgress.current = true;
     summaryRevision.current += 1;
     setPending(key);
     setError(null);
@@ -711,22 +722,18 @@ export function IntegrationScreen() {
       setStatus(result.status);
       const failure = actionError(result.errorCode, t);
       if (failure.length > 0) {
-        const desktopFailure =
+        const desktopOutcome =
           result.desktopOutcome === undefined
-            ? ""
-            : ` ${restartOutcomeMessage(result.desktopOutcome, t).message}`;
+            ? null
+            : restartOutcomeMessage(result.desktopOutcome, t);
         const failureMessage =
-          result.failureStage === undefined || result.failureStage === null
-            ? `${failure}${desktopFailure}`
-            : `${failure}${desktopFailure} ${t("renderer:integration.historyRecoveryDetails", {
-                stage: result.failureStage,
-                cause: result.failureCause ?? "unknown",
-              })}`;
+          desktopOutcome?.kind === "error" ? `${failure} ${desktopOutcome.message}` : failure;
         rememberRecoveryFailure(failureMessage, [
           result.errorCode,
           result.desktopOutcome,
           result.failureStage,
           result.failureCause,
+          result.failurePhase,
         ]);
       } else {
         clearRecoveryFailure();
@@ -736,12 +743,14 @@ export function IntegrationScreen() {
     } catch {
       rememberRecoveryFailure(t("renderer:integration.loadError"), ["renderer-ipc", key]);
     } finally {
+      actionInProgress.current = false;
       await refreshSummary();
       setPending(null);
     }
   };
 
   const restartCodex = async (migrateChats: boolean) => {
+    actionInProgress.current = true;
     summaryRevision.current += 1;
     setPending("restart-codex");
     setError(null);
@@ -749,7 +758,7 @@ export function IntegrationScreen() {
     try {
       const result = await window.codexSwitcher.restartCodex(migrateChats);
       const outcome = restartOutcomeMessage(result.outcome, t);
-      if (outcome.kind === "success") {
+      if (outcome.kind === "success" && result.errorCode == null) {
         clearRecoveryFailure();
         setStatus((current) =>
           current === null ? current : { ...current, restartRequired: false },
@@ -765,19 +774,19 @@ export function IntegrationScreen() {
       } else {
         void refreshHistory();
         rememberRecoveryFailure(
-          withRecoveryDetails(
-            result.historyOutcome === "failed" || result.historyOutcome === "repair-required"
+          result.errorCode != null
+            ? modeActionError(result.errorCode, t)
+            : result.historyOutcome === "failed" || result.historyOutcome === "repair-required"
               ? t("renderer:integration.migrationFailed")
               : outcome.message,
-            result,
-            t,
-          ),
           [
             "restart",
             result.outcome,
             result.historyOutcome,
             result.failureStage,
             result.failureCause,
+            result.errorCode,
+            result.failurePhase,
           ],
         );
       }
@@ -787,6 +796,7 @@ export function IntegrationScreen() {
         "restart",
       ]);
     } finally {
+      actionInProgress.current = false;
       await refreshSummary();
       setPending(null);
     }
@@ -794,6 +804,7 @@ export function IntegrationScreen() {
 
   const restoreHistory = async () => {
     if (!window.confirm(t("renderer:integration.historyExactRestoreWarning"))) return;
+    actionInProgress.current = true;
     summaryRevision.current += 1;
     setPending("restore-history");
     setError(null);
@@ -816,13 +827,9 @@ export function IntegrationScreen() {
         ]);
       } else {
         rememberRecoveryFailure(
-          withRecoveryDetails(
-            result.historyOutcome === "failed" || result.historyOutcome === "repair-required"
-              ? t("renderer:integration.historyRestoreFailed")
-              : outcome.message,
-            result,
-            t,
-          ),
+          result.historyOutcome === "failed" || result.historyOutcome === "repair-required"
+            ? t("renderer:integration.historyRestoreFailed")
+            : outcome.message,
           [
             "history-restore",
             result.outcome,
@@ -838,12 +845,14 @@ export function IntegrationScreen() {
         "history-restore",
       ]);
     } finally {
+      actionInProgress.current = false;
       await refreshSummary();
       setPending(null);
     }
   };
 
   const adoptHistory = async () => {
+    actionInProgress.current = true;
     summaryRevision.current += 1;
     setPending("adopt-history");
     setError(null);
@@ -856,16 +865,13 @@ export function IntegrationScreen() {
         clearRecoveryFailure();
         setMessage(t("renderer:integration.historyAdopted"));
       } else {
-        rememberRecoveryFailure(
-          withRecoveryDetails(t("renderer:integration.historyRestoreFailed"), result, t),
-          [
-            "history-adopt",
-            result.outcome,
-            result.historyOutcome,
-            result.failureStage,
-            result.failureCause,
-          ],
-        );
+        rememberRecoveryFailure(t("renderer:integration.historyRestoreFailed"), [
+          "history-adopt",
+          result.outcome,
+          result.historyOutcome,
+          result.failureStage,
+          result.failureCause,
+        ]);
       }
     } catch {
       rememberRecoveryFailure(t("renderer:integration.historyRestoreFailed"), [
@@ -873,6 +879,7 @@ export function IntegrationScreen() {
         "history-adopt",
       ]);
     } finally {
+      actionInProgress.current = false;
       await refreshSummary();
       setPending(null);
     }
@@ -885,6 +892,7 @@ export function IntegrationScreen() {
       | typeof window.codexSwitcher.activateNativeAccount
     >,
   ) => {
+    actionInProgress.current = true;
     summaryRevision.current += 1;
     setPending(key);
     setError(null);
@@ -897,8 +905,6 @@ export function IntegrationScreen() {
         setDraftMode(null);
         clearRecoveryFailure();
         setMessage(t("renderer:integration.mode.changed"));
-        setStatus(await window.codexSwitcher.getIntegrationStatus());
-        void refreshHistory();
       } else {
         const failureMessage = modeActionError(result.errorCode, t);
         setError(failureMessage);
@@ -912,12 +918,16 @@ export function IntegrationScreen() {
     } catch {
       setError(t("renderer:integration.mode.operationFailed"));
     } finally {
+      actionInProgress.current = false;
       await refreshSummary();
+      void refreshHistory();
       setPending(null);
     }
   };
 
   const changeRoutingStrategy = async (strategy: RoutingStatusResponse["automaticStrategy"]) => {
+    actionInProgress.current = true;
+    summaryRevision.current += 1;
     setPending("routing-strategy");
     setError(null);
     setMessage(null);
@@ -927,12 +937,15 @@ export function IntegrationScreen() {
     } catch {
       setError(t("renderer:integration.routing.strategyError"));
     } finally {
+      actionInProgress.current = false;
       await refreshSummary();
       setPending(null);
     }
   };
 
   const changeRoutingPreferences = async (preferences: AutomaticRoutingPreferences) => {
+    actionInProgress.current = true;
+    summaryRevision.current += 1;
     setPending("routing-preferences");
     setError(null);
     setMessage(null);
@@ -942,12 +955,15 @@ export function IntegrationScreen() {
     } catch {
       setError(t("renderer:integration.routing.strategyError"));
     } finally {
+      actionInProgress.current = false;
       await refreshSummary();
       setPending(null);
     }
   };
 
   const recoverNativeIntegration = async () => {
+    actionInProgress.current = true;
+    summaryRevision.current += 1;
     setPending("recover-native");
     setError(null);
     setMessage(null);
@@ -971,12 +987,15 @@ export function IntegrationScreen() {
     } catch {
       setError(t("renderer:integration.mode.recoveryFailed"));
     } finally {
+      actionInProgress.current = false;
       await refreshSummary();
       setPending(null);
     }
   };
 
   const importNativeAccount = async () => {
+    actionInProgress.current = true;
+    summaryRevision.current += 1;
     setPending("import-native-account");
     setError(null);
     setMessage(null);
@@ -994,6 +1013,7 @@ export function IntegrationScreen() {
     } catch {
       setError(t("renderer:integration.mode.importFailed"));
     } finally {
+      actionInProgress.current = false;
       await refreshSummary();
       setPending(null);
     }
@@ -1002,6 +1022,8 @@ export function IntegrationScreen() {
   const resolveNativeConflict = async (choice: "codex" | "saved") => {
     const conflict = mode?.credentialConflict;
     if (conflict === null || conflict === undefined) return;
+    actionInProgress.current = true;
+    summaryRevision.current += 1;
     setPending(`native-conflict:${choice}`);
     setError(null);
     setMessage(null);
@@ -1022,6 +1044,7 @@ export function IntegrationScreen() {
     } catch {
       setError(t("renderer:integration.mode.credentialConflictFailed"));
     } finally {
+      actionInProgress.current = false;
       await refreshSummary();
       setPending(null);
     }
@@ -1066,7 +1089,7 @@ export function IntegrationScreen() {
           className={`integration-mode__tab${
             selectedMode === "automatic-router" ? " integration-mode__tab--selected" : ""
           }`}
-          disabled={pending !== null}
+          disabled={pending !== null || status.operationInProgress === true}
           id="integration-mode-tab-automatic"
           onClick={() => {
             setError(null);
@@ -1085,7 +1108,7 @@ export function IntegrationScreen() {
           className={`integration-mode__tab${
             selectedMode === "native-manual" ? " integration-mode__tab--selected" : ""
           }`}
-          disabled={pending !== null}
+          disabled={pending !== null || status.operationInProgress === true}
           id="integration-mode-tab-native"
           onClick={() => {
             setError(null);
@@ -1099,13 +1122,41 @@ export function IntegrationScreen() {
           {t("renderer:integration.mode.native")}
         </button>
       </div>
+      {status.operationInProgress === true && pending === null ? (
+        <div className="notice" role="status">
+          <span>{t("renderer:integration.mode.switching")}</span>
+          <button className="button" type="button" onClick={() => void refreshAll()}>
+            {t("renderer:integration.refreshStatus")}
+          </button>
+        </div>
+      ) : null}
+      {status.desktopState === undefined ? null : (
+        <div className="notice" role="note">
+          {t(
+            status.desktopState === "not-running"
+              ? "renderer:integration.desktopStopped"
+              : status.desktopState === "running"
+                ? "renderer:integration.desktopRunning"
+                : "renderer:integration.desktopUnknown",
+          )}
+          {status.desktopState === "not-running" ? (
+            <button
+              className="button"
+              type="button"
+              disabled={pending !== null || status.operationInProgress === true}
+              onClick={() => void restartCodex(false)}
+            >
+              {t("renderer:integration.restartCodex")}
+            </button>
+          ) : null}
+        </div>
+      )}
     </section>
   );
   const nativeStatusNotice =
-    !mode.available &&
-    (mode.errorCode === "native-auth-drift" ||
-      mode.errorCode === "native-auth-missing" ||
-      mode.errorCode === "native-profile-changed") ? (
+    mode.errorCode === "native-auth-drift" ||
+    mode.errorCode === "native-auth-missing" ||
+    mode.errorCode === "native-profile-changed" ? (
       <div className="notice notice--warning" role="alert">
         {t(
           mode.errorCode === "native-profile-changed"
@@ -1114,6 +1165,14 @@ export function IntegrationScreen() {
               ? "renderer:integration.mode.nativeAuthDrift"
               : "renderer:integration.mode.nativeAuthMissing",
         )}
+        <button
+          className="button"
+          type="button"
+          disabled={pending !== null}
+          onClick={() => void refreshAll()}
+        >
+          {t("renderer:integration.refreshStatus")}
+        </button>
       </div>
     ) : null;
   const nativeRecoveryNotice =
@@ -1420,12 +1479,7 @@ export function IntegrationScreen() {
           <AutomaticRoutingSettings
             accounts={accounts}
             busy={pending !== null}
-            connected={
-              (status.code === "connected-and-healthy" ||
-                status.code === "connected-router-stopped") &&
-              status.managed &&
-              status.bound
-            }
+            connected={status.code === "connected-and-healthy" && status.managed && status.bound}
             onStrategy={(strategy) => void changeRoutingStrategy(strategy)}
             onPreferences={(preferences) => void changeRoutingPreferences(preferences)}
             routing={routing}
@@ -1446,10 +1500,10 @@ export function IntegrationScreen() {
               t("renderer:integration.connected"),
             )
           }
-          onDisconnect={() =>
+          onDisconnect={(restoreChats) =>
             void mutate(
               "disconnect",
-              () => window.codexSwitcher.disconnectIntegration(),
+              () => window.codexSwitcher.disconnectIntegration(restoreChats),
               t("renderer:integration.restored"),
             )
           }

@@ -470,6 +470,7 @@ export function OverviewScreen({
       "restart-automatic-codex",
       async () => {
         const result = await window.codexSwitcher.restartCodex(false);
+        void window.codexSwitcher.getSessionHistoryStatus().catch(() => undefined);
         const [statusResponse, modeResponse, integrationResponse] = await Promise.all([
           window.codexSwitcher.getAppStatus(),
           window.codexSwitcher.getIntegrationMode(),
@@ -478,6 +479,19 @@ export function OverviewScreen({
         setAppStatus(statusResponse);
         setIntegrationMode(modeResponse);
         setIntegrationStatus(integrationResponse);
+        const verificationError = result.errorCode ?? modeResponse.errorCode;
+        if (verificationError !== null && verificationError !== undefined) {
+          return {
+            message: t(
+              verificationError === "native-auth-missing"
+                ? "renderer:integration.mode.nativeAuthMissing"
+                : verificationError === "busy"
+                  ? "renderer:integration.restartBusy"
+                  : "renderer:integration.mode.operationFailed",
+            ),
+            success: false,
+          };
+        }
         if (result.outcome === "restarted" || result.outcome === "started") {
           return {
             message: t("renderer:integration.restartSucceeded"),

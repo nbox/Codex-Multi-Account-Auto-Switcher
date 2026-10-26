@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -199,6 +199,117 @@ describe("IntegrationPanel interactions", () => {
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
+  it("keeps a stopped router distinct from active routing", async () => {
+    installRendererApi({
+      getIntegrationStatus: vi.fn().mockResolvedValue({
+        ...NOT_CONNECTED,
+        managed: true,
+        bound: true,
+        code: "connected-router-stopped",
+        router: "unreachable",
+        desktopState: "not-running",
+      }),
+      getIntegrationMode: vi
+        .fn()
+        .mockResolvedValue(modeStatus("automatic-router", FIRST_ACCOUNT_ID)),
+      getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+      getSessionHistoryStatus: vi.fn().mockResolvedValue(HISTORY),
+      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: ACCOUNTS }),
+    });
+    render(<IntegrationScreen />);
+    expect(await screen.findByText("Codex is not running.")).toBeTruthy();
+    expect(screen.queryByText("Automatic selection is active")).toBeNull();
+    expect(screen.getByRole("button", { name: "Restart Codex" })).toBeTruthy();
+    expect(document.querySelector(".automatic-routing-state--active")).toBeNull();
+  });
+
+  it("times out history, retries it, and ignores the expired response", async () => {
+    let finishExpired!: (value: SessionHistoryStatusResponse) => void;
+    const expired = new Promise<SessionHistoryStatusResponse>((resolve) => {
+      finishExpired = resolve;
+    });
+    const history = vi
+      .fn<RendererApi["getSessionHistoryStatus"]>()
+      .mockReturnValueOnce(expired)
+      .mockResolvedValue(HISTORY);
+    const timers = vi.spyOn(window, "setTimeout");
+    installRendererApi({
+      getIntegrationStatus: vi.fn().mockResolvedValue(NOT_CONNECTED),
+      getIntegrationMode: vi.fn().mockResolvedValue(modeStatus("native-manual", FIRST_ACCOUNT_ID)),
+      getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+      getSessionHistoryStatus: history,
+      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: ACCOUNTS }),
+    });
+    render(<IntegrationScreen />);
+    await screen.findByRole("combobox", { name: "Choose the native Codex account" });
+    const timeout = timers.mock.calls.filter(([, ms]) => ms === 10_000).at(-1)?.[0];
+    if (typeof timeout !== "function") throw new Error("history timeout was not scheduled");
+    await act(async () => {
+      timeout();
+      await Promise.resolve();
+    });
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Check chats again" }));
+    await waitFor(() => expect(history).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      finishExpired({ ...HISTORY, repairRequired: true });
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("button", { name: "Check chats again" })).toBeNull();
+    expect(screen.queryByText("An interrupted chat-visibility operation needs repair.")).toBeNull();
+  });
+
+  it("ignores an older focus response after a newer mode status", async () => {
+    let finishOld!: (value: IntegrationModeStatusResponse) => void;
+    const old = new Promise<IntegrationModeStatusResponse>((resolve) => {
+      finishOld = resolve;
+    });
+    const modes = vi
+      .fn<RendererApi["getIntegrationMode"]>()
+      .mockResolvedValueOnce(modeStatus("native-manual", FIRST_ACCOUNT_ID))
+      .mockReturnValueOnce(old)
+      .mockResolvedValue(modeStatus("automatic-router", FIRST_ACCOUNT_ID));
+    installRendererApi({
+      getIntegrationStatus: vi.fn().mockResolvedValue(NOT_CONNECTED),
+      getIntegrationMode: modes,
+      getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+      getSessionHistoryStatus: vi.fn().mockResolvedValue(HISTORY),
+      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: ACCOUNTS }),
+    });
+    render(<IntegrationScreen />);
+    await screen.findByRole("combobox", { name: "Choose the native Codex account" });
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await screen.findByText("Current mode: Automatic switching");
+    await act(async () => {
+      finishOld(modeStatus("native-manual", SECOND_ACCOUNT_ID));
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Current mode: Automatic switching")).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: "Choose the native Codex account" })).toBeNull();
+  });
+
+  it("offers only retry when a history repair has no valid backup", async () => {
+    const onRetryHistory = vi.fn();
+    const onRestoreHistory = vi.fn();
+    render(
+      <IntegrationPanel
+        {...props({
+          history: { ...HISTORY, repairRequired: true, backupAvailable: false },
+          onRetryHistory,
+          onRestoreHistory,
+        })}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Restore backup and restart Codex" })).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Check chats again" }));
+    expect(onRetryHistory).toHaveBeenCalledOnce();
+    expect(onRestoreHistory).not.toHaveBeenCalled();
+  });
+
   it("loads the integration state and completes connect and disconnect IPC transitions", async () => {
     const connected: IntegrationStatusResponse = {
       ...NOT_CONNECTED,
@@ -233,9 +344,13 @@ describe("IntegrationPanel interactions", () => {
         errorCode: null,
         mode: "automatic-router",
       }),
-      getIntegrationStatus: vi.fn(() => Promise.resolve(
-        connectIntegration.mock.calls.length > disconnectIntegration.mock.calls.length ? connected : NOT_CONNECTED,
-      )),
+      getIntegrationStatus: vi.fn(() =>
+        Promise.resolve(
+          connectIntegration.mock.calls.length > disconnectIntegration.mock.calls.length
+            ? connected
+            : NOT_CONNECTED,
+        ),
+      ),
       getRoutingStatus: vi.fn().mockResolvedValue({
         activeAccountId: null,
         apiVersion: 1,
@@ -309,7 +424,10 @@ describe("IntegrationPanel interactions", () => {
 
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
-    await user.selectOptions(screen.getByRole("combobox", { name: "Choose the native Codex account" }), SECOND_ACCOUNT_ID);
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Choose the native Codex account" }),
+      SECOND_ACCOUNT_ID,
+    );
     const switchAccount = screen
       .getAllByRole<HTMLButtonElement>("button", { name: "Use and restart Codex" })
       .find((button) => !button.disabled);
@@ -345,7 +463,10 @@ describe("IntegrationPanel interactions", () => {
     const user = userEvent.setup();
     render(<IntegrationScreen />);
 
-    await user.selectOptions(await screen.findByRole("combobox", { name: "Choose the native Codex account" }), SECOND_ACCOUNT_ID);
+    await user.selectOptions(
+      await screen.findByRole("combobox", { name: "Choose the native Codex account" }),
+      SECOND_ACCOUNT_ID,
+    );
     const switchAccount = (
       await screen.findAllByRole<HTMLButtonElement>("button", {
         name: "Use and restart Codex",
@@ -384,7 +505,10 @@ describe("IntegrationPanel interactions", () => {
     const user = userEvent.setup();
     render(<IntegrationScreen />);
 
-    await user.selectOptions(await screen.findByRole("combobox", { name: "Choose the native Codex account" }), SECOND_ACCOUNT_ID);
+    await user.selectOptions(
+      await screen.findByRole("combobox", { name: "Choose the native Codex account" }),
+      SECOND_ACCOUNT_ID,
+    );
     const secondAccount = (await screen.findByText("second@example.com")).closest("li");
     expect(secondAccount).not.toBeNull();
     const switchButton = within(secondAccount!).getByRole<HTMLButtonElement>("button", {
@@ -419,7 +543,12 @@ describe("IntegrationPanel interactions", () => {
 
     expect(await screen.findAllByText("first@example.com")).toHaveLength(1);
     expect(document.querySelectorAll(".routing-account-list > li")).toHaveLength(1);
-    await userEvent.setup().selectOptions(screen.getByRole("combobox", { name: "Choose the native Codex account" }), SECOND_ACCOUNT_ID);
+    await userEvent
+      .setup()
+      .selectOptions(
+        screen.getByRole("combobox", { name: "Choose the native Codex account" }),
+        SECOND_ACCOUNT_ID,
+      );
     expect(screen.getByText("Named Account")).toBeInstanceOf(HTMLElement);
     expect(screen.getAllByText("second@example.com")).toHaveLength(1);
     expect(document.querySelectorAll(".routing-account-list > li")).toHaveLength(1);

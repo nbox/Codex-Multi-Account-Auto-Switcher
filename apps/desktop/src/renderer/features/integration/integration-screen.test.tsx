@@ -161,7 +161,7 @@ describe("IntegrationPanel", () => {
     expect(markup).not.toContain("Application Support");
   });
 
-  it("offers explicit chat migration and combined native restore when history tags differ", () => {
+  it("offers separate explicit migration and native chat restore when history tags differ", () => {
     const markup = renderToStaticMarkup(
       <IntegrationPanel
         error={null}
@@ -196,7 +196,8 @@ describe("IntegrationPanel", () => {
     expect(markup).toContain("Chat visibility");
     expect(markup).toContain("Changing chat visibility is a separate action");
     expect(markup).toContain("Migrate chats and restart");
-    expect(markup).toContain("Restore native configuration and chats");
+    expect(markup).toContain("Restore native chats");
+    expect(markup).toContain("Disconnect / restore native");
     expect(markup).not.toContain("thread-");
   });
 
@@ -348,7 +349,7 @@ describe("IntegrationPanel", () => {
     expect(markup).not.toMatch(
       /<button[^>]*class="button button--primary integration-restart__button"[^>]*disabled=""[^>]*>Restart Codex<\/button>/u,
     );
-    expect(markup).toMatch(
+    expect(markup).not.toMatch(
       /<button[^>]*class="button"[^>]*disabled=""[^>]*>Disconnect \/ restore native<\/button>/u,
     );
   });
@@ -413,6 +414,6 @@ describe("IntegrationPanel", () => {
     expect(markup).toContain('href="#/diagnostics"');
     expect(markup).toContain("<details><summary>Details</summary>");
     expect(markup).not.toContain("<details open");
-    expect(markup).toContain(">Check again</button>");
+    expect(markup).toContain(">Refresh status</button>");
   });
 });

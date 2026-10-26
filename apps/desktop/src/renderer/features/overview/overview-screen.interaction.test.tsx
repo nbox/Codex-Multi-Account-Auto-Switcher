@@ -442,65 +442,76 @@ describe("OverviewScreen interactions", () => {
     );
   });
 
-  it("restarts Codex from the overview while automatic switching is active", async () => {
-    const account: AccountDto = {
-      createdAt: "2026-08-01T00:00:00.000Z",
-      email: "owner@example.com",
-      enabled: true,
-      id: FLOW_ID,
-      status: "ready",
-      updatedAt: "2026-08-01T00:00:00.000Z",
-    };
-    const restartCodex = vi.fn<RendererApi["restartCodex"]>().mockResolvedValue({
-      apiVersion: 1,
-      historyOutcome: "not-requested",
-      outcome: "restarted",
-    });
-    installRendererApi({
-      getAppStatus: vi.fn().mockResolvedValue({
+  it.each([null, "native-auth-missing"] as const)(
+    "checks the restart result in overview (error=%s)",
+    async (errorCode) => {
+      const account: AccountDto = {
+        createdAt: "2026-08-01T00:00:00.000Z",
+        email: "owner@example.com",
+        enabled: true,
+        id: FLOW_ID,
+        status: "ready",
+        updatedAt: "2026-08-01T00:00:00.000Z",
+      };
+      const restartCodex = vi.fn<RendererApi["restartCodex"]>().mockResolvedValue({
         apiVersion: 1,
-        appVersion: "0.1.0",
-        closeToTray: true,
-        platform: "darwin",
-        router: { errorCode: null, host: "127.0.0.1", port: 1456, state: "running" },
-      }),
-      getIntegrationMode: vi.fn().mockResolvedValue({
-        activeAccountId: null,
-        apiVersion: 1,
-        available: true,
-        errorCode: null,
-        mode: "automatic-router",
-      }),
-      getIntegrationStatus: vi.fn().mockResolvedValue({
-        apiVersion: 1,
-        bound: true,
-        cli: "found",
-        code: "connected-and-healthy",
-        configExists: true,
-        managed: true,
-        restartRequired: false,
-        router: "healthy",
-      }),
-      getRoutingStatus: vi.fn().mockResolvedValue({
-        activeAccountId: FLOW_ID,
-        apiVersion: 1,
-        automaticStrategy: "active-first",
-        globalPinAccountId: null,
-        mode: "automatic",
-      }),
-      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: [account] }),
-      restartCodex,
-    });
+        historyOutcome: "not-requested",
+        outcome: "restarted",
+        errorCode,
+      });
+      installRendererApi({
+        getAppStatus: vi.fn().mockResolvedValue({
+          apiVersion: 1,
+          appVersion: "0.1.0",
+          closeToTray: true,
+          platform: "darwin",
+          router: { errorCode: null, host: "127.0.0.1", port: 1456, state: "running" },
+        }),
+        getIntegrationMode: vi.fn().mockResolvedValue({
+          activeAccountId: null,
+          apiVersion: 1,
+          available: true,
+          errorCode: null,
+          mode: "automatic-router",
+        }),
+        getIntegrationStatus: vi.fn().mockResolvedValue({
+          apiVersion: 1,
+          bound: true,
+          cli: "found",
+          code: "connected-and-healthy",
+          configExists: true,
+          managed: true,
+          restartRequired: false,
+          router: "healthy",
+        }),
+        getRoutingStatus: vi.fn().mockResolvedValue({
+          activeAccountId: FLOW_ID,
+          apiVersion: 1,
+          automaticStrategy: "active-first",
+          globalPinAccountId: null,
+          mode: "automatic",
+        }),
+        listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: [account] }),
+        restartCodex,
+      });
 
-    const user = userEvent.setup();
-    render(<OverviewScreen />);
-    const button = await screen.findByRole("button", { name: "Restart Codex" });
-    expect(screen.getByText(/closes the entire ChatGPT desktop app/u)).toBeTruthy();
-    await user.click(button);
+      const user = userEvent.setup();
+      render(<OverviewScreen />);
+      const button = await screen.findByRole("button", { name: "Restart Codex" });
+      expect(screen.getByText(/closes the entire ChatGPT desktop app/u)).toBeTruthy();
+      await user.click(button);
 
-    await waitFor(() => expect(restartCodex).toHaveBeenCalledWith(false));
-    expect(await screen.findByText("Codex restarted successfully.")).toBeTruthy();
-  });
+      await waitFor(() => expect(restartCodex).toHaveBeenCalledWith(false));
+      if (errorCode === null) {
+        expect(await screen.findByText("Codex restarted successfully.")).toBeTruthy();
+      } else {
+        expect(
+          await screen.findByText(/Switcher could not verify a complete native sign-in/u),
+        ).toBeTruthy();
+        expect(screen.queryByText("Codex restarted successfully.")).toBeNull();
+      }
+    },
+  );
 
   it("sorts compact account rows by the persisted creation-date preference", async () => {
     const older: AccountDto = {

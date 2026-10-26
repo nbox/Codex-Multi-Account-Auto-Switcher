@@ -11,7 +11,7 @@ export async function nativeSwitchGuardStatus(input: {
   if (barrier === "draining") return { apiVersion: IPC_API_VERSION, state: "refresh-draining" };
   if (barrier === "frozen") return { apiVersion: IPC_API_VERSION, state: "switching" };
   try {
-    const status = await input.nativeAuthMode.status();
+    const status = await input.nativeAuthMode.status({ readOnly: true });
     if (
       status.mode === "automatic-router" &&
       status.available &&

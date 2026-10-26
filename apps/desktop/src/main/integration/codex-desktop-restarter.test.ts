@@ -72,6 +72,19 @@ function setup(processStates: readonly (readonly number[])[]) {
 }
 
 describe("Codex desktop restart", () => {
+  it.each([
+    [[41], "running"],
+    [[], "not-running"],
+  ] as const)(
+    "observes process state without launching or quitting (%s)",
+    async (processes, expected) => {
+      const state = setup([processes]);
+      await expect(state.restarter.inspect()).resolves.toBe(expected);
+      expect(state.launch).not.toHaveBeenCalled();
+      expect(state.requestGracefulQuit).not.toHaveBeenCalled();
+    },
+  );
+
   it("matches the merged macOS main process and nested CLI by executable path", async () => {
     const runtime = new NodeCodexDesktopProcessRuntime("darwin", () =>
       Promise.resolve(`41 ${MAC_EXECUTABLE}\n81 ${NESTED_MAC_CLI}\n82 /usr/local/bin/codex\n`),

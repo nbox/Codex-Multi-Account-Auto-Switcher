@@ -17,6 +17,7 @@ import {
   integrationModeMutationResponseSchema,
   integrationModeStatusResponseSchema,
   integrationStatusResponseSchema,
+  disconnectIntegrationRequestSchema,
   importNativeAccountRequestSchema,
   resolveNativeCredentialConflictRequestSchema,
   ipcChannels,
@@ -52,6 +53,22 @@ import {
 } from "./index.js";
 
 describe("shared IPC contract", () => {
+  it("defaults disconnect to no history changes and preserves typed restart failure details", () => {
+    expect(disconnectIntegrationRequestSchema.parse({ apiVersion: 1 }).restoreChats).toBe(false);
+    expect(
+      disconnectIntegrationRequestSchema.parse({ apiVersion: 1, restoreChats: true }).restoreChats,
+    ).toBe(true);
+    expect(
+      restartCodexResponseSchema.parse({
+        apiVersion: 1,
+        outcome: "restarted",
+        historyOutcome: "not-requested",
+        errorCode: "native-auth-missing",
+        failurePhase: "credential",
+      }).errorCode,
+    ).toBe("native-auth-missing");
+  });
+
   it("keeps quota notifications payload-free and quota state optional and strict", () => {
     expect(ipcChannels.quotaRefreshChanged).toBe("codex-switcher:quota-refresh:changed");
     expect(quotaRefreshChangedEventSchema.parse({ apiVersion: 1 })).toEqual({ apiVersion: 1 });

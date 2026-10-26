@@ -33,4 +33,35 @@ describe("payload-free quota subscriptions", () => {
     unsubscribe();
     expect(mock.remove).toHaveBeenLastCalledWith(ipcChannels.quotaRefreshChanged, handler);
   });
+
+  it("requires a separate explicit choice to restore chat visibility when disconnecting", async () => {
+    vi.resetModules();
+    mock.invoke.mockResolvedValue({
+      apiVersion: 1,
+      changed: true,
+      errorCode: null,
+      status: {
+        apiVersion: 1,
+        code: "not-connected",
+        managed: false,
+        bound: false,
+        configExists: true,
+        router: "not-checked",
+        cli: "found",
+        restartRequired: true,
+      },
+    });
+    await import("./index.js");
+    const api = mock.expose.mock.calls.at(-1)?.[1] as RendererApi;
+    await api.disconnectIntegration();
+    expect(mock.invoke).toHaveBeenLastCalledWith(ipcChannels.disconnectIntegration, {
+      apiVersion: 1,
+      restoreChats: false,
+    });
+    await api.disconnectIntegration(true);
+    expect(mock.invoke).toHaveBeenLastCalledWith(ipcChannels.disconnectIntegration, {
+      apiVersion: 1,
+      restoreChats: true,
+    });
+  });
 });

@@ -63,6 +63,7 @@ function harness(
     readonly onStep?: (event: IntegrationModeTransitionStepDiagnostic) => void;
     readonly reconnectError?: Error;
     readonly previousMode?: NativeAuthModeStatus;
+    readonly routerStopped?: boolean;
   } = {},
 ) {
   const order: string[] = [];
@@ -164,7 +165,7 @@ function harness(
   } as Pick<CodexDesktopRestarter, "restartWithCodexStopped">;
   const coordinator = new IntegrationModeTransitionCoordinator({
     service,
-    router: { connection: () => CONNECTION },
+    router: { connection: () => (options.routerStopped === true ? null : CONNECTION) },
     desktopRestarter,
     nativeAuthMode,
     ...(options.onFailure === undefined ? {} : { onFailure: options.onFailure }),
@@ -182,6 +183,31 @@ function expectSuccess(result: IntegrationModeTransitionResult): void {
 }
 
 describe("IntegrationModeTransitionCoordinator", () => {
+  it("can leave automatic mode when the router is stopped", async () => {
+    const state = harness({ routerStopped: true });
+    expectSuccess(await state.coordinator.activateNativeAccount(ACCOUNT));
+    expect(state.order).toEqual([
+      "codex-stopped",
+      "disconnect",
+      "native-activate",
+      "codex-launched",
+    ]);
+    expect(state.sessionRetag.status).not.toHaveBeenCalled();
+  });
+
+  it("does not relaunch after a failed offline exit whose binding cannot be compensated", async () => {
+    const state = harness({
+      routerStopped: true,
+      activationError: new NativeAuthModeError("credential-incomplete", "unusable saved account"),
+    });
+    await expect(state.coordinator.activateNativeAccount(ACCOUNT)).resolves.toMatchObject({
+      outcome: "stopped-action-failed",
+      errorCode: "compensation-failed",
+      failurePhase: "compensation",
+    });
+    expect(state.order.at(-1)).toBe("codex-left-stopped");
+  });
+
   it("relinquishes an active native account in one stopped-Codex window", async () => {
     const state = harness({
       previousMode: {

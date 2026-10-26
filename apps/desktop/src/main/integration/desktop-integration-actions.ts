@@ -45,7 +45,8 @@ export interface DesktopIntegrationActionsOptions {
   readonly desktopRestarter: Pick<
     CodexDesktopRestarter,
     "preflightStoppedAction" | "restart" | "restartWithCodexStopped"
-  >;
+  > &
+    Partial<Pick<CodexDesktopRestarter, "inspect">>;
   readonly sessionRetag: Pick<
     CodexSessionRetagService,
     | "status"
@@ -103,6 +104,7 @@ function statusDto(
 }
 
 function errorCode(error: unknown): IntegrationMutationResponse["errorCode"] {
+  if (error instanceof NativeAuthModeError) return error.code;
   if (error instanceof CodexIntegrationError) return error.code;
   if (error instanceof CodexSessionRetagError) {
     return error.code === "repair-required" ? "repair-required" : "history-operation-failed";
@@ -126,9 +128,15 @@ function historyStatusDto(
 
 function historyFailure(
   error: unknown,
-): Pick<RestartCodexResponse, "failureStage" | "failureCause"> {
+): Pick<RestartCodexResponse, "failureStage" | "failureCause" | "errorCode" | "failurePhase"> {
   return error instanceof CodexSessionRetagError
-    ? { failureStage: error.stage, failureCause: error.causeCode }
+    ? {
+        failureStage: error.stage,
+        failureCause: error.causeCode,
+        errorCode:
+          error.code === "repair-required" ? "history-repair-required" : "history-operation-failed",
+        failurePhase: "history",
+      }
     : {};
 }
 
@@ -222,16 +230,22 @@ export class DesktopIntegrationActions implements IntegrationActions {
     });
   }
 
-  async #restartStateConfirmed(automaticMode: boolean): Promise<boolean> {
-    if (this.options.nativeAuthMode === undefined) return true;
+  async #restartStateError(
+    automaticMode: boolean,
+    expectedAccountId: string | null,
+  ): Promise<IntegrationModeMutationResponse["errorCode"]> {
+    if (this.options.nativeAuthMode === undefined) return null;
     try {
       const status = await this.options.nativeAuthMode.status({ readOnly: true });
       return (
-        status.mode === (automaticMode ? "automatic-router" : "native-manual") &&
-        status.errorCode === null
+        status.errorCode ??
+        (status.mode === (automaticMode ? "automatic-router" : "native-manual") &&
+        (automaticMode || status.activeAccountId === expectedAccountId)
+          ? null
+          : "native-auth-drift")
       );
-    } catch {
-      return false;
+    } catch (error) {
+      return error instanceof NativeAuthModeError ? error.code : "operation-failed";
     }
   }
 
@@ -256,7 +270,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
     );
   }
 
-  public disconnect(restoreChats: true): Promise<IntegrationMutationResponse> {
+  public disconnect(restoreChats = false): Promise<IntegrationMutationResponse> {
     return this.#runMutation(
       () => this.#disconnect(restoreChats),
       () => this.#busyIntegrationResult(),
@@ -362,7 +376,12 @@ export class DesktopIntegrationActions implements IntegrationActions {
         bearerToken: connection.bearerToken,
       });
     }
-    return statusDto(status, discovery);
+    const desktopState = await this.options.desktopRestarter.inspect?.();
+    return {
+      ...statusDto(status, discovery),
+      ...(desktopState === undefined ? {} : { desktopState }),
+      operationInProgress: this.#mutationMutex.isLocked(),
+    };
   }
 
   public async modeStatus(): Promise<IntegrationModeStatusResponse> {
@@ -674,19 +693,14 @@ export class DesktopIntegrationActions implements IntegrationActions {
 
   async #connect(): Promise<IntegrationMutationResponse> {
     if (this.#modeTransitions !== null) {
-      const transition = await this.#modeTransitions.activateAutomaticIntegration();
+      const transition = await this.#activateAutomaticIntegration();
       return {
         apiVersion: IPC_API_VERSION,
         changed: transition.errorCode === null && restartSucceeded(transition.outcome!),
         status: await this.status(),
-        errorCode:
-          transition.errorCode === null
-            ? null
-            : transition.errorCode === "router-unavailable"
-              ? "router-unavailable"
-              : transition.errorCode === "history-operation-failed"
-                ? "history-operation-failed"
-                : "unknown",
+        errorCode: transition.errorCode,
+        failurePhase: transition.failurePhase,
+        ...(transition.outcome === null ? {} : { desktopOutcome: transition.outcome }),
       };
     }
     const connection = this.options.router.connection();
@@ -743,8 +757,26 @@ export class DesktopIntegrationActions implements IntegrationActions {
     }
   }
 
-  async #disconnect(restoreChats: true): Promise<IntegrationMutationResponse> {
-    void restoreChats;
+  async #disconnect(restoreChats: boolean): Promise<IntegrationMutationResponse> {
+    if (!restoreChats) {
+      try {
+        const result = await this.options.service.disconnect();
+        return {
+          apiVersion: IPC_API_VERSION,
+          changed: result.changed,
+          status: statusDto(result.status, this.options.discover()),
+          errorCode: null,
+        };
+      } catch (error) {
+        return {
+          apiVersion: IPC_API_VERSION,
+          changed: false,
+          status: await this.status(),
+          errorCode: errorCode(error),
+          ...mutationFailure(error),
+        };
+      }
+    }
     let history: CodexSessionRetagStatus;
     try {
       history = await this.options.sessionRetag.status();
@@ -922,27 +954,12 @@ export class DesktopIntegrationActions implements IntegrationActions {
     }
     const current = await this.modeStatus();
     if (current.errorCode !== "recovery-required") {
-      return { apiVersion: IPC_API_VERSION, status: current, outcome: null, errorCode: null };
-    }
-    let history: CodexSessionRetagStatus;
-    try {
-      history = await this.options.sessionRetag.status();
-    } catch {
       return {
         apiVersion: IPC_API_VERSION,
         status: current,
         outcome: null,
-        errorCode: "history-operation-failed",
-        failurePhase: "history",
-      };
-    }
-    if (history.repairRequired) {
-      return {
-        apiVersion: IPC_API_VERSION,
-        status: current,
-        outcome: null,
-        errorCode: "history-repair-required",
-        failurePhase: "history",
+        errorCode: current.errorCode,
+        failurePhase: current.errorCode === null ? null : "preflight",
       };
     }
     if (this.options.router.connection() === null) {
@@ -966,6 +983,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
           const interfaceAccount = await this.options.nativeAuthMode!.selectInterfaceAccount();
           await this.options.nativeAuthMode!.activateInterfaceAccountWhileStopped(interfaceAccount);
         } catch (error) {
+          workflowError = error;
           workflowErrorCode =
             error instanceof NativeAuthModeError ? error.code : "operation-failed";
           workflowFailurePhase = "credential";
@@ -975,7 +993,11 @@ export class DesktopIntegrationActions implements IntegrationActions {
         if (connection === null) {
           workflowErrorCode = "router-unavailable";
           workflowFailurePhase = "binding";
-          throw new CodexIntegrationError("router-unavailable", "The local router is unavailable");
+          workflowError = new CodexIntegrationError(
+            "router-unavailable",
+            "The local router is unavailable",
+          );
+          throw workflowError;
         }
         try {
           const result = await this.options.service.connect({ consent: true, connection });
@@ -987,37 +1009,28 @@ export class DesktopIntegrationActions implements IntegrationActions {
           }
           connected = result;
         } catch (error) {
+          workflowError = error;
           workflowErrorCode =
-            error instanceof CodexIntegrationError && error.code === "router-unavailable"
-              ? "router-unavailable"
-              : error instanceof CodexIntegrationError && error.code === "repair-required"
+            error instanceof CodexIntegrationError
+              ? error.code === "repair-required"
                 ? "integration-repair-required"
-                : "integration-connect-failed";
+                : error.code
+              : "integration-connect-failed";
           workflowFailurePhase = "binding";
           throw error;
-        }
-        if (matchedHistoryCount(history.forward) > 0) {
-          try {
-            await this.options.sessionRetag.apply({ confirmed: true, codexClosed: true });
-          } catch (error) {
-            workflowErrorCode = "history-operation-failed";
-            workflowFailurePhase = "history";
-            try {
-              await this.options.service.disconnect();
-              connected = null;
-            } catch {
-              workflowErrorCode = "compensation-failed";
-              workflowFailurePhase = "compensation";
-            }
-            throw error;
-          }
         }
       });
     } catch (error) {
       workflowError = error;
     }
+    this.#modeRead = null;
     const status = await this.modeStatus();
-    if (connected !== null && restartSucceeded(outcome)) {
+    if (
+      connected !== null &&
+      restartSucceeded(outcome) &&
+      status.errorCode === null &&
+      status.mode === "automatic-router"
+    ) {
       return {
         apiVersion: IPC_API_VERSION,
         status,
@@ -1030,8 +1043,17 @@ export class DesktopIntegrationActions implements IntegrationActions {
       apiVersion: IPC_API_VERSION,
       status,
       outcome,
-      errorCode: workflowError === undefined ? "operation-failed" : workflowErrorCode,
-      failurePhase: workflowFailurePhase,
+      errorCode:
+        workflowError === undefined
+          ? (status.errorCode ??
+            (restartSucceeded(outcome) ? "native-auth-drift" : "operation-failed"))
+          : workflowErrorCode,
+      failurePhase:
+        workflowError === undefined
+          ? restartSucceeded(outcome)
+            ? "credential"
+            : "preflight"
+          : workflowFailurePhase,
     };
   }
 
@@ -1114,7 +1136,11 @@ export class DesktopIntegrationActions implements IntegrationActions {
   async #restartCodex(migrateChats: boolean): Promise<RestartCodexResponse> {
     let outcome: CodexDesktopRestartOutcome;
     let historyOutcome: RestartCodexResponse["historyOutcome"] = "not-requested";
-    let historyError: unknown;
+    let operationError: unknown;
+    const failure: { phase: NonNullable<IntegrationModeMutationResponse["failurePhase"]> } = {
+      phase: "preflight",
+    };
+    let failureCode: IntegrationModeMutationResponse["errorCode"] = null;
     try {
       const mode = await this.options.nativeAuthMode?.status({ readOnly: true });
       const automaticMode = mode?.mode === "automatic-router";
@@ -1122,61 +1148,79 @@ export class DesktopIntegrationActions implements IntegrationActions {
         outcome = await this.options.desktopRestarter.restart();
       } else {
         outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
-          if (automaticMode) {
-            if (this.options.nativeAuthMode !== undefined) {
-              const interfaceAccount = await this.options.nativeAuthMode.selectInterfaceAccount();
-              await this.options.nativeAuthMode.activateInterfaceAccountWhileStopped(
-                interfaceAccount,
-              );
+          try {
+            if (automaticMode) {
+              failure.phase = "credential";
+              if (this.options.nativeAuthMode !== undefined) {
+                const interfaceAccount = await this.options.nativeAuthMode.selectInterfaceAccount();
+                await this.options.nativeAuthMode.activateInterfaceAccountWhileStopped(
+                  interfaceAccount,
+                );
+              }
+              failure.phase = "binding";
+              const connection = this.options.router.connection();
+              if (connection === null) {
+                throw new CodexIntegrationError(
+                  "router-unavailable",
+                  "The automatic router is unavailable",
+                );
+              }
+              const result = await this.options.service.connect({ consent: true, connection });
+              if (result.status.code !== "connected-and-healthy") {
+                throw new CodexIntegrationError(
+                  "router-unavailable",
+                  "The automatic router did not pass verification",
+                );
+              }
             }
-            const connection = this.options.router.connection();
-            if (connection === null) {
-              throw new CodexIntegrationError(
-                "router-unavailable",
-                "The automatic router is not available for the Codex restart",
-              );
-            }
-            const result = await this.options.service.connect({ consent: true, connection });
-            if (result.status.code !== "connected-and-healthy") {
-              throw new CodexIntegrationError(
-                "router-unavailable",
-                "The automatic router did not become healthy before the Codex restart",
-              );
-            }
-          }
-          if (migrateChats) {
-            try {
+            if (migrateChats) {
+              failure.phase = "history";
               const result = await this.options.sessionRetag.apply({
                 confirmed: true,
                 codexClosed: true,
               });
               historyOutcome = result.changed ? "migrated" : "unchanged";
-            } catch (error) {
-              historyError = error;
-              throw error;
             }
+          } catch (error) {
+            operationError = error;
+            throw error;
           }
         });
       }
-      if (restartSucceeded(outcome) && !(await this.#restartStateConfirmed(automaticMode))) {
-        // A running process is only a launch observation. Keep the operation
-        // unsuccessful when the persisted mode/auth state cannot be verified.
-        outcome = "process-check-failed";
+      if (restartSucceeded(outcome)) {
+        failureCode = await this.#restartStateError(automaticMode, mode?.activeAccountId ?? null);
+        if (failureCode !== null) failure.phase = "credential";
       }
-    } catch {
-      outcome = "process-check-failed";
+    } catch (error) {
+      operationError ??= error;
+      outcome =
+        operationError === error && failure.phase === "preflight"
+          ? "process-check-failed"
+          : "stopped-action-failed";
     }
-    if (outcome === "stopped-action-failed") {
-      historyOutcome =
-        historyError instanceof CodexSessionRetagError && historyError.code === "repair-required"
-          ? "repair-required"
-          : "failed";
+    if (operationError !== undefined) {
+      failureCode =
+        operationError instanceof NativeAuthModeError
+          ? operationError.code
+          : operationError instanceof CodexSessionRetagError
+            ? operationError.code === "repair-required"
+              ? "history-repair-required"
+              : "history-operation-failed"
+            : operationError instanceof CodexIntegrationError
+              ? operationError.code === "repair-required"
+                ? "integration-repair-required"
+                : operationError.code
+              : "operation-failed";
+      if (failure.phase === "history") {
+        historyOutcome = failureCode === "history-repair-required" ? "repair-required" : "failed";
+      }
     }
     return {
       apiVersion: IPC_API_VERSION,
       outcome,
       historyOutcome,
-      ...historyFailure(historyError),
+      ...(failureCode === null ? {} : { errorCode: failureCode, failurePhase: failure.phase }),
+      ...historyFailure(operationError),
     };
   }
 }

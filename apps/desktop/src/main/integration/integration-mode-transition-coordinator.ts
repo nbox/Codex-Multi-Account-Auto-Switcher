@@ -22,6 +22,7 @@ export type IntegrationModeTransitionErrorCode =
   | "integration-disconnect-failed"
   | "integration-repair-required"
   | "compensation-failed"
+  | Exclude<CodexIntegrationError["code"], "repair-required">
   | NativeAuthModeError["code"]
   | "operation-failed";
 
@@ -87,8 +88,10 @@ function failure(
     phase,
     error instanceof NativeAuthModeError
       ? error.code
-      : error instanceof CodexIntegrationError && error.code === "repair-required"
-        ? "integration-repair-required"
+      : error instanceof CodexIntegrationError
+        ? error.code === "repair-required"
+          ? "integration-repair-required"
+          : error.code
         : fallbackCode,
   );
 }
@@ -320,13 +323,6 @@ export class IntegrationModeTransitionCoordinator {
       );
     }
     const connection = this.options.router.connection();
-    if (integration.managed && connection === null) {
-      return this.#finish(transitionId, operation, {
-        outcome: null,
-        errorCode: "router-unavailable",
-        failurePhase: "preflight",
-      });
-    }
 
     const workflowFailure: { current: TransitionFailureError | null } = { current: null };
     let bindingDisconnected = false;
@@ -363,6 +359,12 @@ export class IntegrationModeTransitionCoordinator {
             throw primary;
           }
           try {
+            if (bindingDisconnected && connection === null) {
+              throw new CodexIntegrationError(
+                "router-unavailable",
+                "Cannot restore the previous router binding while the router is unavailable",
+              );
+            }
             if (bindingDisconnected && connection !== null) {
               await this.#step(transitionId, operation, "compensation-binding-connect", () =>
                 this.options.service.connect({ consent: true, connection }),

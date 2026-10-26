@@ -30,6 +30,7 @@ describe("nativeSwitchGuardStatus", () => {
     await expect(
       nativeSwitchGuardStatus({ barrierState: () => "idle", nativeAuthMode: mode }),
     ).resolves.toEqual({ apiVersion: 1, state: "ready" });
+    expect(mode.status).toHaveBeenCalledWith({ readOnly: true });
   });
 
   it("explains untracked and unavailable native ownership", async () => {

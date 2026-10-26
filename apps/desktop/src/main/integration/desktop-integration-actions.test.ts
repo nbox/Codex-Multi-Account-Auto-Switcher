@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { CodexSessionRetagError } from "@codex-switcher/codex-integration";
+import { CodexIntegrationError, CodexSessionRetagError } from "@codex-switcher/codex-integration";
 import { accountId } from "@codex-switcher/core";
 
 import { DesktopIntegrationActions } from "./desktop-integration-actions.js";
@@ -80,6 +80,27 @@ function restarter(restart = vi.fn().mockResolvedValue("restarted" as const)) {
 }
 
 describe("DesktopIntegrationActions", () => {
+  it("disconnects without scanning or restoring history unless separately requested", async () => {
+    const retag = sessionRetag();
+    retag.status.mockRejectedValue(new Error("history scan must not gate disconnect"));
+    const disconnect = vi.fn().mockResolvedValue({
+      changed: true,
+      status: { ...status, managed: false, bound: false, code: "not-connected" },
+    });
+    const desktopRestarter = restarter();
+    const actions = new DesktopIntegrationActions({
+      service: { inspect: vi.fn(), verify: vi.fn(), connect: vi.fn(), disconnect, repair: vi.fn() },
+      discover: () => ({ status: "not-found", searchedPaths: [] }),
+      router: { connection: () => null },
+      desktopRestarter,
+      sessionRetag: retag,
+    });
+    await expect(actions.disconnect()).resolves.toMatchObject({ changed: true, errorCode: null });
+    expect(retag.status).not.toHaveBeenCalled();
+    expect(retag.reverse).not.toHaveBeenCalled();
+    expect(desktopRestarter.restartWithCodexStopped).not.toHaveBeenCalled();
+  });
+
   it("rejects concurrent restart, history and mode actions before they start, including direct callers", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -548,82 +569,92 @@ describe("DesktopIntegrationActions", () => {
     expect(service.connect).not.toHaveBeenCalled();
   });
 
-  it("recovers interrupted native auth and reconnects only while Codex is stopped", async () => {
-    const order: string[] = [];
-    const connection = { baseUrl: "http://127.0.0.1:1456/v1", bearerToken: "secret" };
-    const service = {
-      inspect: vi.fn().mockResolvedValue(status),
-      verify: vi.fn(),
-      connect: vi.fn(() => {
-        order.push("binding");
-        return Promise.resolve({
-          changed: true,
-          status: { ...status, code: "connected-and-healthy" as const, router: "healthy" as const },
-        });
-      }),
-      disconnect: vi.fn(),
-      repair: vi.fn(),
-    };
-    let recoveryRequired = true;
-    const restoreAutomaticWhileStopped = vi.fn(() => {
-      order.push("credential");
-      recoveryRequired = false;
-      return Promise.resolve();
-    });
-    const retag = sessionRetag();
-    retag.status.mockResolvedValue({
-      ...historyStatus,
-      forward: {
-        ...historyStatus.forward,
-        jsonlFilesMatched: 1,
-        jsonlRecordsMatched: 1,
-      },
-    });
-    retag.apply.mockImplementation(() => {
-      order.push("history");
-      return Promise.resolve({ ...emptyPreview, changed: true });
-    });
-    const actions = new DesktopIntegrationActions({
-      service,
-      discover: () => ({ status: "not-found", searchedPaths: [] }),
-      router: { connection: () => connection },
-      desktopRestarter: restarter(),
-      sessionRetag: retag,
-      nativeAuthMode: {
-        status: vi.fn(() =>
-          Promise.resolve({
-            mode: "automatic-router" as const,
-            activeAccountId: null,
-            observedAccount: null,
-            available: !recoveryRequired,
-            errorCode: recoveryRequired ? ("recovery-required" as const) : null,
-          }),
-        ),
-        importCurrentAccount: vi.fn(),
-        preflightAccount: vi.fn(),
-        preflightActiveAccountRemoval: vi.fn(),
-        preflightAutomaticRestore: vi.fn(),
-        activateAccountWhileStopped: vi.fn(),
-        removeActiveAccountWhileStopped: vi.fn(),
-        restoreAutomaticWhileStopped,
-        interfaceAccountId: vi.fn().mockReturnValue(null),
-        selectInterfaceAccount: vi.fn().mockResolvedValue("00000000-0000-4000-8000-000000000071"),
-        activateInterfaceAccountWhileStopped: vi.fn(),
-        restoreAutomaticBaselineWhileStopped: vi.fn(),
-      },
-    });
+  it.each([false, true])(
+    "recovers native auth without touching history (history repair=%s)",
+    async (repairRequired) => {
+      const order: string[] = [];
+      const connection = { baseUrl: "http://127.0.0.1:1456/v1", bearerToken: "secret" };
+      const service = {
+        inspect: vi.fn().mockResolvedValue(status),
+        verify: vi.fn(),
+        connect: vi.fn(() => {
+          order.push("binding");
+          return Promise.resolve({
+            changed: true,
+            status: {
+              ...status,
+              code: "connected-and-healthy" as const,
+              router: "healthy" as const,
+            },
+          });
+        }),
+        disconnect: vi.fn(),
+        repair: vi.fn(),
+      };
+      let recoveryRequired = true;
+      const restoreAutomaticWhileStopped = vi.fn(() => {
+        order.push("credential");
+        recoveryRequired = false;
+        return Promise.resolve();
+      });
+      const retag = sessionRetag();
+      retag.status.mockResolvedValue({
+        ...historyStatus,
+        repairRequired,
+        forward: {
+          ...historyStatus.forward,
+          jsonlFilesMatched: 1,
+          jsonlRecordsMatched: 1,
+        },
+      });
+      retag.apply.mockImplementation(() => {
+        order.push("history");
+        return Promise.resolve({ ...emptyPreview, changed: true });
+      });
+      const actions = new DesktopIntegrationActions({
+        service,
+        discover: () => ({ status: "not-found", searchedPaths: [] }),
+        router: { connection: () => connection },
+        desktopRestarter: restarter(),
+        sessionRetag: retag,
+        nativeAuthMode: {
+          status: vi.fn(() =>
+            Promise.resolve({
+              mode: "automatic-router" as const,
+              activeAccountId: null,
+              observedAccount: null,
+              available: !recoveryRequired,
+              errorCode: recoveryRequired ? ("recovery-required" as const) : null,
+            }),
+          ),
+          importCurrentAccount: vi.fn(),
+          preflightAccount: vi.fn(),
+          preflightActiveAccountRemoval: vi.fn(),
+          preflightAutomaticRestore: vi.fn(),
+          activateAccountWhileStopped: vi.fn(),
+          removeActiveAccountWhileStopped: vi.fn(),
+          restoreAutomaticWhileStopped,
+          interfaceAccountId: vi.fn().mockReturnValue(null),
+          selectInterfaceAccount: vi.fn().mockResolvedValue("00000000-0000-4000-8000-000000000071"),
+          activateInterfaceAccountWhileStopped: vi.fn(),
+          restoreAutomaticBaselineWhileStopped: vi.fn(),
+        },
+      });
 
-    await expect(actions.recoverNativeIntegration()).resolves.toMatchObject({
-      outcome: "restarted",
-      errorCode: null,
-      status: { available: true, errorCode: null },
-    });
-    expect(order).toEqual(["credential", "binding", "history"]);
-    expect(service.connect).toHaveBeenCalledWith({ consent: true, connection });
-    expect(retag.apply).toHaveBeenCalledWith({ confirmed: true, codexClosed: true });
-  });
+      await expect(actions.recoverNativeIntegration()).resolves.toMatchObject({
+        outcome: "restarted",
+        errorCode: null,
+        status: { available: true, errorCode: null },
+      });
+      expect(order).toEqual(["credential", "binding"]);
+      expect(service.connect).toHaveBeenCalledWith({ consent: true, connection });
+      expect(retag.status).not.toHaveBeenCalled();
+      expect(retag.apply).not.toHaveBeenCalled();
+      expect(retag.reverse).not.toHaveBeenCalled();
+    },
+  );
 
-  it("keeps native recovery paused when session history needs repair", async () => {
+  it("preserves the credential failure during recovery without scanning history", async () => {
     const retag = sessionRetag();
     retag.status.mockResolvedValue({ ...historyStatus, repairRequired: true });
     const desktopRestarter = restarter();
@@ -655,7 +686,9 @@ describe("DesktopIntegrationActions", () => {
         preflightAutomaticRestore: vi.fn(),
         activateAccountWhileStopped: vi.fn(),
         removeActiveAccountWhileStopped: vi.fn(),
-        restoreAutomaticWhileStopped: vi.fn(),
+        restoreAutomaticWhileStopped: vi
+          .fn()
+          .mockRejectedValue(new NativeAuthModeError("native-profile-changed", "profile moved")),
         interfaceAccountId: vi.fn().mockReturnValue(null),
         selectInterfaceAccount: vi.fn().mockResolvedValue("00000000-0000-4000-8000-000000000071"),
         activateInterfaceAccountWhileStopped: vi.fn(),
@@ -664,15 +697,16 @@ describe("DesktopIntegrationActions", () => {
     });
 
     await expect(actions.recoverNativeIntegration()).resolves.toMatchObject({
-      outcome: null,
-      errorCode: "history-repair-required",
-      failurePhase: "history",
+      outcome: "stopped-action-failed",
+      errorCode: "native-profile-changed",
+      failurePhase: "credential",
       status: { errorCode: "recovery-required" },
     });
-    expect(desktopRestarter.restartWithCodexStopped).not.toHaveBeenCalled();
+    expect(desktopRestarter.restartWithCodexStopped).toHaveBeenCalledOnce();
+    expect(retag.status).not.toHaveBeenCalled();
   });
 
-  it("disconnects the recovered binding when automatic history restoration fails", async () => {
+  it("reports missing native login after recovery launch without restoring history", async () => {
     const connection = { baseUrl: "http://127.0.0.1:1456/v1", bearerToken: "secret" };
     const retag = sessionRetag();
     retag.status.mockResolvedValue({
@@ -709,8 +743,10 @@ describe("DesktopIntegrationActions", () => {
             mode: "automatic-router" as const,
             activeAccountId: null,
             observedAccount: null,
-            available: !recoveryRequired,
-            errorCode: recoveryRequired ? ("recovery-required" as const) : null,
+            available: false,
+            errorCode: recoveryRequired
+              ? ("recovery-required" as const)
+              : ("native-auth-missing" as const),
           }),
         ),
         importCurrentAccount: vi.fn(),
@@ -731,11 +767,12 @@ describe("DesktopIntegrationActions", () => {
     });
 
     await expect(actions.recoverNativeIntegration()).resolves.toMatchObject({
-      outcome: "stopped-action-failed",
-      errorCode: "history-operation-failed",
-      failurePhase: "history",
+      outcome: "restarted",
+      errorCode: "native-auth-missing",
+      failurePhase: "credential",
     });
-    expect(service.disconnect).toHaveBeenCalledOnce();
+    expect(service.disconnect).not.toHaveBeenCalled();
+    expect(retag.apply).not.toHaveBeenCalled();
   });
 
   it("projects only the bounded desktop restart outcome", async () => {
@@ -810,65 +847,84 @@ describe("DesktopIntegrationActions", () => {
     });
 
     await expect(actions.restartCodex(false)).resolves.toMatchObject({
-      outcome: "process-check-failed",
+      outcome: "restarted",
+      errorCode: "native-auth-missing",
+      failurePhase: "credential",
       historyOutcome: "not-requested",
     });
     expect(restart).toHaveBeenCalledOnce();
   });
 
-  it("reapplies the managed binding before restarting Codex in automatic mode", async () => {
-    const desktopRestarter = restarter();
-    const service = {
-      inspect: vi.fn(),
-      verify: vi.fn(),
-      connect: vi.fn().mockResolvedValue({
-        changed: false,
-        status: { ...status, code: "connected-and-healthy", router: "healthy" },
-      }),
-      disconnect: vi.fn(),
-      repair: vi.fn(),
-    };
-    const actions = new DesktopIntegrationActions({
-      service,
-      discover: () => ({ status: "not-found", searchedPaths: [] }),
-      router: {
-        connection: () => ({ baseUrl: "http://127.0.0.1:1456/v1", bearerToken: "secret" }),
-      },
-      desktopRestarter,
-      sessionRetag: sessionRetag(),
-      nativeAuthMode: {
-        status: vi.fn().mockResolvedValue({
-          mode: "automatic-router" as const,
-          activeAccountId: null,
-          observedAccount: null,
-          available: true,
-          errorCode: null,
+  it.each([false, true])(
+    "reapplies the managed binding and preserves binding failure (failed=%s)",
+    async (failedBinding) => {
+      const desktopRestarter = restarter();
+      const service = {
+        inspect: vi.fn(),
+        verify: vi.fn(),
+        connect: vi.fn().mockResolvedValue({
+          changed: false,
+          status: { ...status, code: "connected-and-healthy", router: "healthy" },
         }),
-        importCurrentAccount: vi.fn(),
-        preflightAccount: vi.fn(),
-        preflightActiveAccountRemoval: vi.fn(),
-        activateAccountWhileStopped: vi.fn(),
-        removeActiveAccountWhileStopped: vi.fn(),
-        preflightAutomaticRestore: vi.fn(),
-        restoreAutomaticWhileStopped: vi.fn(),
-        interfaceAccountId: vi.fn().mockReturnValue(null),
-        selectInterfaceAccount: vi.fn().mockResolvedValue("00000000-0000-4000-8000-000000000071"),
-        activateInterfaceAccountWhileStopped: vi.fn(),
-        restoreAutomaticBaselineWhileStopped: vi.fn(),
-      },
-    });
+        disconnect: vi.fn(),
+        repair: vi.fn(),
+      };
+      if (failedBinding)
+        service.connect.mockRejectedValueOnce(
+          new CodexIntegrationError("configuration-conflict", "managed keys changed"),
+        );
+      const actions = new DesktopIntegrationActions({
+        service,
+        discover: () => ({ status: "not-found", searchedPaths: [] }),
+        router: {
+          connection: () => ({ baseUrl: "http://127.0.0.1:1456/v1", bearerToken: "secret" }),
+        },
+        desktopRestarter,
+        sessionRetag: sessionRetag(),
+        nativeAuthMode: {
+          status: vi.fn().mockResolvedValue({
+            mode: "automatic-router" as const,
+            activeAccountId: null,
+            observedAccount: null,
+            available: true,
+            errorCode: null,
+          }),
+          importCurrentAccount: vi.fn(),
+          preflightAccount: vi.fn(),
+          preflightActiveAccountRemoval: vi.fn(),
+          activateAccountWhileStopped: vi.fn(),
+          removeActiveAccountWhileStopped: vi.fn(),
+          preflightAutomaticRestore: vi.fn(),
+          restoreAutomaticWhileStopped: vi.fn(),
+          interfaceAccountId: vi.fn().mockReturnValue(null),
+          selectInterfaceAccount: vi.fn().mockResolvedValue("00000000-0000-4000-8000-000000000071"),
+          activateInterfaceAccountWhileStopped: vi.fn(),
+          restoreAutomaticBaselineWhileStopped: vi.fn(),
+        },
+      });
 
-    await expect(actions.restartCodex(false)).resolves.toEqual({
-      apiVersion: 1,
-      outcome: "restarted",
-      historyOutcome: "not-requested",
-    });
-    expect(service.connect).toHaveBeenCalledWith({
-      consent: true,
-      connection: { baseUrl: "http://127.0.0.1:1456/v1", bearerToken: "secret" },
-    });
-    expect(desktopRestarter.restart).not.toHaveBeenCalled();
-  });
+      await expect(actions.restartCodex(false)).resolves.toEqual(
+        failedBinding
+          ? {
+              apiVersion: 1,
+              outcome: "stopped-action-failed",
+              historyOutcome: "not-requested",
+              errorCode: "configuration-conflict",
+              failurePhase: "binding",
+            }
+          : {
+              apiVersion: 1,
+              outcome: "restarted",
+              historyOutcome: "not-requested",
+            },
+      );
+      expect(service.connect).toHaveBeenCalledWith({
+        consent: true,
+        connection: { baseUrl: "http://127.0.0.1:1456/v1", bearerToken: "secret" },
+      });
+      expect(desktopRestarter.restart).not.toHaveBeenCalled();
+    },
+  );
 
   it("migrates chat metadata only inside the confirmed stopped-Codex window", async () => {
     const retag = sessionRetag();

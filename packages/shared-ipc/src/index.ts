@@ -574,6 +574,40 @@ export const setAutomaticRoutingPreferencesRequestSchema = z
   })
   .strict();
 
+const integrationModeErrorCodeSchema = z
+  .enum([
+    "configuration-conflict",
+    "consent-required",
+    "invalid-artifact",
+    "invalid-paths",
+    "busy",
+    "account-not-found",
+    "credential-incomplete",
+    "credential-store-unsupported",
+    "native-auth-missing",
+    "native-auth-drift",
+    "native-profile-changed",
+    "background-work-timeout",
+    "secure-storage-unavailable",
+    "recovery-required",
+    "operation-failed",
+    "integration-disconnect-failed",
+    "integration-connect-failed",
+    "integration-repair-required",
+    "history-repair-required",
+    "history-operation-failed",
+    "compensation-failed",
+    "router-unavailable",
+  ])
+  .nullable();
+const integrationModeFailurePhaseSchema = z.enum([
+  "preflight",
+  "history",
+  "binding",
+  "credential",
+  "compensation",
+]);
+
 const integrationStatusCodeSchema = z.enum([
   "not-connected",
   "connected-and-healthy",
@@ -600,6 +634,17 @@ export const integrationStatusResponseSchema = z
     router: integrationRouterSchema,
     cli: integrationCliSchema,
     restartRequired: z.boolean(),
+    desktopState: z
+      .enum([
+        "running",
+        "not-running",
+        "not-found",
+        "ambiguous",
+        "unsupported",
+        "process-check-failed",
+      ])
+      .optional(),
+    operationInProgress: z.boolean().optional(),
   })
   .strict();
 export const integrationStatusRequestSchema = appStatusRequestSchema;
@@ -609,7 +654,7 @@ export const connectIntegrationRequestSchema = z
 export const disconnectIntegrationRequestSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
-    restoreChats: z.literal(true),
+    restoreChats: z.boolean().default(false),
   })
   .strict();
 export const repairIntegrationRequestSchema = z
@@ -737,6 +782,8 @@ export const restartCodexResponseSchema = z
     ]),
     failureStage: sessionRetagStageSchema.nullable().optional(),
     failureCause: sessionRetagFailureCauseSchema.nullable().optional(),
+    errorCode: integrationModeErrorCodeSchema.optional(),
+    failurePhase: integrationModeFailurePhaseSchema.nullable().optional(),
   })
   .strict();
 export const integrationMutationResponseSchema = z
@@ -759,8 +806,10 @@ export const integrationMutationResponseSchema = z
         "busy",
         "unknown",
       ])
-      .nullable(),
+      .nullable()
+      .or(integrationModeErrorCodeSchema),
     desktopOutcome: codexDesktopOutcomeSchema.optional(),
+    failurePhase: integrationModeFailurePhaseSchema.nullable().optional(),
     failureStage: sessionRetagStageSchema.nullable().optional(),
     failureCause: sessionRetagFailureCauseSchema.nullable().optional(),
   })
@@ -1006,35 +1055,6 @@ export type IntegrationStatusResponse = z.infer<typeof integrationStatusResponse
 export type IntegrationMutationResponse = z.infer<typeof integrationMutationResponseSchema>;
 export type SessionHistoryStatusResponse = z.infer<typeof sessionHistoryStatusResponseSchema>;
 export type RestartCodexResponse = z.infer<typeof restartCodexResponseSchema>;
-const integrationModeErrorCodeSchema = z
-  .enum([
-    "busy",
-    "account-not-found",
-    "credential-incomplete",
-    "credential-store-unsupported",
-    "native-auth-missing",
-    "native-auth-drift",
-    "native-profile-changed",
-    "background-work-timeout",
-    "secure-storage-unavailable",
-    "recovery-required",
-    "operation-failed",
-    "integration-disconnect-failed",
-    "integration-connect-failed",
-    "integration-repair-required",
-    "history-repair-required",
-    "history-operation-failed",
-    "compensation-failed",
-    "router-unavailable",
-  ])
-  .nullable();
-const integrationModeFailurePhaseSchema = z.enum([
-  "preflight",
-  "history",
-  "binding",
-  "credential",
-  "compensation",
-]);
 export const integrationModeStatusRequestSchema = appStatusRequestSchema;
 export const nativeSwitchGuardStatusRequestSchema = appStatusRequestSchema;
 export const nativeSwitchGuardChangedEventSchema = appStatusRequestSchema;
@@ -1602,7 +1622,7 @@ export interface RendererApi {
   ): Promise<RoutingStatusResponse>;
   getIntegrationStatus(): Promise<IntegrationStatusResponse>;
   connectIntegration(consent: true): Promise<IntegrationMutationResponse>;
-  disconnectIntegration(): Promise<IntegrationMutationResponse>;
+  disconnectIntegration(restoreChats?: boolean): Promise<IntegrationMutationResponse>;
   repairIntegration(strategy: "restore-native" | "reconnect"): Promise<IntegrationMutationResponse>;
   getSessionHistoryStatus(): Promise<SessionHistoryStatusResponse>;
   adoptSessionHistory(): Promise<RestartCodexResponse>;

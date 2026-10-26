@@ -40,7 +40,7 @@ import type { LifecycleService } from "../bootstrap/service-lifecycle.js";
 export interface IntegrationActions {
   status(): Promise<IntegrationStatusResponse>;
   connect(): Promise<IntegrationMutationResponse>;
-  disconnect(restoreChats: true): Promise<IntegrationMutationResponse>;
+  disconnect(restoreChats: boolean): Promise<IntegrationMutationResponse>;
   repair(strategy: "restore-native" | "reconnect"): Promise<IntegrationMutationResponse>;
   historyStatus(): Promise<SessionHistoryStatusResponse>;
   adoptSessionHistory(): Promise<RestartCodexResponse>;

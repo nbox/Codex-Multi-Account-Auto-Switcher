@@ -329,10 +329,10 @@ const rendererApi: RendererApi = Object.freeze({
     const response: unknown = await ipcRenderer.invoke(ipcChannels.connectIntegration, request);
     return integrationMutationResponseSchema.parse(response);
   },
-  async disconnectIntegration() {
+  async disconnectIntegration(restoreChats = false) {
     const request = disconnectIntegrationRequestSchema.parse({
       apiVersion: IPC_API_VERSION,
-      restoreChats: true,
+      restoreChats,
     });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.disconnectIntegration, request);
     return integrationMutationResponseSchema.parse(response);

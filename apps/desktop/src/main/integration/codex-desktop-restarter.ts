@@ -32,6 +32,9 @@ export type CodexDesktopStoppedActionPreflightOutcome =
   | "unsupported"
   | "process-check-failed";
 
+export type CodexDesktopProcessState =
+  "running" | "not-running" | "not-found" | "ambiguous" | "unsupported" | "process-check-failed";
+
 interface CodexDesktopTarget {
   readonly applicationPath: string;
   readonly executablePath: string;
@@ -168,6 +171,19 @@ export class CodexDesktopRestarter {
 
   public restart(): Promise<CodexDesktopRestartOutcome> {
     return this.#beginRestart();
+  }
+
+  /** Process observation only; never launches, stops, or infers Desktop login. */
+  public async inspect(): Promise<CodexDesktopProcessState> {
+    const resolved = this.#resolveTarget(this.#options.discover());
+    if ("error" in resolved) return resolved.error;
+    try {
+      const processes = await this.#options.runtime.listProcessIds(resolved.target.executablePath);
+      return processes.length === 0 ? "not-running" : "running";
+    } catch (error) {
+      this.#report(error, "process-inventory");
+      return "process-check-failed";
+    }
   }
 
   public restartWithCodexStopped(

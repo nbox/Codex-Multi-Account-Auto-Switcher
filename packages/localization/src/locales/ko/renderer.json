@@ -808,6 +808,7 @@
     "deleteBackupConfirm": "이 복구 스냅샷을 영구 삭제할까요?",
     "backupDeleted": "복구 스냅샷을 삭제했습니다.",
     "deleteBackupError": "복구 스냅샷을 삭제할 수 없습니다.",
+    "backupDeleteUnavailable": "스냅샷을 삭제할 수 없습니다. 상태를 새로 고친 후 다시 시도하세요.",
     "allBackups": "모든 스냅샷",
     "backupCountAndSize": "{{count}} · {{size}}",
     "deleteAllBackups": "모두 삭제",

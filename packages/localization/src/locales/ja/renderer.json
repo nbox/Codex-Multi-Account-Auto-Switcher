@@ -808,6 +808,7 @@
     "deleteBackupConfirm": "この復元スナップショットを完全に削除しますか？",
     "backupDeleted": "復元スナップショットを削除しました。",
     "deleteBackupError": "復元スナップショットを削除できませんでした。",
+    "backupDeleteUnavailable": "スナップショットを削除できません。状態を更新して再試行してください。",
     "allBackups": "すべてのスナップショット",
     "backupCountAndSize": "{{count}} · {{size}}",
     "deleteAllBackups": "すべて削除",

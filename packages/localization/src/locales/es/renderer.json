@@ -832,6 +832,7 @@
     "deleteBackupConfirm": "¿Eliminar definitivamente esta instantánea de recuperación?",
     "backupDeleted": "Se eliminó la instantánea de recuperación.",
     "deleteBackupError": "No se pudo eliminar la instantánea de recuperación.",
+    "backupDeleteUnavailable": "No se puede eliminar la instantánea. Actualiza el estado e inténtalo de nuevo.",
     "allBackups": "Todas las instantáneas",
     "backupCountAndSize": "{{count}} · {{size}}",
     "deleteAllBackups": "Eliminar todas",

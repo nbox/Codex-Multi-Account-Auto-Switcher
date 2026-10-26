@@ -820,6 +820,7 @@
     "deleteBackupConfirm": "Diesen Wiederherstellungssnapshot endgültig löschen?",
     "backupDeleted": "Der Wiederherstellungssnapshot wurde gelöscht.",
     "deleteBackupError": "Der Wiederherstellungssnapshot konnte nicht gelöscht werden.",
+    "backupDeleteUnavailable": "Das Löschen des Snapshots ist nicht verfügbar. Aktualisieren Sie den Status und versuchen Sie es erneut.",
     "allBackups": "Alle Snapshots",
     "backupCountAndSize": "{{count}} · {{size}}",
     "deleteAllBackups": "Alle löschen",

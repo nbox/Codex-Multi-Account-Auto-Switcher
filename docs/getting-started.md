@@ -165,12 +165,14 @@ switching and restart Codex** to apply it. Selecting **Native manual** likewise 
 account with **Use and restart Codex**. You can cancel either preview without changing the current
 configuration.
 
+**Disconnect / restore native** opens that same native-account chooser; it does not detach a
+running Codex from the router before you choose an account and confirm the restart.
+
 For an initial connection when **Connect Codex** is shown:
 
 1. Open **Integration**.
 2. Confirm that **Codex CLI** is detected and **Router** is healthy.
-3. Review any chat-visibility option shown, keep it enabled unless you understand the warning,
-   and select the consent checkbox.
+3. Select the configuration-change consent checkbox. Chat visibility is managed separately.
 4. Choose **Connect Codex**.
 5. Wait for **Connected and healthy**.
 
@@ -191,16 +193,14 @@ The application adds a managed local provider binding to the Codex configuration
 unrelated TOML settings. A recovery backup is kept in the application-data directory. The official
 Codex binary and operating-system shortcuts are never changed.
 
-Current Codex Desktop builds can temporarily hide chats that were indexed under the native model
-provider while the managed provider is active. The chat files are not deleted. Switching from
-**Native manual** to **Automatic switching** preserves chat visibility automatically when an
-adjustment is needed. The confirmation shows a preservation notice or states that no chat changes
-are needed; it has no opt-out checkbox. The separate initial-connect screen can show **Keep existing
-chats available after switching**, enabled by default; disabling it requires reviewing its warning.
-History adjustments run only while Codex Desktop and CLI are fully closed and create a verified
-private recovery snapshot before changing provider metadata.
+Codex can hide chats indexed under a different model provider; this does not mean the chat files
+were deleted. Ordinary connection and **Native manual** ↔ **Automatic switching** transitions do
+not rewrite chat history or create a chat snapshot. Changing chat visibility is a separate,
+explicit Integration action. It runs only while Codex Desktop and CLI are fully closed and
+creates a verified private recovery snapshot before changing provider metadata. Do not restore
+an old snapshot just to change integration mode.
 
-If the initial connection skips that migration, start a new Codex session after connecting. The application must remain
+Start a new Codex session after connecting. The application must remain
 running so its loopback router can serve requests. Closing the window keeps the service available
 in the tray. A left or right click on the tray icon opens the same menu; only **Open Codex
 Switcher** opens the application window. Choose **Quit** from the tray when you want to stop it.

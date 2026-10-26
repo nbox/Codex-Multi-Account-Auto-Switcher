@@ -708,6 +708,7 @@ export type TranslationKey =
   | "renderer:storage.allBackups"
   | "renderer:storage.archivedBadge"
   | "renderer:storage.backupCountAndSize"
+  | "renderer:storage.backupDeleteUnavailable"
   | "renderer:storage.backupDeleted"
   | "renderer:storage.backupKind.cleanup-recovery"
   | "renderer:storage.backupKind.integration-config"

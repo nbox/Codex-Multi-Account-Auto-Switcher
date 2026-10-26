@@ -820,6 +820,7 @@
     "deleteBackupConfirm": "Permanently delete this recovery snapshot?",
     "backupDeleted": "The recovery snapshot was deleted.",
     "deleteBackupError": "The recovery snapshot could not be deleted.",
+    "backupDeleteUnavailable": "Snapshot deletion is unavailable. Refresh and try again.",
     "allBackups": "All snapshots",
     "backupCountAndSize": "{{count}} · {{size}}",
     "deleteAllBackups": "Delete all",

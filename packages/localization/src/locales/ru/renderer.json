@@ -844,6 +844,7 @@
     "deleteBackupConfirm": "Окончательно удалить этот снимок восстановления?",
     "backupDeleted": "Снимок восстановления удалён.",
     "deleteBackupError": "Не удалось удалить снимок восстановления.",
+    "backupDeleteUnavailable": "Удаление снимка недоступно. Обновите состояние и повторите попытку.",
     "allBackups": "Все снимки",
     "backupCountAndSize": "{{count}} · {{size}}",
     "deleteAllBackups": "Удалить все",

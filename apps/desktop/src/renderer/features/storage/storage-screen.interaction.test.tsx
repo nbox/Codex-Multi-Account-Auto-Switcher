@@ -161,4 +161,34 @@ describe("StorageScreen interactions", () => {
     await waitFor(() => expect(deleteAllStorageBackups).toHaveBeenCalledOnce());
     expect(confirm).toHaveBeenCalledOnce();
   });
+
+  it("does not claim history repair is required when snapshot deletion is only unavailable", async () => {
+    installRendererApi({
+      getStorageInventory: vi.fn().mockResolvedValue({
+        ...INVENTORY,
+        backups: [
+          {
+            id: "provider-retag",
+            kind: "provider-retag",
+            bytes: 4096,
+            itemCount: 1,
+            createdAt: "2026-07-27T00:00:00.000Z",
+            available: true,
+            restorable: false,
+            deletable: false,
+            deleteBlockedReason: "active-operation",
+            locationPath: "/fixture/backups/retag",
+          },
+        ],
+      }),
+    });
+    const user = userEvent.setup();
+    render(<StorageScreen />);
+    await user.click(await screen.findByRole("button", { name: /All snapshots/i }));
+    expect(
+      await screen.findByText("Snapshot deletion is unavailable. Refresh and try again."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/interrupted chat migration/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete snapshot" })).toBeNull();
+  });
 });

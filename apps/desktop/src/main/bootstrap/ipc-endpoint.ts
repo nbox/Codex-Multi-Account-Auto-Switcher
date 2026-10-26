@@ -87,6 +87,9 @@ export function observeIpcResult(result: unknown): {
   const restartOutcome = boundedResultCode(record["outcome"]);
   const historyOutcome = boundedResultCode(record["historyOutcome"]);
   if (restartOutcome !== undefined && historyOutcome !== undefined) {
+    const errorCode = boundedResultCode(record["errorCode"]);
+    const failurePhase = boundedResultCode(record["failurePhase"]);
+    const failureStage = boundedResultCode(record["failureStage"]);
     const successfulRestart = restartOutcome === "restarted" || restartOutcome === "started";
     const successfulHistory =
       historyOutcome === "not-requested" ||
@@ -96,11 +99,25 @@ export function observeIpcResult(result: unknown): {
       historyOutcome === "no-backup" ||
       historyOutcome === "unchanged";
     return {
-      outcome: successfulRestart && successfulHistory ? "success" : "error",
-      resultCode:
-        boundedResultCode(record["failureStage"]) === undefined
-          ? `${restartOutcome}:${historyOutcome}`
-          : `${restartOutcome}:${historyOutcome}:${boundedResultCode(record["failureStage"])!}:${boundedResultCode(record["failureCause"]) ?? "unknown"}`,
+      outcome:
+        successfulRestart &&
+        successfulHistory &&
+        errorCode === undefined &&
+        failurePhase === undefined
+          ? "success"
+          : "error",
+      resultCode: [
+        restartOutcome,
+        historyOutcome,
+        errorCode,
+        failurePhase,
+        failureStage,
+        failureStage === undefined
+          ? undefined
+          : (boundedResultCode(record["failureCause"]) ?? "unknown"),
+      ]
+        .filter((value): value is string => value !== undefined)
+        .join(":"),
     };
   }
   if (

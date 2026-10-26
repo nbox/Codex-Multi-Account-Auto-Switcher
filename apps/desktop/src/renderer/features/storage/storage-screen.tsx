@@ -611,7 +611,7 @@ export function StorageScreen() {
                           ) : (
                             <span>
                               {backup.deleteBlockedReason === "active-operation"
-                                ? t("renderer:integration.historyRepairRequired")
+                                ? t("renderer:storage.backupDeleteUnavailable")
                                 : t("renderer:storage.managedElsewhere")}
                               {backup.deleteBlockedReason === "active-operation" ? (
                                 <a className="button" href="#/integration">

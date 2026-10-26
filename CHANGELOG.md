@@ -45,6 +45,12 @@ Notable user-visible changes are recorded here.
 
 ### Fixed
 
+- Integration disconnect now opens the existing native-account transition instead of detaching
+  the configuration from a running Codex process. Mode changes do not modify chat history.
+- Restart and recovery failures remain visible in native/manual and confirmation screens;
+  refreshing an idle, healthy state clears resolved busy notices without hiding recovery errors.
+  Diagnostics no longer report a successful launch as success when authentication failed.
+- Unavailable snapshot deletion no longer incorrectly claims that chat-history repair is required.
 - Bringing Switcher into focus from any screen rechecks enabled working accounts through the
   existing bounded quota coordinator, reusing checks from the last 60 seconds and respecting
   failure backoff. Compact indicators and keyboard-accessible quota details show freshness and

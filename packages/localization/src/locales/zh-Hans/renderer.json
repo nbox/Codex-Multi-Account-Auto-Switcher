@@ -808,6 +808,7 @@
     "deleteBackupConfirm": "永久删除此恢复快照？",
     "backupDeleted": "恢复快照已删除。",
     "deleteBackupError": "无法删除恢复快照。",
+    "backupDeleteUnavailable": "暂时无法删除快照。请刷新状态后重试。",
     "allBackups": "所有快照",
     "backupCountAndSize": "{{count}} · {{size}}",
     "deleteAllBackups": "全部删除",

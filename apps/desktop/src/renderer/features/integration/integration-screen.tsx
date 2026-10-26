@@ -688,7 +688,22 @@ export function IntegrationScreen() {
   }, [t]);
 
   const refreshAll = async () => {
-    await Promise.all([refreshSummary(), refreshHistory()]);
+    const revision = summaryRevision.current + 1;
+    const next = await refreshSummary();
+    if (
+      next !== null &&
+      mounted.current &&
+      !actionInProgress.current &&
+      revision === summaryRevision.current &&
+      next.status.operationInProgress === false &&
+      next.mode.available &&
+      next.mode.errorCode === null &&
+      recoveryFailure?.supportCode.split(":").includes("busy") === true
+    ) {
+      clearRecoveryFailure();
+      setError(null);
+    }
+    void refreshHistory();
   };
 
   useEffect(() => {
@@ -1203,7 +1218,7 @@ export function IntegrationScreen() {
         {nativeStatusNotice}
         <ModeTransitionErrorNotice
           failure={recoveryFailure}
-          message={error}
+          message={recoveryFailure?.message ?? error}
           onRefresh={() => void refreshAll()}
         />
         <section
@@ -1284,7 +1299,7 @@ export function IntegrationScreen() {
         {nativeStatusNotice}
         <ModeTransitionErrorNotice
           failure={recoveryFailure}
-          message={error}
+          message={recoveryFailure?.message ?? error}
           onRefresh={() => void refreshAll()}
         />
         {platform === "win32" &&
@@ -1500,13 +1515,21 @@ export function IntegrationScreen() {
               t("renderer:integration.connected"),
             )
           }
-          onDisconnect={(restoreChats) =>
+          onDisconnect={(restoreChats) => {
+            if (!restoreChats) {
+              // Exiting auto must use the existing stopped-Codex account transition,
+              // not detach the config while the running client still uses it.
+              setError(null);
+              setMessage(null);
+              setDraftMode("native-manual");
+              return;
+            }
             void mutate(
               "disconnect",
-              () => window.codexSwitcher.disconnectIntegration(restoreChats),
+              () => window.codexSwitcher.disconnectIntegration(true),
               t("renderer:integration.restored"),
-            )
-          }
+            );
+          }}
           onRepair={(strategy) =>
             void mutate(
               "repair",

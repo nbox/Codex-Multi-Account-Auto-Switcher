@@ -820,6 +820,7 @@
     "deleteBackupConfirm": "यह रिकवरी स्नैपशॉट स्थायी रूप से हटाएँ?",
     "backupDeleted": "रिकवरी स्नैपशॉट हटा दिया गया।",
     "deleteBackupError": "रिकवरी स्नैपशॉट नहीं हटाया जा सका।",
+    "backupDeleteUnavailable": "स्नैपशॉट हटाना उपलब्ध नहीं है। स्थिति रीफ़्रेश करके फिर कोशिश करें।",
     "allBackups": "सभी स्नैपशॉट",
     "backupCountAndSize": "{{count}} · {{size}}",
     "deleteAllBackups": "सभी हटाएँ",

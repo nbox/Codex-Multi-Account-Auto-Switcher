@@ -144,6 +144,7 @@ function props(overrides: Partial<IntegrationPanelProps> = {}): IntegrationPanel
 describe("IntegrationPanel interactions", () => {
   afterEach(() => {
     cleanup();
+    window.sessionStorage.clear();
     window.location.hash = "";
     vi.restoreAllMocks();
   });
@@ -310,7 +311,7 @@ describe("IntegrationPanel interactions", () => {
     expect(onRestoreHistory).not.toHaveBeenCalled();
   });
 
-  it("loads the integration state and completes connect and disconnect IPC transitions", async () => {
+  it("routes disconnect through the existing native transition before changing configuration", async () => {
     const connected: IntegrationStatusResponse = {
       ...NOT_CONNECTED,
       bound: true,
@@ -334,19 +335,27 @@ describe("IntegrationPanel interactions", () => {
       errorCode: null,
       status: NOT_CONNECTED,
     });
+    const activateNativeAccount = vi.fn<RendererApi["activateNativeAccount"]>().mockResolvedValue({
+      apiVersion: 1,
+      errorCode: null,
+      failurePhase: null,
+      outcome: "restarted",
+      status: modeStatus("native-manual", FIRST_ACCOUNT_ID),
+    });
     installRendererApi({
+      activateNativeAccount,
       connectIntegration,
       disconnectIntegration,
-      getIntegrationMode: vi.fn().mockResolvedValue({
-        activeAccountId: null,
-        apiVersion: 1,
-        available: true,
-        errorCode: null,
-        mode: "automatic-router",
-      }),
+      getIntegrationMode: vi.fn(() =>
+        Promise.resolve(
+          activateNativeAccount.mock.calls.length > 0
+            ? modeStatus("native-manual", FIRST_ACCOUNT_ID)
+            : modeStatus("automatic-router", null),
+        ),
+      ),
       getIntegrationStatus: vi.fn(() =>
         Promise.resolve(
-          connectIntegration.mock.calls.length > disconnectIntegration.mock.calls.length
+          connectIntegration.mock.calls.length > 0 && activateNativeAccount.mock.calls.length === 0
             ? connected
             : NOT_CONNECTED,
         ),
@@ -365,7 +374,7 @@ describe("IntegrationPanel interactions", () => {
         retryTransientErrors: true,
       }),
       getSessionHistoryStatus,
-      listAccounts: vi.fn().mockResolvedValue({ accounts: [], apiVersion: 1 }),
+      listAccounts: vi.fn().mockResolvedValue({ accounts: ACCOUNTS, apiVersion: 1 }),
     });
 
     const user = userEvent.setup();
@@ -383,14 +392,140 @@ describe("IntegrationPanel interactions", () => {
 
     await user.click(screen.getByRole("button", { name: "Disconnect / restore native" }));
 
-    await waitFor(() => expect(disconnectIntegration).toHaveBeenCalledOnce());
-    expect(
-      await screen.findByText(
-        "Native Codex configuration and chat visibility restored. Codex now uses its separate native sign-in; sign in there again if needed.",
-      ),
-    ).toBeInstanceOf(HTMLElement);
-    expect(getSessionHistoryStatus.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(await screen.findByText(/The mode has not changed yet/)).toBeTruthy();
+    expect(disconnectIntegration).not.toHaveBeenCalled();
+    expect(activateNativeAccount).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Use and restart Codex" }));
+    await waitFor(() => expect(activateNativeAccount).toHaveBeenCalledWith(FIRST_ACCOUNT_ID));
+    expect(disconnectIntegration).not.toHaveBeenCalled();
+    expect(await screen.findByText("Integration mode updated.")).toBeTruthy();
+    expect(screen.queryByText(/chat visibility restored/)).toBeNull();
   });
+
+  it.each(["restart", "adopt", "confirmation-adopt"] as const)(
+    "shows a failed %s operation in the selected mode",
+    async (operation) => {
+      const restartCodex = vi.fn<RendererApi["restartCodex"]>().mockResolvedValue({
+        apiVersion: 1,
+        outcome: "launch-failed",
+        historyOutcome: "not-requested",
+      });
+      const adoptSessionHistory = vi.fn<RendererApi["adoptSessionHistory"]>().mockResolvedValue({
+        apiVersion: 1,
+        outcome: "stopped-action-failed",
+        historyOutcome: "failed",
+      });
+      installRendererApi({
+        restartCodex,
+        adoptSessionHistory,
+        getIntegrationMode: vi
+          .fn()
+          .mockResolvedValue(modeStatus("native-manual", FIRST_ACCOUNT_ID)),
+        getIntegrationStatus: vi
+          .fn()
+          .mockResolvedValue({ ...NOT_CONNECTED, desktopState: "not-running" }),
+        getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+        getSessionHistoryStatus: vi.fn<RendererApi["getSessionHistoryStatus"]>().mockResolvedValue(
+          operation === "restart"
+            ? HISTORY
+            : {
+                ...HISTORY,
+                repairRequired: true,
+                recovery: {
+                  repairRequired: true,
+                  journalState: "rollback-required",
+                  adoptable: true,
+                  backupState: "valid",
+                  failureStage: "write-jsonl",
+                  failureCause: "filesystem-failed",
+                  sourceProvider: "openai",
+                  targetProvider: "codex-switcher",
+                  sourceRecords: 0,
+                  targetRecords: 1,
+                  sqliteIntegrity: "ok",
+                  currentState: "target-consistent",
+                  filesChangedSinceBackup: 1,
+                },
+              },
+        ),
+        listAccounts: vi.fn().mockResolvedValue({ accounts: ACCOUNTS, apiVersion: 1 }),
+      });
+      const user = userEvent.setup();
+      render(<IntegrationScreen />);
+      await screen.findByRole("tab", { name: "Native manual" });
+      if (operation === "confirmation-adopt") {
+        await user.click(screen.getByRole("tab", { name: "Automatic switching" }));
+      }
+      await user.click(
+        await screen.findByRole("button", {
+          name: operation === "restart" ? "Restart Codex" : "Repair and continue",
+        }),
+      );
+      const expected =
+        operation === "restart"
+          ? "Codex closed, but it could not be opened again. Start it manually."
+          : "The chat-migration backup could not be restored safely.";
+      expect((await screen.findByRole("alert")).textContent).toContain(expected);
+      expect(screen.getByRole("button", { name: "Refresh status" })).toBeTruthy();
+    },
+  );
+
+  it.each(["busy", "native-auth-missing"] as const)(
+    "refreshes a resolved transient failure without forgetting %s incorrectly",
+    async (errorCode) => {
+      const activateAutomaticIntegration = vi
+        .fn<RendererApi["activateAutomaticIntegration"]>()
+        .mockResolvedValue({
+          apiVersion: 1,
+          outcome: errorCode === "busy" ? "busy" : "restarted",
+          errorCode,
+          failurePhase: "credential",
+          status: modeStatus("native-manual", FIRST_ACCOUNT_ID),
+        });
+      const getIntegrationStatus = vi.fn<RendererApi["getIntegrationStatus"]>().mockResolvedValue({
+        ...NOT_CONNECTED,
+        operationInProgress: true,
+      });
+      installRendererApi({
+        activateAutomaticIntegration,
+        getIntegrationStatus,
+        getIntegrationMode: vi
+          .fn()
+          .mockResolvedValue(modeStatus("native-manual", FIRST_ACCOUNT_ID)),
+        getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+        getSessionHistoryStatus: vi.fn().mockResolvedValue(HISTORY),
+        listAccounts: vi.fn().mockResolvedValue({ accounts: ACCOUNTS, apiVersion: 1 }),
+      });
+      // The initial read is idle; the failed mutation observes another active operation.
+      getIntegrationStatus.mockResolvedValueOnce({ ...NOT_CONNECTED, operationInProgress: false });
+      const user = userEvent.setup();
+      render(<IntegrationScreen />);
+      await user.click(await screen.findByRole("tab", { name: "Automatic switching" }));
+      await user.click(
+        screen.getByRole("button", { name: "Enable automatic switching and restart Codex" }),
+      );
+      expect(await screen.findByRole("alert")).toBeTruthy();
+      const failure = window.sessionStorage.getItem("codex-switcher:last-integration-failure");
+      expect(failure).toContain(errorCode);
+      await user.click(
+        within(screen.getByRole("alert")).getByRole("button", { name: "Refresh status" }),
+      );
+      expect(screen.getByRole("alert")).toBeTruthy();
+      getIntegrationStatus.mockResolvedValue({ ...NOT_CONNECTED, operationInProgress: false });
+      await user.click(
+        within(screen.getByRole("alert")).getByRole("button", { name: "Refresh status" }),
+      );
+      if (errorCode === "busy") {
+        await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+        expect(window.sessionStorage.getItem("codex-switcher:last-integration-failure")).toBeNull();
+      } else {
+        expect(screen.getByRole("alert")).toBeTruthy();
+        expect(window.sessionStorage.getItem("codex-switcher:last-integration-failure")).toBe(
+          failure,
+        );
+      }
+    },
+  );
 
   it("does not expose chat-history controls when switching within native mode", async () => {
     const activateNativeAccount = vi.fn<RendererApi["activateNativeAccount"]>().mockResolvedValue({

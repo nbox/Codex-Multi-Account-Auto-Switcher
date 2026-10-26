@@ -832,6 +832,7 @@
     "deleteBackupConfirm": "Excluir permanentemente este snapshot de recuperação?",
     "backupDeleted": "O snapshot de recuperação foi excluído.",
     "deleteBackupError": "Não foi possível excluir o snapshot de recuperação.",
+    "backupDeleteUnavailable": "A exclusão do snapshot está indisponível. Atualize o estado e tente novamente.",
     "allBackups": "Todos os snapshots",
     "backupCountAndSize": "{{count}} · {{size}}",
     "deleteAllBackups": "Excluir todos",

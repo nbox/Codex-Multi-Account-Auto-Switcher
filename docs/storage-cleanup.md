@@ -48,7 +48,9 @@ To restore a cleanup, open **Storage → Recovery snapshots**, choose **Restore*
 application to close and restart Codex. Restoration refuses to overwrite a different chat file.
 
 The chat-visibility rollback snapshot belongs to the Integration workflow. Storage can delete it
-after verification, but visibility recovery itself remains under **Integration**.
+after checking its managed path, manifest and operation ownership, without rehashing the entire
+payload. Active or unverifiable operations prevent deletion; they do not by themselves prove that
+history repair is needed. Visibility recovery itself remains under **Integration**.
 
 Storage also lists the small rotating `config.toml` backups created by integration changes. These
 archives are individually removable and count toward the backup total. The active recovery artifact

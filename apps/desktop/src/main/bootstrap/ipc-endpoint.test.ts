@@ -14,6 +14,21 @@ function webContentsIdentity(): WebContents {
 }
 
 describe("Electron IPC endpoint", () => {
+  it("does not report process launch as success when post-launch authentication failed", () => {
+    expect(
+      observeIpcResult({
+        apiVersion: 1,
+        outcome: "restarted",
+        historyOutcome: "not-requested",
+        errorCode: "native-auth-missing",
+        failurePhase: "credential",
+      }),
+    ).toEqual({
+      outcome: "error",
+      resultCode: "restarted:not-requested:native-auth-missing:credential",
+    });
+  });
+
   it("classifies bounded business outcomes without exposing response payloads", () => {
     expect(
       observeIpcResult({

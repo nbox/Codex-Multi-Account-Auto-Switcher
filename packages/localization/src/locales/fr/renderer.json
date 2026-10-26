@@ -832,6 +832,7 @@
     "deleteBackupConfirm": "Supprimer définitivement cet instantané de récupération ?",
     "backupDeleted": "L’instantané de récupération a été supprimé.",
     "deleteBackupError": "L’instantané de récupération n’a pas pu être supprimé.",
+    "backupDeleteUnavailable": "La suppression de l’instantané est indisponible. Actualisez l’état et réessayez.",
     "allBackups": "Tous les instantanés",
     "backupCountAndSize": "{{count}} · {{size}}",
     "deleteAllBackups": "Tout supprimer",

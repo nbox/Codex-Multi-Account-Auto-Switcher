@@ -5,7 +5,6 @@ import type {
   CodexSessionRetagService,
   CodexSessionRetagStatus,
 } from "@codex-switcher/codex-integration";
-import { CodexSessionRetagError } from "@codex-switcher/codex-integration";
 import { accountId } from "@codex-switcher/core";
 import { describe, expect, it, vi } from "vitest";
 
@@ -60,7 +59,6 @@ function harness(
   options: {
     readonly activationError?: Error;
     readonly automaticPreflightError?: Error;
-    readonly historyApplyError?: Error;
     readonly onFailure?: (failure: IntegrationModeTransitionFailureDiagnostic) => void;
     readonly onStep?: (event: IntegrationModeTransitionStepDiagnostic) => void;
     readonly reconnectError?: Error;
@@ -86,9 +84,6 @@ function harness(
     status: vi.fn().mockResolvedValue(historyStatus),
     apply: vi.fn(() => {
       order.push("history-apply");
-      if (options.historyApplyError !== undefined) {
-        return Promise.reject(options.historyApplyError);
-      }
       return Promise.resolve({ changed: true });
     }),
     reverse: vi.fn(() => {
@@ -171,7 +166,6 @@ function harness(
     service,
     router: { connection: () => CONNECTION },
     desktopRestarter,
-    sessionRetag,
     nativeAuthMode,
     ...(options.onFailure === undefined ? {} : { onFailure: options.onFailure }),
     ...(options.onStep === undefined ? {} : { onStep: options.onStep }),
@@ -205,21 +199,22 @@ describe("IntegrationModeTransitionCoordinator", () => {
     expect(state.order).toEqual(["codex-stopped", "native-remove-active", "codex-launched"]);
   });
 
-  it("moves history, binding and native auth in one stopped-Codex window", async () => {
+  it("moves binding and native auth in one stopped-Codex window", async () => {
     const state = harness();
 
     expectSuccess(await state.coordinator.activateNativeAccount(ACCOUNT));
 
     expect(state.order).toEqual([
       "codex-stopped",
-      "history-reverse",
       "disconnect",
       "native-activate",
       "codex-launched",
     ]);
+    expect(state.sessionRetag.status).not.toHaveBeenCalled();
+    expect(state.sessionRetag.reverse).not.toHaveBeenCalled();
   });
 
-  it("compensates history and binding before relaunch when native activation fails safely", async () => {
+  it("compensates binding before relaunch when native activation fails safely", async () => {
     const state = harness({
       activationError: new NativeAuthModeError("operation-failed", "injected failure"),
     });
@@ -231,18 +226,17 @@ describe("IntegrationModeTransitionCoordinator", () => {
     });
     expect(state.order).toEqual([
       "codex-stopped",
-      "history-reverse",
       "disconnect",
       "native-activate",
       "connect",
-      "history-apply",
       "codex-launched",
     ]);
+    expect(state.sessionRetag.reverse).not.toHaveBeenCalled();
+    expect(state.sessionRetag.apply).not.toHaveBeenCalled();
   });
 
-  it("restores the prior native account when automatic history migration fails", async () => {
+  it("does not perform history migration when entering automatic mode", async () => {
     const state = harness({
-      historyApplyError: new Error("injected history failure"),
       previousMode: {
         mode: "native-manual",
         activeAccountId: ACCOUNT as NativeAuthModeStatus["activeAccountId"],
@@ -254,19 +248,18 @@ describe("IntegrationModeTransitionCoordinator", () => {
 
     await expect(state.coordinator.activateAutomaticIntegration()).resolves.toEqual({
       outcome: "restarted",
-      errorCode: "history-operation-failed",
-      failurePhase: "history",
+      errorCode: null,
+      failurePhase: null,
     });
     expect(state.order).toEqual([
       "codex-stopped",
       "native-restore",
       "interface-install",
       "connect",
-      "history-apply",
-      "disconnect",
-      "native-activate",
       "codex-launched",
     ]);
+    expect(state.sessionRetag.status).not.toHaveBeenCalled();
+    expect(state.sessionRetag.apply).not.toHaveBeenCalled();
   });
 
   it("leaves Codex stopped and reports compensation failure for an ambiguous state", async () => {
@@ -283,12 +276,8 @@ describe("IntegrationModeTransitionCoordinator", () => {
     expect(state.order.at(-1)).toBe("codex-left-stopped");
   });
 
-  it("compensates safe components but leaves Codex stopped for history repair", async () => {
+  it("does not block automatic mode on an existing history repair state", async () => {
     const state = harness({
-      historyApplyError: new CodexSessionRetagError("repair-required", "injected history repair", {
-        stage: "rollback",
-        causeCode: "rollback-verification-failed",
-      }),
       previousMode: {
         mode: "native-manual",
         activeAccountId: ACCOUNT as NativeAuthModeStatus["activeAccountId"],
@@ -299,13 +288,12 @@ describe("IntegrationModeTransitionCoordinator", () => {
     });
 
     await expect(state.coordinator.activateAutomaticIntegration()).resolves.toEqual({
-      outcome: "stopped-action-failed",
-      errorCode: "history-repair-required",
-      failurePhase: "history",
+      outcome: "restarted",
+      errorCode: null,
+      failurePhase: null,
     });
-    expect(state.order).toContain("disconnect");
-    expect(state.order).toContain("native-activate");
-    expect(state.order.at(-1)).toBe("codex-left-stopped");
+    expect(state.sessionRetag.status).not.toHaveBeenCalled();
+    expect(state.sessionRetag.apply).not.toHaveBeenCalled();
   });
 
   it("does not stop Codex when native preflight fails", async () => {

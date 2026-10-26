@@ -859,7 +859,12 @@ export class NativeAuthModeManager {
     }
   }
 
-  public status(): Promise<NativeAuthModeStatus> {
+  public status(options: { readonly readOnly?: true } = {}): Promise<NativeAuthModeStatus> {
+    // Renderer polling observes trust without enrolling token rotations. The
+    // existing credential/transition paths retain explicit synchronization.
+    if (options.readOnly === true) {
+      return this.#credentialMutex.runExclusive(() => this.#readStatus(true));
+    }
     if (this.#statusRead !== null) return this.#statusRead;
     const read = this.#credentialMutex
       .runExclusive(() => this.#readStatus())
@@ -870,7 +875,7 @@ export class NativeAuthModeManager {
     return read;
   }
 
-  async #readStatus(): Promise<NativeAuthModeStatus> {
+  async #readStatus(readOnly = false): Promise<NativeAuthModeStatus> {
     await assertNoPendingNativeProfileRepair(
       path.join(path.dirname(this.options.statePath), "integration"),
     );
@@ -927,7 +932,8 @@ export class NativeAuthModeManager {
           if (observed.accountId !== interfaceId) {
             throw new NativeAuthModeError("native-auth-drift", "Native interface account changed");
           }
-          await this.#synchronizeObservedCredential(observed);
+          if (readOnly) await this.#validateObservedCredential(observed);
+          else await this.#synchronizeObservedCredential(observed);
           return {
             mode: this.#state.mode,
             activeAccountId: interfaceId,
@@ -962,7 +968,10 @@ export class NativeAuthModeManager {
     let observed: ObservedNativeCredential | undefined;
     try {
       observed = await this.#observeCurrentCredential();
-      if (observed.accountId !== null) await this.#synchronizeObservedCredential(observed);
+      if (observed.accountId !== null) {
+        if (readOnly) await this.#validateObservedCredential(observed);
+        else await this.#synchronizeObservedCredential(observed);
+      }
     } catch (error) {
       if (
         error instanceof NativeAuthModeError &&
@@ -2460,10 +2469,7 @@ export class NativeAuthModeManager {
     );
   }
 
-  async #synchronizeObservedCredential(
-    observed: ObservedNativeCredential,
-    signal?: AbortSignal,
-  ): Promise<void> {
+  async #validateObservedCredential(observed: ObservedNativeCredential, signal?: AbortSignal) {
     await this.assertProfileOwnership();
     await assertNoPendingNativeProfileRepair(
       path.join(path.dirname(this.options.statePath), "integration"),
@@ -2519,6 +2525,22 @@ export class NativeAuthModeManager {
         "Stored credential changed outside native auth",
       );
     }
+    return { stored, installedAccountId, trustedDigest, storedDigest, credentialChanged };
+  }
+
+  async #synchronizeObservedCredential(
+    observed: ObservedNativeCredential,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const { stored, installedAccountId, trustedDigest, storedDigest, credentialChanged } =
+      await this.#validateObservedCredential(observed, signal);
+    if (observed.accountId === null) {
+      throw new NativeAuthModeError("account-not-found", "Observed account was not found");
+    }
+    const storedAccountId = stored.accountId;
+    if (storedAccountId === undefined) {
+      throw new NativeAuthModeError("native-auth-drift", "Stored credential has no account id");
+    }
     if (
       installedAccountId === observed.accountId &&
       this.#state.installedAuthSha256 === observed.digest &&
@@ -2533,7 +2555,7 @@ export class NativeAuthModeManager {
         refreshToken: observed.credential.refreshToken,
         idToken: observed.credential.idToken,
         ...(expiresAt === undefined ? {} : { expiresAt }),
-        accountId: stored.accountId,
+        accountId: storedAccountId,
         ...(stored.workspaceId === undefined ? {} : { workspaceId: stored.workspaceId }),
         tokenVersion: stored.tokenVersion + 1,
       };

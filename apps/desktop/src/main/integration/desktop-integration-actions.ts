@@ -21,7 +21,7 @@ import {
   type SessionHistoryStatusResponse,
   type SuggestActiveAccountReplacementResponse,
 } from "@codex-switcher/shared-ipc";
-import { accountId } from "@codex-switcher/core";
+import { accountId, createAsyncMutex } from "@codex-switcher/core";
 
 import type { IntegrationActions } from "./ipc-integration-service.js";
 import type {
@@ -163,6 +163,8 @@ function historyMutationWasDeferred(outcome: CodexDesktopRestartOutcome): boolea
 
 export class DesktopIntegrationActions implements IntegrationActions {
   readonly #modeTransitions: IntegrationModeTransitionCoordinator | null;
+  readonly #mutationMutex = createAsyncMutex();
+  #modeRead: Promise<IntegrationModeStatusResponse> | null = null;
 
   public constructor(private readonly options: DesktopIntegrationActionsOptions) {
     this.#modeTransitions =
@@ -172,7 +174,6 @@ export class DesktopIntegrationActions implements IntegrationActions {
             service: options.service,
             router: options.router,
             desktopRestarter: options.desktopRestarter,
-            sessionRetag: options.sessionRetag,
             nativeAuthMode: options.nativeAuthMode,
             ...(options.onModeTransitionFailure === undefined
               ? {}
@@ -181,6 +182,146 @@ export class DesktopIntegrationActions implements IntegrationActions {
               ? {}
               : { onStep: options.onModeTransitionStep }),
           });
+  }
+
+  #runMutation<T>(operation: () => Promise<T>, busy: () => Promise<T>): Promise<T> {
+    // Reject duplicates before any credential or binding preflight. Queueing a
+    // second mode change would execute an obsolete user intent after the first.
+    return this.#mutationMutex.isLocked()
+      ? busy()
+      : this.#mutationMutex
+          .runExclusive(operation)
+          .finally(() => this.#mutationMutex.waitForIdle());
+  }
+
+  async #busyModeResult(): Promise<IntegrationModeMutationResponse> {
+    return {
+      apiVersion: IPC_API_VERSION,
+      status: await this.modeStatus(),
+      outcome: "busy",
+      errorCode: "busy",
+      failurePhase: "preflight",
+    };
+  }
+
+  async #busyIntegrationResult(): Promise<IntegrationMutationResponse> {
+    return {
+      apiVersion: IPC_API_VERSION,
+      changed: false,
+      status: await this.status(),
+      errorCode: "busy",
+      desktopOutcome: "busy",
+    };
+  }
+
+  #busyRestartResult(): Promise<RestartCodexResponse> {
+    return Promise.resolve({
+      apiVersion: IPC_API_VERSION,
+      outcome: "busy",
+      historyOutcome: "not-requested",
+    });
+  }
+
+  async #restartStateConfirmed(automaticMode: boolean): Promise<boolean> {
+    if (this.options.nativeAuthMode === undefined) return true;
+    try {
+      const status = await this.options.nativeAuthMode.status({ readOnly: true });
+      return (
+        status.mode === (automaticMode ? "automatic-router" : "native-manual") &&
+        status.errorCode === null
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  public activateNativeAccount(accountId: string): Promise<IntegrationModeMutationResponse> {
+    return this.#runMutation(
+      () => this.#activateNativeAccount(accountId),
+      () => this.#busyModeResult(),
+    );
+  }
+
+  public activateAutomaticIntegration(): Promise<IntegrationModeMutationResponse> {
+    return this.#runMutation(
+      () => this.#activateAutomaticIntegration(),
+      () => this.#busyModeResult(),
+    );
+  }
+
+  public connect(): Promise<IntegrationMutationResponse> {
+    return this.#runMutation(
+      () => this.#connect(),
+      () => this.#busyIntegrationResult(),
+    );
+  }
+
+  public disconnect(restoreChats: true): Promise<IntegrationMutationResponse> {
+    return this.#runMutation(
+      () => this.#disconnect(restoreChats),
+      () => this.#busyIntegrationResult(),
+    );
+  }
+
+  public repair(strategy: "restore-native" | "reconnect"): Promise<IntegrationMutationResponse> {
+    return this.#runMutation(
+      () => this.#repair(strategy),
+      () => this.#busyIntegrationResult(),
+    );
+  }
+
+  public recoverNativeIntegration(): Promise<IntegrationModeMutationResponse> {
+    return this.#runMutation(
+      () => this.#recoverNativeIntegration(),
+      () => this.#busyModeResult(),
+    );
+  }
+
+  public importNativeAccount(): Promise<IntegrationModeMutationResponse> {
+    return this.#runMutation(
+      () => this.#importNativeAccount(),
+      () => this.#busyModeResult(),
+    );
+  }
+
+  public resolveNativeCredentialConflict(
+    input: Parameters<IntegrationActions["resolveNativeCredentialConflict"]>[0],
+  ): Promise<IntegrationModeMutationResponse> {
+    return this.#runMutation(
+      () => this.#resolveNativeCredentialConflict(input),
+      () => this.#busyModeResult(),
+    );
+  }
+
+  public removeActiveNativeAccount(
+    accountId: string,
+    replacementAccountId: string | null,
+  ): Promise<IntegrationModeMutationResponse> {
+    return this.#runMutation(
+      () => this.#removeActiveNativeAccount(accountId, replacementAccountId),
+      () => this.#busyModeResult(),
+    );
+  }
+
+  public adoptSessionHistory(): Promise<RestartCodexResponse> {
+    return this.#runMutation(
+      () => this.#adoptSessionHistory(),
+      () => this.#busyRestartResult(),
+    );
+  }
+
+  public restoreSessionHistory(): Promise<RestartCodexResponse> {
+    return this.#runMutation(
+      () => this.#restoreSessionHistory(),
+      () => this.#busyRestartResult(),
+    );
+  }
+
+  public restartCodex(migrateChats: boolean): Promise<RestartCodexResponse> {
+    return this.#runMutation(
+      () => this.#restartCodex(migrateChats),
+      () => this.#busyRestartResult(),
+    );
   }
 
   public async reconcileManagedBinding(): Promise<
@@ -234,8 +375,15 @@ export class DesktopIntegrationActions implements IntegrationActions {
         errorCode: "operation-failed",
       };
     }
-    const status = await this.options.nativeAuthMode.status();
-    return { apiVersion: IPC_API_VERSION, ...status };
+    if (this.#modeRead !== null) return this.#modeRead;
+    const read = this.options.nativeAuthMode
+      .status({ readOnly: true })
+      .then((status) => ({ apiVersion: IPC_API_VERSION, ...status }))
+      .finally(() => {
+        if (this.#modeRead === read) this.#modeRead = null;
+      });
+    this.#modeRead = read;
+    return read;
   }
 
   public async nativeSwitchGuardStatus(): Promise<NativeSwitchGuardStatusResponse> {
@@ -247,9 +395,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
     );
   }
 
-  public async activateNativeAccount(
-    rawAccountId: string,
-  ): Promise<IntegrationModeMutationResponse> {
+  async #activateNativeAccount(rawAccountId: string): Promise<IntegrationModeMutationResponse> {
     if (this.#modeTransitions === null) {
       return {
         apiVersion: IPC_API_VERSION,
@@ -260,12 +406,20 @@ export class DesktopIntegrationActions implements IntegrationActions {
       };
     }
     const result = await this.#modeTransitions.activateNativeAccount(rawAccountId);
+    this.#modeRead = null;
+    const status = await this.modeStatus();
+    const statusError =
+      status.errorCode ??
+      (restartSucceeded(result.outcome!) &&
+      (status.mode !== "native-manual" || status.activeAccountId !== rawAccountId)
+        ? "native-auth-drift"
+        : null);
     return {
       apiVersion: IPC_API_VERSION,
-      status: await this.modeStatus(),
+      status,
       outcome: result.outcome,
-      errorCode: result.errorCode,
-      failurePhase: result.failurePhase,
+      errorCode: result.errorCode ?? statusError,
+      failurePhase: result.failurePhase ?? (statusError === null ? null : "credential"),
     };
   }
 
@@ -286,7 +440,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
     }
   }
 
-  public async removeActiveNativeAccount(
+  async #removeActiveNativeAccount(
     rawAccountId: string,
     replacementAccountId: string | null,
   ): Promise<IntegrationModeMutationResponse> {
@@ -389,7 +543,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
     };
   }
 
-  public async importNativeAccount(): Promise<IntegrationModeMutationResponse> {
+  async #importNativeAccount(): Promise<IntegrationModeMutationResponse> {
     if (this.options.nativeAuthMode === undefined) {
       return {
         apiVersion: IPC_API_VERSION,
@@ -419,7 +573,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
     }
   }
 
-  public async resolveNativeCredentialConflict(input: {
+  async #resolveNativeCredentialConflict(input: {
     accountId: string;
     observedAuthSha256: string;
     savedCredentialSha256: string;
@@ -491,7 +645,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
     }
   }
 
-  public async activateAutomaticIntegration(): Promise<IntegrationModeMutationResponse> {
+  async #activateAutomaticIntegration(): Promise<IntegrationModeMutationResponse> {
     if (this.#modeTransitions === null) {
       return {
         apiVersion: IPC_API_VERSION,
@@ -502,16 +656,23 @@ export class DesktopIntegrationActions implements IntegrationActions {
       };
     }
     const result = await this.#modeTransitions.activateAutomaticIntegration();
+    this.#modeRead = null;
+    const status = await this.modeStatus();
+    const statusError =
+      status.errorCode ??
+      (restartSucceeded(result.outcome!) && status.mode !== "automatic-router"
+        ? "native-auth-drift"
+        : null);
     return {
       apiVersion: IPC_API_VERSION,
-      status: await this.modeStatus(),
+      status,
       outcome: result.outcome,
-      errorCode: result.errorCode,
-      failurePhase: result.failurePhase,
+      errorCode: result.errorCode ?? statusError,
+      failurePhase: result.failurePhase ?? (statusError === null ? null : "credential"),
     };
   }
 
-  public async connect(): Promise<IntegrationMutationResponse> {
+  async #connect(): Promise<IntegrationMutationResponse> {
     if (this.#modeTransitions !== null) {
       const transition = await this.#modeTransitions.activateAutomaticIntegration();
       return {
@@ -582,7 +743,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
     }
   }
 
-  public async disconnect(restoreChats: true): Promise<IntegrationMutationResponse> {
+  async #disconnect(restoreChats: true): Promise<IntegrationMutationResponse> {
     void restoreChats;
     let history: CodexSessionRetagStatus;
     try {
@@ -713,15 +874,13 @@ export class DesktopIntegrationActions implements IntegrationActions {
     }
   }
 
-  public async repair(
-    strategy: "restore-native" | "reconnect",
-  ): Promise<IntegrationMutationResponse> {
+  async #repair(strategy: "restore-native" | "reconnect"): Promise<IntegrationMutationResponse> {
     if (
       strategy === "reconnect" &&
       this.#modeTransitions !== null &&
       this.options.nativeAuthMode?.interfaceAccountId() === null
     ) {
-      return this.connect();
+      return this.#connect();
     }
     const connection = this.options.router.connection();
     try {
@@ -751,7 +910,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
     }
   }
 
-  public async recoverNativeIntegration(): Promise<IntegrationModeMutationResponse> {
+  async #recoverNativeIntegration(): Promise<IntegrationModeMutationResponse> {
     if (this.options.nativeAuthMode === undefined) {
       return {
         apiVersion: IPC_API_VERSION,
@@ -884,7 +1043,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
     return historyStatusDto(status, recovery);
   }
 
-  public async adoptSessionHistory(): Promise<RestartCodexResponse> {
+  async #adoptSessionHistory(): Promise<RestartCodexResponse> {
     let historyOutcome: RestartCodexResponse["historyOutcome"] = "not-requested";
     let historyError: unknown;
     let outcome: CodexDesktopRestartOutcome;
@@ -918,7 +1077,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
     };
   }
 
-  public async restoreSessionHistory(): Promise<RestartCodexResponse> {
+  async #restoreSessionHistory(): Promise<RestartCodexResponse> {
     let historyOutcome: RestartCodexResponse["historyOutcome"] = "not-requested";
     let historyError: unknown;
     let outcome: CodexDesktopRestartOutcome;
@@ -952,12 +1111,12 @@ export class DesktopIntegrationActions implements IntegrationActions {
     };
   }
 
-  public async restartCodex(migrateChats: boolean): Promise<RestartCodexResponse> {
+  async #restartCodex(migrateChats: boolean): Promise<RestartCodexResponse> {
     let outcome: CodexDesktopRestartOutcome;
     let historyOutcome: RestartCodexResponse["historyOutcome"] = "not-requested";
     let historyError: unknown;
     try {
-      const mode = await this.options.nativeAuthMode?.status();
+      const mode = await this.options.nativeAuthMode?.status({ readOnly: true });
       const automaticMode = mode?.mode === "automatic-router";
       if (!migrateChats && !automaticMode) {
         outcome = await this.options.desktopRestarter.restart();
@@ -998,6 +1157,11 @@ export class DesktopIntegrationActions implements IntegrationActions {
             }
           }
         });
+      }
+      if (restartSucceeded(outcome) && !(await this.#restartStateConfirmed(automaticMode))) {
+        // A running process is only a launch observation. Keep the operation
+        // unsuccessful when the persisted mode/auth state cannot be verified.
+        outcome = "process-check-failed";
       }
     } catch {
       outcome = "process-check-failed";

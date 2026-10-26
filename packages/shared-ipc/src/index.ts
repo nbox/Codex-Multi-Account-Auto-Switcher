@@ -756,6 +756,7 @@ export const integrationMutationResponseSchema = z
         "history-processes-running",
         "history-stop-failed",
         "history-operation-failed",
+        "busy",
         "unknown",
       ])
       .nullable(),
@@ -1007,6 +1008,7 @@ export type SessionHistoryStatusResponse = z.infer<typeof sessionHistoryStatusRe
 export type RestartCodexResponse = z.infer<typeof restartCodexResponseSchema>;
 const integrationModeErrorCodeSchema = z
   .enum([
+    "busy",
     "account-not-found",
     "credential-incomplete",
     "credential-store-unsupported",
@@ -1189,6 +1191,7 @@ const storageBackupSchema = z
     available: z.boolean(),
     restorable: z.boolean(),
     deletable: z.boolean(),
+    deleteBlockedReason: z.enum(["active-operation"]).optional(),
   })
   .strict();
 export const storageInventoryRequestSchema = appStatusRequestSchema;

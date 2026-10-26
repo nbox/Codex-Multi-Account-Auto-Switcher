@@ -1,9 +1,7 @@
 import {
   CodexIntegrationError,
-  CodexSessionRetagError,
   type CodexIntegrationService,
   type CodexRouterConnection,
-  type CodexSessionRetagService,
 } from "@codex-switcher/codex-integration";
 import { randomUUID } from "node:crypto";
 
@@ -45,10 +43,7 @@ export type IntegrationModeTransitionStep =
   | "transition"
   | "native-preflight"
   | "integration-preflight"
-  | "history-preflight"
   | "restart-codex"
-  | "history-reverse"
-  | "history-apply"
   | "binding-disconnect"
   | "binding-connect"
   | "native-account-activate"
@@ -57,7 +52,6 @@ export type IntegrationModeTransitionStep =
   | "interface-account-install"
   | "compensation-binding-connect"
   | "compensation-binding-disconnect"
-  | "compensation-history-apply"
   | "compensation-native-account-activate";
 
 export interface IntegrationModeTransitionStepDiagnostic {
@@ -95,11 +89,7 @@ function failure(
       ? error.code
       : error instanceof CodexIntegrationError && error.code === "repair-required"
         ? "integration-repair-required"
-        : error instanceof CodexSessionRetagError
-          ? error.code === "repair-required"
-            ? "history-repair-required"
-            : "history-operation-failed"
-          : fallbackCode,
+        : fallbackCode,
   );
 }
 
@@ -129,8 +119,7 @@ function restartSucceeded(outcome: CodexDesktopRestartOutcome): boolean {
 function subsystemRecoveryRequired(primary: TransitionFailureError): boolean {
   return (
     (primary.error instanceof NativeAuthModeError && primary.error.code === "recovery-required") ||
-    (primary.error instanceof CodexIntegrationError && primary.error.code === "repair-required") ||
-    (primary.error instanceof CodexSessionRetagError && primary.error.code === "repair-required")
+    (primary.error instanceof CodexIntegrationError && primary.error.code === "repair-required")
   );
 }
 
@@ -145,7 +134,6 @@ export class IntegrationModeTransitionCoordinator {
       readonly service: Pick<CodexIntegrationService, "inspect" | "connect" | "disconnect">;
       readonly router: { connection(): CodexRouterConnection | null };
       readonly desktopRestarter: Pick<CodexDesktopRestarter, "restartWithCodexStopped">;
-      readonly sessionRetag: Pick<CodexSessionRetagService, "status" | "apply" | "reverse">;
       readonly nativeAuthMode: Pick<
         NativeAuthModeManager,
         | "status"
@@ -301,15 +289,10 @@ export class IntegrationModeTransitionCoordinator {
     const transitionId = randomUUID();
     const operation = "activate-native" as const;
     this.#trace({ transitionId, operation, step: "transition", state: "started" });
-    let previousMode: Awaited<ReturnType<NativeAuthModeManager["status"]>>;
     try {
-      previousMode = await this.#step(transitionId, operation, "native-preflight", async () => {
-        const [, status] = await Promise.all([
-          this.options.nativeAuthMode.preflightAccount(accountId),
-          this.options.nativeAuthMode.status(),
-        ]);
-        return status;
-      });
+      await this.#step(transitionId, operation, "native-preflight", () =>
+        this.options.nativeAuthMode.preflightAccount(accountId),
+      );
     } catch (error) {
       const preflight = failure(error, "preflight", "operation-failed");
       this.#reportFailure(transitionId, operation, preflight);
@@ -321,18 +304,11 @@ export class IntegrationModeTransitionCoordinator {
       );
     }
 
-    const leavingAutomaticMode = previousMode.mode === "automatic-router";
     let integration: Awaited<ReturnType<CodexIntegrationService["inspect"]>>;
-    let history: Awaited<ReturnType<CodexSessionRetagService["status"]>> | null;
     try {
       integration = await this.#step(transitionId, operation, "integration-preflight", () =>
         this.options.service.inspect(),
       );
-      history = leavingAutomaticMode
-        ? await this.#step(transitionId, operation, "history-preflight", () =>
-            this.options.sessionRetag.status(),
-          )
-        : null;
     } catch (error) {
       const preflight = failure(error, "preflight", "operation-failed");
       this.#reportFailure(transitionId, operation, preflight);
@@ -342,13 +318,6 @@ export class IntegrationModeTransitionCoordinator {
         { outcome: null, errorCode: preflight.code, failurePhase: preflight.phase },
         preflight.error,
       );
-    }
-    if (history?.repairRequired === true) {
-      return this.#finish(transitionId, operation, {
-        outcome: null,
-        errorCode: "history-repair-required",
-        failurePhase: "history",
-      });
     }
     const connection = this.options.router.connection();
     if (integration.managed && connection === null) {
@@ -360,28 +329,10 @@ export class IntegrationModeTransitionCoordinator {
     }
 
     const workflowFailure: { current: TransitionFailureError | null } = { current: null };
-    let historyChanged = false;
     let bindingDisconnected = false;
     const outcome = await this.#step(transitionId, operation, "restart-codex", () =>
       this.options.desktopRestarter.restartWithCodexStopped(async () => {
         try {
-          if (
-            leavingAutomaticMode &&
-            history !== null &&
-            history.reverse.jsonlRecordsMatched + history.reverse.sqliteRowsMatched > 0
-          ) {
-            try {
-              const result = await this.#step(transitionId, operation, "history-reverse", () =>
-                this.options.sessionRetag.reverse({
-                  confirmed: true,
-                  codexClosed: true,
-                }),
-              );
-              historyChanged = result.changed;
-            } catch (error) {
-              throw failure(error, "history", "history-operation-failed");
-            }
-          }
           if (integration.managed || integration.bound) {
             try {
               await this.#step(transitionId, operation, "binding-disconnect", () =>
@@ -415,11 +366,6 @@ export class IntegrationModeTransitionCoordinator {
             if (bindingDisconnected && connection !== null) {
               await this.#step(transitionId, operation, "compensation-binding-connect", () =>
                 this.options.service.connect({ consent: true, connection }),
-              );
-            }
-            if (historyChanged) {
-              await this.#step(transitionId, operation, "compensation-history-apply", () =>
-                this.options.sessionRetag.apply({ confirmed: true, codexClosed: true }),
               );
             }
           } catch (error) {
@@ -479,32 +425,6 @@ export class IntegrationModeTransitionCoordinator {
         preflight.error,
       );
     }
-    const leavingNativeMode = previousMode.mode === "native-manual";
-    let history: Awaited<ReturnType<CodexSessionRetagService["status"]>> | null;
-    try {
-      history = leavingNativeMode
-        ? await this.#step(transitionId, operation, "history-preflight", () =>
-            this.options.sessionRetag.status(),
-          )
-        : null;
-    } catch (error) {
-      const preflight = failure(error, "preflight", "operation-failed");
-      this.#reportFailure(transitionId, operation, preflight);
-      return this.#finish(
-        transitionId,
-        operation,
-        { outcome: null, errorCode: preflight.code, failurePhase: preflight.phase },
-        preflight.error,
-      );
-    }
-    if (history?.repairRequired === true) {
-      return this.#finish(transitionId, operation, {
-        outcome: null,
-        errorCode: "history-repair-required",
-        failurePhase: "history",
-      });
-    }
-
     const workflowFailure: { current: TransitionFailureError | null } = { current: null };
     let nativeRestored = false;
     let interfaceInstalled = false;
@@ -537,19 +457,6 @@ export class IntegrationModeTransitionCoordinator {
             bindingConnected = true;
           } catch (error) {
             throw failure(error, "binding", "integration-connect-failed");
-          }
-          if (
-            leavingNativeMode &&
-            history !== null &&
-            history.forward.jsonlRecordsMatched + history.forward.sqliteRowsMatched > 0
-          ) {
-            try {
-              await this.#step(transitionId, operation, "history-apply", () =>
-                this.options.sessionRetag.apply({ confirmed: true, codexClosed: true }),
-              );
-            } catch (error) {
-              throw failure(error, "history", "history-operation-failed");
-            }
           }
         } catch (caught) {
           const primary =

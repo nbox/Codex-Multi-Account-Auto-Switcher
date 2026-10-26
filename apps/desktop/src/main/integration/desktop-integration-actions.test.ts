@@ -80,6 +80,45 @@ function restarter(restart = vi.fn().mockResolvedValue("restarted" as const)) {
 }
 
 describe("DesktopIntegrationActions", () => {
+  it("rejects concurrent restart, history and mode actions before they start, including direct callers", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const service = {
+      inspect: vi.fn().mockResolvedValue(status),
+      verify: vi.fn(),
+      connect: vi.fn(async () => {
+        await gate;
+        return { changed: true, status };
+      }),
+      disconnect: vi.fn(),
+      repair: vi.fn(),
+    };
+    const desktopRestarter = restarter();
+    const retag = sessionRetag();
+    const actions = new DesktopIntegrationActions({
+      service,
+      discover: () => ({ status: "not-found", searchedPaths: [] }),
+      router: { connection: () => ({ baseUrl: "http://127.0.0.1:1456/v1", bearerToken: "test" }) },
+      desktopRestarter,
+      sessionRetag: retag,
+    });
+    const connecting = actions.connect();
+    await vi.waitFor(() => expect(service.connect).toHaveBeenCalledOnce());
+    await expect(actions.restartCodex(false)).resolves.toMatchObject({ outcome: "busy" });
+    await expect(actions.restoreSessionHistory()).resolves.toMatchObject({ outcome: "busy" });
+    await expect(actions.activateNativeAccount("unused")).resolves.toMatchObject({
+      outcome: "busy",
+      errorCode: "busy",
+    });
+    expect(desktopRestarter.restart).not.toHaveBeenCalled();
+    expect(retag.restoreLatest).not.toHaveBeenCalled();
+    release();
+    await connecting;
+    await expect(actions.restartCodex(false)).resolves.toMatchObject({ outcome: "restarted" });
+  });
+
   it("accepts a confirmed Codex login without restart and restores a saved login only with Codex stopped", async () => {
     const id = accountId("00000000-0000-4000-8000-000000000081");
     const nativeAuthMode = {
@@ -718,6 +757,60 @@ describe("DesktopIntegrationActions", () => {
     await expect(actions.restartCodex(false)).resolves.toEqual({
       apiVersion: 1,
       outcome: "restarted",
+      historyOutcome: "not-requested",
+    });
+    expect(restart).toHaveBeenCalledOnce();
+  });
+
+  it("does not report a successful restart when the native login is missing after launch", async () => {
+    const account = accountId("00000000-0000-4000-8000-000000000081");
+    const nativeStatus = vi
+      .fn()
+      .mockResolvedValueOnce({
+        mode: "native-manual" as const,
+        activeAccountId: account,
+        observedAccount: null,
+        available: true,
+        errorCode: null,
+      })
+      .mockResolvedValueOnce({
+        mode: "native-manual" as const,
+        activeAccountId: account,
+        observedAccount: null,
+        available: false,
+        errorCode: "native-auth-missing" as const,
+      });
+    const restart = vi.fn().mockResolvedValue("restarted" as const);
+    const actions = new DesktopIntegrationActions({
+      service: {
+        inspect: vi.fn(),
+        verify: vi.fn(),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+        repair: vi.fn(),
+      },
+      discover: () => ({ status: "not-found", searchedPaths: [] }),
+      router: { connection: () => null },
+      desktopRestarter: restarter(restart),
+      sessionRetag: sessionRetag(),
+      nativeAuthMode: {
+        status: nativeStatus,
+        importCurrentAccount: vi.fn(),
+        preflightAccount: vi.fn(),
+        preflightActiveAccountRemoval: vi.fn(),
+        preflightAutomaticRestore: vi.fn(),
+        activateAccountWhileStopped: vi.fn(),
+        removeActiveAccountWhileStopped: vi.fn(),
+        restoreAutomaticWhileStopped: vi.fn(),
+        interfaceAccountId: vi.fn().mockReturnValue(account),
+        selectInterfaceAccount: vi.fn().mockResolvedValue(account),
+        activateInterfaceAccountWhileStopped: vi.fn(),
+        restoreAutomaticBaselineWhileStopped: vi.fn(),
+      },
+    });
+
+    await expect(actions.restartCodex(false)).resolves.toMatchObject({
+      outcome: "process-check-failed",
       historyOutcome: "not-requested",
     });
     expect(restart).toHaveBeenCalledOnce();

@@ -1442,6 +1442,39 @@ describe("NativeAuthModeManager", () => {
   });
 
   it.each(["native-manual", "automatic-router"] as const)(
+    "observes rotated credentials without writes from renderer status in %s",
+    async (mode) => {
+      const metadata = vi.fn().mockResolvedValue("updated");
+      const { manager, vault, codexHome, dataDirectory } = await interfaceRaceFixture({
+        reconcileAccount: metadata,
+      });
+      if (mode === "native-manual") await manager.activateAccountWhileStopped(ACCOUNT_A);
+      else await manager.activateInterfaceAccountWhileStopped(ACCOUNT_A);
+      const statePath = path.join(dataDirectory, "native-auth-mode.json");
+      const stateBefore = await fs.readFile(statePath, "utf8");
+      const credentialBefore = await vault.get(ACCOUNT_A);
+      const put = vi.spyOn(vault, "putIfUnchanged");
+      metadata.mockClear();
+      const rotated = auth("provider-a", "native-rotated");
+      await fs.writeFile(path.join(codexHome, "auth.json"), rotated, { mode: 0o600 });
+
+      await expect(manager.status({ readOnly: true })).resolves.toMatchObject({
+        mode,
+        activeAccountId: ACCOUNT_A,
+        errorCode: null,
+      });
+      expect(await vault.get(ACCOUNT_A)).toEqual(credentialBefore);
+      expect(await fs.readFile(statePath, "utf8")).toBe(stateBefore);
+      expect(await fs.readFile(path.join(codexHome, "auth.json"), "utf8")).toBe(rotated);
+      expect(put).not.toHaveBeenCalled();
+      expect(metadata).not.toHaveBeenCalled();
+      // Explicit credential synchronization still persists a legitimate rotation.
+      await manager.interfaceCredential(ACCOUNT_A);
+      expect((await vault.get(ACCOUNT_A))?.refreshToken).toBe("refresh-native-rotated");
+    },
+  );
+
+  it.each(["native-manual", "automatic-router"] as const)(
     "keeps confirmed OAuth enrollment after native status in %s",
     async (mode) => {
       const metadata = vi.fn().mockResolvedValue("updated");

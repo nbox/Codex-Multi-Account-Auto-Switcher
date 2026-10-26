@@ -148,7 +148,7 @@ describe("IntegrationPanel interactions", () => {
     vi.restoreAllMocks();
   });
 
-  it("blocks connection during history analysis and then requires explicit consent", async () => {
+  it("requires consent but does not gate connection on unrelated history analysis", async () => {
     const onConnect = vi.fn();
     const { rerender } = render(
       <IntegrationPanel {...props({ history: null, historyLoading: true, onConnect })} />,
@@ -157,7 +157,7 @@ describe("IntegrationPanel interactions", () => {
     const consent = screen.getByRole<HTMLInputElement>("checkbox");
 
     expect(connect.disabled).toBe(true);
-    expect(consent.disabled).toBe(true);
+    expect(consent.disabled).toBe(false);
     expect(screen.getByRole("status").getAttribute("aria-busy")).toBe("true");
 
     rerender(<IntegrationPanel {...props({ onConnect })} />);
@@ -233,7 +233,9 @@ describe("IntegrationPanel interactions", () => {
         errorCode: null,
         mode: "automatic-router",
       }),
-      getIntegrationStatus: vi.fn().mockResolvedValue(NOT_CONNECTED),
+      getIntegrationStatus: vi.fn(() => Promise.resolve(
+        connectIntegration.mock.calls.length > disconnectIntegration.mock.calls.length ? connected : NOT_CONNECTED,
+      )),
       getRoutingStatus: vi.fn().mockResolvedValue({
         activeAccountId: null,
         apiVersion: 1,
@@ -302,11 +304,12 @@ describe("IntegrationPanel interactions", () => {
     });
     await waitFor(() => expect(automaticMode.disabled).toBe(false));
     await user.click(automaticMode);
-    expect(await screen.findByText("Existing chats stay available automatically.")).toBeTruthy();
+    expect(await screen.findByText("Switching modes does not change chat history.")).toBeTruthy();
     expect(document.querySelector(".routing-accounts input[type='checkbox']")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
+    await user.selectOptions(screen.getByRole("combobox", { name: "Choose the native Codex account" }), SECOND_ACCOUNT_ID);
     const switchAccount = screen
       .getAllByRole<HTMLButtonElement>("button", { name: "Use and restart Codex" })
       .find((button) => !button.disabled);
@@ -342,6 +345,7 @@ describe("IntegrationPanel interactions", () => {
     const user = userEvent.setup();
     render(<IntegrationScreen />);
 
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Choose the native Codex account" }), SECOND_ACCOUNT_ID);
     const switchAccount = (
       await screen.findAllByRole<HTMLButtonElement>("button", {
         name: "Use and restart Codex",
@@ -380,6 +384,7 @@ describe("IntegrationPanel interactions", () => {
     const user = userEvent.setup();
     render(<IntegrationScreen />);
 
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Choose the native Codex account" }), SECOND_ACCOUNT_ID);
     const secondAccount = (await screen.findByText("second@example.com")).closest("li");
     expect(secondAccount).not.toBeNull();
     const switchButton = within(secondAccount!).getByRole<HTMLButtonElement>("button", {
@@ -413,8 +418,11 @@ describe("IntegrationPanel interactions", () => {
     render(<IntegrationScreen />);
 
     expect(await screen.findAllByText("first@example.com")).toHaveLength(1);
+    expect(document.querySelectorAll(".routing-account-list > li")).toHaveLength(1);
+    await userEvent.setup().selectOptions(screen.getByRole("combobox", { name: "Choose the native Codex account" }), SECOND_ACCOUNT_ID);
     expect(screen.getByText("Named Account")).toBeInstanceOf(HTMLElement);
     expect(screen.getAllByText("second@example.com")).toHaveLength(1);
+    expect(document.querySelectorAll(".routing-account-list > li")).toHaveLength(1);
   });
 
   it("explains the Windows file credential-store requirement when native mode is unavailable", async () => {
@@ -643,7 +651,7 @@ describe("IntegrationPanel interactions", () => {
     expect(document.querySelector(".routing-account__quota-meter")).toBeTruthy();
   });
 
-  it("requires explicit confirmation and preserves existing chats automatically", async () => {
+  it("requires explicit confirmation without changing history during a mode switch", async () => {
     const activateAutomaticIntegration = vi
       .fn<RendererApi["activateAutomaticIntegration"]>()
       .mockResolvedValue({
@@ -673,7 +681,7 @@ describe("IntegrationPanel interactions", () => {
     await waitFor(() => expect(automaticMode.disabled).toBe(false));
     await user.click(automaticMode);
     expect(activateAutomaticIntegration).not.toHaveBeenCalled();
-    expect(screen.getByText("Existing chats stay available automatically.")).toBeTruthy();
+    expect(screen.getByText("Switching modes does not change chat history.")).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
 
     await user.click(
@@ -775,7 +783,7 @@ describe("IntegrationPanel interactions", () => {
     await waitFor(() => expect(activateAutomaticIntegration).toHaveBeenCalledWith());
   });
 
-  it("blocks automatic switching when chat analysis fails and offers a retry", async () => {
+  it("keeps automatic switching available when chat analysis fails", async () => {
     const getSessionHistoryStatus = vi
       .fn<RendererApi["getSessionHistoryStatus"]>()
       .mockRejectedValueOnce(new Error("scan failed"))
@@ -803,14 +811,12 @@ describe("IntegrationPanel interactions", () => {
     const apply = screen.getByRole<HTMLButtonElement>("button", {
       name: "Enable automatic switching and restart Codex",
     });
-    expect(apply.disabled).toBe(true);
-    await user.click(screen.getByRole("button", { name: "Check chats again" }));
-    await waitFor(() => expect(getSessionHistoryStatus).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(apply.disabled).toBe(false));
-    expect(activateAutomaticIntegration).not.toHaveBeenCalled();
+    expect(apply.disabled).toBe(false);
+    await user.click(apply);
+    await waitFor(() => expect(activateAutomaticIntegration).toHaveBeenCalledWith());
   });
 
-  it("blocks leaving automatic mode after a failed history analysis and offers a retry", async () => {
+  it("keeps leaving automatic mode available after a failed history analysis", async () => {
     const getSessionHistoryStatus = vi
       .fn<RendererApi["getSessionHistoryStatus"]>()
       .mockRejectedValueOnce(new Error("scan failed"))
@@ -845,17 +851,12 @@ describe("IntegrationPanel interactions", () => {
     const nativeAccountActions = screen.getAllByRole<HTMLButtonElement>("button", {
       name: "Use and restart Codex",
     });
-    expect(nativeAccountActions.every((button) => button.disabled)).toBe(true);
+    expect(nativeAccountActions.some((button) => !button.disabled)).toBe(true);
     expect(
       screen.getByText(
-        "Chat history must be analyzed before leaving automatic switching. Check the chats again to continue.",
+        "The integration status is available, but local chat history could not be analyzed. Connection controls remain available.",
       ),
     ).toBeInstanceOf(HTMLElement);
-    expect(activateNativeAccount).not.toHaveBeenCalled();
-
-    await user.click(screen.getByRole("button", { name: "Check chats again" }));
-    await waitFor(() => expect(getSessionHistoryStatus).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(nativeAccountActions.some((button) => !button.disabled)).toBe(true));
 
     await user.click(nativeAccountActions.find((button) => !button.disabled)!);
     await waitFor(() => expect(activateNativeAccount).toHaveBeenCalled());
@@ -886,7 +887,7 @@ describe("IntegrationPanel interactions", () => {
     );
   });
 
-  it("restores migrated chat visibility automatically when leaving automatic mode", async () => {
+  it("leaves history changes separate when leaving automatic mode", async () => {
     const activateNativeAccount = vi.fn<RendererApi["activateNativeAccount"]>().mockResolvedValue({
       apiVersion: 1,
       errorCode: null,
@@ -909,7 +910,7 @@ describe("IntegrationPanel interactions", () => {
     render(<IntegrationScreen />);
 
     await user.click(await screen.findByRole("tab", { name: "Native manual" }));
-    expect(screen.getByText("Existing chats stay available automatically.")).toBeTruthy();
+    expect(screen.getByText("Switching modes does not change chat history.")).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
 
     await user.click(screen.getByRole("tab", { name: "Automatic switching" }));

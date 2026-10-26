@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type {
   AccountDto,
@@ -26,6 +26,8 @@ function actionError(
   translate: (key: TranslationKey) => string,
 ): string {
   switch (errorCode) {
+    case "busy":
+      return translate("renderer:integration.restartBusy");
     case "consent-required":
       return translate("renderer:integration.error.consent-required");
     case "router-unavailable":
@@ -58,6 +60,8 @@ function modeActionError(
   translate: (key: TranslationKey) => string,
 ): string {
   switch (errorCode) {
+    case "busy":
+      return translate("renderer:integration.restartBusy");
     case "background-work-timeout":
       return translate("renderer:integration.mode.backgroundWorkTimeout");
     case "router-unavailable":
@@ -81,8 +85,26 @@ interface IntegrationRecoveryFailure {
 }
 
 const RECOVERY_FAILURE_STORAGE_KEY = "codex-switcher:last-integration-failure";
-const MANUAL_HISTORY_REVERSE_COMMAND = "codex-routerctl history-reverse --yes";
-const MANUAL_DISCONNECT_COMMAND = "codex-routerctl disconnect";
+const HISTORY_STATUS_TIMEOUT_MS = 10_000;
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(
+      () => reject(new Error("Session history status timed out")),
+      timeoutMs,
+    );
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        window.clearTimeout(timer);
+        reject(error instanceof Error ? error : new Error("Session history status failed"));
+      },
+    );
+  });
+}
 
 function requestedModeFromHash(): IntegrationModeStatusResponse["mode"] | null {
   const query = window.location.hash.split("?", 2)[1];
@@ -117,21 +139,31 @@ function boundedSupportCode(parts: readonly (string | null | undefined)[]): stri
 function ModeTransitionErrorNotice({
   message,
   failure,
+  onRefresh,
 }: {
   readonly message: string | null;
   readonly failure: IntegrationRecoveryFailure | null;
+  readonly onRefresh?: (() => void) | undefined;
 }) {
   const { t } = useAppLocalization();
   if (message === null) return null;
   return (
     <div className="notice notice--error integration-mode-error" role="alert">
       <span>{message}</span>
-      {failure === null ? null : (
-        <small>
-          {t("renderer:integration.recoverySupportCode")}: <code>{failure.supportCode}</code>
-        </small>
+      {onRefresh === undefined ? null : (
+        <button className="button" onClick={onRefresh} type="button">
+          {t("renderer:app.nativeSwitchGuard.retry")}
+        </button>
       )}
-      <a href="#/diagnostics">{t("renderer:integration.recoveryDiagnostics")}</a>
+      {failure === null ? null : (
+        <details>
+          <summary>{t("renderer:integration.recoveryInstructions")}</summary>
+          <small>
+            {t("renderer:integration.recoverySupportCode")}: <code>{failure.supportCode}</code>
+          </small>
+          <a href="#/diagnostics">{t("renderer:integration.recoveryDiagnostics")}</a>
+        </details>
+      )}
     </div>
   );
 }
@@ -153,7 +185,8 @@ export function isInitialConnectDisabled(
   busy: boolean,
   historyLoading: boolean,
 ): boolean {
-  return !consent || busy || historyLoading;
+  void historyLoading;
+  return !consent || busy;
 }
 
 function restartOutcomeMessage(
@@ -219,8 +252,87 @@ export interface IntegrationPanelProps {
   readonly onDisconnect: () => void;
   readonly onRepair: (strategy: "restore-native" | "reconnect") => void;
   readonly onAdoptHistory?: () => void;
+  readonly onRetryHistory?: () => void;
+  readonly onRefresh?: () => void;
   readonly onRestoreHistory: () => void;
   readonly onRestartCodex: (migrateChats: boolean) => void;
+}
+
+function HistoryRecoveryCard({
+  history,
+  historyLoading,
+  historyError,
+  pending,
+  onAdoptHistory,
+  onRestoreHistory,
+  onRetryHistory,
+}: Pick<
+  IntegrationPanelProps,
+  | "history"
+  | "historyLoading"
+  | "historyError"
+  | "pending"
+  | "onAdoptHistory"
+  | "onRestoreHistory"
+  | "onRetryHistory"
+>) {
+  const { t } = useAppLocalization();
+  if (!historyLoading && historyError === null && history?.repairRequired !== true) return null;
+  const adoptable = history?.recovery?.adoptable === true;
+  const backupAvailable = history?.recovery?.backupState === "valid";
+  const disabled = pending !== null || historyLoading;
+  return (
+    <section
+      className="integration-history integration-history--warning"
+      role={historyLoading ? undefined : "status"}
+    >
+      <strong>{t("renderer:integration.historyTitle")}</strong>
+      {historyLoading ? (
+        <LoadingState compact id="integration-history-loading">
+          {t("renderer:integration.historyLoading")}
+        </LoadingState>
+      ) : (
+        <>
+          <span>{historyError ?? t("renderer:integration.historyRepairRequired")}</span>
+          {historyError === null && adoptable ? (
+            <button
+              className="button button--primary"
+              disabled={disabled}
+              onClick={onAdoptHistory}
+              type="button"
+            >
+              {t("renderer:integration.adoptHistory")}
+            </button>
+          ) : historyError === null && backupAvailable ? (
+            <>
+              <small>{t("renderer:integration.historyExactRestoreWarning")}</small>
+              <button
+                className="button button--danger"
+                disabled={disabled}
+                onClick={onRestoreHistory}
+                type="button"
+              >
+                {t("renderer:integration.restoreHistory")}
+              </button>
+            </>
+          ) : (
+            <button className="button" disabled={disabled} onClick={onRetryHistory} type="button">
+              {t("renderer:integration.mode.retryHistory")}
+            </button>
+          )}
+          {history?.recovery?.failureStage == null ? null : (
+            <details>
+              <summary>{t("renderer:integration.recoveryInstructions")}</summary>
+              {t("renderer:integration.historyRecoveryDetails", {
+                stage: history.recovery.failureStage,
+                cause: history.recovery.failureCause ?? "unknown",
+              })}
+            </details>
+          )}
+        </>
+      )}
+    </section>
+  );
 }
 
 export function IntegrationPanel({
@@ -236,6 +348,8 @@ export function IntegrationPanel({
   onDisconnect,
   onRepair,
   onAdoptHistory = () => undefined,
+  onRetryHistory = () => undefined,
+  onRefresh = () => undefined,
   onRestoreHistory,
   onRestartCodex,
 }: IntegrationPanelProps) {
@@ -297,39 +411,11 @@ export function IntegrationPanel({
         </article>
       </div>
 
-      {error === null ? null : (
-        <div className="notice notice--error" role="alert">
-          {error}
-        </div>
-      )}
-      {recoveryFailure === null ? null : (
-        <div className="integration-recovery" role="alert">
-          <strong>{t("renderer:integration.recoveryTitle")}</strong>
-          <span>{recoveryFailure.message}</span>
-          <span>
-            {t("renderer:integration.recoverySupportCode")}:{" "}
-            <code>{recoveryFailure.supportCode}</code>
-          </span>
-          <a className="button integration-recovery__diagnostics" href="#/diagnostics">
-            {t("renderer:integration.recoveryDiagnostics")}
-          </a>
-          <details>
-            <summary>{t("renderer:integration.recoveryInstructions")}</summary>
-            <ol>
-              <li>{t("renderer:integration.recoveryStepClose")}</li>
-              <li>
-                {t("renderer:integration.recoveryStepCommands")}
-                <code className="integration-recovery__command">
-                  {MANUAL_HISTORY_REVERSE_COMMAND}
-                </code>
-                <code className="integration-recovery__command">{MANUAL_DISCONNECT_COMMAND}</code>
-              </li>
-              <li>{t("renderer:integration.recoveryStepReopen")}</li>
-            </ol>
-            <small>{t("renderer:integration.recoveryNoReinstall")}</small>
-          </details>
-        </div>
-      )}
+      <ModeTransitionErrorNotice
+        failure={recoveryFailure}
+        message={recoveryFailure?.message ?? error}
+        onRefresh={onRefresh}
+      />
       {message === null ? null : (
         <div className="notice notice--success" role="status">
           {message}
@@ -371,7 +457,7 @@ export function IntegrationPanel({
             <button
               aria-busy={pending === "restart-codex"}
               className="button button--primary integration-restart__button"
-              disabled={historyActionBusy}
+              disabled={pending !== null || (effectiveMigrateChats && historyLoading)}
               onClick={() => onRestartCodex(effectiveMigrateChats)}
               type="button"
             >
@@ -390,127 +476,41 @@ export function IntegrationPanel({
             <input
               aria-describedby={historyLoading ? "integration-history-loading" : undefined}
               checked={consent}
-              disabled={pending !== null || historyLoading}
+              disabled={pending !== null}
               onChange={(event) => setConsent(event.target.checked)}
               type="checkbox"
             />
             <span>{t("renderer:integration.consent")}</span>
           </label>
         )}
-        {historyLoading || historyError !== null ? (
-          <div
-            aria-busy={historyLoading}
-            className={`integration-history${historyError === null ? "" : " integration-history--warning"}`}
-            role={historyError === null ? undefined : "alert"}
-          >
+        <HistoryRecoveryCard
+          history={history}
+          historyLoading={historyLoading}
+          historyError={historyError}
+          pending={pending}
+          onAdoptHistory={onAdoptHistory}
+          onRestoreHistory={onRestoreHistory}
+          onRetryHistory={onRetryHistory}
+        />
+        {!historyLoading &&
+        historyError === null &&
+        history !== null &&
+        !history.repairRequired &&
+        (connected || migratedHistoryFound) ? (
+          <section className="integration-history">
             <strong>{t("renderer:integration.historyTitle")}</strong>
-            {historyLoading ? (
-              <LoadingState
-                className="integration-history__loading"
-                compact
-                id="integration-history-loading"
-              >
-                {t("renderer:integration.historyLoading")}
-              </LoadingState>
-            ) : (
-              <span>{historyError}</span>
-            )}
-          </div>
-        ) : history !== null && (connected || history.repairRequired || migratedHistoryFound) ? (
-          <div
-            className={`integration-history${history.repairRequired ? " integration-history--warning" : ""}`}
-            role="status"
-          >
-            <strong>{t("renderer:integration.historyTitle")}</strong>
-            <span>
-              {history.repairRequired
-                ? t("renderer:integration.historyRepairRequired")
-                : !connected && migratedHistoryFound
-                  ? t("renderer:integration.historyMigratedFound", {
-                      files: history.reverse.jsonlFilesMatched,
-                      rows: history.reverse.sqliteRowsMatched,
-                    })
-                  : nativeHistoryFound
-                    ? t("renderer:integration.historyNativeFound", {
-                        files: history.forward.jsonlFilesMatched,
-                        rows: history.forward.sqliteRowsMatched,
-                      })
-                    : migratedHistoryFound
-                      ? t("renderer:integration.historyMigratedFound", {
-                          files: history.reverse.jsonlFilesMatched,
-                          rows: history.reverse.sqliteRowsMatched,
-                        })
-                      : t("renderer:integration.historyUpToDate")}
-            </span>
-            {history.backupAvailable ? (
-              <small>{t("renderer:integration.historyBackupAvailable")}</small>
-            ) : null}
-            {history.recovery?.failureStage === null || history.recovery === null ? null : (
-              <small>
-                {t("renderer:integration.historyRecoveryDetails", {
-                  stage: history.recovery.failureStage,
-                  cause: history.recovery.failureCause ?? "unknown",
-                })}
-              </small>
-            )}
-            {history.recovery?.adoptable === true ? (
-              <>
-                <small>{t("renderer:integration.historyAdoptRecommended")}</small>
-                <button
-                  aria-busy={pending === "adopt-history"}
-                  className="button button--primary integration-history__action"
-                  disabled={historyActionBusy}
-                  onClick={onAdoptHistory}
-                  type="button"
-                >
-                  {pending === "adopt-history" ? <ActivityIndicator /> : null}
-                  {pending === "adopt-history"
-                    ? t("renderer:integration.adoptingHistory")
-                    : t("renderer:integration.adoptHistory")}
-                </button>
-              </>
-            ) : null}
-            {history.repairRequired && history.backupAvailable ? (
-              <>
-                <small>{t("renderer:integration.historyExactRestoreWarning")}</small>
-                <button
-                  aria-busy={pending === "restore-history"}
-                  className="button button--danger integration-history__action"
-                  disabled={historyActionBusy}
-                  onClick={onRestoreHistory}
-                  type="button"
-                >
-                  {pending === "restore-history" ? <ActivityIndicator /> : null}
-                  {pending === "restore-history"
-                    ? t("renderer:integration.restoringHistory")
-                    : t("renderer:integration.restoreHistory")}
-                </button>
-              </>
-            ) : null}
-            {connected &&
-            !status.restartRequired &&
-            nativeHistoryFound &&
-            !history.repairRequired ? (
+            <span>{t("renderer:integration.mode.chatVisibilityPreservedHelp")}</span>
+            {connected && nativeHistoryFound ? (
               <button
-                aria-busy={pending === "restart-codex"}
-                className="button integration-history__action"
+                className="button"
                 disabled={historyActionBusy}
                 onClick={() => onRestartCodex(true)}
                 type="button"
               >
-                {pending === "restart-codex" ? <ActivityIndicator /> : null}
-                {pending === "restart-codex"
-                  ? t("renderer:integration.restartingCodex")
-                  : t("renderer:integration.migrateHistory")}
+                {t("renderer:integration.migrateHistory")}
               </button>
             ) : null}
-            {connected &&
-            !status.restartRequired &&
-            nativeHistoryFound &&
-            !history.repairRequired ? (
-              <small>{t("renderer:integration.restartWarning")}</small>
-            ) : null}
-          </div>
+          </section>
         ) : null}
         {connected ? (
           <div className="integration-native-auth" role="note">
@@ -596,6 +596,10 @@ export function IntegrationScreen() {
   const [message, setMessage] = useState<string | null>(null);
   const [mode, setMode] = useState<IntegrationModeStatusResponse | null>(null);
   const [accounts, setAccounts] = useState<readonly AccountDto[]>([]);
+  const mounted = useRef(true);
+  const summaryRevision = useRef(0);
+  const historyRevision = useRef(0);
+  const [nativeAccountChoice, setNativeAccountChoice] = useState<string | null>(null);
   const [routing, setRouting] = useState<RoutingStatusResponse | null>(null);
   const [draftMode, setDraftMode] = useState<IntegrationModeStatusResponse["mode"] | null>(
     requestedModeFromHash,
@@ -623,98 +627,82 @@ export function IntegrationScreen() {
     }
   };
 
-  useEffect(() => {
-    let active = true;
-    void window.codexSwitcher
-      .getIntegrationStatus()
-      .then((nextStatus) => {
-        if (active) setStatus(nextStatus);
-      })
-      .catch(() => {
-        if (active) setError(t("renderer:integration.loadError"));
-      });
-    void window.codexSwitcher
-      .getAppStatus()
-      .then((nextStatus) => {
-        if (active) setPlatform(nextStatus.platform);
-      })
-      .catch(() => undefined);
-    void Promise.all([
-      window.codexSwitcher.getIntegrationMode(),
-      window.codexSwitcher.listAccounts(),
-      window.codexSwitcher.getRoutingStatus(),
-    ])
-      .then(([nextMode, accountResponse, nextRouting]) => {
-        if (!active) return;
-        setMode(nextMode);
-        setAccounts(accountResponse.accounts);
-        setRouting(nextRouting);
-      })
-      .catch(() => {
-        if (active) setError(t("renderer:integration.mode.loadError"));
-      });
-    void window.codexSwitcher
-      .getSessionHistoryStatus()
-      .then((nextHistory) => {
-        if (active) {
-          setHistory(nextHistory);
-          setHistoryError(null);
-        }
-      })
-      .catch(() => {
-        if (active) setHistoryError(t("renderer:integration.historyLoadError"));
-      })
-      .finally(() => {
-        if (active) setHistoryLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+  const refreshSummary = useCallback(async () => {
+    const revision = ++summaryRevision.current;
+    try {
+      const [nextStatus, nextMode, app, accountResponse, nextRouting] = await withTimeout(
+        Promise.all([
+          window.codexSwitcher.getIntegrationStatus(),
+          window.codexSwitcher.getIntegrationMode(),
+          window.codexSwitcher.getAppStatus().catch(() => null),
+          window.codexSwitcher.listAccounts(),
+          window.codexSwitcher.getRoutingStatus(),
+        ]),
+        HISTORY_STATUS_TIMEOUT_MS,
+      );
+      if (!mounted.current || revision !== summaryRevision.current) return null;
+      setStatus(nextStatus);
+      setMode(nextMode);
+      if (app !== null) setPlatform(app.platform);
+      setAccounts(accountResponse.accounts);
+      setRouting(nextRouting);
+      return { status: nextStatus, mode: nextMode };
+    } catch {
+      if (mounted.current && revision === summaryRevision.current) {
+        setError(t("renderer:integration.loadError"));
+      }
+      return null;
+    }
   }, [t]);
 
-  useEffect(() => {
-    let active = true;
-    const refreshObservedNativeAccount = () => {
-      void Promise.all([
-        window.codexSwitcher.getIntegrationMode(),
-        window.codexSwitcher.listAccounts(),
-      ])
-        .then(([nextMode, accountResponse]) => {
-          if (!active) return;
-          setMode(nextMode);
-          setAccounts(accountResponse.accounts);
-        })
-        .catch(() => {
-          if (active) setError(t("renderer:integration.mode.loadError"));
-        });
-    };
-    window.addEventListener("focus", refreshObservedNativeAccount);
-    return () => {
-      active = false;
-      window.removeEventListener("focus", refreshObservedNativeAccount);
-    };
-  }, [t]);
-
-  const refreshHistory = async (): Promise<SessionHistoryStatusResponse | null> => {
+  const refreshHistory = useCallback(async (): Promise<SessionHistoryStatusResponse | null> => {
+    const revision = ++historyRevision.current;
     setHistoryLoading(true);
     setHistoryError(null);
     try {
-      const nextHistory = await window.codexSwitcher.getSessionHistoryStatus();
+      const nextHistory = await withTimeout(
+        window.codexSwitcher.getSessionHistoryStatus(),
+        HISTORY_STATUS_TIMEOUT_MS,
+      );
+      if (!mounted.current || revision !== historyRevision.current) return null;
       setHistory(nextHistory);
       return nextHistory;
     } catch {
-      setHistoryError(t("renderer:integration.historyLoadError"));
+      if (mounted.current && revision === historyRevision.current) {
+        setHistoryError(t("renderer:integration.historyLoadError"));
+      }
       return null;
     } finally {
-      setHistoryLoading(false);
+      if (mounted.current && revision === historyRevision.current) setHistoryLoading(false);
     }
+  }, [t]);
+
+  const refreshAll = async () => {
+    await Promise.all([refreshSummary(), refreshHistory()]);
   };
+
+  useEffect(() => {
+    mounted.current = true;
+    void Promise.resolve().then(refreshSummary);
+    void Promise.resolve().then(refreshHistory);
+    const onFocus = () => {
+      void refreshSummary();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      mounted.current = false;
+      summaryRevision.current += 1;
+      historyRevision.current += 1;
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [refreshSummary, refreshHistory]);
 
   const mutate = async (
     key: string,
     operation: () => Promise<IntegrationMutationResponse>,
     successMessage: string,
   ) => {
+    summaryRevision.current += 1;
     setPending(key);
     setError(null);
     setMessage(null);
@@ -748,11 +736,13 @@ export function IntegrationScreen() {
     } catch {
       rememberRecoveryFailure(t("renderer:integration.loadError"), ["renderer-ipc", key]);
     } finally {
+      await refreshSummary();
       setPending(null);
     }
   };
 
   const restartCodex = async (migrateChats: boolean) => {
+    summaryRevision.current += 1;
     setPending("restart-codex");
     setError(null);
     setMessage(null);
@@ -797,11 +787,14 @@ export function IntegrationScreen() {
         "restart",
       ]);
     } finally {
+      await refreshSummary();
       setPending(null);
     }
   };
 
   const restoreHistory = async () => {
+    if (!window.confirm(t("renderer:integration.historyExactRestoreWarning"))) return;
+    summaryRevision.current += 1;
     setPending("restore-history");
     setError(null);
     setMessage(null);
@@ -845,11 +838,13 @@ export function IntegrationScreen() {
         "history-restore",
       ]);
     } finally {
+      await refreshSummary();
       setPending(null);
     }
   };
 
   const adoptHistory = async () => {
+    summaryRevision.current += 1;
     setPending("adopt-history");
     setError(null);
     setMessage(null);
@@ -878,6 +873,7 @@ export function IntegrationScreen() {
         "history-adopt",
       ]);
     } finally {
+      await refreshSummary();
       setPending(null);
     }
   };
@@ -889,6 +885,7 @@ export function IntegrationScreen() {
       | typeof window.codexSwitcher.activateNativeAccount
     >,
   ) => {
+    summaryRevision.current += 1;
     setPending(key);
     setError(null);
     setMessage(null);
@@ -915,6 +912,7 @@ export function IntegrationScreen() {
     } catch {
       setError(t("renderer:integration.mode.operationFailed"));
     } finally {
+      await refreshSummary();
       setPending(null);
     }
   };
@@ -929,6 +927,7 @@ export function IntegrationScreen() {
     } catch {
       setError(t("renderer:integration.routing.strategyError"));
     } finally {
+      await refreshSummary();
       setPending(null);
     }
   };
@@ -943,6 +942,7 @@ export function IntegrationScreen() {
     } catch {
       setError(t("renderer:integration.routing.strategyError"));
     } finally {
+      await refreshSummary();
       setPending(null);
     }
   };
@@ -971,6 +971,7 @@ export function IntegrationScreen() {
     } catch {
       setError(t("renderer:integration.mode.recoveryFailed"));
     } finally {
+      await refreshSummary();
       setPending(null);
     }
   };
@@ -993,6 +994,7 @@ export function IntegrationScreen() {
     } catch {
       setError(t("renderer:integration.mode.importFailed"));
     } finally {
+      await refreshSummary();
       setPending(null);
     }
   };
@@ -1020,6 +1022,7 @@ export function IntegrationScreen() {
     } catch {
       setError(t("renderer:integration.mode.credentialConflictFailed"));
     } finally {
+      await refreshSummary();
       setPending(null);
     }
   };
@@ -1032,16 +1035,9 @@ export function IntegrationScreen() {
     );
   }
 
-  const nativeToAutomaticHistoryAvailable =
-    mode.mode === "native-manual" &&
-    history !== null &&
-    history.forward.jsonlRecordsMatched + history.forward.sqliteRowsMatched > 0 &&
-    !history.repairRequired;
   const selectedMode = draftMode ?? mode.mode;
   const automaticModeChangePending =
     mode.mode === "native-manual" && selectedMode === "automatic-router";
-  const automaticHistoryReady =
-    history !== null && historyError === null && !history.repairRequired;
 
   const modeChooser = (
     <section className="integration-mode" aria-labelledby="integration-mode-title">
@@ -1065,13 +1061,12 @@ export function IntegrationScreen() {
         role="tablist"
       >
         <button
-          aria-busy={historyLoading && selectedMode !== "automatic-router"}
           aria-controls="integration-mode-panel"
           aria-selected={selectedMode === "automatic-router"}
           className={`integration-mode__tab${
             selectedMode === "automatic-router" ? " integration-mode__tab--selected" : ""
           }`}
-          disabled={pending !== null || (historyLoading && selectedMode !== "automatic-router")}
+          disabled={pending !== null}
           id="integration-mode-tab-automatic"
           onClick={() => {
             setError(null);
@@ -1082,17 +1077,15 @@ export function IntegrationScreen() {
           role="tab"
           type="button"
         >
-          {historyLoading && selectedMode !== "automatic-router" ? <ActivityIndicator /> : null}
           {t("renderer:integration.mode.automatic")}
         </button>
         <button
-          aria-busy={historyLoading && selectedMode !== "native-manual"}
           aria-controls="integration-mode-panel"
           aria-selected={selectedMode === "native-manual"}
           className={`integration-mode__tab${
             selectedMode === "native-manual" ? " integration-mode__tab--selected" : ""
           }`}
-          disabled={pending !== null || (historyLoading && selectedMode !== "native-manual")}
+          disabled={pending !== null}
           id="integration-mode-tab-native"
           onClick={() => {
             setError(null);
@@ -1103,7 +1096,6 @@ export function IntegrationScreen() {
           role="tab"
           type="button"
         >
-          {historyLoading && selectedMode !== "native-manual" ? <ActivityIndicator /> : null}
           {t("renderer:integration.mode.native")}
         </button>
       </div>
@@ -1145,13 +1137,16 @@ export function IntegrationScreen() {
     ) : null;
 
   if (automaticModeChangePending) {
-    const historyCheckFailed = historyError !== null || history === null;
     return (
       <section className="integration-panel">
         {modeChooser}
         {nativeRecoveryNotice}
         {nativeStatusNotice}
-        <ModeTransitionErrorNotice failure={recoveryFailure} message={error} />
+        <ModeTransitionErrorNotice
+          failure={recoveryFailure}
+          message={error}
+          onRefresh={() => void refreshAll()}
+        />
         <section
           aria-labelledby="integration-mode-tab-automatic automatic-mode-confirmation-title"
           className="integration-mode-transition"
@@ -1169,44 +1164,24 @@ export function IntegrationScreen() {
             </p>
           </div>
 
-          {historyCheckFailed ? (
-            <div className="integration-history integration-history--warning" role="alert">
-              <strong>{t("renderer:integration.historyTitle")}</strong>
-              <span>{historyError ?? t("renderer:integration.historyLoadError")}</span>
-              <button
-                aria-busy={historyLoading}
-                className="button integration-history__action"
-                disabled={historyLoading || pending !== null}
-                onClick={() => void refreshHistory()}
-                type="button"
-              >
-                {historyLoading ? <ActivityIndicator /> : null}
-                {t("renderer:integration.mode.retryHistory")}
-              </button>
-            </div>
-          ) : history.repairRequired ? (
-            <div className="integration-history integration-history--warning" role="alert">
-              <strong>{t("renderer:integration.historyTitle")}</strong>
-              <span>{t("renderer:integration.historyRepairRequired")}</span>
-            </div>
-          ) : nativeToAutomaticHistoryAvailable ? (
-            <div className="integration-mode-transition__history" role="note">
-              <strong>{t("renderer:integration.mode.chatVisibilityPreserved")}</strong>
-              <small>{t("renderer:integration.mode.chatVisibilityPreservedHelp")}</small>
-            </div>
-          ) : (
-            <div className="notice notice--success" role="status">
-              {t("renderer:integration.mode.noChatChangesNeeded")}
-            </div>
-          )}
+          <HistoryRecoveryCard
+            history={history}
+            historyLoading={historyLoading}
+            historyError={historyError}
+            pending={pending}
+            onRetryHistory={() => void refreshHistory()}
+            onAdoptHistory={() => void adoptHistory()}
+            onRestoreHistory={() => void restoreHistory()}
+          />
+          <p className="integration-mode-transition__history">
+            {t("renderer:integration.mode.chatVisibilityPreserved")}
+          </p>
 
           <div className="integration-mode-transition__actions">
             <button
               aria-busy={pending === "automatic-mode"}
               className="button button--primary"
-              disabled={
-                pending !== null || historyLoading || !automaticHistoryReady || !mode.available
-              }
+              disabled={pending !== null || !mode.available}
               onClick={() =>
                 void changeMode("automatic-mode", () =>
                   window.codexSwitcher.activateAutomaticIntegration(),
@@ -1238,26 +1213,21 @@ export function IntegrationScreen() {
 
   if (selectedMode === "native-manual") {
     const leavingAutomaticMode = mode.mode === "automatic-router";
-    const nativeTransitionHistoryReady =
-      !leavingAutomaticMode ||
-      (history !== null && historyError === null && !historyLoading && !history.repairRequired);
-    const nativeTransitionHistoryFailed =
-      leavingAutomaticMode && !historyLoading && (historyError !== null || history === null);
-    const transitionHistoryAvailable =
-      leavingAutomaticMode &&
-      history !== null &&
-      history.reverse.jsonlRecordsMatched + history.reverse.sqliteRowsMatched > 0 &&
-      !history.repairRequired;
     const unmanagedNativeAccount =
       mode.mode === "native-manual" && mode.observedAccount?.state === "unmanaged"
         ? mode.observedAccount
         : null;
+    const chosenAccountId = nativeAccountChoice ?? mode.activeAccountId ?? accounts[0]?.id;
     return (
       <section className="integration-panel">
         {modeChooser}
         {nativeRecoveryNotice}
         {nativeStatusNotice}
-        <ModeTransitionErrorNotice failure={recoveryFailure} message={error} />
+        <ModeTransitionErrorNotice
+          failure={recoveryFailure}
+          message={error}
+          onRefresh={() => void refreshAll()}
+        />
         {platform === "win32" &&
         !mode.available &&
         mode.errorCode === "credential-store-unsupported" ? (
@@ -1293,32 +1263,16 @@ export function IntegrationScreen() {
             onResolve={(choice) => void resolveNativeConflict(choice)}
           />
         )}
-        {nativeTransitionHistoryFailed ? (
-          <div className="integration-history integration-history--warning" role="alert">
-            <strong>{t("renderer:integration.historyTitle")}</strong>
-            <span>{t("renderer:integration.mode.nativeHistoryRequired")}</span>
-            <button
-              aria-busy={historyLoading}
-              className="button integration-history__action"
-              disabled={historyLoading || pending !== null}
-              onClick={() => void refreshHistory()}
-              type="button"
-            >
-              {historyLoading ? <ActivityIndicator /> : null}
-              {t("renderer:integration.mode.retryHistory")}
-            </button>
-          </div>
-        ) : leavingAutomaticMode && history?.repairRequired === true ? (
-          <div className="integration-history integration-history--warning" role="alert">
-            <strong>{t("renderer:integration.historyTitle")}</strong>
-            <span>{t("renderer:integration.historyRepairRequired")}</span>
-          </div>
-        ) : transitionHistoryAvailable ? (
-          <div className="integration-mode-transition__history" role="note">
-            <strong>{t("renderer:integration.mode.chatVisibilityPreserved")}</strong>
-            <small>{t("renderer:integration.mode.chatVisibilityPreservedHelp")}</small>
-          </div>
-        ) : null}
+        <HistoryRecoveryCard
+          history={history}
+          historyLoading={historyLoading}
+          historyError={historyError}
+          pending={pending}
+          onRetryHistory={() => void refreshHistory()}
+          onAdoptHistory={() => void adoptHistory()}
+          onRestoreHistory={() => void restoreHistory()}
+        />
+        <p>{t("renderer:integration.mode.chatVisibilityPreserved")}</p>
         <section
           aria-labelledby="integration-mode-tab-native"
           className="routing-accounts"
@@ -1333,97 +1287,115 @@ export function IntegrationScreen() {
               {t("renderer:integration.restartWarning")}
             </p>
           </div>
+          <label>
+            <span>{t("renderer:integration.mode.chooseAccount")}</span>
+            <select
+              aria-label={t("renderer:integration.mode.chooseAccount")}
+              disabled={pending !== null}
+              value={chosenAccountId ?? ""}
+              onChange={(event) => setNativeAccountChoice(event.currentTarget.value)}
+            >
+              {accounts.map((account, index) => (
+                <option key={account.id} value={account.id}>
+                  {`${index + 1}. ${account.displayName?.trim() || account.email}`}
+                </option>
+              ))}
+            </select>
+          </label>
+          <a className="button" href="#/dashboard">
+            {t("common:actions.openDashboard")}
+          </a>
           <ul className="routing-account-list">
-            {accounts.map((account) => {
-              const active = mode.activeAccountId === account.id;
-              const displayName = account.displayName?.trim();
-              const hasDistinctDisplayName =
-                displayName !== undefined &&
-                displayName.length > 0 &&
-                displayName.toLocaleLowerCase() !== account.email.toLocaleLowerCase();
-              const primaryLabel = hasDistinctDisplayName ? displayName : account.email;
-              const remainingPercent = effectiveQuotaRemainingPercent(account.quota?.windows);
-              const roundedRemaining =
-                remainingPercent === null ? null : Math.round(remainingPercent);
-              const quotaTone =
-                roundedRemaining === null
-                  ? "unknown"
-                  : roundedRemaining <= 0
-                    ? "exhausted"
-                    : roundedRemaining <= 15
-                      ? "low"
-                      : "available";
-              return (
-                <li
-                  className={`routing-account routing-account--quota-${quotaTone}${
-                    active ? " routing-account--selected" : ""
-                  }`}
-                  key={account.id}
-                >
-                  <div className="routing-account__identity">
-                    <strong
-                      className="routing-account__title"
-                      title={`${primaryLabel} — ${
+            {accounts
+              .filter((account) => account.id === chosenAccountId)
+              .map((account) => {
+                const active = mode.mode === "native-manual" && mode.activeAccountId === account.id;
+                const displayName = account.displayName?.trim();
+                const hasDistinctDisplayName =
+                  displayName !== undefined &&
+                  displayName.length > 0 &&
+                  displayName.toLocaleLowerCase() !== account.email.toLocaleLowerCase();
+                const primaryLabel = hasDistinctDisplayName ? displayName : account.email;
+                const remainingPercent = effectiveQuotaRemainingPercent(account.quota?.windows);
+                const roundedRemaining =
+                  remainingPercent === null ? null : Math.round(remainingPercent);
+                const quotaTone =
+                  roundedRemaining === null
+                    ? "unknown"
+                    : roundedRemaining <= 0
+                      ? "exhausted"
+                      : roundedRemaining <= 15
+                        ? "low"
+                        : "available";
+                return (
+                  <li
+                    className={`routing-account routing-account--quota-${quotaTone}${
+                      active ? " routing-account--selected" : ""
+                    }`}
+                    key={account.id}
+                  >
+                    <div className="routing-account__identity">
+                      <strong
+                        className="routing-account__title"
+                        title={`${primaryLabel} — ${
+                          roundedRemaining === null
+                            ? t("renderer:app.quotaUnavailable")
+                            : `${roundedRemaining}%`
+                        }`}
+                      >
+                        <span className="routing-account__name">{primaryLabel}</span>
+                        <span className="routing-account__quota">
+                          —{" "}
+                          {roundedRemaining === null
+                            ? t("renderer:app.quotaUnavailable")
+                            : `${roundedRemaining}%`}
+                        </span>
+                      </strong>
+                      {hasDistinctDisplayName ? (
+                        <span title={account.email}>{account.email}</span>
+                      ) : null}
+                    </div>
+                    <span className="routing-eligibility routing-eligibility--ready">
+                      {active
+                        ? t("renderer:integration.mode.inUse")
+                        : t("renderer:routing.availability.eligible")}
+                    </span>
+                    <button
+                      aria-busy={pending === account.id}
+                      className="button"
+                      disabled={active || pending !== null || !mode.available}
+                      onClick={() =>
+                        void changeMode(account.id, () =>
+                          window.codexSwitcher.activateNativeAccount(account.id),
+                        )
+                      }
+                      type="button"
+                    >
+                      {pending === account.id ? <ActivityIndicator /> : null}
+                      {pending === account.id
+                        ? t("renderer:integration.mode.switching")
+                        : t("renderer:integration.mode.useAndRestart")}
+                    </button>
+                    <span
+                      aria-label={
                         roundedRemaining === null
                           ? t("renderer:app.quotaUnavailable")
-                          : `${roundedRemaining}%`
-                      }`}
+                          : t("renderer:quota.percentRemainingLabel", {
+                              value: roundedRemaining,
+                            })
+                      }
+                      className="routing-account__quota-meter"
+                      role="img"
                     >
-                      <span className="routing-account__name">{primaryLabel}</span>
-                      <span className="routing-account__quota">
-                        —{" "}
-                        {roundedRemaining === null
-                          ? t("renderer:app.quotaUnavailable")
-                          : `${roundedRemaining}%`}
-                      </span>
-                    </strong>
-                    {hasDistinctDisplayName ? (
-                      <span title={account.email}>{account.email}</span>
-                    ) : null}
-                  </div>
-                  <span className="routing-eligibility routing-eligibility--ready">
-                    {active
-                      ? t("renderer:integration.mode.inUse")
-                      : t("renderer:routing.availability.eligible")}
-                  </span>
-                  <button
-                    aria-busy={pending === account.id}
-                    className="button"
-                    disabled={
-                      active || pending !== null || !nativeTransitionHistoryReady || !mode.available
-                    }
-                    onClick={() =>
-                      void changeMode(account.id, () =>
-                        window.codexSwitcher.activateNativeAccount(account.id),
-                      )
-                    }
-                    type="button"
-                  >
-                    {pending === account.id ? <ActivityIndicator /> : null}
-                    {pending === account.id
-                      ? t("renderer:integration.mode.switching")
-                      : t("renderer:integration.mode.useAndRestart")}
-                  </button>
-                  <span
-                    aria-label={
-                      roundedRemaining === null
-                        ? t("renderer:app.quotaUnavailable")
-                        : t("renderer:quota.percentRemainingLabel", {
-                            value: roundedRemaining,
-                          })
-                    }
-                    className="routing-account__quota-meter"
-                    role="img"
-                  >
-                    <span
-                      style={{
-                        width: `${Math.max(0, Math.min(100, roundedRemaining ?? 0))}%`,
-                      }}
-                    />
-                  </span>
-                </li>
-              );
-            })}
+                      <span
+                        style={{
+                          width: `${Math.max(0, Math.min(100, roundedRemaining ?? 0))}%`,
+                        }}
+                      />
+                    </span>
+                  </li>
+                );
+              })}
           </ul>
         </section>
       </section>
@@ -1449,10 +1421,10 @@ export function IntegrationScreen() {
             accounts={accounts}
             busy={pending !== null}
             connected={
-              status.code === "connected-and-healthy" &&
+              (status.code === "connected-and-healthy" ||
+                status.code === "connected-router-stopped") &&
               status.managed &&
-              status.bound &&
-              status.router === "healthy"
+              status.bound
             }
             onStrategy={(strategy) => void changeRoutingStrategy(strategy)}
             onPreferences={(preferences) => void changeRoutingPreferences(preferences)}
@@ -1488,6 +1460,8 @@ export function IntegrationScreen() {
               t("renderer:integration.repaired"),
             )
           }
+          onRetryHistory={() => void refreshHistory()}
+          onRefresh={() => void refreshAll()}
           onAdoptHistory={() => void adoptHistory()}
           onRestoreHistory={() => void restoreHistory()}
           onRestartCodex={(migrateChats) => void restartCodex(migrateChats)}

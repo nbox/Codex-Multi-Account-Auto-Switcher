@@ -194,7 +194,7 @@ describe("IntegrationPanel", () => {
       />,
     );
     expect(markup).toContain("Chat visibility");
-    expect(markup).toContain("Session files: 2; SQLite rows: 0");
+    expect(markup).toContain("Changing chat visibility is a separate action");
     expect(markup).toContain("Migrate chats and restart");
     expect(markup).toContain("Restore native configuration and chats");
     expect(markup).not.toContain("thread-");
@@ -236,10 +236,10 @@ describe("IntegrationPanel", () => {
         status={HEALTHY}
       />,
     );
-    expect(markup).toContain("interrupted chat migration");
-    expect(markup).toContain("Keep current history and repair");
-    expect(markup).toContain("Exact backup restore can replace chats");
-    expect(markup).toContain("Restore backup and restart Codex");
+    expect(markup).toContain("interrupted chat-visibility operation");
+    expect(markup).toContain("Repair and continue");
+    expect(markup).not.toContain("Exact backup restore can replace chats");
+    expect(markup).not.toContain("Restore backup and restart Codex");
     expect(markup).not.toContain("Migrate chats and restart");
   });
 
@@ -287,13 +287,12 @@ describe("IntegrationPanel", () => {
       />,
     );
 
-    expect(markup).toContain("Migrated history metadata is active");
-    expect(markup).toContain("Session files: 1; SQLite rows: 1");
+    expect(markup).toContain("Changing chat visibility is a separate action");
     expect(markup).toContain(">Restore native chats</button>");
     expect(markup).not.toContain("Migrate chats and restart");
   });
 
-  it("shows an accessible loader and blocks initial connection while history is analyzed", () => {
+  it("shows an accessible history loader without blocking connection consent", () => {
     const markup = renderToStaticMarkup(
       <IntegrationPanel
         error={null}
@@ -320,15 +319,15 @@ describe("IntegrationPanel", () => {
     expect(markup).toContain('aria-busy="true"');
     expect(markup).toContain("activity-indicator");
     expect(markup).toContain("Analyzing local chat history…");
-    expect(markup).toMatch(/<input[^>]*disabled=""[^>]*type="checkbox"/u);
+    expect(markup).not.toMatch(/<input[^>]*disabled=""[^>]*type="checkbox"/u);
     expect(markup).toMatch(
       /<button[^>]*class="button button--primary"[^>]*disabled=""[^>]*>Connect Codex<\/button>/u,
     );
-    expect(isInitialConnectDisabled(true, false, true)).toBe(true);
+    expect(isInitialConnectDisabled(true, false, true)).toBe(false);
     expect(isInitialConnectDisabled(true, false, false)).toBe(false);
   });
 
-  it("blocks connected history and recovery actions while the shared scan is running", () => {
+  it("keeps plain restart available while blocking explicit history operations during a scan", () => {
     const markup = renderToStaticMarkup(
       <IntegrationPanel
         error={null}
@@ -346,7 +345,7 @@ describe("IntegrationPanel", () => {
       />,
     );
 
-    expect(markup).toMatch(
+    expect(markup).not.toMatch(
       /<button[^>]*class="button button--primary integration-restart__button"[^>]*disabled=""[^>]*>Restart Codex<\/button>/u,
     );
     expect(markup).toMatch(
@@ -385,7 +384,7 @@ describe("IntegrationPanel", () => {
     expect(markup).not.toContain("activity-indicator");
   });
 
-  it("keeps a bounded recovery code, diagnostics link and manual instructions visible", () => {
+  it("keeps technical recovery details collapsed and exposes a direct refresh action", () => {
     const markup = renderToStaticMarkup(
       <IntegrationPanel
         error={null}
@@ -407,13 +406,13 @@ describe("IntegrationPanel", () => {
       />,
     );
 
-    expect(markup).toContain("The last recovery attempt failed");
+    expect(markup).toContain("Chat history could not be restored safely.");
     expect(markup).toContain(
       "history-operation-failed:stopped-action-failed:backup:insufficient-storage",
     );
     expect(markup).toContain('href="#/diagnostics"');
-    expect(markup).toContain("codex-routerctl history-reverse --yes");
-    expect(markup).toContain("codex-routerctl disconnect");
-    expect(markup).toContain("Reinstalling Codex is not required");
+    expect(markup).toContain("<details><summary>Details</summary>");
+    expect(markup).not.toContain("<details open");
+    expect(markup).toContain(">Check again</button>");
   });
 });

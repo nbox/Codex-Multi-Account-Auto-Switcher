@@ -67,6 +67,7 @@ export interface CodexStorageBackup {
   readonly available: boolean;
   readonly restorable: boolean;
   readonly deletable: boolean;
+  readonly deleteBlockedReason?: "active-operation";
 }
 
 export interface CodexStorageInventory {
@@ -125,6 +126,7 @@ export interface CodexStorageCleanerServiceOptions {
   readonly now?: () => Date;
   readonly randomId?: () => string;
   readonly discardProviderRetagBackup?: () => Promise<boolean>;
+  readonly providerRetagBackupDeletable?: () => Promise<boolean>;
 }
 
 interface RolloutFile {
@@ -522,6 +524,7 @@ export class CodexStorageCleanerService {
   readonly #backupIndexPath: string;
   readonly #integrationBackupDirectory: string;
   readonly #discardProviderRetagBackup: (() => Promise<boolean>) | undefined;
+  readonly #providerRetagBackupDeletable: (() => Promise<boolean>) | undefined;
 
   public constructor(options: CodexStorageCleanerServiceOptions) {
     this.#pathApi = pathApiFor(options.platform);
@@ -533,6 +536,7 @@ export class CodexStorageCleanerService {
     this.#now = options.now ?? (() => new Date());
     this.#randomId = options.randomId ?? randomUUID;
     this.#discardProviderRetagBackup = options.discardProviderRetagBackup;
+    this.#providerRetagBackupDeletable = options.providerRetagBackupDeletable;
     this.#defaultBackupRoot = this.#pathApi.join(
       this.#applicationDataDirectory,
       "backups",
@@ -786,6 +790,16 @@ export class CodexStorageCleanerService {
     const providerBytes = await directoryBytes(providerRoot).catch(() => 0);
     if (providerBytes > 0) {
       const latest = await this.#latestProviderRetagBackup(providerRoot);
+      let deletable = latest !== null && this.#discardProviderRetagBackup !== undefined;
+      if (deletable && this.#providerRetagBackupDeletable !== undefined) {
+        try {
+          deletable = await this.#providerRetagBackupDeletable();
+        } catch {
+          deletable = false;
+        }
+      }
+      const deletionBlocked =
+        latest !== null && this.#providerRetagBackupDeletable !== undefined && !deletable;
       result.push({
         id: "provider-retag",
         kind: "provider-retag",
@@ -795,7 +809,8 @@ export class CodexStorageCleanerService {
         locationPath: latest?.directory ?? providerRoot,
         available: latest !== null,
         restorable: false,
-        deletable: latest !== null && this.#discardProviderRetagBackup !== undefined,
+        deletable,
+        ...(deletionBlocked ? { deleteBlockedReason: "active-operation" as const } : {}),
       });
     }
     result.push(...(await this.#listIntegrationConfigBackups()));

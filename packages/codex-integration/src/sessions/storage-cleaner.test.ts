@@ -295,6 +295,7 @@ describe("CodexStorageCleanerService", () => {
         owner: "desktop",
       }),
       discardProviderRetagBackup: () => Promise.resolve(true),
+      providerRetagBackupDeletable: () => Promise.resolve(false),
     });
 
     const inventory = await cleaner.inventory();
@@ -310,6 +311,8 @@ describe("CodexStorageCleanerService", () => {
     expect(inventory.backups.find((backup) => backup.kind === "provider-retag")).toMatchObject({
       locationPath: providerDirectory,
       itemCount: 1,
+      deletable: false,
+      deleteBlockedReason: "active-operation",
     });
     expect(inventory.backupBytes).toBe(
       inventory.backups.reduce((total, backup) => total + backup.bytes, 0),

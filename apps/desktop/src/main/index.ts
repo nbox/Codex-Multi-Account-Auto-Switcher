@@ -785,6 +785,7 @@ async function startDesktopApplication(): Promise<void> {
     leaseManager: integrationLease,
     discardProviderRetagBackup: async () =>
       (await sessionRetag.discardLatestBackup({ confirmed: true })).discarded,
+    providerRetagBackupDeletable: () => sessionRetag.canDiscardLatestBackup(),
   });
   const storageActions = new DesktopStorageActions({
     cleaner: storageCleaner,

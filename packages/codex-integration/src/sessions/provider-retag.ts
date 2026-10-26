@@ -897,6 +897,11 @@ export class CodexSessionRetagService {
     );
   }
 
+  /** Cheap UI eligibility check. Deletion rechecks the journal under its lease. */
+  public async canDiscardLatestBackup(): Promise<boolean> {
+    return !this.#operationMutex.isLocked() && !(await this.#journalExists());
+  }
+
   public async discardLatestBackup(options: {
     readonly confirmed: true;
     readonly signal?: AbortSignal;
@@ -921,14 +926,18 @@ export class CodexSessionRetagService {
       });
       try {
         await lease.assertOwned();
-        const latest = await this.#latestBackup();
-        if (latest === null) return { discarded: false, backupId: null };
-        if (!(await this.#verifyBackup(latest.manifest, latest.directory))) {
+        if (await this.#journalExists()) {
           throw new CodexSessionRetagError(
-            "invalid-backup",
-            "The session rollback backup failed verification",
+            "repair-required",
+            "An interrupted session operation must be repaired before deleting its backup",
           );
         }
+        const latest = await this.#latestBackup();
+        if (latest === null) return { discarded: false, backupId: null };
+        // Content integrity is required for restore, not for deleting an
+        // explicitly selected, owned snapshot. Do not hash gigabytes here.
+        await this.#assertSafeFile(this.#pathApi.join(latest.directory, "manifest.json"));
+        await lease.assertOwned();
         await this.#retryFileOperation(() =>
           fs.rm(latest.directory, { recursive: true, force: false }),
         );

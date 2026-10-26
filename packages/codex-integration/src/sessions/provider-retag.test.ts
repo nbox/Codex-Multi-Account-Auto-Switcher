@@ -362,6 +362,43 @@ describe("CodexSessionRetagService", () => {
     ).toHaveLength(1);
   });
 
+  it("deletes an owned inactive snapshot without requiring its payload hashes to match", async () => {
+    const codexHome = await fixtureRoot();
+    const session = await writeSession(codexHome, [{ model_provider: "openai", id: "thread-1" }]);
+    const retag = service(codexHome);
+    await retag.apply({ confirmed: true, codexClosed: true });
+    const backupRoot = path.join(codexHome, "backups", "codex-switcher", "provider-retag");
+    const [backupId] = await readdir(backupRoot);
+    const directory = path.join(backupRoot, backupId!);
+    const manifest = JSON.parse(await readFile(path.join(directory, "manifest.json"), "utf8")) as {
+      entries: Array<{ backupRelativePath: string }>;
+    };
+    // Missing/corrupt payloads must not make obsolete snapshots undeletable.
+    await writeFile(path.join(directory, manifest.entries[0]!.backupRelativePath), "changed");
+    const current = await readFile(session);
+    await expect(retag.canDiscardLatestBackup()).resolves.toBe(true);
+    await expect(retag.discardLatestBackup({ confirmed: true })).resolves.toMatchObject({
+      discarded: true,
+    });
+    await expect(stat(directory)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readFile(session)).toEqual(current);
+  });
+
+  it("retains the snapshot while an active journal exists", async () => {
+    const codexHome = await fixtureRoot();
+    await writeSession(codexHome, [{ model_provider: "openai", id: "thread-1" }]);
+    const retag = service(codexHome);
+    await retag.apply({ confirmed: true, codexClosed: true });
+    const backupRoot = path.join(codexHome, "backups", "codex-switcher", "provider-retag");
+    const before = await readdir(backupRoot);
+    await writeFile(path.join(backupRoot, "active-transaction.json"), "invalid-but-active");
+    await expect(retag.canDiscardLatestBackup()).resolves.toBe(false);
+    await expect(retag.discardLatestBackup({ confirmed: true })).rejects.toMatchObject({
+      code: "repair-required",
+    });
+    expect(await readdir(backupRoot)).toEqual(expect.arrayContaining(before));
+  });
+
   it("removes owned incomplete backups and retains one valid rollback snapshot", async () => {
     const codexHome = await fixtureRoot();
     await writeSession(codexHome, [{ model_provider: "openai", id: "thread-1" }]);

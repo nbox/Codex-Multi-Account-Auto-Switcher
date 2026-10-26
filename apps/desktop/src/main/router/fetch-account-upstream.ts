@@ -1,5 +1,3 @@
-import { Readable } from "node:stream";
-
 import type {
   AccountUnaryUpstreamPort,
   AccountUnaryUpstreamRequest,
@@ -83,9 +81,11 @@ async function sendAccountRequest(
   const headers = buildAccountUpstreamHeaders(request, transport);
   const streaming = isReplayableJsonBody(request.body);
   const body: BodyInit = streaming
-    ? (Readable.toWeb(
-        Readable.from(request.body.open(), { objectMode: false }),
-      ) as unknown as BodyInit)
+    ? ((
+        ReadableStream as typeof ReadableStream & {
+          from<T>(source: AsyncIterable<T>): ReadableStream<T>;
+        }
+      ).from(request.body.open()) as unknown as BodyInit)
     : JSON.stringify(request.body);
   if (streaming) headers.set("content-length", String(request.body.byteLength));
   const controller = new AbortController();

@@ -1,6 +1,8 @@
 import { accountId } from "@codex-switcher/core";
 import {
   createAccountAwareResponsesHandler,
+  type ReplayableJsonBody,
+  type AccountUpstreamRequest,
   type AccountCredentialPort,
   type AccountSelectionPort,
 } from "@codex-switcher/router";
@@ -172,6 +174,59 @@ describe("FetchAccountUpstream", () => {
 
     expect(cancelled).toBe(true);
     expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("cancels a replayable upload without delivering chunks after abort", async () => {
+    const caller = new AbortController();
+    let firstChunkRead: (() => void) | undefined;
+    const firstChunk = new Promise<void>((resolve) => {
+      firstChunkRead = resolve;
+    });
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    const request = vi.fn<typeof fetch>((_input, init) => {
+      const body = init?.body;
+      if (!(body instanceof ReadableStream)) throw new TypeError("Expected a Web stream body");
+      reader = body.getReader();
+      void reader.read().then(({ done }) => {
+        if (!done) firstChunkRead?.();
+      });
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener(
+          "abort",
+          () => {
+            void reader?.cancel();
+            reject(new DOMException("Aborted", "AbortError"));
+          },
+          { once: true },
+        );
+      });
+    });
+    const replayable: ReplayableJsonBody = {
+      kind: "replayable-json",
+      storage: "memory",
+      byteLength: 256 * 1024,
+      metadata: { model: "gpt-5.6-sol" },
+      async *open() {
+        for (let index = 0; index < 32; index += 1) {
+          await Promise.resolve();
+          yield new Uint8Array(8 * 1024);
+        }
+      },
+      readText: () => Promise.resolve('{"model":"gpt-5.6-sol"}'),
+      dispose: () => Promise.resolve(),
+    };
+    const upstream = new FetchAccountUpstream(request, "https://example.invalid", 1_000);
+    const pending = upstream.send({
+      ...REQUEST,
+      body: replayable,
+      signal: caller.signal,
+    } satisfies AccountUpstreamRequest);
+
+    await firstChunk;
+    caller.abort();
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(reader).toBeDefined();
   });
 
   it("returns a structured timeout after every concrete response attempt stalls", async () => {

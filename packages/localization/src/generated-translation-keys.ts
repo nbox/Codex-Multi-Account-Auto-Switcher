@@ -644,7 +644,6 @@ export type TranslationKey =
   | "renderer:quota.windowCompact.short"
   | "renderer:quota.windowCompact.weekly"
   | "renderer:quota.windows"
-  | "renderer:routing.availability.eligible"
   | "renderer:routing.strategy.activeFirst"
   | "renderer:routing.strategy.quotaAware"
   | "renderer:routing.strategy.roundRobin"

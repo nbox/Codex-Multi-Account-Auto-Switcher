@@ -242,7 +242,7 @@ describe("IntegrationPanel interactions", () => {
       listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: ACCOUNTS }),
     });
     render(<IntegrationScreen />);
-    await screen.findByRole("combobox", { name: "Choose the native Codex account" });
+    await screen.findByRole("list", { name: "Choose the native Codex account" });
     const timeout = timers.mock.calls.filter(([, ms]) => ms === 10_000).at(-1)?.[0];
     if (typeof timeout !== "function") throw new Error("history timeout was not scheduled");
     await act(async () => {
@@ -277,7 +277,7 @@ describe("IntegrationPanel interactions", () => {
       listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: ACCOUNTS }),
     });
     render(<IntegrationScreen />);
-    await screen.findByRole("combobox", { name: "Choose the native Codex account" });
+    await screen.findByRole("list", { name: "Choose the native Codex account" });
     act(() => {
       window.dispatchEvent(new Event("focus"));
     });
@@ -290,7 +290,7 @@ describe("IntegrationPanel interactions", () => {
       await Promise.resolve();
     });
     expect(screen.getByText("Current mode: Automatic switching")).toBeTruthy();
-    expect(screen.queryByRole("combobox", { name: "Choose the native Codex account" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Choose the native Codex account" })).toBeNull();
   });
 
   it("offers only retry when a history repair has no valid backup", async () => {
@@ -395,7 +395,8 @@ describe("IntegrationPanel interactions", () => {
     expect(await screen.findByText(/The mode has not changed yet/)).toBeTruthy();
     expect(disconnectIntegration).not.toHaveBeenCalled();
     expect(activateNativeAccount).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Use and restart Codex" }));
+    const firstAccount = screen.getByText("first@example.com").closest("li");
+    await user.click(within(firstAccount!).getByRole("button", { name: "Use and restart Codex" }));
     await waitFor(() => expect(activateNativeAccount).toHaveBeenCalledWith(FIRST_ACCOUNT_ID));
     expect(disconnectIntegration).not.toHaveBeenCalled();
     expect(await screen.findByText("Integration mode updated.")).toBeTruthy();
@@ -559,10 +560,6 @@ describe("IntegrationPanel interactions", () => {
 
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Choose the native Codex account" }),
-      SECOND_ACCOUNT_ID,
-    );
     const switchAccount = screen
       .getAllByRole<HTMLButtonElement>("button", { name: "Use and restart Codex" })
       .find((button) => !button.disabled);
@@ -598,10 +595,6 @@ describe("IntegrationPanel interactions", () => {
     const user = userEvent.setup();
     render(<IntegrationScreen />);
 
-    await user.selectOptions(
-      await screen.findByRole("combobox", { name: "Choose the native Codex account" }),
-      SECOND_ACCOUNT_ID,
-    );
     const switchAccount = (
       await screen.findAllByRole<HTMLButtonElement>("button", {
         name: "Use and restart Codex",
@@ -640,10 +633,6 @@ describe("IntegrationPanel interactions", () => {
     const user = userEvent.setup();
     render(<IntegrationScreen />);
 
-    await user.selectOptions(
-      await screen.findByRole("combobox", { name: "Choose the native Codex account" }),
-      SECOND_ACCOUNT_ID,
-    );
     const secondAccount = (await screen.findByText("second@example.com")).closest("li");
     expect(secondAccount).not.toBeNull();
     const switchButton = within(secondAccount!).getByRole<HTMLButtonElement>("button", {
@@ -677,16 +666,10 @@ describe("IntegrationPanel interactions", () => {
     render(<IntegrationScreen />);
 
     expect(await screen.findAllByText("first@example.com")).toHaveLength(1);
-    expect(document.querySelectorAll(".routing-account-list > li")).toHaveLength(1);
-    await userEvent
-      .setup()
-      .selectOptions(
-        screen.getByRole("combobox", { name: "Choose the native Codex account" }),
-        SECOND_ACCOUNT_ID,
-      );
+    expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.getByText("Named Account")).toBeInstanceOf(HTMLElement);
     expect(screen.getAllByText("second@example.com")).toHaveLength(1);
-    expect(document.querySelectorAll(".routing-account-list > li")).toHaveLength(1);
+    expect(document.querySelectorAll(".native-account-list > li")).toHaveLength(2);
   });
 
   it("explains the Windows file credential-store requirement when native mode is unavailable", async () => {
@@ -868,7 +851,7 @@ describe("IntegrationPanel interactions", () => {
     );
   });
 
-  it("shows compact effective quota without adding another content row", async () => {
+  it("shows a shared quota summary in the visible native account list", async () => {
     installRendererApi({
       getIntegrationMode: vi
         .fn<RendererApi["getIntegrationMode"]>()
@@ -910,10 +893,93 @@ describe("IntegrationPanel interactions", () => {
 
     render(<IntegrationScreen />);
 
-    expect(await screen.findByTitle("Primary — 73%")).toBeTruthy();
+    expect(await screen.findByText("Primary")).toBeTruthy();
+    expect(screen.queryByText("Recommended")).toBeNull();
     expect(screen.getByRole("img", { name: "73 percent remaining" })).toBeTruthy();
-    expect(document.querySelector(".routing-account__quota-meter")).toBeTruthy();
+    expect(document.querySelector(".account-quota-summary__meter")).toBeTruthy();
   });
+
+  it("lets users compare Free and Plus before one explicit restart without a dropdown or automatic choice", async () => {
+    const activateNativeAccount = vi.fn<RendererApi["activateNativeAccount"]>().mockResolvedValue({
+      apiVersion: 1,
+      errorCode: null,
+      failurePhase: null,
+      outcome: "restarted",
+      status: modeStatus("native-manual", SECOND_ACCOUNT_ID),
+    });
+    const free: AccountDto = { ...ACCOUNTS[0]!, plan: "free", status: "quota-exhausted" };
+    const plus: AccountDto = { ...ACCOUNTS[1]!, plan: "plus" };
+    installRendererApi({
+      activateNativeAccount,
+      getIntegrationMode: vi
+        .fn()
+        .mockImplementation(() =>
+          Promise.resolve(
+            modeStatus(
+              "native-manual",
+              activateNativeAccount.mock.calls.length > 0 ? SECOND_ACCOUNT_ID : FIRST_ACCOUNT_ID,
+            ),
+          ),
+        ),
+      getIntegrationStatus: vi.fn().mockResolvedValue(NOT_CONNECTED),
+      getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+      getSessionHistoryStatus: vi.fn().mockResolvedValue(HISTORY),
+      listAccounts: vi.fn().mockResolvedValue({ accounts: [free, plus], apiVersion: 1 }),
+    });
+    const user = userEvent.setup();
+    render(<IntegrationScreen />);
+    const list = await screen.findByRole("list", { name: "Choose the native Codex account" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(list).getByText("Free")).toBeTruthy();
+    expect(within(list).getByText("Plus")).toBeTruthy();
+    expect(within(list).getByText("Quota exhausted")).toBeTruthy();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(activateNativeAccount).not.toHaveBeenCalled();
+    const current = within(list).getByText(free.email).closest("li")!;
+    expect(current.classList.contains("native-account--active")).toBe(true);
+    expect(
+      within(current).getByRole<HTMLButtonElement>("button", { name: "In use" }).disabled,
+    ).toBe(true);
+    await user.click(within(list).getByRole("button", { name: "Use and restart Codex" }));
+    await waitFor(() =>
+      expect(activateNativeAccount).toHaveBeenCalledExactlyOnceWith(SECOND_ACCOUNT_ID),
+    );
+    await waitFor(() =>
+      expect(
+        within(list)
+          .getByText(plus.email)
+          .closest("li")
+          ?.classList.contains("native-account--active"),
+      ).toBe(true),
+    );
+  });
+
+  it.each(["reauth-required", "error", "disabled"] as const)(
+    "shows a %s account without presenting it as a usable native sign-in",
+    async (status) => {
+      const activateNativeAccount = vi.fn<RendererApi["activateNativeAccount"]>();
+      installRendererApi({
+        activateNativeAccount,
+        getIntegrationMode: vi
+          .fn()
+          .mockResolvedValue(modeStatus("native-manual", FIRST_ACCOUNT_ID)),
+        getIntegrationStatus: vi.fn().mockResolvedValue(NOT_CONNECTED),
+        getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+        getSessionHistoryStatus: vi.fn().mockResolvedValue(HISTORY),
+        listAccounts: vi.fn().mockResolvedValue({
+          accounts: [ACCOUNTS[0], { ...ACCOUNTS[1], status, enabled: status !== "disabled" }],
+          apiVersion: 1,
+        }),
+      });
+      render(<IntegrationScreen />);
+      const blocked = (await screen.findByText(ACCOUNTS[1]!.email)).closest("li")!;
+      expect(
+        within(blocked).getByRole<HTMLButtonElement>("button", { name: "Use and restart Codex" })
+          .disabled,
+      ).toBe(true);
+      expect(activateNativeAccount).not.toHaveBeenCalled();
+    },
+  );
 
   it("requires explicit confirmation without changing history during a mode switch", async () => {
     const activateAutomaticIntegration = vi

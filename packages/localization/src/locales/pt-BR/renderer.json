@@ -391,9 +391,6 @@
       "active-first": "Novos chats usam a mesma conta até o limite acabar ou o servidor recusá-la; só então ocorre a troca.",
       "quota-aware": "Cada novo chat usa a conta com o maior saldo restante verificado.",
       "round-robin": "Cada novo chat usa a próxima conta disponível para distribuir o consumo."
-    },
-    "availability": {
-      "eligible": "Disponível"
     }
   },
   "usage": {

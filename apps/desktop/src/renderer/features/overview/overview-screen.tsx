@@ -16,11 +16,11 @@ import { notifyAppSummaryChanged } from "../../app-summary-events.js";
 import { useAppLocalization } from "../../localization.js";
 import { ROUTING_STRATEGY_TITLE_KEYS } from "../routing/automatic-routing-settings.js";
 import { useQuotaClock } from "../quota/use-quota-clock.js";
+import { planLabel } from "../accounts/account-summary.js";
 import {
   hasBlockingAccountIssue,
   isImportedCredentialAccount,
   OverviewAccountRow,
-  planLabel,
 } from "./account-row.js";
 import {
   DEFAULT_OVERVIEW_ACCOUNT_SORT,

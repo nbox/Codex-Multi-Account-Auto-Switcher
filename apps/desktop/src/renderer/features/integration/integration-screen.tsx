@@ -13,13 +13,18 @@ import type {
   SessionHistoryStatusResponse,
 } from "@codex-switcher/shared-ipc";
 import type { TranslationKey } from "@codex-switcher/localization";
-import { effectiveQuotaRemainingPercent } from "@codex-switcher/core";
 import { ActivityIndicator, LoadingState } from "../../components/activity-indicator.js";
 import { NativeAccountImportBanner } from "../../components/native-account-import-banner.js";
 import { NativeCredentialConflictBanner } from "../../components/native-credential-conflict-banner.js";
 import { useAppLocalization } from "../../localization.js";
 import { notifyAppSummaryChanged } from "../../app-summary-events.js";
 import { AutomaticRoutingSettings } from "../routing/automatic-routing-settings.js";
+import { AccountSelectionSummary } from "../accounts/account-summary.js";
+import { useQuotaClock } from "../quota/use-quota-clock.js";
+
+function isNativeAccountSelectable(account: AccountDto): boolean {
+  return account.enabled && account.status !== "reauth-required" && account.status !== "error";
+}
 
 function actionError(
   errorCode: IntegrationMutationResponse["errorCode"],
@@ -607,11 +612,11 @@ export function IntegrationScreen() {
   const summaryRevision = useRef(0);
   const actionInProgress = useRef(false);
   const historyRevision = useRef(0);
-  const [nativeAccountChoice, setNativeAccountChoice] = useState<string | null>(null);
   const [routing, setRouting] = useState<RoutingStatusResponse | null>(null);
   const [draftMode, setDraftMode] = useState<IntegrationModeStatusResponse["mode"] | null>(
     requestedModeFromHash,
   );
+  const nativeNow = useQuotaClock();
 
   const rememberRecoveryFailure = (
     message: string,
@@ -1291,7 +1296,6 @@ export function IntegrationScreen() {
       mode.mode === "native-manual" && mode.observedAccount?.state === "unmanaged"
         ? mode.observedAccount
         : null;
-    const chosenAccountId = nativeAccountChoice ?? mode.activeAccountId ?? accounts[0]?.id;
     return (
       <section className="integration-panel">
         {modeChooser}
@@ -1361,115 +1365,48 @@ export function IntegrationScreen() {
               {t("renderer:integration.restartWarning")}
             </p>
           </div>
-          <label>
-            <span>{t("renderer:integration.mode.chooseAccount")}</span>
-            <select
-              aria-label={t("renderer:integration.mode.chooseAccount")}
-              disabled={pending !== null}
-              value={chosenAccountId ?? ""}
-              onChange={(event) => setNativeAccountChoice(event.currentTarget.value)}
-            >
-              {accounts.map((account, index) => (
-                <option key={account.id} value={account.id}>
-                  {`${index + 1}. ${account.displayName?.trim() || account.email}`}
-                </option>
-              ))}
-            </select>
-          </label>
-          <a className="button" href="#/dashboard">
+          <a className="button native-account-overview" href="#/dashboard">
             {t("common:actions.openDashboard")}
           </a>
-          <ul className="routing-account-list">
-            {accounts
-              .filter((account) => account.id === chosenAccountId)
-              .map((account) => {
-                const active = mode.mode === "native-manual" && mode.activeAccountId === account.id;
-                const displayName = account.displayName?.trim();
-                const hasDistinctDisplayName =
-                  displayName !== undefined &&
-                  displayName.length > 0 &&
-                  displayName.toLocaleLowerCase() !== account.email.toLocaleLowerCase();
-                const primaryLabel = hasDistinctDisplayName ? displayName : account.email;
-                const remainingPercent = effectiveQuotaRemainingPercent(account.quota?.windows);
-                const roundedRemaining =
-                  remainingPercent === null ? null : Math.round(remainingPercent);
-                const quotaTone =
-                  roundedRemaining === null
-                    ? "unknown"
-                    : roundedRemaining <= 0
-                      ? "exhausted"
-                      : roundedRemaining <= 15
-                        ? "low"
-                        : "available";
-                return (
-                  <li
-                    className={`routing-account routing-account--quota-${quotaTone}${
-                      active ? " routing-account--selected" : ""
-                    }`}
-                    key={account.id}
+          <ul
+            className="native-account-list"
+            aria-label={t("renderer:integration.mode.chooseAccount")}
+          >
+            {accounts.map((account) => {
+              const active = mode.mode === "native-manual" && mode.activeAccountId === account.id;
+              return (
+                <li
+                  className={`native-account${active ? " native-account--active" : ""}`}
+                  key={account.id}
+                  data-account-id={account.id}
+                >
+                  <AccountSelectionSummary account={account} now={nativeNow} />
+                  <button
+                    aria-busy={pending === account.id}
+                    className="button"
+                    disabled={
+                      active ||
+                      pending !== null ||
+                      !mode.available ||
+                      !isNativeAccountSelectable(account)
+                    }
+                    onClick={() =>
+                      void changeMode(account.id, () =>
+                        window.codexSwitcher.activateNativeAccount(account.id),
+                      )
+                    }
+                    type="button"
                   >
-                    <div className="routing-account__identity">
-                      <strong
-                        className="routing-account__title"
-                        title={`${primaryLabel} — ${
-                          roundedRemaining === null
-                            ? t("renderer:app.quotaUnavailable")
-                            : `${roundedRemaining}%`
-                        }`}
-                      >
-                        <span className="routing-account__name">{primaryLabel}</span>
-                        <span className="routing-account__quota">
-                          —{" "}
-                          {roundedRemaining === null
-                            ? t("renderer:app.quotaUnavailable")
-                            : `${roundedRemaining}%`}
-                        </span>
-                      </strong>
-                      {hasDistinctDisplayName ? (
-                        <span title={account.email}>{account.email}</span>
-                      ) : null}
-                    </div>
-                    <span className="routing-eligibility routing-eligibility--ready">
-                      {active
+                    {pending === account.id ? <ActivityIndicator /> : null}
+                    {pending === account.id
+                      ? t("renderer:integration.mode.switching")
+                      : active
                         ? t("renderer:integration.mode.inUse")
-                        : t("renderer:routing.availability.eligible")}
-                    </span>
-                    <button
-                      aria-busy={pending === account.id}
-                      className="button"
-                      disabled={active || pending !== null || !mode.available}
-                      onClick={() =>
-                        void changeMode(account.id, () =>
-                          window.codexSwitcher.activateNativeAccount(account.id),
-                        )
-                      }
-                      type="button"
-                    >
-                      {pending === account.id ? <ActivityIndicator /> : null}
-                      {pending === account.id
-                        ? t("renderer:integration.mode.switching")
                         : t("renderer:integration.mode.useAndRestart")}
-                    </button>
-                    <span
-                      aria-label={
-                        roundedRemaining === null
-                          ? t("renderer:app.quotaUnavailable")
-                          : t("renderer:quota.percentRemainingLabel", {
-                              value: roundedRemaining,
-                            })
-                      }
-                      className="routing-account__quota-meter"
-                      role="img"
-                    >
-                      <span
-                        style={{
-                          width: `${Math.max(0, Math.min(100, roundedRemaining ?? 0))}%`,
-                        }}
-                      />
-                    </span>
-                  </li>
-                );
-              })}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </section>
       </section>

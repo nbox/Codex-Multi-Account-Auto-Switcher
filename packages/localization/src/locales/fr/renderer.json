@@ -391,9 +391,6 @@
       "active-first": "Les nouveaux chats utilisent le même compte jusqu’à épuisement de son quota ou refus du serveur, puis basculent.",
       "quota-aware": "Chaque nouveau chat utilise le compte dont le solde restant vérifié est le plus élevé.",
       "round-robin": "Chaque nouveau chat utilise le prochain compte disponible afin de répartir la consommation."
-    },
-    "availability": {
-      "eligible": "Disponible"
     }
   },
   "usage": {

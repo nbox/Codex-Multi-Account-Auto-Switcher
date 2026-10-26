@@ -165,6 +165,12 @@ switching and restart Codex** to apply it. Selecting **Native manual** likewise 
 account with **Use and restart Codex**. You can cancel either preview without changing the current
 configuration.
 
+The native/manual chooser shows all saved accounts with their plan, status, separate five-hour
+and weekly quotas (when reported), reset times and quota freshness. Compare the rows and choose
+**Use and restart Codex** on the account you want. The current account is highlighted; opening
+the chooser does not automatically select a different paid account or restart Codex. Account
+management, authorization and detailed actions remain on **Dashboard**.
+
 **Disconnect / restore native** opens that same native-account chooser; it does not detach a
 running Codex from the router before you choose an account and confirm the restart.
 

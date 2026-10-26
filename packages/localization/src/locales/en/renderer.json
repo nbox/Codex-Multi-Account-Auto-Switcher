@@ -388,9 +388,6 @@
       "active-first": "Keep one account for new chats until its quota is exhausted or the backend rejects it, then switch.",
       "quota-aware": "Choose the account with the largest current verified balance for each new chat.",
       "round-robin": "Use the next available account for each new chat so capacity is consumed evenly."
-    },
-    "availability": {
-      "eligible": "Eligible"
     }
   },
   "usage": {

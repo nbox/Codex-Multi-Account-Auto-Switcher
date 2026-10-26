@@ -388,9 +388,6 @@
       "active-first": "Neue Chats verwenden dasselbe Konto, bis sein Kontingent endet oder der Server es ablehnt; erst dann wird gewechselt.",
       "quota-aware": "Jeder neue Chat verwendet das Konto mit dem höchsten bestätigten Restkontingent.",
       "round-robin": "Jeder neue Chat verwendet das nächste verfügbare Konto, damit sich die Nutzung gleichmäßig verteilt."
-    },
-    "availability": {
-      "eligible": "Verfügbar"
     }
   },
   "usage": {

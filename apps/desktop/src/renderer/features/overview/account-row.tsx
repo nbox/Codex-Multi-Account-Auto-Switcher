@@ -15,16 +15,16 @@ import { useAppLocalization } from "../../localization.js";
 import { QuotaCard } from "../quota/quota-card.js";
 import {
   formatQuotaValue,
-  formatCompactQuotaWindowName,
   formatCompactResetCountdown,
   formatQuotaWindowCode,
   formatQuotaWindowName,
-  formatResetCountdown,
-  formatResetTime,
-  isFiveHourQuotaWindow,
-  isWeeklyQuotaWindow,
 } from "../quota/quota-format.js";
 import { formatSubscriptionRemaining } from "./subscription-format.js";
+import {
+  AccountQuotaWindows,
+  compactQuotaWindows,
+  planLabel,
+} from "../accounts/account-summary.js";
 
 function isRoutingEligible(account: AccountDto): boolean {
   return account.enabled && (account.status === "ready" || account.status === "refreshing");
@@ -54,31 +54,6 @@ function canReauthenticate(account: AccountDto): boolean {
     account.issue.code === "refresh-rejected" ||
     account.issue.code === "authentication-rejected"
   );
-}
-
-export function planLabel(plan: string | undefined): string | undefined {
-  const normalized = plan?.trim();
-  if (normalized === undefined || normalized.length === 0) return undefined;
-  return normalized
-    .split(/[\s_-]+/u)
-    .filter((part) => part.length > 0)
-    .map((part) => `${part.slice(0, 1).toLocaleUpperCase("en-US")}${part.slice(1)}`)
-    .join(" ");
-}
-
-function primaryQuotaWindow(windows: readonly QuotaWindowDto[]): QuotaWindowDto | undefined {
-  let primary: QuotaWindowDto | undefined;
-  for (const window of windows) {
-    if (window.remainingPercent === null) continue;
-    if (
-      primary === undefined ||
-      primary.remainingPercent === null ||
-      window.remainingPercent < primary.remainingPercent
-    ) {
-      primary = window;
-    }
-  }
-  return primary ?? windows[0];
 }
 
 type AccountInsightsState =
@@ -475,18 +450,8 @@ export function OverviewAccountRow({
     account.issue?.providerCode ??
     account.issue?.code.toLocaleUpperCase("en-US").replaceAll("-", "_") ??
     (account.status === "reauth-required" ? "REAUTHENTICATION_REQUIRED" : "ACCOUNT_ERROR");
-  const quotaWindows = account.quota?.windows ?? [];
-  const quotaWindow = primaryQuotaWindow(quotaWindows);
-  const fiveHourQuotaWindow = quotaWindows.find(isFiveHourQuotaWindow);
-  const weeklyQuotaWindow = quotaWindows.find(isWeeklyQuotaWindow);
-  const compactQuotaWindows = [fiveHourQuotaWindow, weeklyQuotaWindow].filter(
-    (window, index, windows): window is QuotaWindowDto => {
-      return window !== undefined && windows.indexOf(window) === index;
-    },
-  );
-  if (compactQuotaWindows.length === 0 && quotaWindow !== undefined) {
-    compactQuotaWindows.push(quotaWindow);
-  }
+  const quotaWindows = compactQuotaWindows(account);
+  const quotaWindow = quotaWindows[0];
   const createdAt = new Date(account.createdAt);
   const createdAtShort = formatDateTime(locale.formatLocale, createdAt, {
     day: "numeric",
@@ -892,59 +857,16 @@ export function OverviewAccountRow({
               )}
             </div>
           ) : null}
-          {compactQuotaWindows.length === 0 ? null : (
-            <div className="overview-account-row__quota-windows">
-              {compactQuotaWindows.map((window, index) => {
-                const percent = window.remainingPercent;
-                const windowName = formatCompactQuotaWindowName(window, t);
-                const reset = isFiveHourQuotaWindow(window)
-                  ? formatResetCountdown(window.resetsAt, now, t, locale.formatLocale)
-                  : formatResetTime(window.resetsAt, now, t, locale.formatLocale);
-                const resetFull = resetDescription(window);
-                return (
-                  <div
-                    className="overview-account-row__quota-window"
-                    key={`${window.kind}-${window.observedAt}-${index}`}
-                    title={resetFull}
-                  >
-                    <div className="overview-account-row__quota-window-topline">
-                      <span className="overview-account-row__quota-window-label">
-                        <span>{windowName}</span>
-                        {index === 0 ? quotaIndicator : null}
-                      </span>
-                      <strong title={formatQuotaValue(window, t, locale.formatLocale)}>
-                        {percent === null
-                          ? formatQuotaValue(window, t, locale.formatLocale)
-                          : formatNumber(locale.formatLocale, percent / 100, {
-                              maximumFractionDigits: 0,
-                              style: "percent",
-                            })}
-                      </strong>
-                    </div>
-                    {percent === null ? (
-                      <span className="overview-account-row__quota-window-reset" title={resetFull}>
-                        {reset}
-                      </span>
-                    ) : (
-                      <div
-                        aria-label={t("renderer:quota.percentRemainingLabel", {
-                          value: formatNumber(locale.formatLocale, percent, {
-                            maximumFractionDigits: 0,
-                          }),
-                        })}
-                        className="overview-account-row__quota-meter"
-                      >
-                        <span style={{ width: `${Math.min(100, Math.max(0, percent))}%` }} />
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+          {quotaWindows.length === 0 ? null : (
+            <AccountQuotaWindows
+              account={account}
+              className="overview-account-row__quota-windows"
+              now={now}
+            />
           )}
         </div>
         <div className="overview-account-row__reset">
-          {compactQuotaWindows.length === 0 ? (
+          {quotaWindows.length === 0 ? (
             <span
               aria-label={t("renderer:quota.resetUnknown")}
               title={t("renderer:quota.resetUnknown")}
@@ -952,7 +874,7 @@ export function OverviewAccountRow({
               —
             </span>
           ) : (
-            compactQuotaWindows.map((window, index) => {
+            quotaWindows.map((window, index) => {
               const description = resetDescription(window);
               return (
                 <span

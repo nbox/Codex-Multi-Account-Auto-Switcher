@@ -45,6 +45,9 @@ Notable user-visible changes are recorded here.
 
 ### Fixed
 
+- Native/manual account selection now shows comparable rows with plan, account health, separate
+  quota windows, reset times and freshness instead of a name-only dropdown. Quota presentation
+  is shared with Dashboard; switching still requires an explicit account action.
 - Integration disconnect now opens the existing native-account transition instead of detaching
   the configuration from a running Codex process. Mode changes do not modify chat history.
 - Restart and recovery failures remain visible in native/manual and confirmation screens;

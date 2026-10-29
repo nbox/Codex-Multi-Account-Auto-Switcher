@@ -709,13 +709,19 @@ const FAILURE_NESTED_OBJECT_FIELDS = new Set([
   "status_details",
   "statusDetails",
 ]);
-const FAILURE_EVENT_TYPES = new Set([
-  "error",
+const PREVISIBLE_CONTROL_EVENT_TYPES = new Set([
   "response.created",
-  "response.failed",
-  "response.completed",
   "response.in_progress",
   "response.queued",
+  "response.metadata",
+  "keepalive",
+  "ping",
+]);
+const FAILURE_EVENT_TYPES = new Set([
+  "error",
+  "response.failed",
+  "response.completed",
+  ...PREVISIBLE_CONTROL_EVENT_TYPES,
 ]);
 
 interface FailureSignals {
@@ -999,14 +1005,7 @@ class PrevisibleSseObserver {
           // chunk so the useful terminal classification is not discarded.
           continue;
         }
-        if (
-          type !== "response.created" &&
-          type !== "response.queued" &&
-          type !== "response.in_progress" &&
-          type !== "response.metadata" &&
-          type !== "keepalive" &&
-          type !== "ping"
-        ) {
+        if (typeof type !== "string" || !PREVISIBLE_CONTROL_EVENT_TYPES.has(type)) {
           return {
             barrierReason: "visible-or-unknown-event",
             failureCode: null,
@@ -1051,19 +1050,22 @@ async function inspectPrevisibleStream(
 ): Promise<PrevisibleStreamInspection> {
   const body = response.body;
   if (body === undefined || typeof body === "string" || body instanceof Uint8Array) {
+    const text =
+      body === undefined ? "" : typeof body === "string" ? body : new TextDecoder().decode(body);
+    const looksLikeSse =
+      contentType(response).includes("text/event-stream") || /(?:^|\r?\n)data:/u.test(text);
+    // A materialized SSE body has the same replay barriers as a live stream.
+    const releaseReason = looksLikeSse
+      ? new PrevisibleSseObserver().observe(text).barrierReason
+      : null;
     const inspection =
-      body === undefined
-        ? null
-        : failureInspection(
-            typeof body === "string" ? body : new TextDecoder().decode(body),
-            response,
-          );
+      body === undefined || releaseReason !== null ? null : failureInspection(text, response);
     return {
       response,
       failureCode: inspection?.failureCode ?? null,
       failureShape: inspection?.failureShape ?? null,
       failureEnvelope: inspection?.failureEnvelope ?? null,
-      releaseReason: null,
+      releaseReason,
     };
   }
   const observer = new PrevisibleSseObserver();
@@ -1250,6 +1252,14 @@ function jsonFailureInspection(
     if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
       parsedObject = true;
       const root = parsed as Record<string, unknown>;
+      if (typeof root["type"] === "string" && PREVISIBLE_CONTROL_EVENT_TYPES.has(root["type"])) {
+        return {
+          staleAnchorFailure: null,
+          failureCode: null,
+          failureShape: null,
+          failureEnvelope: "json-object",
+        };
+      }
       failureShape = jsonFailureShape(root);
       errorEnvelope =
         root["type"] === "error" ||
@@ -1310,8 +1320,10 @@ function failureInspection(
     if (data.length === 0 || data === "[DONE]") continue;
     sawEvent = true;
     const inspected = jsonFailureInspection(data);
+    // Control events (including their metadata) are not failure evidence.
+    if (inspected.failureEnvelope !== "json-error") continue;
     observedFailureShape ??= inspected.failureShape;
-    if (inspected.failureEnvelope === "json-error") sawErrorWithoutCode = true;
+    sawErrorWithoutCode = true;
     if (inspected.failureCode !== null || inspected.staleAnchorFailure !== null) {
       return {
         ...inspected,
@@ -2097,7 +2109,9 @@ export function createAccountAwareResponsesHandler(options: {
             (event) => event.terminal === "failed" && event.failureCode !== null,
           );
           const applicationFailureClassification =
-            failure !== null || applicationFailure === undefined
+            failure !== null ||
+            applicationFailure === undefined ||
+            previsible.releaseReason !== null
               ? null
               : classifyUpstreamFailure(
                   response.status,
@@ -2123,6 +2137,9 @@ export function createAccountAwareResponsesHandler(options: {
               attempt,
               upstreamStatus: responseStatus,
               ...(previsibleEventType === undefined ? {} : { eventType: previsibleEventType }),
+              ...(!unclassifiedSseFailure || previsible.failureCode === null
+                ? {}
+                : { upstreamErrorCode: previsible.failureCode }),
               ...(!unclassifiedSseFailure || previsible.failureShape === null
                 ? {}
                 : { upstreamFailureShape: previsible.failureShape }),

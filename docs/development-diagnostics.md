@@ -32,6 +32,11 @@ ID, transport, request category, attempt, HTTP status and, when available, a bou
 code or field-shape summary. Raw error messages, response text, credentials and upstream response
 IDs are not logged. No error code is invented when the provider omits it.
 
+Control events such as `response.metadata`, `keepalive` and `ping` are not classified as errors,
+even if their metadata contains code-like fields. An SSE failure summary uses the actual error
+envelope rather than an earlier control event. After text or a possible tool effect, error
+observation does not authorize replay, including when the response body is already buffered.
+
 Correlate these entries with `DEV_ROUTER_REQUEST` by `requestId` in development runs. Preserve the
 active log and its `.previous` file promptly after a recurrence, before rotation. A stream ending
 without a terminal response event is evidence of an incomplete response, not proof of a specific

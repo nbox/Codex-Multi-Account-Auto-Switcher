@@ -2293,6 +2293,140 @@ describe("account-aware response handler", () => {
     expect(JSON.stringify(traces)).not.toContain("private");
   });
 
+  it.each(["response.metadata", "keepalive", "ping"])(
+    "does not treat %s control metadata as an error or suppress account acceptance",
+    async (type) => {
+      const state = ports();
+      const recordAccepted = vi.fn();
+      state.selector = { select: state.selectorMock, recordAccepted };
+      const traces: RouterProtocolTraceEvent[] = [];
+      const events: RoutingEvent[] = [];
+      const body = [
+        `data: ${JSON.stringify({ type, metadata: { code: "server_error" } })}\n\n`,
+        'data: {"type":"response.completed","response":{"id":"resp_control"}}\n\n',
+      ].join("");
+      state.upstreamMock.mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body,
+      });
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        protocolTrace: (event) => traces.push(event),
+        events: { append: (event) => void events.push(event) },
+        retryDelay: () => Promise.resolve(),
+      });
+
+      await expect(handler(request())).resolves.toMatchObject({ status: 200, body });
+
+      expect(state.upstreamMock).toHaveBeenCalledOnce();
+      expect(recordAccepted).toHaveBeenCalledOnce();
+      expect(events.at(-1)).toMatchObject({ kind: "request-completed", reasonCode: "success" });
+      expect(traces.some((event) => event.eventType?.startsWith("failure:sse-error"))).toBe(false);
+    },
+  );
+
+  it("reports the actual untyped error after control events without exposing its contents", async () => {
+    const state = ports();
+    const recordAccepted = vi.fn();
+    state.selector = { select: state.selectorMock, recordAccepted };
+    const traces: RouterProtocolTraceEvent[] = [];
+    const body =
+      'data: {"type":"response.metadata","metadata":{"private":"control secret"}}\n\n' +
+      'data: {"type":"error","error":{"message":"failure secret"}}\n\n';
+    state.upstreamMock.mockResolvedValueOnce({
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+      body,
+    });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      protocolTrace: (event) => traces.push(event),
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({ status: 200, body });
+
+    expect(state.upstreamMock).toHaveBeenCalledOnce();
+    expect(recordAccepted).not.toHaveBeenCalled();
+    expect(traces).toContainEqual(
+      expect.objectContaining({
+        eventType: "failure:sse-error-no-code",
+        upstreamFailureShape: "root-error-object.type-string:error-message-string",
+      }),
+    );
+    const error = traces.find((event) => event.eventType === "failure:sse-error-no-code");
+    expect(error?.upstreamErrorCode).toBeUndefined();
+    expect(JSON.stringify(traces)).not.toContain("control secret");
+    expect(JSON.stringify(traces)).not.toContain("failure secret");
+  });
+
+  it.each([200, 400])(
+    "preserves the code and shape of a typed SSE failure after control and untyped errors (HTTP %s)",
+    async (status) => {
+      const state = ports();
+      const traces: RouterProtocolTraceEvent[] = [];
+      state.upstreamMock.mockResolvedValueOnce({
+        status,
+        headers: { "content-type": "text/event-stream" },
+        body:
+          'data: {"type":"response.metadata","metadata":{},"error":{"code":"server_error"}}\n\n' +
+          'data: {"type":"error","error":{"message":"private generic error"}}\n\n' +
+          'data: {"type":"response.failed","response":{"error":{"code":"invalid_request_error","message":"private precise error"}}}\n\n',
+      });
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        protocolTrace: (event) => traces.push(event),
+      });
+
+      await expect(handler(request())).resolves.toMatchObject({ status });
+
+      expect(state.upstreamMock).toHaveBeenCalledOnce();
+      expect(traces).toContainEqual(
+        expect.objectContaining({
+          eventType: "failure:sse-error",
+          upstreamErrorCode: "invalid_request_error",
+          upstreamFailureShape:
+            "root-response-object.type-string:response-error-object:response-error-code-string.message-string",
+        }),
+      );
+      expect(JSON.stringify(traces)).not.toContain("private generic error");
+      expect(JSON.stringify(traces)).not.toContain("private precise error");
+    },
+  );
+
+  it("uses existing bounded recovery for a known transient error after control events", async () => {
+    const state = ports();
+    const recordAccepted = vi.fn();
+    state.selector = { select: state.selectorMock, recordAccepted };
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body:
+          'data: {"type":"response.metadata","metadata":{}}\n\n' +
+          'data: {"type":"error","error":{"code":"server_error"}}\n\n',
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: 'data: {"type":"response.completed"}\n\n',
+      });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      retryPolicy: () =>
+        Promise.resolve({ retryTransientErrors: true, retryCapacityErrors: true, maxAttempts: 2 }),
+      retryDelay: () => Promise.resolve(),
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({
+      status: 200,
+      body: 'data: {"type":"response.completed"}\n\n',
+    });
+
+    expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+    expect(recordAccepted).toHaveBeenCalledOnce();
+  });
+
   it.each(["materialized", "async-iterable", "readable-stream"] as const)(
     "does not mark an account accepted when HTTP 200 contains an SSE error (%s)",
     async (bodyKind) => {
@@ -2394,54 +2528,96 @@ describe("account-aware response handler", () => {
     expect(events.at(-1)).toMatchObject({ kind: "request-completed", reasonCode: "success" });
   });
 
-  it("records a safe late SSE error without replaying visible output", async () => {
-    const state = ports();
-    const chunks = [
-      'data: {"type":"response.created","response":{"id":"resp_private"}}\n\n',
+  it.each([
+    [
+      "streamed text",
       'data: {"type":"response.output_text.delta","delta":"private output"}\n\n',
-      'data: {"type":"error","error":{"code":"server_error","message":"private failure"}}\n\n',
-    ];
-    state.upstreamMock.mockResolvedValueOnce({
-      status: 200,
-      headers: { "content-type": "text/event-stream" },
-      body: (async function* () {
-        await Promise.resolve();
-        yield* chunks;
-      })(),
-    });
-    const traces: RouterProtocolTraceEvent[] = [];
-    const events: RoutingEvent[] = [];
-    const handler = createAccountAwareResponsesHandler({
-      ...state,
-      protocolTrace: (event) => traces.push(event),
-      events: { append: (event) => void events.push(event) },
-    });
+      false,
+    ],
+    [
+      "materialized text",
+      'data: {"type":"response.output_text.delta","delta":"private output"}\n\n',
+      true,
+    ],
+    [
+      "streamed tool",
+      'data: {"type":"response.output_item.added","item":{"type":"function_call","name":"private_tool"}}\n\n',
+      false,
+    ],
+    [
+      "materialized tool",
+      'data: {"type":"response.output_item.added","item":{"type":"function_call","name":"private_tool"}}\n\n',
+      true,
+    ],
+  ])(
+    "records a safe late SSE error without replaying %s",
+    async (_label, barrier, materialized) => {
+      const state = ports();
+      const chunks = [
+        'data: {"type":"response.metadata","metadata":{}}\n\n',
+        'data: {"type":"response.created","response":{"id":"resp_private"}}\n\n',
+        barrier,
+        'data: {"type":"error","error":{"code":"server_error","message":"private failure"}}\n\n',
+      ];
+      state.upstreamMock.mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: materialized
+          ? chunks.join("")
+          : (async function* () {
+              await Promise.resolve();
+              yield* chunks;
+            })(),
+      });
+      const traces: RouterProtocolTraceEvent[] = [];
+      const events: RoutingEvent[] = [];
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        protocolTrace: (event) => traces.push(event),
+        events: { append: (event) => void events.push(event) },
+        retryPolicy: () =>
+          Promise.resolve({
+            retryTransientErrors: true,
+            retryCapacityErrors: true,
+            maxAttempts: 2,
+          }),
+        retryDelay: () => Promise.resolve(),
+      });
 
-    const response = await handler(request());
-    const output: (Uint8Array | string)[] = [];
-    for await (const chunk of response.body as AsyncIterable<Uint8Array | string>) {
-      output.push(chunk);
-    }
+      const response = await handler(request());
+      const output: (Uint8Array | string)[] = [];
+      if (typeof response.body === "string") output.push(response.body);
+      else
+        for await (const chunk of response.body as AsyncIterable<Uint8Array | string>) {
+          output.push(chunk);
+        }
 
-    expect(output.join("")).toBe(chunks.join(""));
-    expect(state.upstreamMock).toHaveBeenCalledOnce();
-    expect(events.at(-1)).toMatchObject({ kind: "request-failed", reasonCode: "stream-failed" });
-    expect(traces).toContainEqual(
-      expect.objectContaining({
-        phase: "upstream-event",
-        attempt: 1,
-        upstreamStatus: 200,
-        eventType: "failure:sse-error",
-        upstreamErrorCode: "server_error",
-      }),
-    );
-    expect(traces.filter((event) => event.eventType?.startsWith("failure:sse-error"))).toHaveLength(
-      1,
-    );
-    for (const secret of ["private output", "private failure", "resp_private", ACCESS_TOKEN]) {
-      expect(JSON.stringify(traces)).not.toContain(secret);
-    }
-  });
+      expect(output.join("")).toBe(chunks.join(""));
+      expect(state.upstreamMock).toHaveBeenCalledOnce();
+      expect(events.at(-1)).toMatchObject({ kind: "request-failed", reasonCode: "stream-failed" });
+      expect(traces).toContainEqual(
+        expect.objectContaining({
+          phase: "upstream-event",
+          attempt: 1,
+          upstreamStatus: 200,
+          eventType: "failure:sse-error",
+          upstreamErrorCode: "server_error",
+        }),
+      );
+      expect(
+        traces.filter((event) => event.eventType?.startsWith("failure:sse-error")),
+      ).toHaveLength(1);
+      for (const secret of [
+        "private output",
+        "private_tool",
+        "private failure",
+        "resp_private",
+        ACCESS_TOKEN,
+      ]) {
+        expect(JSON.stringify(traces)).not.toContain(secret);
+      }
+    },
+  );
 
   it.each([
     [{ model: "gpt-5.6-sol", input: "hello" }, "ordinary-generation"],

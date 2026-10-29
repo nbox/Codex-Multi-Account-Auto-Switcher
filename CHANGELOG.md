@@ -45,6 +45,9 @@ Notable user-visible changes are recorded here.
 
 ### Fixed
 
+- SSE control events no longer produce false error diagnostics or suppress successful account
+  acceptance. Error summaries describe the actual failure event, not preceding metadata; buffered
+  SSE responses now respect the same no-replay barrier after text or tool output as live streams.
 - HTTP 200 responses that already contain a detected SSE error or truncated response no longer
   mark the selected account as successfully accepted. Healthy-stream affinity timing and
   retry/replay rules are unchanged; safe SSE error diagnostics also cover errors after output.

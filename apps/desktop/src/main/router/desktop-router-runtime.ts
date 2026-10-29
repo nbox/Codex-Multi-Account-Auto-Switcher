@@ -36,7 +36,11 @@ import {
 } from "./persisted-continuation-guard.js";
 import type { LifecycleService } from "../bootstrap/service-lifecycle.js";
 import { GPT_61_SOL_CODEX_MODEL } from "./codex-emergency-models.js";
-import { FetchAccountUnaryUpstream, FetchAccountUpstream } from "./fetch-account-upstream.js";
+import {
+  FetchAccountUnaryUpstream,
+  FetchAccountUpstream,
+  type HttpAttemptFailureDiagnostic,
+} from "./fetch-account-upstream.js";
 import { UndiciAccountWebSocketUpstream } from "./undici-account-websocket-upstream.js";
 
 const EXTENDED_REASONING = [
@@ -203,6 +207,7 @@ export interface DesktopRouterRuntimeOptions {
   readonly unaryUpstream?: AccountUnaryUpstreamPort;
   readonly websocketUpstream?: AccountWebSocketUpstreamPort;
   readonly onRequestBodyEvent?: (event: RequestBodyEvent) => void;
+  readonly onHttpAttemptFailure?: (event: HttpAttemptFailureDiagnostic) => void;
   readonly onLocalRouteRejection?: (event: LocalRouteRejectionEvent) => void;
   readonly onLocalAdmissionRejection?: (event: LocalAdmissionRejectionEvent) => void;
   readonly protocolTrace?: RouterProtocolTraceSink;
@@ -366,8 +371,12 @@ export class DesktopRouterRuntime implements LifecycleService {
         : (event) => {
             if (lifetime.accepting) options.protocolTrace?.(event);
           };
-    const upstream = options.upstream ?? new FetchAccountUpstream();
-    const unaryUpstream = options.unaryUpstream ?? new FetchAccountUnaryUpstream();
+    const upstream =
+      options.upstream ??
+      new FetchAccountUpstream(undefined, undefined, undefined, options.onHttpAttemptFailure);
+    const unaryUpstream =
+      options.unaryUpstream ??
+      new FetchAccountUnaryUpstream(undefined, undefined, undefined, options.onHttpAttemptFailure);
     const websocketUpstream = options.websocketUpstream ?? new UndiciAccountWebSocketUpstream();
     const responseHandler = createAccountAwareResponsesHandler({
       selector,

@@ -19,6 +19,25 @@ automatically after 24 hours. Export and preview remain redacted even while deta
 enabled: access/refresh/ID tokens, authorization headers, cookies, passwords, OAuth codes,
 credentials, message bodies, and other secret material are never recorded or exported.
 
+## Router failure diagnostics
+
+The local operational log records `ROUTER_HTTP_ATTEMPT_FAILED` for failed HTTP attempts and
+response-body reads. It includes the phase, cancellation/timeout source, elapsed time, body-source
+progress and bounded error names/codes. Body-source progress only confirms that bytes were handed
+to fetch; it does not prove that the upstream server received them.
+
+`ROUTER_UPSTREAM_SSE_ERROR` records detected response error events, including errors inside an
+HTTP 200 response or after streaming output has started. Entries include the request correlation
+ID, transport, request category, attempt, HTTP status and, when available, a bounded upstream error
+code or field-shape summary. Raw error messages, response text, credentials and upstream response
+IDs are not logged. No error code is invented when the provider omits it.
+
+Correlate these entries with `DEV_ROUTER_REQUEST` by `requestId` in development runs. Preserve the
+active log and its `.previous` file promptly after a recurrence, before rotation. A stream ending
+without a terminal response event is evidence of an incomplete response, not proof of a specific
+network, account or provider defect. These diagnostics do not change retry budgets or permit
+replaying visible output or tool effects.
+
 ## Trace contents
 
 The development trace records:

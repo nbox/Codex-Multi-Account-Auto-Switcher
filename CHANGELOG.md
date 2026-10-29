@@ -45,6 +45,9 @@ Notable user-visible changes are recorded here.
 
 ### Fixed
 
+- HTTP 200 responses that already contain a detected SSE error or truncated response no longer
+  mark the selected account as successfully accepted. Healthy-stream affinity timing and
+  retry/replay rules are unchanged; safe SSE error diagnostics also cover errors after output.
 - Native/manual account selection now shows comparable rows with plan, account health, separate
   quota windows, reset times and freshness instead of a name-only dropdown. Quota presentation
   is shared with Dashboard; switching still requires an explicit account action.

@@ -583,6 +583,25 @@ async function startDesktopApplication(): Promise<void> {
     },
     protocolTrace: (event) => {
       developmentTrace.recordRouterProtocolEvent(event);
+      if (
+        (event.phase === "upstream-response" || event.phase === "upstream-event") &&
+        event.eventType?.startsWith("failure:sse-error") === true
+      ) {
+        logger.warn("ROUTER_UPSTREAM_SSE_ERROR", "Upstream response contained an error event", {
+          requestId: event.requestId,
+          transport: event.transport,
+          requestKind: event.requestKind,
+          ...(event.attempt === undefined ? {} : { attempt: event.attempt }),
+          ...(event.upstreamStatus === undefined ? {} : { upstreamStatus: event.upstreamStatus }),
+          eventType: event.eventType,
+          ...(event.upstreamErrorCode === undefined
+            ? {}
+            : { upstreamErrorCode: event.upstreamErrorCode }),
+          ...(event.upstreamFailureShape === undefined
+            ? {}
+            : { upstreamFailureShape: event.upstreamFailureShape }),
+        });
+      }
       if (event.phase === "upstream-response" && event.upstreamStatus === 429) {
         logger.warn("ROUTER_UPSTREAM_RATE_LIMITED", "Upstream returned HTTP 429", {
           requestId: event.requestId,

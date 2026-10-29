@@ -2140,18 +2140,26 @@ export function createAccountAwareResponsesHandler(options: {
                 // Response metadata is observability and cannot replace a valid upstream response.
               }
             }
-            try {
-              await options.selector.recordAccepted?.({
-                requestId: request.requestId,
-                accountId: currentSelection.accountId,
-                ...(request.sessionKey === undefined ? {} : { sessionKey: request.sessionKey }),
-                ...(request.oneRunAccountId === undefined
-                  ? {}
-                  : { oneRunAccountId: request.oneRunAccountId }),
-                responseStatus,
-              });
-            } catch {
-              // Affinity is an optimization and must not replace a valid upstream response.
+            const knownMaterializedFailure =
+              materializedEvents.some((event) => event.terminal === "failed") ||
+              (materializedEvents.length > 0 &&
+                !materializedEvents.some((event) => event.terminal !== null));
+            // HTTP 200 is not acceptance when inspection already found a failed/truncated body.
+            // Healthy streams retain their existing affinity timing before downstream consumption.
+            if (!unclassifiedSseFailure && !knownMaterializedFailure) {
+              try {
+                await options.selector.recordAccepted?.({
+                  requestId: request.requestId,
+                  accountId: currentSelection.accountId,
+                  ...(request.sessionKey === undefined ? {} : { sessionKey: request.sessionKey }),
+                  ...(request.oneRunAccountId === undefined
+                    ? {}
+                    : { oneRunAccountId: request.oneRunAccountId }),
+                  responseStatus,
+                });
+              } catch {
+                // Affinity is an optimization and must not replace a valid upstream response.
+              }
             }
             const terminal = {
               completed: () => {
@@ -2200,8 +2208,18 @@ export function createAccountAwareResponsesHandler(options: {
             };
             const observedOwners = new Set<string>();
             let usageRecorded = false;
+            let failureTraced = unclassifiedSseFailure;
             const completeBodyForContinuity = freshReplayBody;
             const observeResponseEvent = async (event: ObservedResponseEvent) => {
+              if (event.terminal === "failed" && !failureTraced) {
+                failureTraced = true;
+                trace("upstream-event", {
+                  attempt,
+                  upstreamStatus: responseStatus,
+                  eventType: "failure:sse-error",
+                  ...(event.failureCode === null ? {} : { upstreamErrorCode: event.failureCode }),
+                });
+              }
               if (
                 event.responseId !== null &&
                 !observedOwners.has(event.responseId) &&

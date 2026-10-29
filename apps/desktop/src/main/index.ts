@@ -580,6 +580,10 @@ async function startDesktopApplication(): Promise<void> {
     features: protocolFeatures,
     onHttpAttemptFailure: (event) => {
       logger.info("ROUTER_HTTP_ATTEMPT_FAILED", "HTTP attempt failed (metadata only)", event);
+      developmentTrace.recordHttpAttemptFailure(event);
+    },
+    onHttpAttemptHeaders: (event) => {
+      logger.info("ROUTER_HTTP_ATTEMPT_HEADERS", "HTTP attempt received response headers", event);
     },
     protocolTrace: (event) => {
       developmentTrace.recordRouterProtocolEvent(event);

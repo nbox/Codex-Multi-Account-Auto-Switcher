@@ -56,6 +56,267 @@ function stalledResponse(signal: AbortSignal | null | undefined, onCancel: () =>
 }
 
 describe("FetchAccountUpstream", () => {
+  it("distinguishes a stalled replayable source from a caller cancellation", async () => {
+    const reports: Array<Record<string, unknown>> = [];
+    const request = vi.fn<typeof fetch>((_input, init) => {
+      const body = init?.body;
+      if (!(body instanceof ReadableStream)) throw new TypeError("Expected a Web stream body");
+      const consume = new Response(body).arrayBuffer();
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener(
+          "abort",
+          () => {
+            void consume.catch(() => undefined);
+            const reason: unknown = init.signal?.reason;
+            reject(reason instanceof Error ? reason : new Error("Aborted"));
+          },
+          { once: true },
+        );
+      });
+    });
+    const body: ReplayableJsonBody = {
+      kind: "replayable-json",
+      storage: "memory",
+      byteLength: 8,
+      metadata: { model: REQUEST.model },
+      async *open() {
+        await Promise.resolve();
+        yield new Uint8Array([1]);
+        await new Promise<void>(() => undefined);
+      },
+      readText: () => Promise.resolve("{}"),
+      dispose: () => Promise.resolve(),
+    };
+    const upstream = new FetchAccountUpstream(
+      request,
+      "https://example.invalid",
+      20,
+      (event) => reports.push(event),
+      undefined,
+      100,
+      20,
+    );
+
+    await expect(
+      upstream.send({ ...REQUEST, body, signal: new AbortController().signal }),
+    ).rejects.toMatchObject({ name: "TimeoutError" });
+    expect(reports[0]).toMatchObject({
+      timeoutReason: "upload-inactivity",
+      bodySourceState: "reading",
+      bodyBytesProvided: 1,
+      effectiveBudgetMs: 100,
+    });
+  });
+
+  it("allows progressive upload beyond the headers budget and reports headers", async () => {
+    const reports: Array<Record<string, unknown>> = [];
+    const headersReports: Array<Record<string, unknown>> = [];
+    const request = vi.fn<typeof fetch>(async (_input, init) => {
+      const body = init?.body;
+      if (!(body instanceof ReadableStream)) throw new TypeError("Expected a Web stream body");
+      await new Response(body).arrayBuffer();
+      return new Response('data: {"type":"response.completed"}\n\n', { status: 200 });
+    });
+    const body: ReplayableJsonBody = {
+      kind: "replayable-json",
+      storage: "memory",
+      byteLength: 4 * 1024 * 1024,
+      metadata: { model: REQUEST.model },
+      async *open() {
+        await Promise.resolve();
+        yield new Uint8Array([1]);
+        await new Promise((resolve) => setTimeout(resolve, 8));
+        yield new Uint8Array([2]);
+        await new Promise((resolve) => setTimeout(resolve, 8));
+        yield new Uint8Array([3]);
+      },
+      readText: () => Promise.resolve("{}"),
+      dispose: () => Promise.resolve(),
+    };
+    const upstream = new FetchAccountUpstream(
+      request,
+      "https://example.invalid",
+      10,
+      (event) => reports.push(event),
+      (event) => headersReports.push(event),
+      100,
+      30,
+    );
+
+    const response = await upstream.send({
+      ...REQUEST,
+      body,
+      signal: new AbortController().signal,
+      attempt: 2,
+      sendOrdinal: 3,
+    });
+
+    expect(response.status).toBe(200);
+    expect(reports).toEqual([]);
+    expect(headersReports[0]).toMatchObject({
+      attempt: 2,
+      sendOrdinal: 3,
+      bodyBytes: 4 * 1024 * 1024,
+      bodyBytesProvided: 3,
+      bodySourceState: "complete",
+      upstreamStatus: 200,
+    });
+  });
+
+  it("does not re-arm upload timers when headers arrive before source EOF", async () => {
+    const request = vi.fn<typeof fetch>(async (_input, init) => {
+      const body = init?.body;
+      if (!(body instanceof ReadableStream)) throw new TypeError("Expected a Web stream body");
+      await body.getReader().read();
+      return new Response("ok", { status: 200 });
+    });
+    const body: ReplayableJsonBody = {
+      kind: "replayable-json",
+      storage: "memory",
+      byteLength: 1,
+      metadata: { model: REQUEST.model },
+      async *open() {
+        yield new Uint8Array([1]);
+        await new Promise<void>(() => undefined);
+      },
+      readText: () => Promise.resolve("{}"),
+      dispose: () => Promise.resolve(),
+    };
+    const upstream = new FetchAccountUpstream(
+      request,
+      "https://example.invalid",
+      10,
+      undefined,
+      undefined,
+      50,
+      10,
+    );
+    const response = await upstream.send({
+      ...REQUEST,
+      body,
+      signal: new AbortController().signal,
+    });
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of response.body as AsyncIterable<Uint8Array>) chunks.push(chunk);
+    expect(Buffer.concat(chunks).toString()).toBe("ok");
+  });
+
+  it("does not let header diagnostics alter a successful response", async () => {
+    const request = vi.fn<typeof fetch>(async (_input, init) => {
+      const body = init?.body;
+      if (!(body instanceof ReadableStream)) throw new TypeError("Expected a Web stream body");
+      await new Response(body).arrayBuffer();
+      return new Response("ok", { status: 200 });
+    });
+    const body: ReplayableJsonBody = {
+      kind: "replayable-json",
+      storage: "memory",
+      byteLength: 4 * 1024 * 1024,
+      metadata: { model: REQUEST.model },
+      async *open() {
+        await Promise.resolve();
+        yield new Uint8Array([1]);
+      },
+      readText: () => Promise.resolve("{}"),
+      dispose: () => Promise.resolve(),
+    };
+    const upstream = new FetchAccountUpstream(
+      request,
+      "https://example.invalid",
+      100,
+      undefined,
+      () => {
+        throw new Error("diagnostics must be isolated");
+      },
+      200,
+      100,
+    );
+
+    const response = await upstream.send({
+      ...REQUEST,
+      body,
+      signal: new AbortController().signal,
+    });
+    expect(response.status).toBe(200);
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of response.body as AsyncIterable<Uint8Array>) chunks.push(chunk);
+    expect(Buffer.concat(chunks).toString()).toBe("ok");
+  });
+
+  it("stops continuously progressing uploads at the absolute attempt cap", async () => {
+    const reports: Array<Record<string, unknown>> = [];
+    const request = vi.fn<typeof fetch>((_input, init) => {
+      const body = init?.body;
+      if (!(body instanceof ReadableStream)) throw new TypeError("Expected a Web stream body");
+      const consume = new Response(body).arrayBuffer();
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener(
+          "abort",
+          () => {
+            void consume.catch(() => undefined);
+            const reason: unknown = init.signal?.reason;
+            reject(reason instanceof Error ? reason : new Error("Aborted"));
+          },
+          { once: true },
+        );
+      });
+    });
+    const body: ReplayableJsonBody = {
+      kind: "replayable-json",
+      storage: "memory",
+      byteLength: 1_000_000,
+      metadata: { model: REQUEST.model },
+      async *open() {
+        while (true) {
+          yield new Uint8Array([1]);
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+      },
+      readText: () => Promise.resolve("{}"),
+      dispose: () => Promise.resolve(),
+    };
+    const upstream = new FetchAccountUpstream(
+      request,
+      "https://example.invalid",
+      10,
+      (event) => reports.push(event),
+      undefined,
+      50,
+      20,
+    );
+
+    await expect(
+      upstream.send({ ...REQUEST, body, signal: new AbortController().signal }),
+    ).rejects.toBeDefined();
+    expect(reports[0]).toMatchObject({ timeoutReason: "upload-attempt-cap" });
+  });
+
+  it("clips the upstream attempt to the shared recovery budget", async () => {
+    const reports: Array<Record<string, unknown>> = [];
+    const upstream = new FetchAccountUpstream(
+      hangingFetch(),
+      "https://example.invalid",
+      100,
+      (event) => reports.push(event),
+      undefined,
+      1_000,
+      1_000,
+    );
+
+    await expect(
+      upstream.send({
+        ...REQUEST,
+        remainingRecoveryMs: 20,
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toBeDefined();
+    expect(reports[0]).toMatchObject({
+      timeoutReason: "recovery-deadline",
+      effectiveBudgetMs: 20,
+      recoveryRemainingMs: 20,
+    });
+  });
+
   it.each([
     ["guardian", "https://chatgpt.com/backend-api/codex/guardian"],
     ["guardian-classifier", "https://chatgpt.com/backend-api/codex/guardian-classifier"],

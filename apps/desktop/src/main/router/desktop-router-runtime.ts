@@ -40,6 +40,7 @@ import {
   FetchAccountUnaryUpstream,
   FetchAccountUpstream,
   type HttpAttemptFailureDiagnostic,
+  type HttpAttemptHeadersDiagnostic,
 } from "./fetch-account-upstream.js";
 import { UndiciAccountWebSocketUpstream } from "./undici-account-websocket-upstream.js";
 
@@ -208,6 +209,7 @@ export interface DesktopRouterRuntimeOptions {
   readonly websocketUpstream?: AccountWebSocketUpstreamPort;
   readonly onRequestBodyEvent?: (event: RequestBodyEvent) => void;
   readonly onHttpAttemptFailure?: (event: HttpAttemptFailureDiagnostic) => void;
+  readonly onHttpAttemptHeaders?: (event: HttpAttemptHeadersDiagnostic) => void;
   readonly onLocalRouteRejection?: (event: LocalRouteRejectionEvent) => void;
   readonly onLocalAdmissionRejection?: (event: LocalAdmissionRejectionEvent) => void;
   readonly protocolTrace?: RouterProtocolTraceSink;
@@ -373,10 +375,22 @@ export class DesktopRouterRuntime implements LifecycleService {
           };
     const upstream =
       options.upstream ??
-      new FetchAccountUpstream(undefined, undefined, undefined, options.onHttpAttemptFailure);
+      new FetchAccountUpstream(
+        undefined,
+        undefined,
+        undefined,
+        options.onHttpAttemptFailure,
+        options.onHttpAttemptHeaders,
+      );
     const unaryUpstream =
       options.unaryUpstream ??
-      new FetchAccountUnaryUpstream(undefined, undefined, undefined, options.onHttpAttemptFailure);
+      new FetchAccountUnaryUpstream(
+        undefined,
+        undefined,
+        undefined,
+        options.onHttpAttemptFailure,
+        options.onHttpAttemptHeaders,
+      );
     const websocketUpstream = options.websocketUpstream ?? new UndiciAccountWebSocketUpstream();
     const responseHandler = createAccountAwareResponsesHandler({
       selector,

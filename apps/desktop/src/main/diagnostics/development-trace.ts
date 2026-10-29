@@ -66,6 +66,7 @@ interface PendingRoutingRequest {
   eventCount: number;
   accountSelected: boolean;
   lastReasonCode: string | undefined;
+  lastAttemptFailureReason: string | undefined;
 }
 
 interface ProtocolEventAggregate {
@@ -249,6 +250,7 @@ export class DevelopmentTrace implements IpcInvocationObserver {
       eventCount: 0,
       accountSelected: false,
       lastReasonCode: undefined,
+      lastAttemptFailureReason: undefined,
     };
     pending.eventCount += 1;
     pending.accountSelected ||= event.kind === "account-selected";
@@ -267,11 +269,40 @@ export class DevelopmentTrace implements IpcInvocationObserver {
       requestId: key,
       outcome: event.kind,
       reasonCode: event.reasonCode ?? pending.lastReasonCode ?? "not-recorded",
+      ...(pending.lastAttemptFailureReason === undefined
+        ? {}
+        : { lastAttemptFailureReason: pending.lastAttemptFailureReason }),
       durationMs: elapsedMilliseconds(pending.firstTimestamp, event.occurredAt),
       eventCount: pending.eventCount,
       accountSelected: pending.accountSelected,
       ...protocolTraceDetails(protocol),
     });
+  }
+
+  public recordHttpAttemptFailure(event: {
+    readonly requestId: string;
+    readonly timeoutReason?: string;
+    readonly errorCode?: string;
+    readonly causeCode?: string;
+  }): void {
+    if (!this.enabled) return;
+    const key = event.requestId;
+    const pending = this.#routingRequests.get(key) ?? {
+      firstTimestamp: this.#now(),
+      eventCount: 0,
+      accountSelected: false,
+      lastReasonCode: undefined,
+      lastAttemptFailureReason: undefined,
+    };
+    const reason =
+      event.timeoutReason ??
+      (event.causeCode !== undefined && event.causeCode !== "other"
+        ? event.causeCode
+        : event.errorCode !== undefined && event.errorCode !== "other"
+          ? event.errorCode
+          : undefined);
+    if (reason !== undefined) pending.lastAttemptFailureReason = boundedProtocolLabel(reason);
+    this.#routingRequests.set(key, pending);
   }
 
   public recordRouterProtocolEvent(event: RouterProtocolTraceEvent): void {
@@ -384,6 +415,9 @@ export class DevelopmentTrace implements IpcInvocationObserver {
           eventCount: pending.eventCount,
           accountSelected: pending.accountSelected,
           reasonCode: pending.lastReasonCode ?? "not-recorded",
+          ...(pending.lastAttemptFailureReason === undefined
+            ? {}
+            : { lastAttemptFailureReason: pending.lastAttemptFailureReason }),
           ...protocolTraceDetails(protocol),
         },
       );

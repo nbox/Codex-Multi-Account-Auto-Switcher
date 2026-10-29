@@ -346,6 +346,13 @@ describe("account-aware response handler", () => {
       ACCESS_TOKEN,
       "rotated-access",
     ]);
+    expect(state.upstreamMock.mock.calls.map(([input]) => input.attempt)).toEqual([1, 1]);
+    expect(state.upstreamMock.mock.calls.map(([input]) => input.sendOrdinal)).toEqual([1, 2]);
+    expect(state.upstreamMock.mock.calls[0]?.[0].remainingRecoveryMs).toBeTypeOf("number");
+    expect(state.upstreamMock.mock.calls[1]?.[0].remainingRecoveryMs).toBeTypeOf("number");
+    expect(state.upstreamMock.mock.calls[1]?.[0].remainingRecoveryMs).toBeLessThanOrEqual(
+      state.upstreamMock.mock.calls[0]?.[0].remainingRecoveryMs ?? Number.MAX_SAFE_INTEGER,
+    );
     expect(traces).toContainEqual(
       expect.objectContaining({
         phase: "replay",

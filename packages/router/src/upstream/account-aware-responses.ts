@@ -144,6 +144,10 @@ export interface AccountUpstreamRequest {
   readonly sessionKey?: string;
   readonly signal: AbortSignal;
   readonly route?: CodexStreamingRouteId;
+  /** Secret-free routing attempt context for bounded upstream budgets and diagnostics. */
+  readonly attempt?: number;
+  readonly sendOrdinal?: number;
+  readonly remainingRecoveryMs?: number;
 }
 
 export interface AccountUpstreamPort {
@@ -654,7 +658,10 @@ const MAX_PREVISIBLE_PREFIX_BYTES = MAX_OBSERVED_SSE_EVENT_BYTES * 2;
 // This is an inactivity budget, not a total response budget. Codex can emit
 // only control/keepalive events while it is reasoning; those events must keep
 // the pre-visible inspection alive until the shared recovery deadline.
-const PREVISIBLE_INACTIVITY_TIMEOUT_MS = 10_000;
+// A large context can legitimately spend longer than ten seconds between
+// control events. This remains an inactivity budget, not a total response
+// budget, and is always capped by the shared recovery deadline.
+const PREVISIBLE_INACTIVITY_TIMEOUT_MS = 120_000;
 function retryDelayMilliseconds(
   retryNumber: number,
   retryAfterMs: number | null,
@@ -1838,6 +1845,7 @@ export function createAccountAwareResponsesHandler(options: {
     const accountAttemptCounts = new Map<AccountId, number>();
     let retriesOnCurrentAccount = 0;
     let lastAccountId = selected.accountId;
+    let sendOrdinal = 0;
     for (let attempt = 1; attempt <= retryPolicy.maxAttempts; attempt += 1) {
       if (recoveryExpired()) {
         trace("terminal", { attempt, failureCode: "recovery-timeout" });
@@ -1932,6 +1940,11 @@ export function createAccountAwareResponsesHandler(options: {
           selectedCredential: NonNullable<typeof credential>,
           authRecovery: boolean,
         ) => {
+          const remainingRecoveryMs = Math.max(0, recoveryDeadline - now().getTime());
+          if (remainingRecoveryMs <= 0) {
+            throw new DOMException("Recovery deadline exceeded", "TimeoutError");
+          }
+          sendOrdinal += 1;
           trace("upstream-send", {
             attempt,
             fallback: attempt > 1 && staleRecoveryAttempts === 0,
@@ -1953,6 +1966,9 @@ export function createAccountAwareResponsesHandler(options: {
             headers: request.headers,
             ...(request.route === undefined ? {} : { route: request.route }),
             ...(request.sessionKey === undefined ? {} : { sessionKey: request.sessionKey }),
+            attempt,
+            sendOrdinal,
+            remainingRecoveryMs,
             signal: request.signal,
           });
         };

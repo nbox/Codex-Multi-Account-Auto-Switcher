@@ -26,6 +26,18 @@ response-body reads. It includes the phase, cancellation/timeout source, elapsed
 progress and bounded error names/codes. Body-source progress only confirms that bytes were handed
 to fetch; it does not prove that the upstream server received them.
 
+For streamed requests it also records the bounded attempt context (`attempt`, `sendOrdinal`), the
+effective phase budget, remaining shared recovery time, and an allowlisted timeout reason such as
+`upload-inactivity`, `upload-attempt-cap`, `headers-wait`, `recovery-deadline`, or
+`response-body`. A large streamed request may produce one `ROUTER_HTTP_ATTEMPT_HEADERS` entry when
+response headers arrive. That entry is a transport milestone, not a successful model response.
+The upload inactivity budget measures progress from the local replayable body source; it is not a
+delivery acknowledgement from the upstream server.
+
+The current streamed-attempt cap is 300 seconds. This is a local product safety bound for one
+attempt, chosen to allow unusually large request bodies without allowing one stalled attempt to
+consume the whole recovery window; it is not an OpenAI or provider guarantee.
+
 `ROUTER_UPSTREAM_SSE_ERROR` records detected response error events, including errors inside an
 HTTP 200 response or after streaming output has started. Entries include the request correlation
 ID, transport, request category, attempt, HTTP status and, when available, a bounded upstream error

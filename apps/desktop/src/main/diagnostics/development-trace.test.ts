@@ -180,6 +180,33 @@ describe("DevelopmentTrace", () => {
     expect(store.search({ query: "", limit: 10 })).toEqual([]);
   });
 
+  it("keeps the upstream attempt reason beside the routing outcome", () => {
+    const { store, subject } = trace();
+    const base = {
+      requestId: requestId("00000000-0000-4000-8000-000000000903"),
+      occurredAt: "2026-07-23T12:00:00.000Z",
+    };
+    subject.start();
+    subject.recordRoutingEvent({ ...base, kind: "request-accepted", reasonCode: "accepted" });
+    subject.recordHttpAttemptFailure({
+      requestId: String(base.requestId),
+      timeoutReason: "upload-inactivity",
+      errorCode: "other",
+      causeCode: "other",
+    });
+    subject.recordRoutingEvent({
+      ...base,
+      kind: "request-cancelled",
+      occurredAt: "2026-07-23T12:00:00.250Z",
+      reasonCode: "request-cancelled",
+    });
+    subject.finish();
+
+    const serialized = JSON.stringify(store.search({ query: "DEV_ROUTER_REQUEST", limit: 10 }));
+    expect(serialized).toContain('"reasonCode":"request-cancelled"');
+    expect(serialized).toContain('"lastAttemptFailureReason":"upload-inactivity"');
+  });
+
   it("records routing, mode, quota-reset and authorization-link mutations as actions", () => {
     const { store, subject } = trace();
     subject.start();

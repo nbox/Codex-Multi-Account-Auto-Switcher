@@ -18,6 +18,7 @@ export const UPSTREAM_RESPONSES_URL = "https://chatgpt.com/backend-api/codex/res
 export const UPSTREAM_CODEX_BASE_URL = "https://chatgpt.com/backend-api/codex/";
 const DEFAULT_UPSTREAM_TIMEOUT_MS = 120_000;
 const MAX_UPSTREAM_TIMEOUT_MS = 120_000;
+const DEFAULT_STREAMED_ATTEMPT_CAP_MS = 300_000;
 const DEFAULT_UNARY_UPSTREAM_TIMEOUT_MS = 600_000;
 const MAX_UNARY_UPSTREAM_TIMEOUT_MS = 600_000;
 
@@ -27,6 +28,17 @@ export interface HttpAttemptFailureDiagnostic {
   readonly transport: "http" | "http-json";
   readonly stage: "before-response-headers" | "response-body";
   readonly abortSource: "none" | "caller" | "local-timeout" | "router-cancel";
+  readonly timeoutReason?:
+    | "upload-inactivity"
+    | "upload-attempt-cap"
+    | "headers-wait"
+    | "recovery-deadline"
+    | "response-body";
+  readonly attempt?: number;
+  readonly sendOrdinal?: number;
+  readonly effectiveBudgetMs?: number;
+  readonly recoveryRemainingMs?: number;
+  readonly bodySourceIdleMs?: number;
   readonly elapsedMs: number;
   readonly timeoutMs: number;
   readonly bodyMode: "buffered" | "streamed";
@@ -40,6 +52,19 @@ export interface HttpAttemptFailureDiagnostic {
   readonly errorCode: string;
   readonly causeName: string;
   readonly causeCode: string;
+}
+
+export interface HttpAttemptHeadersDiagnostic {
+  readonly requestId: string;
+  readonly transport: "http" | "http-json";
+  readonly attempt?: number;
+  readonly sendOrdinal?: number;
+  readonly bodyBytes: number;
+  readonly bodyBytesProvided: number;
+  readonly bodySourceState: "not-started" | "reading" | "complete" | "failed";
+  readonly bodySourceCompletedMs?: number;
+  readonly headersReceivedMs: number;
+  readonly upstreamStatus: number;
 }
 
 const DIAGNOSTIC_ERROR_NAMES = new Set(["Error", "TypeError", "AbortError", "TimeoutError"]);
@@ -128,6 +153,9 @@ interface FetchRequestIdentity {
   readonly body: AccountUpstreamRequest["body"];
   readonly headers: Readonly<Record<string, string>>;
   readonly signal: AbortSignal;
+  readonly attempt?: number;
+  readonly sendOrdinal?: number;
+  readonly remainingRecoveryMs?: number;
 }
 
 async function sendAccountRequest(
@@ -137,6 +165,11 @@ async function sendAccountRequest(
   request: FetchRequestIdentity,
   transport: "http" | "http-json",
   onFailure: ((event: HttpAttemptFailureDiagnostic) => void) | undefined,
+  onHeaders: ((event: HttpAttemptHeadersDiagnostic) => void) | undefined,
+  options: {
+    readonly streamedAttemptCapMs: number;
+    readonly streamedSourceIdleMs: number;
+  },
 ): Promise<ResponsesProxyResponse> {
   const startedAt = performance.now();
   const headers = buildAccountUpstreamHeaders(request, transport);
@@ -145,16 +178,25 @@ async function sendAccountRequest(
   let bodyBytesProvided = 0;
   let bodySourceState: HttpAttemptFailureDiagnostic["bodySourceState"] = "not-started";
   let bodySourceCompletedMs: number | undefined;
+  let bodySourceLastProgressAt = startedAt;
+  let bodySourceIdleMs: number | undefined;
+  let headersReceivedMs: number | undefined;
+  let upstreamStatus: number | undefined;
   async function* observedBody(): AsyncGenerator<Uint8Array> {
     if (!isReplayableJsonBody(requestBody)) return;
     bodySourceState = "reading";
     try {
       for await (const chunk of requestBody.open()) {
+        if (chunk.byteLength === 0) continue;
         bodyBytesProvided += chunk.byteLength;
+        bodySourceLastProgressAt = performance.now();
+        armSourceIdleTimer();
         yield chunk;
       }
       bodySourceState = "complete";
       bodySourceCompletedMs = Math.round(performance.now() - startedAt);
+      if (sourceIdleTimer !== undefined) clearTimeout(sourceIdleTimer);
+      if (headersReceivedMs === undefined) armHeadersTimer();
     } catch (error) {
       bodySourceState = "failed";
       throw error;
@@ -177,6 +219,64 @@ async function sendAccountRequest(
   }
   const controller = new AbortController();
   let abortSource: HttpAttemptFailureDiagnostic["abortSource"] = "none";
+  let timeoutReason: HttpAttemptFailureDiagnostic["timeoutReason"];
+  let sourceIdleTimer: ReturnType<typeof setTimeout> | undefined;
+  let headersTimer: ReturnType<typeof setTimeout> | undefined;
+  const remainingRecoveryMs = request.remainingRecoveryMs;
+  const effectiveBudgetMs = Math.max(
+    1,
+    Math.min(
+      remainingRecoveryMs ?? Number.MAX_SAFE_INTEGER,
+      streaming ? options.streamedAttemptCapMs : timeoutMs,
+    ),
+  );
+  const clearTimers = () => {
+    if (attemptTimer !== undefined) clearTimeout(attemptTimer);
+    if (sourceIdleTimer !== undefined) clearTimeout(sourceIdleTimer);
+    if (headersTimer !== undefined) clearTimeout(headersTimer);
+  };
+  const armSourceIdleTimer = () => {
+    if (!streaming || controller.signal.aborted || headersReceivedMs !== undefined) return;
+    if (sourceIdleTimer !== undefined) clearTimeout(sourceIdleTimer);
+    const delayMs = Math.min(options.streamedSourceIdleMs, effectiveBudgetMs);
+    const budgetReason: HttpAttemptFailureDiagnostic["timeoutReason"] =
+      remainingRecoveryMs !== undefined && effectiveBudgetMs >= remainingRecoveryMs
+        ? "recovery-deadline"
+        : effectiveBudgetMs <= options.streamedAttemptCapMs
+          ? "upload-attempt-cap"
+          : "upload-inactivity";
+    sourceIdleTimer = setTimeout(() => {
+      if (controller.signal.aborted || headersReceivedMs !== undefined) return;
+      timeoutReason = delayMs >= effectiveBudgetMs ? budgetReason : "upload-inactivity";
+      abortSource = "local-timeout";
+      bodySourceIdleMs = Math.max(0, Math.round(performance.now() - bodySourceLastProgressAt));
+      controller.abort(new DOMException("Request body source stalled", "TimeoutError"));
+    }, delayMs);
+    sourceIdleTimer.unref?.();
+  };
+  const armHeadersTimer = () => {
+    if (!streaming || controller.signal.aborted) return;
+    if (headersTimer !== undefined) clearTimeout(headersTimer);
+    const remainingAttemptMs = Math.max(1, effectiveBudgetMs - (performance.now() - startedAt));
+    const remainingRecovery =
+      remainingRecoveryMs === undefined
+        ? Number.MAX_SAFE_INTEGER
+        : Math.max(1, remainingRecoveryMs - (performance.now() - startedAt));
+    const headerDelayMs = Math.min(timeoutMs, remainingAttemptMs, remainingRecovery);
+    const headerTimeoutReason: HttpAttemptFailureDiagnostic["timeoutReason"] =
+      remainingRecovery <= headerDelayMs
+        ? "recovery-deadline"
+        : remainingAttemptMs <= headerDelayMs
+          ? "upload-attempt-cap"
+          : "headers-wait";
+    headersTimer = setTimeout(() => {
+      if (controller.signal.aborted || headersReceivedMs !== undefined) return;
+      timeoutReason = headerTimeoutReason;
+      abortSource = "local-timeout";
+      controller.abort(new DOMException("Upstream headers timed out", "TimeoutError"));
+    }, headerDelayMs);
+    headersTimer.unref?.();
+  };
   const abortFromCaller = () => {
     if (!controller.signal.aborted) abortSource = "caller";
     controller.abort(request.signal.reason);
@@ -188,20 +288,29 @@ async function sendAccountRequest(
   function cleanup() {
     if (cleaned) return;
     cleaned = true;
-    clearTimeout(timeout);
+    clearTimers();
     request.signal.removeEventListener("abort", abortFromCaller);
   }
-  const timeout = setTimeout(() => {
+  const attemptTimer = setTimeout(() => {
+    if (!fullLifecycleTimeout && headersReceivedMs !== undefined) return;
     if (!controller.signal.aborted) abortSource = "local-timeout";
+    timeoutReason =
+      remainingRecoveryMs !== undefined && effectiveBudgetMs >= remainingRecoveryMs
+        ? "recovery-deadline"
+        : streaming
+          ? "upload-attempt-cap"
+          : fullLifecycleTimeout
+            ? "response-body"
+            : "headers-wait";
     controller.abort(
       new DOMException(
-        fullLifecycleTimeout ? "Upstream response timed out" : "Upstream headers timed out",
+        fullLifecycleTimeout ? "Upstream response timed out" : "Upstream attempt timed out",
         "TimeoutError",
       ),
     );
     cleanup();
-  }, timeoutMs);
-  timeout.unref?.();
+  }, effectiveBudgetMs);
+  attemptTimer.unref?.();
   const cancel = (reason?: unknown) => {
     if (!controller.signal.aborted) abortSource = "router-cancel";
     controller.abort(
@@ -217,8 +326,6 @@ async function sendAccountRequest(
     redirect: "error",
     ...(streaming ? { duplex: "half" as const } : {}),
   };
-  let headersReceivedMs: number | undefined;
-  let upstreamStatus: number | undefined;
   const reportFailure = (error: unknown) => {
     if (onFailure === undefined) return;
     try {
@@ -229,6 +336,12 @@ async function sendAccountRequest(
         transport,
         stage: headersReceivedMs === undefined ? "before-response-headers" : "response-body",
         abortSource,
+        ...(timeoutReason === undefined ? {} : { timeoutReason }),
+        ...(request.attempt === undefined ? {} : { attempt: request.attempt }),
+        ...(request.sendOrdinal === undefined ? {} : { sendOrdinal: request.sendOrdinal }),
+        effectiveBudgetMs,
+        ...(remainingRecoveryMs === undefined ? {} : { recoveryRemainingMs: remainingRecoveryMs }),
+        ...(bodySourceIdleMs === undefined ? {} : { bodySourceIdleMs }),
         elapsedMs: Math.round(performance.now() - startedAt),
         timeoutMs,
         bodyMode: streaming ? "streamed" : "buffered",
@@ -247,18 +360,60 @@ async function sendAccountRequest(
       // Diagnostics must not affect cancellation, retries, or the original error.
     }
   };
+  const reportHeaders = (event: HttpAttemptHeadersDiagnostic) => {
+    try {
+      onHeaders?.(event);
+    } catch {
+      // Header diagnostics must never affect the upstream response.
+    }
+  };
   try {
+    if (streaming) armSourceIdleTimer();
     const response = await fetchImpl(endpoint, init);
+    if (controller.signal.aborted) {
+      if (response.body !== null) void response.body.cancel().catch(() => undefined);
+      throw controller.signal.reason instanceof Error
+        ? controller.signal.reason
+        : new DOMException("Upstream request aborted", "AbortError");
+    }
     headersReceivedMs = Math.round(performance.now() - startedAt);
     upstreamStatus = response.status;
-    if (!fullLifecycleTimeout) clearTimeout(timeout);
+    if (!fullLifecycleTimeout) clearTimers();
     if (response.body === null) {
+      if (streaming && bodyBytes >= 4 * 1024 * 1024 && onHeaders !== undefined) {
+        reportHeaders({
+          requestId: request.requestId,
+          transport,
+          ...(request.attempt === undefined ? {} : { attempt: request.attempt }),
+          ...(request.sendOrdinal === undefined ? {} : { sendOrdinal: request.sendOrdinal }),
+          bodyBytes,
+          bodyBytesProvided,
+          bodySourceState,
+          ...(bodySourceCompletedMs === undefined ? {} : { bodySourceCompletedMs }),
+          headersReceivedMs,
+          upstreamStatus,
+        });
+      }
       cleanup();
       return {
         status: response.status,
         headers: responseHeaders(response.headers),
         body: await response.text(),
       };
+    }
+    if (streaming && bodyBytes >= 4 * 1024 * 1024 && onHeaders !== undefined) {
+      reportHeaders({
+        requestId: request.requestId,
+        transport,
+        ...(request.attempt === undefined ? {} : { attempt: request.attempt }),
+        ...(request.sendOrdinal === undefined ? {} : { sendOrdinal: request.sendOrdinal }),
+        bodyBytes,
+        bodyBytesProvided,
+        bodySourceState,
+        ...(bodySourceCompletedMs === undefined ? {} : { bodySourceCompletedMs }),
+        headersReceivedMs,
+        upstreamStatus,
+      });
     }
     return {
       status: response.status,
@@ -280,6 +435,11 @@ export class FetchAccountUpstream implements AccountUpstreamPort {
     private readonly endpoint = UPSTREAM_RESPONSES_URL,
     private readonly timeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS,
     private readonly onFailure?: (event: HttpAttemptFailureDiagnostic) => void,
+    private readonly onHeaders?: (event: HttpAttemptHeadersDiagnostic) => void,
+    private readonly streamedAttemptCapMs = timeoutMs === DEFAULT_UPSTREAM_TIMEOUT_MS
+      ? DEFAULT_STREAMED_ATTEMPT_CAP_MS
+      : timeoutMs,
+    private readonly streamedSourceIdleMs = timeoutMs,
   ) {
     upstreamTimeout(timeoutMs);
   }
@@ -299,6 +459,11 @@ export class FetchAccountUpstream implements AccountUpstreamPort {
       request,
       "http",
       this.onFailure,
+      this.onHeaders,
+      {
+        streamedAttemptCapMs: this.streamedAttemptCapMs,
+        streamedSourceIdleMs: this.streamedSourceIdleMs,
+      },
     );
   }
 }
@@ -310,6 +475,7 @@ export class FetchAccountUnaryUpstream implements AccountUnaryUpstreamPort {
     private readonly baseUrl = UPSTREAM_CODEX_BASE_URL,
     private readonly timeoutMs = DEFAULT_UNARY_UPSTREAM_TIMEOUT_MS,
     private readonly onFailure?: (event: HttpAttemptFailureDiagnostic) => void,
+    private readonly onHeaders?: (event: HttpAttemptHeadersDiagnostic) => void,
   ) {
     upstreamTimeout(timeoutMs, MAX_UNARY_UPSTREAM_TIMEOUT_MS);
     const parsed = new URL(baseUrl);
@@ -331,6 +497,11 @@ export class FetchAccountUnaryUpstream implements AccountUnaryUpstreamPort {
       request,
       "http-json",
       this.onFailure,
+      this.onHeaders,
+      {
+        streamedAttemptCapMs: this.timeoutMs,
+        streamedSourceIdleMs: this.timeoutMs,
+      },
     );
   }
 }

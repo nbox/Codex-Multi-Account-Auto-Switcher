@@ -8,7 +8,12 @@ import {
 } from "@codex-switcher/router";
 import { describe, expect, it, vi } from "vitest";
 
-import { FetchAccountUnaryUpstream, FetchAccountUpstream } from "./fetch-account-upstream.js";
+import {
+  FetchAccountUnaryUpstream,
+  FetchAccountUpstream,
+  type HttpAttemptFailureDiagnostic,
+  type HttpAttemptHeadersDiagnostic,
+} from "./fetch-account-upstream.js";
 
 const REQUEST = {
   requestId: "timeout-test",
@@ -57,7 +62,7 @@ function stalledResponse(signal: AbortSignal | null | undefined, onCancel: () =>
 
 describe("FetchAccountUpstream", () => {
   it("distinguishes a stalled replayable source from a caller cancellation", async () => {
-    const reports: Array<Record<string, unknown>> = [];
+    const reports: HttpAttemptFailureDiagnostic[] = [];
     const request = vi.fn<typeof fetch>((_input, init) => {
       const body = init?.body;
       if (!(body instanceof ReadableStream)) throw new TypeError("Expected a Web stream body");
@@ -109,8 +114,8 @@ describe("FetchAccountUpstream", () => {
   });
 
   it("allows progressive upload beyond the headers budget and reports headers", async () => {
-    const reports: Array<Record<string, unknown>> = [];
-    const headersReports: Array<Record<string, unknown>> = [];
+    const reports: HttpAttemptFailureDiagnostic[] = [];
+    const headersReports: HttpAttemptHeadersDiagnostic[] = [];
     const request = vi.fn<typeof fetch>(async (_input, init) => {
       const body = init?.body;
       if (!(body instanceof ReadableStream)) throw new TypeError("Expected a Web stream body");
@@ -244,7 +249,7 @@ describe("FetchAccountUpstream", () => {
   });
 
   it("stops continuously progressing uploads at the absolute attempt cap", async () => {
-    const reports: Array<Record<string, unknown>> = [];
+    const reports: HttpAttemptFailureDiagnostic[] = [];
     const request = vi.fn<typeof fetch>((_input, init) => {
       const body = init?.body;
       if (!(body instanceof ReadableStream)) throw new TypeError("Expected a Web stream body");
@@ -292,7 +297,7 @@ describe("FetchAccountUpstream", () => {
   });
 
   it("clips the upstream attempt to the shared recovery budget", async () => {
-    const reports: Array<Record<string, unknown>> = [];
+    const reports: HttpAttemptFailureDiagnostic[] = [];
     const upstream = new FetchAccountUpstream(
       hangingFetch(),
       "https://example.invalid",

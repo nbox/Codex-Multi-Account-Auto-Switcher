@@ -45,6 +45,9 @@ Notable user-visible changes are recorded here.
 
 ### Fixed
 
+- Pre-visible SSE inactivity waits now use 120 seconds only for replayable request bodies of at
+  least 4 MiB; ordinary and unknown-size requests retain 10 seconds, within the shared recovery
+  deadline and existing replay protection.
 - SSE control events no longer produce false error diagnostics or suppress successful account
   acceptance. Error summaries describe the actual failure event, not preceding metadata; buffered
   SSE responses now respect the same no-replay barrier after text or tool output as live streams.

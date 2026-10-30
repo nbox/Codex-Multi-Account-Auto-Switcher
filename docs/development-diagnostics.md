@@ -38,6 +38,11 @@ The current streamed-attempt cap is 300 seconds. This is a local product safety 
 attempt, chosen to allow unusually large request bodies without allowing one stalled attempt to
 consume the whole recovery window; it is not an OpenAI or provider guarantee.
 
+After headers, pre-visible SSE inspection allows 10 seconds without a complete control event
+for ordinary requests, or 120 seconds for replayable bodies of at least 4 MiB. This uses the
+known byte length without reading the body again. Both remain bounded by the shared recovery
+deadline; visible output and tool effects retain the existing no-replay barrier.
+
 `ROUTER_UPSTREAM_SSE_ERROR` records detected response error events, including errors inside an
 HTTP 200 response or after streaming output has started. Entries include the request correlation
 ID, transport, request category, attempt, HTTP status and, when available, a bounded upstream error

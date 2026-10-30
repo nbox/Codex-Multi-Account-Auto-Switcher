@@ -658,10 +658,16 @@ const MAX_PREVISIBLE_PREFIX_BYTES = MAX_OBSERVED_SSE_EVENT_BYTES * 2;
 // This is an inactivity budget, not a total response budget. Codex can emit
 // only control/keepalive events while it is reasoning; those events must keep
 // the pre-visible inspection alive until the shared recovery deadline.
-// A large context can legitimately spend longer than ten seconds between
-// control events. This remains an inactivity budget, not a total response
-// budget, and is always capped by the shared recovery deadline.
-const PREVISIBLE_INACTIVITY_TIMEOUT_MS = 120_000;
+const PREVISIBLE_INACTIVITY_TIMEOUT_MS = 10_000;
+const LARGE_CONTEXT_PREVISIBLE_INACTIVITY_TIMEOUT_MS = 120_000;
+const LARGE_CONTEXT_BODY_BYTES = 4 * 1024 * 1024;
+
+function defaultPrevisibleInspectionTimeoutMs(body: ProxyRequestBody): number {
+  return isReplayableJsonBody(body) && body.byteLength >= LARGE_CONTEXT_BODY_BYTES
+    ? LARGE_CONTEXT_PREVISIBLE_INACTIVITY_TIMEOUT_MS
+    : PREVISIBLE_INACTIVITY_TIMEOUT_MS;
+}
+
 function retryDelayMilliseconds(
   retryNumber: number,
   retryAfterMs: number | null,
@@ -2099,7 +2105,9 @@ export function createAccountAwareResponsesHandler(options: {
         );
         if (classified === null && response.status >= 200 && response.status < 300) {
           const previsible = await inspectPrevisibleStream(response, {
-            timeoutMs: options.previsibleInspectionTimeoutMs ?? PREVISIBLE_INACTIVITY_TIMEOUT_MS,
+            timeoutMs:
+              options.previsibleInspectionTimeoutMs ??
+              defaultPrevisibleInspectionTimeoutMs(attemptBody),
             recoveryDeadline,
             now: () => now().getTime(),
           });

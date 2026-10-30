@@ -10,6 +10,7 @@ import {
   type ResponseAnchorOwnershipPort,
   type ResponsesProxyRequest,
   type RouterProtocolTraceEvent,
+  type ReplayableJsonBody,
 } from "../index.js";
 import { requestAbortReason } from "../transport/request-cancellation.js";
 
@@ -1263,6 +1264,80 @@ describe("account-aware response handler", () => {
     });
     expect(cancelled).toBe(true);
     expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    { label: "unknown-size object", byteLength: null, timeoutMs: 10_000 },
+    { label: "below 4 MiB", byteLength: 4 * 1024 * 1024 - 1, timeoutMs: 10_000 },
+    { label: "exactly 4 MiB", byteLength: 4 * 1024 * 1024, timeoutMs: 120_000 },
+    { label: "above 4 MiB", byteLength: 8 * 1024 * 1024, timeoutMs: 120_000 },
+    { label: "small explicit override", byteLength: 128, overrideMs: 25, timeoutMs: 25 },
+    {
+      label: "large explicit override",
+      byteLength: 8 * 1024 * 1024,
+      overrideMs: 25,
+      timeoutMs: 25,
+    },
+    {
+      label: "large request capped by recovery deadline",
+      byteLength: 8 * 1024 * 1024,
+      recoveryMs: 45_000,
+      timeoutMs: 45_000,
+    },
+  ])("bounds pre-visible inactivity for $label", async (testCase) => {
+    vi.useFakeTimers();
+    try {
+      const state = ports();
+      const stalled = stalledFailureBody();
+      const readText = vi.fn<ReplayableJsonBody["readText"]>();
+      const open = vi.fn<ReplayableJsonBody["open"]>();
+      const body: ResponsesProxyRequest["body"] =
+        testCase.byteLength === null
+          ? { model: "gpt-5.6-sol", input: "hello" }
+          : {
+              kind: "replayable-json",
+              storage: "file",
+              byteLength: testCase.byteLength,
+              metadata: { model: "gpt-5.6-sol" },
+              open,
+              readText,
+              dispose: () => Promise.resolve(),
+            };
+      state.upstreamMock.mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: stalled.body,
+        cancel: stalled.cancel,
+      });
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        ...(testCase.overrideMs === undefined
+          ? {}
+          : { previsibleInspectionTimeoutMs: testCase.overrideMs }),
+        retryPolicy: () =>
+          Promise.resolve({
+            retryTransientErrors: true,
+            retryCapacityErrors: true,
+            maxAttempts: 1,
+            recoveryTimeoutMs: testCase.recoveryMs ?? 300_000,
+          }),
+      });
+
+      const pending = handler(request({ body }));
+      await stalled.readStarted;
+      await vi.advanceTimersByTimeAsync(testCase.timeoutMs - 1);
+      expect(stalled.cancel).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+
+      await expect(pending).resolves.toMatchObject({ status: 504 });
+      expect(stalled.cancel).toHaveBeenCalled();
+      expect(stalled.returned).toHaveBeenCalled();
+      expect(state.upstreamMock).toHaveBeenCalledOnce();
+      expect(open).not.toHaveBeenCalled();
+      expect(readText).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps a healthy pre-visible stream alive while control events arrive", async () => {

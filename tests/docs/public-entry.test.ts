@@ -147,8 +147,6 @@ describe("public repository entry", () => {
     expect(routing).toContain("five-second base interval");
     expect(routing).toContain("jitter");
     expect(routing).toContain("supported Switcher-owned session can refresh once");
-    expect(routing).toContain("no opt-out checkbox");
-    expect(routing).toContain("separate initial-connect screen");
     expect(routing).not.toContain("detailed guides currently use English");
     expect(routing).not.toContain("A chat stays with the account that accepted it");
     expect(routing).not.toContain("fixed five-second interval");

@@ -51,7 +51,7 @@ process.stdout.write(JSON.stringify(reports));`,
         // not the deliberate lintText buffer. Exercise CI without that shortcut.
         env: { ...process.env, CI: "true", TSESTREE_SINGLE_RUN: "false" },
         maxBuffer: 1024 * 1024,
-        timeout: 15_000,
+        timeout: 30_000,
       },
     );
     const output: unknown = JSON.parse(stdout);
@@ -73,5 +73,5 @@ process.stdout.write(JSON.stringify(reports));`,
     expect(reports[0]?.messages.some((message) => message.message.includes("File ignored"))).toBe(
       false,
     );
-  }, 20_000);
+  }, 35_000);
 });

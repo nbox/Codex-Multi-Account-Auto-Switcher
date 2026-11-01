@@ -1,12 +1,17 @@
 import { accountId, requestId, type RoutingEvent } from "@codex-switcher/core";
+import type { RouterProtocolTraceEvent } from "@codex-switcher/router";
 import { ipcChannels } from "@codex-switcher/shared-ipc";
 import { describe, expect, it, vi } from "vitest";
 
 import { BoundedLogStore } from "./bounded-log-store.js";
-import { DevelopmentRoutingEventSink, DevelopmentTrace } from "./development-trace.js";
+import {
+  DevelopmentRoutingEventSink,
+  DevelopmentTrace,
+  safeRouterProtocolTraceDetails,
+} from "./development-trace.js";
 import { RedactedLogger } from "./redacted-logger.js";
 
-function trace(enabled = true) {
+function trace(enabled = true, buildId = "b4ca12abcdef") {
   const store = new BoundedLogStore();
   const logger = new RedactedLogger(store, () => "2026-07-23T12:00:00.000Z");
   return {
@@ -15,6 +20,7 @@ function trace(enabled = true) {
       enabled,
       logger,
       appVersion: "0.1.0",
+      buildId,
       platform: "darwin",
       architecture: "arm64",
       locale: "en",
@@ -178,6 +184,149 @@ describe("DevelopmentTrace", () => {
     expect(subject.recordRendererTrace([])).toBe(false);
     subject.finish();
     expect(store.search({ query: "", limit: 10 })).toEqual([]);
+  });
+
+  it("keeps actual route, safe failure metadata, and state changes beside the final outcome", () => {
+    const { store, subject } = trace();
+    const id = requestId("00000000-0000-4000-8000-000000000905");
+    subject.start();
+    subject.recordRoutingEvent({
+      requestId: id,
+      kind: "request-accepted",
+      occurredAt: "2026-07-23T12:00:00.000Z",
+    });
+    subject.recordRouterProtocolEvent({
+      requestId: String(id),
+      transport: "http",
+      route: "responses",
+      requestKind: "compact-anchored-continuation",
+      phase: "upstream-send",
+      attempt: 2,
+      accountChanged: true,
+      turnStateDropped: true,
+    });
+    subject.recordRouterProtocolEvent({
+      requestId: String(id),
+      transport: "http",
+      route: "responses",
+      requestKind: "compact-anchored-continuation",
+      phase: "upstream-response",
+      upstreamStatus: 400,
+      upstreamErrorCode: "previous_response_not_found",
+      upstreamErrorParam: "previous_response_id",
+      failureCategory: "stale-anchor",
+      accountChanged: false,
+      turnStateDropped: false,
+    });
+    subject.recordRouterProtocolEvent({
+      requestId: String(id),
+      transport: "http",
+      route: "responses",
+      requestKind: "compact-anchored-continuation",
+      phase: "terminal",
+      failureCode: "stale-anchor-retry-delegated",
+    });
+    subject.recordRoutingEvent({
+      requestId: id,
+      kind: "request-failed",
+      occurredAt: "2026-07-23T12:00:00.100Z",
+      reasonCode: "stale-anchor-retry-delegated",
+    });
+    subject.finish();
+
+    expect(store.search({ query: "DEV_SESSION_STARTED", limit: 1 })[0]?.details).toMatchObject({
+      buildId: "b4ca12abcdef",
+    });
+    expect(store.search({ query: "DEV_ROUTER_REQUEST", limit: 1 })[0]?.details).toMatchObject({
+      buildId: "b4ca12abcdef",
+      route: "responses",
+      requestKind: "compact-anchored-continuation",
+      outcome: "request-failed",
+      lastPhase: "terminal",
+      lastFailurePhase: "terminal",
+      lastFailureCategory: "stale-anchor",
+      accountChanged: true,
+      turnStateDropped: true,
+      upstream: [
+        {
+          status: 400,
+          errorCode: "previous_response_not_found",
+          errorParam: "previous_response_id",
+          failureCategory: "stale-anchor",
+          count: 1,
+        },
+      ],
+    });
+    expect(JSON.stringify(store.search({ query: "dev_", limit: 20 }))).not.toContain(
+      "responses-compact",
+    );
+  });
+
+  it("does not persist arbitrary error parameters, build labels, or extra upstream data", () => {
+    const { store, subject } = trace(true, "private_build_secret");
+    const id = requestId("00000000-0000-4000-8000-000000000906");
+    subject.start();
+    subject.recordRoutingEvent({
+      requestId: id,
+      kind: "request-accepted",
+      occurredAt: "2026-07-23T12:00:00.000Z",
+      reasonCode: "upstream-400-private_server_code",
+    });
+    const event = {
+      requestId: String(id),
+      transport: "http" as const,
+      route: "responses" as const,
+      requestKind: "ordinary-generation" as const,
+      phase: "upstream-response" as const,
+      upstreamStatus: 400,
+      upstreamErrorCode: "private_server_code",
+      upstreamErrorParam: "resp_private_response_id",
+      failureCode: "upstream-400-private_server_code",
+      failureCategory: "invalid-request" as const,
+      body: "private_chat_text",
+      headers: { authorization: "private_bearer_value" },
+      upstreamMessage: "private_server_message",
+      turnState: "private_turn_state_value",
+    };
+    subject.recordRouterProtocolEvent(event);
+    subject.finish();
+
+    const entries = store.search({ query: "dev_", limit: 20 });
+    const incomplete = entries.find((entry) => entry.eventCode === "DEV_ROUTER_REQUEST_INCOMPLETE");
+    expect(incomplete?.details).toMatchObject({
+      buildId: "unversioned",
+      outcome: "trace-incomplete",
+      lastPhase: "upstream-response",
+      reasonCode: "upstream-400-unrecognized",
+      lastFailureCode: "upstream-400-unrecognized",
+      lastFailureCategory: "invalid-request",
+      upstream: [{ status: 400, errorCode: "unrecognized", errorParam: "unrecognized" }],
+    });
+    const serialized = JSON.stringify(entries);
+    for (const secret of [
+      "private_build_secret",
+      "private_server_code",
+      "resp_private_response_id",
+      "private_chat_text",
+      "private_bearer_value",
+      "private_server_message",
+      "private_turn_state_value",
+    ]) {
+      expect(serialized).not.toContain(secret);
+    }
+    expect(
+      safeRouterProtocolTraceDetails({
+        ...event,
+        failureCategory: "private_category" as NonNullable<
+          RouterProtocolTraceEvent["failureCategory"]
+        >,
+      }),
+    ).toMatchObject({
+      upstreamErrorCode: "unrecognized",
+      upstreamErrorParam: "unrecognized",
+      reasonCode: "upstream-400-unrecognized",
+      failureCategory: "unknown",
+    });
   });
 
   it("keeps the upstream attempt reason beside the routing outcome", () => {

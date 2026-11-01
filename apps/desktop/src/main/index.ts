@@ -35,6 +35,7 @@ import {
   DevelopmentRoutingEventSink,
   DevelopmentTrace,
   DevelopmentTraceService,
+  safeRouterProtocolTraceDetails,
 } from "./diagnostics/development-trace.js";
 import { DesktopLogActions } from "./diagnostics/ipc-log-service.js";
 import { DesktopDiagnosticPreviewActions } from "./diagnostics/ipc-diagnostic-preview-service.js";
@@ -99,6 +100,10 @@ import {
   OpenAiCodexVersionSource,
 } from "./updates/codex-version-actions.js";
 
+// Normal builds inject a sanitized git revision; standalone tsc is explicit.
+declare const __CODEX_SWITCHER_BUILD_ID__: string;
+const buildId =
+  typeof __CODEX_SWITCHER_BUILD_ID__ === "string" ? __CODEX_SWITCHER_BUILD_ID__ : "unversioned";
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
 const fallbackLocalization = createLocalizationInstance("en");
 let activeLocalization: DesktopLocalizationService | undefined;
@@ -525,6 +530,7 @@ async function startDesktopApplication(): Promise<void> {
     enabled: runtimeConfig.developmentTraceEnabled,
     logger,
     appVersion: app.getVersion(),
+    buildId,
     platform: process.platform,
     architecture: process.arch,
     locale: localization.snapshot.resolved,
@@ -587,6 +593,7 @@ async function startDesktopApplication(): Promise<void> {
     },
     protocolTrace: (event) => {
       developmentTrace.recordRouterProtocolEvent(event);
+      const protocolDetails = { buildId, ...safeRouterProtocolTraceDetails(event) };
       if (
         (event.phase === "upstream-response" || event.phase === "upstream-event") &&
         event.eventType?.startsWith("failure:sse-error") === true
@@ -595,12 +602,10 @@ async function startDesktopApplication(): Promise<void> {
           requestId: event.requestId,
           transport: event.transport,
           requestKind: event.requestKind,
+          ...protocolDetails,
           ...(event.attempt === undefined ? {} : { attempt: event.attempt }),
           ...(event.upstreamStatus === undefined ? {} : { upstreamStatus: event.upstreamStatus }),
           eventType: event.eventType,
-          ...(event.upstreamErrorCode === undefined
-            ? {}
-            : { upstreamErrorCode: event.upstreamErrorCode }),
           ...(event.upstreamFailureShape === undefined
             ? {}
             : { upstreamFailureShape: event.upstreamFailureShape }),
@@ -611,10 +616,8 @@ async function startDesktopApplication(): Promise<void> {
           requestId: event.requestId,
           transport: event.transport,
           requestKind: event.requestKind,
+          ...protocolDetails,
           ...(event.attempt === undefined ? {} : { attempt: event.attempt }),
-          ...(event.upstreamErrorCode === undefined
-            ? {}
-            : { upstreamErrorCode: event.upstreamErrorCode }),
         });
       }
       if (event.phase === "terminal" && event.upstreamStatus === 429) {
@@ -622,8 +625,8 @@ async function startDesktopApplication(): Promise<void> {
           requestId: event.requestId,
           transport: event.transport,
           requestKind: event.requestKind,
+          ...protocolDetails,
           ...(event.attempt === undefined ? {} : { attempt: event.attempt }),
-          ...(event.failureCode === undefined ? {} : { reasonCode: event.failureCode }),
           ...(event.recoveryRemainingMs === undefined
             ? {}
             : { recoveryRemainingMs: event.recoveryRemainingMs }),

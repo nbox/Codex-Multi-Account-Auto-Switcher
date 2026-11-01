@@ -18,3 +18,25 @@ it("emits the local statistics worker beside the bundled development entry witho
   expect(source).toContain("bundle: true");
   expect(source).toContain('external: ["electron"]');
 });
+
+it("stamps only safe compile-time revision metadata into both desktop entry paths", async () => {
+  const source = await readFile(
+    new URL("../apps/desktop/scripts/build-development-main.mjs", import.meta.url),
+    "utf8",
+  );
+  const entry = await readFile(
+    new URL("../apps/desktop/src/main/index.ts", import.meta.url),
+    "utf8",
+  );
+  expect(source).toContain('["rev-parse", "--short=12", "HEAD"]');
+  expect(source).toContain('["diff-index", "--quiet", "HEAD", "--"]');
+  expect(source).toContain("/^[a-f0-9]{12}$/u.test(revisionText)");
+  expect(source).toContain("__CODEX_SWITCHER_BUILD_ID__: JSON.stringify(buildId)");
+  expect(source).toContain('path.join(desktopRoot, "dist", "main", "index.js")');
+  expect(source).toContain("const __CODEX_SWITCHER_BUILD_ID__ = ${JSON.stringify(buildId)};");
+  expect(source).toContain('"unversioned"');
+  expect(entry).toContain('typeof __CODEX_SWITCHER_BUILD_ID__ === "string"');
+  expect(entry).toContain(' : "unversioned"');
+  expect(entry).not.toContain('"node:child_process"');
+  expect(entry).not.toContain("spawnSync(");
+});

@@ -45,6 +45,14 @@ Notable user-visible changes are recorded here.
 
 ### Fixed
 
+- Alternate-account token refresh no longer restores the original account's opaque turn state.
+- Incomplete Responses events are forwarded as terminal, non-successful outcomes without a
+  spurious stream-closed error. Native stale-anchor error signals retain their structured fields.
+- Pre-visible selection, credential and admission waits respect the configured deadline and
+  cancellation without shortening healthy response streaming to the remaining recovery budget.
+- Existing local diagnostics distinguish canonical routes from request-shape heuristics and add
+  a build identifier and allowlisted failure metadata without recording response content.
+
 - Pre-visible SSE inactivity waits now use 120 seconds only for replayable request bodies of at
   least 4 MiB; ordinary and unknown-size requests retain 10 seconds, within the shared recovery
   deadline and existing replay protection.

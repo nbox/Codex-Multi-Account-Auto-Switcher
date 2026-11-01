@@ -48,10 +48,11 @@ attempt per account. This cap does not change the persisted retry preferences fo
 requests; it prevents a multi-megabyte context upload from consuming a long recovery profile
 through repeated full replays. A credential refresh is a physical resend inside one logical
 attempt. When failover changes accounts, the previous account's opaque `x-codex-turn-state` is
-not forwarded.
+not forwarded, including a physical resend after refreshing the alternate account's token.
 
 The WebSocket bridge emits a bounded terminal error envelope with a top-level HTTP status. If
-an SSE body closes without `response.completed`, `response.failed`, or `error`, it emits the
+an SSE body closes without `response.completed`, `response.failed`, `response.incomplete`, or
+`error`, it emits the
 distinct `stream_closed_before_terminal` code instead of leaving the native client waiting for
 its own idle watchdog. These codes contain no provider message, credential, account identifier,
 or response body.
@@ -59,7 +60,20 @@ or response body.
 The integration history-status IPC path returns the last known inventory immediately (or a
 conservative empty preview on a cold start) and refreshes the full JSONL/SQLite inventory in the
 background. Mutation workflows still use the authoritative blocking status before changing
-history, so a UI refresh cannot block the Electron main IPC path or weaken recovery safety.
+history. This avoids awaiting a full inventory on the IPC read path; it is not worker isolation
+and does not establish the absence of CPU/event-loop contention during inventory scanning.
+
+Selection, credential acquisition/refresh and re-admission waits share the configured recovery
+deadline and downstream cancellation. A late admission lease is released instead of resurrecting
+a finished request. The deadline is not a total lifetime cap for healthy visible output; the
+existing response-body inactivity timeout remains separate.
+
+Request aggregates include the canonical `route` separately from heuristic `requestKind`, last
+phase/outcome, allowlisted failure code/parameter/category and `accountChanged`/`turnStateDropped`
+booleans. `compact-anchored-continuation` is a shape heuristic, not evidence of `/responses/compact`.
+Unknown HTTP 400 causes stay unknown and do not gain retries. Normal builds stamp `buildId` from
+the Git revision (with `-dirty` for tracked changes); standalone tsc/archive builds can report
+`unversioned`. No branch names, paths, diffs, request bodies or upstream messages are stamped.
 
 `ROUTER_UPSTREAM_SSE_ERROR` records detected response error events, including errors inside an
 HTTP 200 response or after streaming output has started. Entries include the request correlation

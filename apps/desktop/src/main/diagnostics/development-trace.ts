@@ -79,18 +79,25 @@ interface ProtocolEventAggregate {
 interface UpstreamResponseAggregate {
   readonly status: number | undefined;
   readonly errorCode: string | undefined;
+  readonly errorParam: string | undefined;
+  readonly failureCategory: RouterProtocolTraceEvent["failureCategory"];
   readonly failureShape: string | undefined;
   count: number;
 }
 
 interface PendingProtocolTrace {
   transport: RouterProtocolTraceEvent["transport"];
+  route: RouterProtocolTraceEvent["route"];
   requestKind: RouterProtocolTraceEvent["requestKind"];
+  lastPhase: RouterProtocolTraceEvent["phase"];
   attempts: number;
   fallbackCount: number;
   replayCount: number;
   failurePhase: RouterProtocolTraceEvent["phase"] | undefined;
   failureCode: string | undefined;
+  failureCategory: RouterProtocolTraceEvent["failureCategory"];
+  accountChanged: boolean;
+  turnStateDropped: boolean;
   readonly events: Map<string, ProtocolEventAggregate>;
   readonly upstream: Map<string, UpstreamResponseAggregate>;
 }
@@ -99,12 +106,19 @@ function protocolTraceDetails(protocol: PendingProtocolTrace | undefined): Recor
   if (protocol === undefined) return {};
   return {
     transport: protocol.transport,
+    ...(protocol.route === undefined ? {} : { route: protocol.route }),
     requestKind: protocol.requestKind,
+    lastPhase: protocol.lastPhase,
     attempts: protocol.attempts,
     fallbackCount: protocol.fallbackCount,
     replayCount: protocol.replayCount,
+    accountChanged: protocol.accountChanged,
+    turnStateDropped: protocol.turnStateDropped,
     ...(protocol.failurePhase === undefined ? {} : { lastFailurePhase: protocol.failurePhase }),
     ...(protocol.failureCode === undefined ? {} : { lastFailureCode: protocol.failureCode }),
+    ...(protocol.failureCategory === undefined
+      ? {}
+      : { lastFailureCategory: protocol.failureCategory }),
     upstream: [...protocol.upstream.values()],
     protocolEvents: [...protocol.events.values()],
   };
@@ -114,6 +128,7 @@ export interface DevelopmentTraceOptions {
   readonly enabled: boolean;
   readonly logger: RedactedLogger;
   readonly appVersion: string;
+  readonly buildId?: string;
   readonly platform: NodeJS.Platform;
   readonly architecture: string;
   readonly locale: string;
@@ -144,8 +159,113 @@ function boundedProtocolLabel(value: string): string {
   return /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(value) ? value : "unrecognized";
 }
 
+const SAFE_UPSTREAM_ERROR_PARAMS = new Set([
+  "previous_response_id",
+  "model",
+  "input",
+  "tools",
+  "instructions",
+  "max_output_tokens",
+  "response_format",
+]);
+const SAFE_UPSTREAM_ERROR_CODES = new Set([
+  "previous_response_not_found",
+  "invalid_request_error",
+  "compact_request_invalid",
+  "deactivated_workspace",
+  "invalid_api_key",
+  "authentication_error",
+  "permission_denied",
+  "model_at_capacity",
+  "model_capacity",
+  "server_overloaded",
+  "capacity_exceeded",
+  "engine_overloaded",
+  "model_not_found",
+  "model_not_available",
+  "unsupported_model",
+  "model_unsupported",
+  "model_access_denied",
+  "usage_limit_reached",
+  "usage_limit_exceeded",
+  "insufficient_quota",
+  "quota_exceeded",
+  "rate_limit_exceeded",
+  "internal_error",
+  "internal_server_error",
+  "server_error",
+  "server_is_overloaded",
+  "service_unavailable",
+  "temporarily_unavailable",
+  "upstream_error",
+  "request_timeout",
+  "timeout",
+]);
+const SAFE_FAILURE_CATEGORIES = new Set<RouterProtocolTraceEvent["failureCategory"]>([
+  "stale-anchor",
+  "authentication",
+  "rate-limit",
+  "capacity",
+  "upstream-server",
+  "invalid-request",
+  "transport",
+  "stream",
+  "deadline",
+  "cancelled",
+  "account-selection",
+  "unknown",
+]);
+
+function safeUpstreamErrorParam(value: string): string {
+  return SAFE_UPSTREAM_ERROR_PARAMS.has(value) ? value : "unrecognized";
+}
+
+function safeUpstreamErrorCode(value: string): string {
+  return SAFE_UPSTREAM_ERROR_CODES.has(value) ? value : "unrecognized";
+}
+
+function safeFailureCategory(
+  value: RouterProtocolTraceEvent["failureCategory"],
+): RouterProtocolTraceEvent["failureCategory"] {
+  return value === undefined || SAFE_FAILURE_CATEGORIES.has(value) ? value : "unknown";
+}
+
+function safeFailureLabel(value: string): string {
+  const upstream = /^upstream-([0-9]{3})-(.+)$/u.exec(value);
+  return upstream === null
+    ? boundedProtocolLabel(value)
+    : `upstream-${upstream[1] ?? "unknown"}-${safeUpstreamErrorCode(upstream[2] ?? "")}`;
+}
+
+/** Shared by individual warning records and the existing request aggregate. */
+export function safeRouterProtocolTraceDetails(
+  event: RouterProtocolTraceEvent,
+): Readonly<Record<string, unknown>> {
+  return {
+    phase: event.phase,
+    ...(event.route === undefined ? {} : { route: event.route }),
+    ...(event.upstreamErrorCode === undefined
+      ? {}
+      : { upstreamErrorCode: safeUpstreamErrorCode(event.upstreamErrorCode) }),
+    ...(event.upstreamErrorParam === undefined
+      ? {}
+      : { upstreamErrorParam: safeUpstreamErrorParam(event.upstreamErrorParam) }),
+    ...(event.failureCategory === undefined
+      ? {}
+      : { failureCategory: safeFailureCategory(event.failureCategory) }),
+    ...(event.failureCode === undefined ? {} : { reasonCode: safeFailureLabel(event.failureCode) }),
+    ...(event.accountChanged === undefined
+      ? {}
+      : { accountChanged: event.accountChanged === true }),
+    ...(event.turnStateDropped === undefined
+      ? {}
+      : { turnStateDropped: event.turnStateDropped === true }),
+  };
+}
+
 export class DevelopmentTrace implements IpcInvocationObserver {
   readonly #options: DevelopmentTraceOptions;
+  readonly #buildId: string;
   readonly #sessionId = randomUUID();
   readonly #startedAt: string;
   readonly #ipcReads = new Map<string, IpcAggregate>();
@@ -157,6 +277,10 @@ export class DevelopmentTrace implements IpcInvocationObserver {
 
   public constructor(options: DevelopmentTraceOptions) {
     this.#options = options;
+    this.#buildId =
+      options.buildId !== undefined && /^[a-f0-9]{7,40}(?:-dirty)?$/u.test(options.buildId)
+        ? options.buildId
+        : "unversioned";
     this.#startedAt = this.#now();
   }
 
@@ -170,6 +294,7 @@ export class DevelopmentTrace implements IpcInvocationObserver {
     this.#options.logger.info("DEV_SESSION_STARTED", "Development trace session started", {
       sessionId: this.#sessionId,
       appVersion: this.#options.appVersion,
+      buildId: this.#buildId,
       platform: this.#options.platform,
       architecture: this.#options.architecture,
       locale: this.#options.locale,
@@ -254,7 +379,8 @@ export class DevelopmentTrace implements IpcInvocationObserver {
     };
     pending.eventCount += 1;
     pending.accountSelected ||= event.kind === "account-selected";
-    pending.lastReasonCode = event.reasonCode ?? pending.lastReasonCode;
+    pending.lastReasonCode =
+      event.reasonCode === undefined ? pending.lastReasonCode : safeFailureLabel(event.reasonCode);
 
     if (!TERMINAL_ROUTING_EVENTS.has(event.kind)) {
       this.#routingRequests.set(key, pending);
@@ -267,8 +393,12 @@ export class DevelopmentTrace implements IpcInvocationObserver {
     this.#options.logger.info("DEV_ROUTER_REQUEST", "Router request reached a terminal state", {
       sessionId: this.#sessionId,
       requestId: key,
+      buildId: this.#buildId,
       outcome: event.kind,
-      reasonCode: event.reasonCode ?? pending.lastReasonCode ?? "not-recorded",
+      reasonCode:
+        event.reasonCode === undefined
+          ? (pending.lastReasonCode ?? "not-recorded")
+          : safeFailureLabel(event.reasonCode),
       ...(pending.lastAttemptFailureReason === undefined
         ? {}
         : { lastAttemptFailureReason: pending.lastAttemptFailureReason }),
@@ -310,16 +440,25 @@ export class DevelopmentTrace implements IpcInvocationObserver {
     const key = event.requestId;
     const pending = this.#protocolTraces.get(key) ?? {
       transport: event.transport,
+      route: event.route,
       requestKind: event.requestKind,
+      lastPhase: event.phase,
       attempts: 0,
       fallbackCount: 0,
       replayCount: 0,
       failurePhase: undefined,
       failureCode: undefined,
+      failureCategory: undefined,
+      accountChanged: false,
+      turnStateDropped: false,
       events: new Map<string, ProtocolEventAggregate>(),
       upstream: new Map<string, UpstreamResponseAggregate>(),
     };
     pending.transport = event.transport;
+    pending.route = event.route ?? pending.route;
+    pending.lastPhase = event.phase;
+    pending.accountChanged ||= event.accountChanged === true;
+    pending.turnStateDropped ||= event.turnStateDropped === true;
     if (
       pending.requestKind === "unknown" ||
       pending.requestKind === "generation" ||
@@ -330,22 +469,34 @@ export class DevelopmentTrace implements IpcInvocationObserver {
     if (event.attempt !== undefined) pending.attempts = Math.max(pending.attempts, event.attempt);
     if (event.phase === "fallback") pending.fallbackCount += 1;
     if (event.phase === "replay") pending.replayCount += 1;
+    if (event.failureCategory !== undefined) {
+      pending.failureCategory = safeFailureCategory(event.failureCategory);
+    }
     if (event.failureCode !== undefined) {
       pending.failurePhase = event.phase;
-      pending.failureCode = boundedProtocolLabel(event.failureCode);
+      pending.failureCode = safeFailureLabel(event.failureCode);
     } else if (event.upstreamStatus !== undefined && event.upstreamStatus >= 400) {
       pending.failurePhase = event.phase;
       pending.failureCode =
         event.upstreamErrorCode === undefined
           ? `upstream-${String(event.upstreamStatus)}`
-          : boundedProtocolLabel(event.upstreamErrorCode);
+          : safeUpstreamErrorCode(event.upstreamErrorCode);
     }
-    if (event.upstreamStatus !== undefined || event.upstreamErrorCode !== undefined) {
+    if (
+      event.upstreamStatus !== undefined ||
+      event.upstreamErrorCode !== undefined ||
+      event.upstreamErrorParam !== undefined
+    ) {
       const upstreamErrorCode =
         event.upstreamErrorCode === undefined
           ? undefined
-          : boundedProtocolLabel(event.upstreamErrorCode);
-      const upstreamKey = `${event.upstreamStatus ?? "none"}:${upstreamErrorCode ?? "none"}`;
+          : safeUpstreamErrorCode(event.upstreamErrorCode);
+      const upstreamErrorParam =
+        event.upstreamErrorParam === undefined
+          ? undefined
+          : safeUpstreamErrorParam(event.upstreamErrorParam);
+      const failureCategory = safeFailureCategory(event.failureCategory);
+      const upstreamKey = `${event.upstreamStatus ?? "none"}:${upstreamErrorCode ?? "none"}:${upstreamErrorParam ?? "none"}:${failureCategory ?? "none"}`;
       const failureShape =
         event.upstreamFailureShape === undefined
           ? undefined
@@ -354,6 +505,8 @@ export class DevelopmentTrace implements IpcInvocationObserver {
       const aggregate = pending.upstream.get(upstreamKeyWithShape) ?? {
         status: event.upstreamStatus,
         errorCode: upstreamErrorCode,
+        errorParam: upstreamErrorParam,
+        failureCategory,
         failureShape,
         count: 0,
       };
@@ -412,6 +565,8 @@ export class DevelopmentTrace implements IpcInvocationObserver {
         {
           sessionId: this.#sessionId,
           requestId,
+          buildId: this.#buildId,
+          outcome: "trace-incomplete",
           eventCount: pending.eventCount,
           accountSelected: pending.accountSelected,
           reasonCode: pending.lastReasonCode ?? "not-recorded",

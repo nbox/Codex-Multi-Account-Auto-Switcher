@@ -1,3 +1,4 @@
+import { deriveSessionKey } from "../upstream/session-key.js";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { Transform, Writable } from "node:stream";
@@ -48,15 +49,6 @@ import type { RecoveryAdmissionPort } from "../admission/recovery-admission.js";
 
 const DEFAULT_MAX_BODY_BYTES = DEFAULT_MAX_INGRESS_BODY_BYTES;
 const MAX_CLIENT_TOKEN_BYTES = 4 * 1024;
-const MAX_SESSION_KEY_LENGTH = 256;
-const SESSION_KEY_HEADERS = [
-  "x-codex-session-id",
-  "session-id",
-  "session_id",
-  "x-codex-conversation-id",
-  "x-codex-parent-thread-id",
-  "thread-id",
-] as const;
 
 export interface LocalClientTokenVerifier {
   verify(token: string): boolean | Promise<boolean>;
@@ -339,19 +331,10 @@ export function selectSafeUpstreamRequestHeaders(
   return result;
 }
 
-function normalizeSessionKey(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  return trimmed.length > 0 && trimmed.length <= MAX_SESSION_KEY_LENGTH ? trimmed : undefined;
-}
-
 function sessionKey(request: IncomingMessage, body: ProxyRequestBody): string | undefined {
-  for (const headerName of SESSION_KEY_HEADERS) {
-    const value = normalizeSessionKey(headerValue(request, headerName));
-    if (value !== undefined) return value;
-  }
-  return normalizeSessionKey(
+  return deriveSessionKey(
     isReplayableJsonBody(body) ? body.metadata.promptCacheKey : body["prompt_cache_key"],
+    request.headers,
   );
 }
 

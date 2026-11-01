@@ -1,3 +1,5 @@
+import { abortableOperation } from "../upstream/abortable-operation.js";
+import { deriveSessionKey } from "../upstream/session-key.js";
 import { randomUUID } from "node:crypto";
 
 import {
@@ -9,6 +11,7 @@ import type {
   ProxyBody,
   RequestBodyEvent,
   ResponsesProxyRequest,
+  ResponsesProxyResponse,
 } from "../server/loopback-proxy-server.js";
 import type { LoopbackWebSocketConnection } from "../server/loopback-websocket-server.js";
 import type { NativeWebSocketPrewarmHandler } from "./account-aware-websocket-prewarm.js";
@@ -26,11 +29,7 @@ const DEFAULT_RECOVERY_HEARTBEAT_INTERVAL_MS = 15_000;
 const RECOVERY_HEARTBEAT_PAYLOAD = JSON.stringify({ type: "ping" });
 
 export interface WebSocketHttpBridgeOptions {
-  readonly responses: (request: ResponsesProxyRequest) => Promise<{
-    readonly status: number;
-    readonly headers?: Readonly<Record<string, string>>;
-    readonly body?: ProxyBody;
-  }>;
+  readonly responses: (request: ResponsesProxyRequest) => Promise<ResponsesProxyResponse>;
   readonly maxEventBytes?: number;
   readonly createRequestId?: () => string;
   readonly onRequestBodyEvent?: (event: RequestBodyEvent) => void;
@@ -56,14 +55,6 @@ const CLIENT_METADATA_HEADERS = new Set([
   "x-codex-window-id",
   "x-openai-subagent",
 ]);
-const SESSION_KEY_HEADERS = [
-  "x-codex-session-id",
-  "session-id",
-  "session_id",
-  "x-codex-conversation-id",
-  "x-codex-parent-thread-id",
-  "thread-id",
-] as const;
 const RESPONSES_LITE_METADATA_KEY = "ws_request_header_x_openai_internal_codex_responses_lite";
 
 function eventLimit(value: number | undefined): number {
@@ -162,24 +153,6 @@ function mergedHeaders(
   return { ...connection.upstreamHeaders, ...metadata };
 }
 
-function boundedSessionKey(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  return trimmed.length > 0 && trimmed.length <= 256 ? trimmed : undefined;
-}
-
-function sessionKeyFromHeaders(
-  headers: Readonly<Record<string, string>>,
-  promptCacheKey: unknown,
-): string | undefined {
-  for (const expected of SESSION_KEY_HEADERS) {
-    const entry = Object.entries(headers).find(([name]) => name.toLowerCase() === expected);
-    const value = boundedSessionKey(entry?.[1]);
-    if (value !== undefined) return value;
-  }
-  return boundedSessionKey(promptCacheKey);
-}
-
 function parseCreate(payload: string): ParsedCreate | null {
   let parsed: unknown;
   try {
@@ -226,27 +199,9 @@ function nextOrAborted<T>(
   operation: () => Promise<IteratorResult<T>>,
   signal: AbortSignal,
 ): Promise<IteratorResult<T> | null> {
-  if (signal.aborted) return Promise.resolve(null);
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const cleanup = () => signal.removeEventListener("abort", onAbort);
-    const finish = (result: IteratorResult<T> | null) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      resolve(result);
-    };
-    const onAbort = () => finish(null);
-    signal.addEventListener("abort", onAbort, { once: true });
-    operation().then(
-      (result) => finish(result),
-      (error: unknown) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        reject(error instanceof Error ? error : new Error("Upstream stream read failed"));
-      },
-    );
+  return abortableOperation(operation, signal).catch((error: unknown) => {
+    if (signal.aborted) return null;
+    throw error;
   });
 }
 
@@ -257,34 +212,34 @@ async function* chunks(body: ProxyBody, signal: AbortSignal): AsyncGenerator<Uin
   }
   if (typeof (body as ReadableStream<Uint8Array>).getReader === "function") {
     const reader = (body as ReadableStream<Uint8Array>).getReader();
+    let exhausted = false;
     try {
       while (true) {
         const next = await nextOrAborted(() => reader.read(), signal);
+        exhausted = next?.done === true;
         if (next === null || next.done || next.value === undefined) return;
         yield next.value;
       }
     } finally {
-      if (signal.aborted) {
-        void reader.cancel().catch(() => undefined);
-        try {
-          reader.releaseLock();
-        } catch {
-          // A hostile source may keep its pending read; cancellation must still settle the bridge.
-        }
-      } else {
+      if (!exhausted) void reader.cancel().catch(() => undefined);
+      try {
         reader.releaseLock();
+      } catch {
+        // A non-cooperative read must not prevent caller cancellation.
       }
     }
   } else {
     const iterator = (body as AsyncIterable<Uint8Array | string>)[Symbol.asyncIterator]();
+    let exhausted = false;
     try {
       while (true) {
         const next = await nextOrAborted(() => iterator.next(), signal);
+        exhausted = next?.done === true;
         if (next === null || next.done) return;
         yield next.value;
       }
     } finally {
-      if (signal.aborted && iterator.return !== undefined) {
+      if (!exhausted && iterator.return !== undefined) {
         void Promise.resolve(iterator.return()).catch(() => undefined);
       }
     }
@@ -340,7 +295,8 @@ async function forwardSse(
         const event = parseProtocolPayload(payload, protocolTrace, requestId);
         observeTerminal(event);
         emitProtocolEvent(protocolTrace, requestId, event);
-        await connection.sendText(payload);
+        await connection.sendText(safeEventPayload(payload, event));
+        if (terminalObserved) return;
       }
       boundary = buffer.indexOf("\n\n");
     }
@@ -354,7 +310,7 @@ async function forwardSse(
     const event = parseProtocolPayload(finalPayload, protocolTrace, requestId);
     observeTerminal(event);
     emitProtocolEvent(protocolTrace, requestId, event);
-    await connection.sendText(finalPayload);
+    await connection.sendText(safeEventPayload(finalPayload, event));
   }
   if (!terminalObserved && !connection.signal.aborted) {
     throw new StreamClosedBeforeTerminalError();
@@ -509,7 +465,32 @@ function boundedErrorCode(body: ProxyBody | undefined): string | null {
     .replaceAll(/[^a-z0-9._-]+/gu, "_")
     .replaceAll(/^_+|_+$/gu, "")
     .slice(0, 64);
-  return normalized.length > 0 ? normalized : null;
+  // Syntax bounds alone do not prevent a provider from putting a token or an
+  // account identifier into its code field. Only known protocol codes escape.
+  const safeCodes = new Set([
+    "continuation_state_unsupported",
+    "invalid_request_error",
+    "previous_response_not_found",
+    "server_error",
+    "server_is_overloaded",
+    "rate_limit_exceeded",
+    "insufficient_quota",
+    "context_length_exceeded",
+    "model_not_found",
+    "invalid_model",
+    "invalid_response_anchor",
+    "anchor_account_mismatch",
+    "anchor_owner_unknown",
+    "anchor_owner_lookup_failed",
+    "recovery_capacity",
+    "request_cancelled",
+    "upstream_error",
+    "account_auth_unavailable",
+    "account_selection_failed",
+    "no_account_available",
+    "retry_timeout",
+  ]);
+  return safeCodes.has(normalized) ? normalized : null;
 }
 
 /** Bridges the current downstream WebSocket protocol to the shared HTTP account pipeline. */
@@ -556,7 +537,7 @@ export function createWebSocketHttpBridge(
           connection,
           clientMetadataHeaders(converted.clientMetadata),
         );
-        const sessionKey = sessionKeyFromHeaders(requestHeaders, promptCacheKey);
+        const sessionKey = deriveSessionKey(promptCacheKey, requestHeaders);
         const requestId = createRequestId();
         let response: Awaited<ReturnType<WebSocketHttpBridgeOptions["responses"]>>;
         const stopRecoveryHeartbeat = startRecoveryHeartbeat({
@@ -600,9 +581,8 @@ export function createWebSocketHttpBridge(
         } catch (error) {
           await sendTerminalError(
             connection,
-            error instanceof StreamClosedBeforeTerminalError
-              ? "stream_closed_before_terminal"
-              : "invalid_upstream_event",
+            streamFailureCode(error),
+            error instanceof DOMException && error.name === "TimeoutError" ? 504 : 502,
           );
         }
         return;
@@ -626,7 +606,7 @@ export function createWebSocketHttpBridge(
       return;
     }
     const requestHeaders = mergedHeaders(connection, parsed.headers);
-    const sessionKey = sessionKeyFromHeaders(requestHeaders, parsed.body["prompt_cache_key"]);
+    const sessionKey = deriveSessionKey(parsed.body["prompt_cache_key"], requestHeaders);
     const requestId = createRequestId();
     let response: Awaited<ReturnType<WebSocketHttpBridgeOptions["responses"]>>;
     const stopRecoveryHeartbeat = startRecoveryHeartbeat({
@@ -670,9 +650,8 @@ export function createWebSocketHttpBridge(
     } catch (error) {
       await sendTerminalError(
         connection,
-        error instanceof StreamClosedBeforeTerminalError
-          ? "stream_closed_before_terminal"
-          : "invalid_upstream_event",
+        streamFailureCode(error),
+        error instanceof DOMException && error.name === "TimeoutError" ? 504 : 502,
       );
     }
   };
@@ -691,31 +670,57 @@ function emitBodyEvent(
 
 async function forwardProxyResponse(
   connection: LoopbackWebSocketConnection,
-  response: {
-    readonly status: number;
-    readonly headers?: Readonly<Record<string, string>>;
-    readonly body?: ProxyBody;
-  },
+  response: ResponsesProxyResponse,
   maxEventBytes: number,
   requestId: string,
   protocolTrace: RouterProtocolTraceSink | undefined,
 ): Promise<void> {
-  if (response.status < 200 || response.status >= 300 || response.body === undefined) {
-    const typedCode = boundedErrorCode(response.body);
-    await sendTerminalError(
-      connection,
-      downstreamErrorCode(response.status, typedCode),
-      response.status >= 100 && response.status <= 599 ? response.status : 502,
-    );
-    return;
-  }
-  const metadataEvent = turnStateMetadataEvent(response.headers);
-  if (metadataEvent !== null) {
-    const payload = JSON.stringify(metadataEvent);
-    if (Buffer.byteLength(payload, "utf8") <= maxEventBytes) {
-      emitProtocolEvent(protocolTrace, requestId, metadataEvent);
-      await connection.sendText(payload);
+  try {
+    if (response.status < 200 || response.status >= 300 || response.body === undefined) {
+      const typedCode = boundedErrorCode(response.body);
+      await sendTerminalError(
+        connection,
+        downstreamErrorCode(response.status, typedCode),
+        response.status >= 400 && response.status <= 599 ? response.status : 502,
+      );
+      return;
+    }
+    const metadataEvent = turnStateMetadataEvent(response.headers);
+    if (metadataEvent !== null) {
+      const payload = JSON.stringify(metadataEvent);
+      if (Buffer.byteLength(payload, "utf8") <= maxEventBytes) {
+        emitProtocolEvent(protocolTrace, requestId, metadataEvent);
+        await connection.sendText(payload);
+      }
+    }
+    await forwardSse(connection, response.body, maxEventBytes, requestId, protocolTrace);
+  } finally {
+    try {
+      void Promise.resolve(response.cancel?.()).catch(() => undefined);
+    } catch {
+      // Cleanup must not replace a terminal outcome.
     }
   }
-  await forwardSse(connection, response.body, maxEventBytes, requestId, protocolTrace);
+}
+
+function streamFailureCode(error: unknown): string {
+  if (error instanceof StreamClosedBeforeTerminalError) return "stream_closed_before_terminal";
+  if (error instanceof DOMException && error.name === "TimeoutError") return "upstream_timeout";
+  return "invalid_upstream_event";
+}
+
+function safeEventPayload(payload: string, event: unknown): string {
+  if (
+    typeof event !== "object" ||
+    event === null ||
+    (event as Record<string, unknown>)["type"] !== "error"
+  )
+    return payload;
+  const raw = event as Record<string, unknown>;
+  const status = typeof raw["status"] === "number" ? raw["status"] : raw["status_code"];
+  const safeStatus =
+    typeof status === "number" && Number.isInteger(status) && status >= 400 && status <= 599
+      ? status
+      : 502;
+  return errorPayload(downstreamErrorCode(safeStatus, boundedErrorCode(payload)), safeStatus);
 }

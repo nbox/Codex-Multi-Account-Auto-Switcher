@@ -1,3 +1,4 @@
+import { isAccountScopedReference } from "./account-scoped-references.js";
 import { createReadStream } from "node:fs";
 import { mkdtemp, open, rm, statfs, type FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -17,6 +18,8 @@ export interface TopLevelJsonMetadata {
   readonly model?: string;
   readonly previousResponseId?: string | null;
   readonly promptCacheKey?: string;
+  /** False only when the bounded ingress inspector completed its reference scan. */
+  readonly accountScopedReferences?: boolean;
 }
 
 export interface ReplayableJsonBody {
@@ -24,7 +27,7 @@ export interface ReplayableJsonBody {
   readonly byteLength: number;
   readonly metadata: TopLevelJsonMetadata;
   readonly storage: "memory" | "file";
-  open(): AsyncIterable<Uint8Array>;
+  open(signal?: AbortSignal): AsyncIterable<Uint8Array>;
   readText(maxBytes: number): Promise<string>;
   dispose(): Promise<void>;
 }
@@ -225,6 +228,7 @@ interface MutableMetadata {
   model?: string;
   previousResponseId?: string | null;
   promptCacheKey?: string;
+  accountScopedReferences?: boolean;
 }
 
 type RootState = "start" | "key-or-end" | "colon" | "value" | "comma-or-end" | "done";
@@ -288,6 +292,9 @@ class TopLevelJsonInspector {
   #captured: number[] = [];
   #captureTruncated = false;
   #scalar = false;
+  #nestedString: string | undefined;
+  #scopedValueKey: string | undefined;
+  #capturedValueKey: string | undefined;
 
   write(chunk: Uint8Array): void {
     for (const byte of chunk) this.#writeByte(byte);
@@ -297,7 +304,7 @@ class TopLevelJsonInspector {
     if (this.#inString || this.#nestedDepth !== 0 || this.#state !== "done") {
       throw invalidJsonError();
     }
-    return { ...this.#metadata };
+    return { accountScopedReferences: false, ...this.#metadata };
   }
 
   #startString(purpose: StringPurpose): void {
@@ -309,8 +316,9 @@ class TopLevelJsonInspector {
   }
 
   #capture(byte: number): void {
-    if (this.#stringPurpose === "nested" || this.#captureTruncated) return;
-    if (this.#captured.length >= MAX_INSPECTED_SCALAR_BYTES) {
+    if (this.#captureTruncated) return;
+    const limit = this.#stringPurpose === "nested" ? 128 : MAX_INSPECTED_SCALAR_BYTES;
+    if (this.#captured.length >= limit) {
       this.#captureTruncated = true;
       this.#captured = [];
       return;
@@ -321,9 +329,20 @@ class TopLevelJsonInspector {
   #finishString(): void {
     const decoded = decodedJsonString(this.#captured, this.#captureTruncated);
     this.#inString = false;
+    if (this.#stringPurpose === "nested") {
+      if (
+        this.#capturedValueKey !== undefined &&
+        isAccountScopedReference(this.#capturedValueKey, decoded)
+      )
+        this.#metadata.accountScopedReferences = true;
+      this.#capturedValueKey = undefined;
+      this.#nestedString = decoded;
+      return;
+    }
     if (this.#stringPurpose === "root-key") {
       if (decoded === undefined) throw invalidJsonError();
       this.#rootKey = decoded;
+      if (isAccountScopedReference(decoded, true)) this.#metadata.accountScopedReferences = true;
       this.#state = "colon";
       return;
     }
@@ -334,6 +353,8 @@ class TopLevelJsonInspector {
   }
 
   #recordRootString(value: string): void {
+    if (this.#rootKey !== undefined && isAccountScopedReference(this.#rootKey, value))
+      this.#metadata.accountScopedReferences = true;
     if (this.#rootKey === "model") this.#metadata.model = value;
     else if (this.#rootKey === "previous_response_id") {
       this.#metadata.previousResponseId = value;
@@ -366,10 +387,22 @@ class TopLevelJsonInspector {
       this.#writeStringByte(byte);
       return;
     }
-    if (byte === 0x22) {
-      this.#startString("nested");
-      return;
+    if (isWhitespace(byte)) return;
+    if (byte === 0x3a && this.#nestedString !== undefined) {
+      if (isAccountScopedReference(this.#nestedString, true))
+        this.#metadata.accountScopedReferences = true;
+      this.#scopedValueKey = this.#nestedString;
+    } else {
+      const valueKey = this.#scopedValueKey;
+      this.#scopedValueKey = undefined;
+      if (byte === 0x22) {
+        this.#capturedValueKey = valueKey;
+        this.#nestedString = undefined;
+        this.#startString("nested");
+        return;
+      }
     }
+    this.#nestedString = undefined;
     if (byte === 0x7b || byte === 0x5b) this.#nestedDepth += 1;
     else if (byte === 0x7d || byte === 0x5d) {
       this.#nestedDepth -= 1;
@@ -466,9 +499,9 @@ class MemoryReplayableJsonBody implements ReplayableJsonBody {
     return this.#bytes.byteLength;
   }
 
-  open(): AsyncIterable<Uint8Array> {
+  open(signal?: AbortSignal): AsyncIterable<Uint8Array> {
     if (this.#disposed) throw new Error("Request body was disposed");
-    return Readable.from([this.#bytes]);
+    return Readable.from([this.#bytes], { signal });
   }
 
   readText(maxBytes: number): Promise<string> {
@@ -503,9 +536,12 @@ class FileReplayableJsonBody implements ReplayableJsonBody {
     this.#releaseReservation = releaseReservation;
   }
 
-  async *open(): AsyncIterable<Uint8Array> {
+  async *open(signal?: AbortSignal): AsyncIterable<Uint8Array> {
     if (this.#disposed) throw new Error("Request body was disposed");
-    for await (const chunk of createReadStream(this.#filePath, { highWaterMark: 256 * 1024 })) {
+    for await (const chunk of createReadStream(this.#filePath, {
+      highWaterMark: 256 * 1024,
+      signal,
+    })) {
       yield Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     }
   }

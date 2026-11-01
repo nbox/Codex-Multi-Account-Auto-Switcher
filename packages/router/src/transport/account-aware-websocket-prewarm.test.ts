@@ -1,11 +1,14 @@
+import { TurnStateOwnership } from "../upstream/turn-state-ownership.js";
 import { accountId, type AccountId, type RoutingEvent } from "@codex-switcher/core";
 import { describe, expect, it, vi } from "vitest";
 
 import type { LoopbackWebSocketConnection } from "../server/loopback-websocket-server.js";
 import type { RouterProtocolTraceEvent } from "../diagnostics/protocol-trace.js";
-import type {
-  AccountSelectionPort,
-  ResponseAnchorOwnershipPort,
+import {
+  createAccountAwareResponsesHandler,
+  type AccountSelectionPort,
+  type AccountUpstreamPort,
+  type ResponseAnchorOwnershipPort,
 } from "../upstream/account-aware-responses.js";
 import {
   createAccountAwareWebSocketPrewarmHandler,
@@ -155,7 +158,10 @@ describe("createAccountAwareWebSocketPrewarmHandler", () => {
     );
     const recordOwner = vi.fn<ResponseAnchorOwnershipPort["recordOwner"]>(() => Promise.resolve());
     const events: RoutingEvent[] = [];
+    const turnStateOwnership = new TurnStateOwnership();
+    turnStateOwnership.remember("opaque-prewarm-turn-state", FIRST_ACCOUNT);
     const handler = createAccountAwareWebSocketPrewarmHandler({
+      turnStateOwnership,
       selector: selected.value,
       credentials: {
         get: () =>
@@ -466,9 +472,10 @@ describe("createAccountAwareWebSocketPrewarmHandler", () => {
 
     expect(connect).toHaveBeenCalledTimes(2);
     expect(connect.mock.calls[1]?.[0].accountId).toBe(SECOND_ACCOUNT);
-    expect(JSON.parse(successful.sent[0] ?? "{}").client_metadata).not.toHaveProperty(
-      "x-codex-turn-state",
-    );
+    const replayPayload = JSON.parse(successful.sent[0] ?? "{}") as {
+      readonly client_metadata?: Readonly<Record<string, unknown>>;
+    };
+    expect(replayPayload.client_metadata).not.toHaveProperty("x-codex-turn-state");
     expect(state.sent).toHaveLength(2);
     expect(state.closed).toEqual([]);
   });
@@ -737,5 +744,154 @@ describe("createAccountAwareWebSocketPrewarmHandler", () => {
     expect(connect).not.toHaveBeenCalled();
     expect(selected.failed).not.toHaveBeenCalled();
     expect(state.sent[0]).toContain("invalid_client_metadata");
+  });
+});
+
+describe("prewarm non-cooperative boundaries", () => {
+  it("times out a stalled connect and closes a connection that arrives late", async () => {
+    vi.useFakeTimers();
+    try {
+      const state = downstream();
+      const selected = selector();
+      let finish!: (value: AccountWebSocketUpstreamConnection) => void;
+      const connected = queuedConnection([]);
+      const closeSpy = vi.spyOn(connected, "close");
+      const connect = vi.fn(
+        () =>
+          new Promise<AccountWebSocketUpstreamConnection>((resolve) => {
+            finish = resolve;
+          }),
+      );
+      const handler = createAccountAwareWebSocketPrewarmHandler({
+        selector: selected.value,
+        credentials: {
+          get: () => Promise.resolve({ accessToken: "token", providerAccountId: "provider" }),
+        },
+        upstream: { connect },
+        retryPolicy: () => Promise.resolve({ maxAttempts: 1, recoveryTimeoutMs: 30_000 }),
+      });
+      const pending = handler(state.value, requestPayload(), "late-prewarm");
+      await vi.advanceTimersByTimeAsync(30_000);
+      await pending;
+      expect(state.sent).toHaveLength(1);
+      expect(JSON.parse(state.sent[0] ?? "{}")).toMatchObject({
+        status: 504,
+        error: { code: "upstream_connect_timeout" },
+      });
+      finish(connected);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(closeSpy).toHaveBeenCalledOnce();
+      expect(connected.sent).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("prewarm persistence obeys the attempt deadline", () => {
+  it.each(["resolve", "record"])(
+    "bounds a non-cooperative %sOwner and closes upstream",
+    async (stage) => {
+      vi.useFakeTimers();
+      try {
+        const state = downstream();
+        const selected = selector();
+        const upstream = queuedConnection([
+          {
+            kind: "text",
+            text: JSON.stringify({
+              type: "response.created",
+              sequence_number: 0,
+              response: { id: "resp_fixture" },
+            }),
+          },
+        ]);
+        const closeSpy = vi.spyOn(upstream, "close");
+        const connect = vi.fn(() => Promise.resolve(upstream));
+        const handler = createAccountAwareWebSocketPrewarmHandler({
+          selector: selected.value,
+          credentials: {
+            get: () => Promise.resolve({ accessToken: "token", providerAccountId: "provider" }),
+          },
+          upstream: { connect },
+          responseAnchors: {
+            resolveOwner: () =>
+              stage === "resolve" ? new Promise(() => {}) : Promise.resolve(FIRST_ACCOUNT),
+            recordOwner: () => (stage === "record" ? new Promise(() => {}) : Promise.resolve()),
+          },
+          retryPolicy: () => Promise.resolve({ maxAttempts: 1, recoveryTimeoutMs: 30_000 }),
+        });
+        const payload = JSON.parse(requestPayload()) as Record<string, unknown>;
+        if (stage === "resolve") payload["previous_response_id"] = "resp_fixture";
+        const pending = handler(state.value, JSON.stringify(payload), "persistence-test");
+        await vi.advanceTimersByTimeAsync(30_000);
+        await pending;
+        expect(state.sent).toHaveLength(1);
+        expect(JSON.parse(state.sent[0] ?? "{}")).toMatchObject({ status: 504 });
+        if (stage === "record") expect(closeSpy).toHaveBeenCalledOnce();
+        else expect(connect).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+});
+
+describe("prewarm to generation state ownership", () => {
+  it("learns response.metadata state and only reuses it on the same account", async () => {
+    const owners = new TurnStateOwnership();
+    const state = downstream();
+    const upstream = queuedConnection([
+      {
+        kind: "text",
+        text: '{"type":"response.metadata","headers":{"x-codex-turn-state":"learned-state"}}',
+      },
+      {
+        kind: "text",
+        text: '{"type":"response.created","sequence_number":0,"response":{"id":"resp_fixture"}}',
+      },
+      {
+        kind: "text",
+        text: '{"type":"response.completed","sequence_number":1,"response":{"id":"resp_fixture"}}',
+      },
+    ]);
+    const selected = selector();
+    const credentials = {
+      get: () => Promise.resolve({ accessToken: "token", providerAccountId: "provider" }),
+    };
+    await createAccountAwareWebSocketPrewarmHandler({
+      selector: selected.value,
+      credentials,
+      turnStateOwnership: owners,
+      upstream: { connect: () => Promise.resolve(upstream) },
+    })(state.value, requestPayload(), "prewarm-state");
+    expect(state.closed).toEqual([]);
+    expect(state.sent).toHaveLength(3);
+    const send = vi.fn<AccountUpstreamPort["send"]>(() =>
+      Promise.resolve({ status: 200, body: "data: ok\n\n" }),
+    );
+    const generation = createAccountAwareResponsesHandler({
+      turnStateOwnership: owners,
+      selector: selected.value,
+      credentials,
+      upstream: { send },
+    });
+    const request = {
+      requestId: "generation",
+      body: { model: "gpt-5.6-sol", input: "hello" },
+      headers: { "x-codex-turn-state": "learned-state" },
+      signal: state.value.signal,
+    };
+    await generation(request);
+    expect(send.mock.calls[0]?.[0]).toMatchObject({
+      headers: { "x-codex-turn-state": "learned-state" },
+    });
+    selected.select.mockResolvedValue({
+      accountId: SECOND_ACCOUNT,
+      providerAccountId: "provider-2",
+    });
+    await generation({ ...request, requestId: "generation-b" });
+    expect(send.mock.calls[1]?.[0]).toMatchObject({ accountId: SECOND_ACCOUNT });
+    expect(send.mock.calls[1]?.[0]).not.toHaveProperty("headers.x-codex-turn-state");
   });
 });

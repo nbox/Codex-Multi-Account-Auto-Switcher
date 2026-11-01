@@ -104,7 +104,7 @@ describe("FetchAccountUpstream", () => {
 
     await expect(
       upstream.send({ ...REQUEST, body, signal: new AbortController().signal }),
-    ).rejects.toBeDefined();
+    ).rejects.toMatchObject({ name: "TimeoutError" });
     expect(reports[0]).toMatchObject({
       timeoutReason: "upload-inactivity",
       bodySourceState: "reading",

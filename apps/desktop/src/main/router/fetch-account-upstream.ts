@@ -123,11 +123,17 @@ function responseHeaders(headers: Headers): Readonly<Record<string, string>> {
 async function* responseBody(
   body: ReadableStream<Uint8Array>,
   cleanup: () => void,
+  signal: AbortSignal,
   onFailure: (error: unknown) => void,
   idleTimeoutMs: number | undefined,
   onIdleTimeout: (() => void) | undefined,
 ): AsyncGenerator<Uint8Array> {
   const reader = body.getReader();
+  const abortRead = () => {
+    void reader.cancel().catch(() => undefined);
+  };
+  signal.addEventListener("abort", abortRead, { once: true });
+  if (signal.aborted) abortRead();
   let exhausted = false;
   try {
     while (true) {
@@ -141,8 +147,8 @@ async function* responseBody(
             : [
                 new Promise<never>((_, reject) => {
                   timer = setTimeout(() => {
-                    onIdleTimeout?.();
                     reject(new DOMException("Upstream response body idle timeout", "TimeoutError"));
+                    onIdleTimeout?.();
                   }, idleTimeoutMs);
                   timer.unref?.();
                 }),
@@ -151,6 +157,7 @@ async function* responseBody(
       } finally {
         if (timer !== undefined) clearTimeout(timer);
       }
+      if (signal.aborted) throw signal.reason;
       if (next.done) {
         exhausted = true;
         return;
@@ -163,8 +170,13 @@ async function* responseBody(
     onFailure(error);
     throw error;
   } finally {
+    signal.removeEventListener("abort", abortRead);
     if (!exhausted) void reader.cancel().catch(() => undefined);
-    reader.releaseLock();
+    try {
+      reader.releaseLock();
+    } catch {
+      /* Cancellation can race a pending read. */
+    }
     cleanup();
   }
 }
@@ -211,7 +223,8 @@ async function sendAccountRequest(
     if (!isReplayableJsonBody(requestBody)) return;
     bodySourceState = "reading";
     try {
-      for await (const chunk of requestBody.open()) {
+      for await (const chunk of requestBody.open(controller.signal)) {
+        if (controller.signal.aborted) throw controller.signal.reason;
         if (chunk.byteLength === 0) continue;
         bodyBytesProvided += chunk.byteLength;
         bodySourceLastProgressAt = performance.now();
@@ -440,28 +453,24 @@ async function sendAccountRequest(
         upstreamStatus,
       });
     }
-    const remainingResponseRecoveryMs =
-      remainingRecoveryMs === undefined
-        ? undefined
-        : Math.max(1, remainingRecoveryMs - (performance.now() - startedAt));
-    const responseIdleMs =
-      fullLifecycleTimeout || remainingResponseRecoveryMs === undefined
-        ? fullLifecycleTimeout
-          ? undefined
-          : options.streamedResponseIdleMs
-        : Math.min(options.streamedResponseIdleMs, remainingResponseRecoveryMs);
+    // Recovery bounds selection/upload/pre-visible inspection. Once visible,
+    // progress is governed by idle time, not an expiring recovery budget.
+    const responseIdleMs = fullLifecycleTimeout ? undefined : options.streamedResponseIdleMs;
     return {
       status: response.status,
       headers: responseHeaders(response.headers),
-      body: responseBody(response.body, cleanup, reportFailure, responseIdleMs, () => {
-        timeoutReason =
-          remainingResponseRecoveryMs !== undefined &&
-          remainingResponseRecoveryMs <= options.streamedResponseIdleMs
-            ? "recovery-deadline"
-            : "response-body";
-        abortSource = "local-timeout";
-        controller.abort(new DOMException("Upstream response body idle timeout", "TimeoutError"));
-      }),
+      body: responseBody(
+        response.body,
+        cleanup,
+        controller.signal,
+        reportFailure,
+        responseIdleMs,
+        () => {
+          timeoutReason = "response-body";
+          abortSource = "local-timeout";
+          controller.abort(new DOMException("Upstream response body idle timeout", "TimeoutError"));
+        },
+      ),
       cancel,
     };
   } catch (error) {

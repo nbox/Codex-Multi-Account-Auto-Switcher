@@ -98,23 +98,6 @@ export interface CodexSessionRetagStatus {
   readonly backupAvailable: boolean;
 }
 
-function emptyRetagPreview(
-  sourceProvider: CodexSessionProvider,
-  targetProvider: CodexSessionProvider,
-): CodexSessionRetagPreview {
-  return {
-    sourceProvider,
-    targetProvider,
-    jsonlFilesScanned: 0,
-    jsonlFilesMatched: 0,
-    jsonlRecordsMatched: 0,
-    sqliteDatabasesScanned: 0,
-    sqliteDatabasesMatched: 0,
-    sqliteRowsMatched: 0,
-    methods: [],
-  };
-}
-
 export interface CodexSessionRecoveryAssessment {
   readonly repairRequired: boolean;
   readonly journalState: "absent" | "invalid" | TransactionJournal["stage"];
@@ -838,30 +821,6 @@ export class CodexSessionRetagService {
     return operation;
   }
 
-  /**
-   * Returns the last known status without making a UI IPC caller wait for a
-   * full JSONL/SHA-256 inventory scan. On a cold start it returns a conservative
-   * empty preview and warms the normal status cache in the background.
-   */
-  public async statusNonBlocking(): Promise<CodexSessionRetagStatus> {
-    const cached = this.#statusCache;
-    if (cached !== null) {
-      void this.status().catch(() => undefined);
-      return cached.value;
-    }
-    const [repairRequired, backupAvailable] = await Promise.all([
-      this.#journalState().then(({ exists }) => exists),
-      this.#latestBackup().then((value) => value !== null),
-    ]);
-    void this.status().catch(() => undefined);
-    return {
-      forward: emptyRetagPreview("openai", CODEX_SWITCHER_PROVIDER_ID),
-      reverse: emptyRetagPreview(CODEX_SWITCHER_PROVIDER_ID, "openai"),
-      repairRequired,
-      backupAvailable,
-    };
-  }
-
   async #readStatus(): Promise<{
     readonly value: CodexSessionRetagStatus;
     readonly fingerprint: string;
@@ -1539,7 +1498,35 @@ export class CodexSessionRetagService {
     jsonlPaths: readonly string[],
     sqlitePaths: readonly string[],
   ): Promise<string> {
-    const candidates = new Set<string>([...jsonlPaths, ...sqlitePaths]);
+    const candidates = new Set<string>([...jsonlPaths, ...sqlitePaths, this.#journalPath]);
+    // Include recovery metadata and backup data stats for independent readers.
+    let backups: Dirent<string>[] = [];
+    try {
+      backups = await fs.readdir(this.#backupRoot, { withFileTypes: true });
+    } catch (error) {
+      if (!isMissing(error)) throw error;
+    }
+    for (const backup of backups) {
+      if (!backup.isDirectory() || backup.isSymbolicLink() || !BACKUP_ID_PATTERN.test(backup.name))
+        continue;
+      const directory = this.#pathApi.join(this.#backupRoot, backup.name);
+      const manifestPath = this.#pathApi.join(directory, "manifest.json");
+      candidates.add(manifestPath);
+      let manifest: BackupManifest | null = null;
+      try {
+        manifest = parseManifest(await fs.readFile(manifestPath, "utf8"));
+      } catch (error) {
+        if (!isMissing(error)) throw error;
+      }
+      for (const entry of manifest?.entries ?? []) {
+        if (
+          entry.backupRelativePath !== null &&
+          safeRelativePath(entry.backupRelativePath, this.#pathApi)
+        ) {
+          candidates.add(this.#pathApi.resolve(directory, entry.backupRelativePath));
+        }
+      }
+    }
     for (const databasePath of sqlitePaths) {
       for (const suffix of SQLITE_SIDECAR_SUFFIXES) candidates.add(`${databasePath}${suffix}`);
     }

@@ -99,3 +99,17 @@ describe("fresh replay continuity", () => {
     ).toMatchObject({ eligible: true, hasPriorResponseEvidence: true });
   });
 });
+
+describe("account-scoped provider resources", () => {
+  it.each([
+    { tools: [{ type: "code_interpreter", container: "cntr_owned_a" }] },
+    {
+      tools: [
+        { type: "code_interpreter", container: { type: "auto", file_ids: ["file_owned_a"] } },
+      ],
+    },
+    { input: [{ type: "item_reference", id: "item_owned_a" }] },
+  ])("fails closed for provider-owned references", (body) => {
+    expect(analyzeFreshReplayInput(body).eligible).toBe(false);
+  });
+});

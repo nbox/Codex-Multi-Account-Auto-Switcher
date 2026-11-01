@@ -25,6 +25,7 @@ describe("replayable JSON request bodies", () => {
     try {
       expect(body.storage).toBe("memory");
       expect(body.metadata).toEqual({
+        accountScopedReferences: false,
         model: "gpt-test",
         promptCacheKey: "thread-a",
         previousResponseId: "resp-a",
@@ -94,5 +95,56 @@ describe("replayable JSON request bodies", () => {
 
     await first.dispose();
     expect(budget.usedBytes).toBe(0);
+  });
+});
+
+describe("bounded semantic reference inspection and abort cleanup", () => {
+  it("detects escaped account-scoped keys across ingress chunks without retaining input", async () => {
+    const body = await collectReplayableJsonBody(
+      chunks('{"input":[{"fi', 'le_\\u0069d" : "opaque"}]}'),
+    );
+    expect(body.metadata.accountScopedReferences).toBe(true);
+    expect(JSON.stringify(body.metadata)).not.toContain("opaque");
+    await body.dispose();
+  });
+
+  it("aborts an open spool source and releases its file and reservation", async () => {
+    const { mkdtemp, readdir, rm } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const path = await import("node:path");
+    const root = await mkdtemp(path.join(tmpdir(), "spool-abort-test-"));
+    const budget = new ReplayableBodySpoolBudget(2 * 1024 * 1024);
+    const body = await collectReplayableJsonBody(
+      chunks(JSON.stringify({ input: "x".repeat(1024 * 1024) })),
+      { temporaryRoot: root, spoolBudget: budget, memoryBytes: 16 },
+    );
+    try {
+      const controller = new AbortController();
+      const iterator = body.open(controller.signal)[Symbol.asyncIterator]();
+      expect((await iterator.next()).done).toBe(false);
+      controller.abort();
+      await expect(iterator.next()).rejects.toMatchObject({ name: "AbortError" });
+      await body.dispose();
+      expect(budget.usedBytes).toBe(0);
+      expect(await readdir(root)).toEqual([]);
+    } finally {
+      await body.dispose();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("provider resource reference forms", () => {
+  it.each([
+    '{"tools":[{"type":"code_interpreter","container":"cntr_owned_a"}]}',
+    '{"tools":[{"type":"code_interpreter","container":{"type":"auto","file_ids":["file_owned_a"]}}]}',
+    '{"input":[{"type":"item_reference","id":"item_owned_a"}]}',
+  ])("marks %s as account-scoped for streaming ingress", async (payload) => {
+    const body = await collectReplayableJsonBody(chunks(payload));
+    try {
+      expect(body.metadata.accountScopedReferences).toBe(true);
+    } finally {
+      await body.dispose();
+    }
   });
 });

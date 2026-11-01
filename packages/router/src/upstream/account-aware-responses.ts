@@ -1,3 +1,4 @@
+import { TurnStateOwnership } from "./turn-state-ownership.js";
 import {
   classifyUpstreamFailure,
   classifyTransportFailure,
@@ -30,6 +31,7 @@ import { isSafeUpstreamResponseHeader } from "./response-headers.js";
 import { isReplayableJsonBody } from "../body/replayable-json-body.js";
 import {
   analyzeFreshReplayInput,
+  containsAccountScopedFile,
   InMemoryFreshReplayContinuityStore,
   type FreshReplayContinuityPort,
 } from "../sessions/fresh-replay-continuity.js";
@@ -44,6 +46,7 @@ import {
   classifyRequestTraceKind,
   routingOperationKind,
 } from "../diagnostics/request-classification.js";
+import { bestEffortSideEffect, withinRecoveryDeadline } from "./abortable-operation.js";
 import { requestCancellationReason } from "../transport/request-cancellation.js";
 
 export interface SelectedAccount {
@@ -266,6 +269,7 @@ interface ObservedResponseEvent {
   readonly responseId: string | null;
   readonly terminal: "completed" | "failed" | null;
   readonly failureCode: string | null;
+  readonly turnState?: string;
   readonly completedOutput: readonly unknown[] | null;
   readonly tokenUsage: Omit<
     ResponseTokenUsage,
@@ -320,6 +324,23 @@ function tokenUsageFromResponse(
 function responseEventFromPayload(payload: unknown): ObservedResponseEvent | null {
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return null;
   const record = payload as Record<string, unknown>;
+  if (record["type"] === "response.metadata") {
+    const headers = record["headers"];
+    const state =
+      typeof headers === "object" && headers !== null
+        ? (Object.entries(headers).find(
+            ([name]) => name.toLowerCase() === "x-codex-turn-state",
+          )?.[1] as unknown)
+        : undefined;
+    return {
+      responseId: null,
+      terminal: null,
+      failureCode: null,
+      completedOutput: null,
+      tokenUsage: null,
+      ...(typeof state === "string" ? { turnState: state } : {}),
+    };
+  }
   const isEvent =
     record["type"] === "response.created" ||
     record["type"] === "response.completed" ||
@@ -466,6 +487,7 @@ async function* observedStream(
   const responseEvents = new ResponseEventObserver();
   const observe = async (chunk: Uint8Array | string) => {
     for (const event of responseEvents.observe(chunk)) {
+      if (terminalEventObserved) break;
       responseEventObserved = true;
       failedEventObserved ||= event.terminal === "failed";
       terminalEventObserved ||= event.terminal !== null;
@@ -487,7 +509,7 @@ async function* observedStream(
           yield next.value;
         }
       } finally {
-        if (!exhausted) await reader.cancel().catch(() => undefined);
+        if (!exhausted) void reader.cancel().catch(() => undefined);
         reader.releaseLock();
       }
     } else {
@@ -505,7 +527,7 @@ async function* observedStream(
         }
       } finally {
         if (!exhausted && iterator.return !== undefined) {
-          await Promise.resolve(iterator.return()).catch(() => undefined);
+          void Promise.resolve(iterator.return()).catch(() => undefined);
         }
       }
     }
@@ -520,7 +542,10 @@ async function* observedStream(
     throw error;
   } finally {
     if (!outcomeRecorded) {
-      if (signal.aborted) terminal.cancelled();
+      if (terminalEventObserved) {
+        if (failedEventObserved) terminal.failed();
+        else terminal.completed();
+      } else if (signal.aborted) terminal.cancelled();
       else terminal.interrupted();
     }
   }
@@ -665,6 +690,8 @@ const LARGE_CONTEXT_BODY_BYTES = 4 * 1024 * 1024;
 // repeating a ~50 MiB upload across a long-lived recovery profile can leave
 // native Codex waiting indefinitely. Keep the user-configured retry policy for
 // ordinary requests and apply this local safety cap only to large bodies.
+// Two existing 300s upload/header windows plus 120s pre-visible windows.
+const LARGE_CONTEXT_MAX_RECOVERY_MS = 14 * 60_000;
 const LARGE_CONTEXT_MAX_LOGICAL_ATTEMPTS = 2;
 const LARGE_CONTEXT_MAX_ATTEMPTS_PER_ACCOUNT = 1;
 
@@ -1559,8 +1586,10 @@ export function createAccountAwareResponsesHandler(options: {
   readonly retryJitter?: () => number;
   /** Test/embedding override; production keeps the bounded ten-second default. */
   readonly previsibleInspectionTimeoutMs?: number;
+  readonly turnStateOwnership?: TurnStateOwnership;
 }): (request: ResponsesProxyRequest) => Promise<ResponsesProxyResponse> {
   const now = options.now ?? (() => new Date());
+  const turnStates = options.turnStateOwnership ?? new TurnStateOwnership();
   const continuity = options.freshReplayContinuity ?? new InMemoryFreshReplayContinuityStore();
   const unavailablePoolBackoff = new Map<
     string,
@@ -1630,9 +1659,13 @@ export function createAccountAwareResponsesHandler(options: {
       requestKind === "ordinary-generation" &&
       isReplayableJsonBody(request.body) &&
       request.body.byteLength >= LARGE_CONTEXT_BODY_BYTES;
+    const crossAccountReplaySafe = isReplayableJsonBody(request.body)
+      ? request.body.metadata.accountScopedReferences === false
+      : !containsAccountScopedFile(request.body);
     const requestRetryPolicy = largeReplayableRequest
       ? {
           ...retryPolicy,
+          recoveryTimeoutMs: Math.min(retryPolicy.recoveryTimeoutMs, LARGE_CONTEXT_MAX_RECOVERY_MS),
           maxAttempts: Math.min(retryPolicy.maxAttempts, LARGE_CONTEXT_MAX_LOGICAL_ATTEMPTS),
           maxAttemptsPerAccount: Math.min(
             retryPolicy.maxAttemptsPerAccount,
@@ -1640,7 +1673,7 @@ export function createAccountAwareResponsesHandler(options: {
           ),
         }
       : retryPolicy;
-    const recoveryDeadline = now().getTime() + retryPolicy.recoveryTimeoutMs;
+    const recoveryDeadline = now().getTime() + requestRetryPolicy.recoveryTimeoutMs;
     const maxProviderRetryAfterMs =
       retryPolicy.recoveryTimeoutMs > 30 * 60_000
         ? MAX_LONG_RECOVERY_RETRY_AFTER_MS
@@ -1675,8 +1708,15 @@ export function createAccountAwareResponsesHandler(options: {
       }
       try {
         requiredAccountId =
-          (await options.responseAnchors.resolveOwner(clientAnchor.responseId)) ?? undefined;
+          (await withinRecoveryDeadline(
+            recoveryDeadline,
+            () => now().getTime(),
+            request.signal,
+            () => options.responseAnchors!.resolveOwner(clientAnchor.responseId),
+          )) ?? undefined;
       } catch {
+        if (request.signal.aborted) return errorResponse(499, "request_cancelled");
+        if (recoveryExpired()) return errorResponse(504, "retry_timeout");
         trace("terminal", { failureCode: "anchor-owner-lookup-failed" });
         record("request-failed", "anchor-owner-lookup-failed");
         return errorResponse(503, "anchor_owner_lookup_failed");
@@ -1727,17 +1767,23 @@ export function createAccountAwareResponsesHandler(options: {
       required: AccountId | undefined,
       excludeAccountIds: readonly AccountId[] = [],
     ) => {
-      const selected = await options.selector.select({
-        requestId: request.requestId,
-        model,
-        ...(request.sessionKey === undefined ? {} : { sessionKey: request.sessionKey }),
-        ...(request.oneRunAccountId === undefined
-          ? {}
-          : { oneRunAccountId: request.oneRunAccountId }),
-        ...(required === undefined ? {} : { requiredAccountId: required }),
-        ...(excludeAccountIds.length === 0 ? {} : { excludeAccountIds }),
-        signal: request.signal,
-      });
+      const selected = await withinRecoveryDeadline(
+        recoveryDeadline,
+        () => now().getTime(),
+        request.signal,
+        (signal) =>
+          options.selector.select({
+            requestId: request.requestId,
+            model,
+            ...(request.sessionKey === undefined ? {} : { sessionKey: request.sessionKey }),
+            ...(request.oneRunAccountId === undefined
+              ? {}
+              : { oneRunAccountId: request.oneRunAccountId }),
+            ...(required === undefined ? {} : { requiredAccountId: required }),
+            ...(excludeAccountIds.length === 0 ? {} : { excludeAccountIds }),
+            signal,
+          }),
+      );
       return selected !== null && !excludeAccountIds.includes(selected.accountId) ? selected : null;
     };
 
@@ -1873,7 +1919,6 @@ export function createAccountAwareResponsesHandler(options: {
     let retriesOnCurrentAccount = 0;
     let lastAccountId = selected.accountId;
     let sendOrdinal = 0;
-    let lastSentAccountId: AccountId | undefined;
     for (let attempt = 1; attempt <= requestRetryPolicy.maxAttempts; attempt += 1) {
       if (recoveryExpired()) {
         trace("terminal", { attempt, failureCode: "recovery-timeout" });
@@ -1916,15 +1961,35 @@ export function createAccountAwareResponsesHandler(options: {
 
       let credential: Awaited<ReturnType<AccountCredentialPort["get"]>>;
       try {
-        credential = await options.credentials.get(currentSelection.accountId);
+        credential = await withinRecoveryDeadline(
+          recoveryDeadline,
+          () => now().getTime(),
+          request.signal,
+          (signal) => options.credentials.get(currentSelection.accountId, { signal }),
+        );
       } catch {
         credential = null;
+      }
+      if (request.signal.aborted || recoveryExpired()) {
+        const cancelled = request.signal.aborted;
+        const code = cancelled ? "request_cancelled" : "retry_timeout";
+        trace("terminal", {
+          attempt,
+          failureCode: cancelled ? cancellationReason() : "recovery-timeout",
+        });
+        record(
+          cancelled ? "request-cancelled" : "request-failed",
+          code,
+          currentSelection.accountId,
+        );
+        return errorResponse(cancelled ? 499 : 504, code);
       }
       if (credential === null || credential.accessToken.length === 0) {
         excludedAccountIds.add(currentSelection.accountId);
         const canMove =
-          anchorSource === undefined ||
-          (anchorSource === "session-injected" && freshReplayBody !== undefined);
+          crossAccountReplaySafe &&
+          (anchorSource === undefined ||
+            (anchorSource === "session-injected" && freshReplayBody !== undefined));
         let alternate: SelectedAccount | null = null;
         if (attempt < requestRetryPolicy.maxAttempts && canMove) {
           try {
@@ -1973,16 +2038,7 @@ export function createAccountAwareResponsesHandler(options: {
             throw new DOMException("Recovery deadline exceeded", "TimeoutError");
           }
           sendOrdinal += 1;
-          const switchedAccount =
-            lastSentAccountId !== undefined && lastSentAccountId !== currentSelection.accountId;
-          const upstreamHeaders = switchedAccount
-            ? Object.fromEntries(
-                Object.entries(request.headers).filter(
-                  ([name]) => name.toLowerCase() !== "x-codex-turn-state",
-                ),
-              )
-            : request.headers;
-          lastSentAccountId = currentSelection.accountId;
+          const upstreamHeaders = turnStates.filter(request.headers, currentSelection.accountId);
           trace("upstream-send", {
             attempt,
             fallback: attempt > 1 && staleRecoveryAttempts === 0,
@@ -1994,7 +2050,7 @@ export function createAccountAwareResponsesHandler(options: {
             authRecovery ? "auth-refresh-retry-started" : "started",
             currentSelection.accountId,
           );
-          return options.upstream.send({
+          const sentResponse = await options.upstream.send({
             requestId: request.requestId,
             accountId: currentSelection.accountId,
             providerAccountId: selectedCredential.providerAccountId,
@@ -2009,6 +2065,9 @@ export function createAccountAwareResponsesHandler(options: {
             remainingRecoveryMs,
             signal: request.signal,
           });
+          if (sentResponse.status >= 200 && sentResponse.status < 300)
+            turnStates.rememberHeaders(sentResponse.headers, currentSelection.accountId);
+          return sentResponse;
         };
         const inspect = async (failedResponse: ResponsesProxyResponse) => {
           const inspected = await materializeFailureResponse(failedResponse, {
@@ -2033,29 +2092,27 @@ export function createAccountAwareResponsesHandler(options: {
           let inspected: Awaited<ReturnType<typeof inspect>> | null = await inspect(response);
           if (inspected.response.status === 401) {
             let refreshedCredential: Awaited<ReturnType<AccountCredentialPort["get"]>> = null;
-            const refreshController = new AbortController();
-            const refreshRemainingMs = Math.max(0, recoveryDeadline - now().getTime());
-            if (refreshRemainingMs > 0) {
-              const refreshTimer = setTimeout(
-                () =>
-                  refreshController.abort(
-                    new DOMException("Recovery deadline exceeded", "TimeoutError"),
-                  ),
-                refreshRemainingMs,
+            try {
+              refreshedCredential = await withinRecoveryDeadline(
+                recoveryDeadline,
+                () => now().getTime(),
+                request.signal,
+                (signal) =>
+                  options.credentials.get(currentSelection.accountId, {
+                    forceRefresh: true,
+                    signal,
+                    trigger: "upstream-unauthorized",
+                  }),
               );
-              refreshTimer.unref?.();
-              const refreshSignal = AbortSignal.any([request.signal, refreshController.signal]);
-              try {
-                refreshedCredential = await options.credentials.get(currentSelection.accountId, {
-                  forceRefresh: true,
-                  signal: refreshSignal,
-                  trigger: "upstream-unauthorized",
-                });
-              } catch {
-                refreshedCredential = null;
-              } finally {
-                clearTimeout(refreshTimer);
-              }
+            } catch {
+              refreshedCredential = null;
+            }
+            if (request.signal.aborted || recoveryExpired()) {
+              releaseFailedResponse(inspected.response);
+              return errorResponse(
+                request.signal.aborted ? 499 : 504,
+                request.signal.aborted ? "request_cancelled" : "retry_timeout",
+              );
             }
             if (
               refreshedCredential !== null &&
@@ -2220,13 +2277,18 @@ export function createAccountAwareResponsesHandler(options: {
             });
             if (options.responseMetadata !== undefined) {
               try {
-                await options.responseMetadata.observe({
-                  accountId: currentSelection.accountId,
-                  model,
-                  status: responseStatus,
-                  headers: safeResponseMetadataHeaders(response.headers),
-                  observedAt: now().toISOString(),
-                });
+                await bestEffortSideEffect(
+                  () =>
+                    options.responseMetadata!.observe({
+                      accountId: currentSelection.accountId,
+                      model,
+                      status: responseStatus,
+                      headers: safeResponseMetadataHeaders(response!.headers),
+                      observedAt: now().toISOString(),
+                    }),
+                  request.signal,
+                  Math.max(0, recoveryDeadline - now().getTime()),
+                );
               } catch {
                 // Response metadata is observability and cannot replace a valid upstream response.
               }
@@ -2239,18 +2301,29 @@ export function createAccountAwareResponsesHandler(options: {
             // Healthy streams retain their existing affinity timing before downstream consumption.
             if (!unclassifiedSseFailure && !knownMaterializedFailure) {
               try {
-                await options.selector.recordAccepted?.({
-                  requestId: request.requestId,
-                  accountId: currentSelection.accountId,
-                  ...(request.sessionKey === undefined ? {} : { sessionKey: request.sessionKey }),
-                  ...(request.oneRunAccountId === undefined
-                    ? {}
-                    : { oneRunAccountId: request.oneRunAccountId }),
-                  responseStatus,
-                });
+                await bestEffortSideEffect(
+                  () =>
+                    options.selector.recordAccepted?.({
+                      requestId: request.requestId,
+                      accountId: currentSelection.accountId,
+                      ...(request.sessionKey === undefined
+                        ? {}
+                        : { sessionKey: request.sessionKey }),
+                      ...(request.oneRunAccountId === undefined
+                        ? {}
+                        : { oneRunAccountId: request.oneRunAccountId }),
+                      responseStatus,
+                    }),
+                  request.signal,
+                  Math.max(0, recoveryDeadline - now().getTime()),
+                );
               } catch {
                 // Affinity is an optimization and must not replace a valid upstream response.
               }
+            }
+            if (request.signal.aborted) {
+              releaseFailedResponse(response);
+              return errorResponse(499, "request_cancelled");
             }
             const terminal = {
               completed: () => {
@@ -2302,6 +2375,8 @@ export function createAccountAwareResponsesHandler(options: {
             let failureTraced = unclassifiedSseFailure;
             const completeBodyForContinuity = freshReplayBody;
             const observeResponseEvent = async (event: ObservedResponseEvent) => {
+              if (event.turnState !== undefined)
+                turnStates.remember(event.turnState, currentSelection.accountId);
               if (event.terminal === "failed" && !failureTraced) {
                 failureTraced = true;
                 trace("upstream-event", {
@@ -2318,11 +2393,17 @@ export function createAccountAwareResponsesHandler(options: {
               ) {
                 observedOwners.add(event.responseId);
                 try {
-                  await options.responseAnchors.recordOwner({
-                    responseId: event.responseId,
-                    accountId: currentSelection.accountId,
-                    ...(request.sessionKey === undefined ? {} : { sessionKey: request.sessionKey }),
-                  });
+                  await bestEffortSideEffect(
+                    () =>
+                      options.responseAnchors!.recordOwner({
+                        responseId: event.responseId!,
+                        accountId: currentSelection.accountId,
+                        ...(request.sessionKey === undefined
+                          ? {}
+                          : { sessionKey: request.sessionKey }),
+                      }),
+                    request.signal,
+                  );
                 } catch {
                   // A later anchored continuation fails closed if ownership was not persisted.
                 }
@@ -2330,13 +2411,17 @@ export function createAccountAwareResponsesHandler(options: {
               if (!usageRecorded && event.tokenUsage !== null && options.tokenUsage !== undefined) {
                 usageRecorded = true;
                 try {
-                  await options.tokenUsage.record({
-                    requestId: requestId(request.requestId),
-                    accountId: currentSelection.accountId,
-                    model,
-                    capturedAt: now().toISOString(),
-                    ...event.tokenUsage,
-                  });
+                  await bestEffortSideEffect(
+                    () =>
+                      options.tokenUsage!.record({
+                        requestId: requestId(request.requestId),
+                        accountId: currentSelection.accountId,
+                        model,
+                        capturedAt: now().toISOString(),
+                        ...event.tokenUsage!,
+                      }),
+                    request.signal,
+                  );
                 } catch {
                   // Usage persistence is observability and cannot affect a valid response.
                 }
@@ -2366,6 +2451,7 @@ export function createAccountAwareResponsesHandler(options: {
                 let responseEventObserved = false;
                 let terminalEventObserved = false;
                 for (const event of materializedEvents) {
+                  if (terminalEventObserved) break;
                   responseEventObserved = true;
                   failedEventObserved ||= event.terminal === "failed";
                   terminalEventObserved ||= event.terminal !== null;
@@ -2437,8 +2523,9 @@ export function createAccountAwareResponsesHandler(options: {
       }
 
       const canReplayOnAnotherAccount =
-        anchorSource === undefined ||
-        (anchorSource === "session-injected" && freshReplayBody !== undefined);
+        crossAccountReplaySafe &&
+        (anchorSource === undefined ||
+          (anchorSource === "session-injected" && freshReplayBody !== undefined));
       const allowAuthenticationReplay =
         anchorSource === "session-injected" && freshReplayBody !== undefined;
       if (failure.kind === "model-unsupported") {

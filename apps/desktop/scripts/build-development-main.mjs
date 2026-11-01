@@ -30,6 +30,8 @@ await build({
   // worker next to the bundled index, where its import.meta.url resolves it.
   entryPoints: {
     index: "apps/desktop/src/main/index.ts",
+    "session-history-read-worker":
+      "apps/desktop/src/main/integration/session-history-read-worker.ts",
     "usage-summary-read-worker": "apps/desktop/src/main/usage/usage-summary-read-worker.ts",
   },
   external: ["electron"],

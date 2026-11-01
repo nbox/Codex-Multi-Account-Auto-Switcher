@@ -171,3 +171,5 @@ export {
   type RouterTraceRequestKind,
   type RouterTraceTransport,
 } from "./diagnostics/protocol-trace.js";
+
+export { TurnStateOwnership } from "./upstream/turn-state-ownership.js";

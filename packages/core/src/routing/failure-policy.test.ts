@@ -51,6 +51,19 @@ describe("HTTP failure policy", () => {
     });
   });
 
+  it("recognizes server_is_overloaded regardless of the transport status", () => {
+    expect(classifyUpstreamFailure(200, "server_is_overloaded")).toEqual({
+      kind: "server",
+      status: 200,
+      retryAfterMs: null,
+    });
+    expect(classifyUpstreamFailure(400, "server_is_overloaded")).toEqual({
+      kind: "server",
+      status: 400,
+      retryAfterMs: null,
+    });
+  });
+
   it("retries capacity on the same account before allowing compatible-account failover", () => {
     const failure = classifyUpstreamFailure(200, "model_at_capacity")!;
     expect(

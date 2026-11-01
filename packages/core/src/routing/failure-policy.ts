@@ -49,6 +49,10 @@ const SERVER_CODES = new Set([
   "internal_error",
   "internal_server_error",
   "server_error",
+  // Responses can surface this transient overload envelope with HTTP 200
+  // (SSE) or HTTP 400 (the websocket bridge).  Classification must be
+  // independent of the transport status so the retry policy can fail over.
+  "server_is_overloaded",
   "service_unavailable",
   "temporarily_unavailable",
   "upstream_error",

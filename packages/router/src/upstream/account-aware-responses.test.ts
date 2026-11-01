@@ -987,6 +987,7 @@ describe("account-aware response handler", () => {
       body: "data: recovered\n\n",
     });
     expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+    expect(traces).toContainEqual(expect.objectContaining({ phase: "fallback", attempt: 1 }));
   });
 
   it("starts a fresh retry cycle when every account is temporarily at capacity", async () => {
@@ -1131,6 +1132,44 @@ describe("account-aware response handler", () => {
           maxAttempts: 3,
           maxAttemptsPerAccount: 3,
           retryIntervalMs: 5_000,
+        }),
+      retryDelay: () => Promise.resolve(),
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({
+      status: 200,
+      body: "data: recovered\n\n",
+    });
+    expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries server_is_overloaded when the provider wraps it in HTTP 400", async () => {
+    const state = ports();
+    const traces: RouterProtocolTraceEvent[] = [];
+    state.selectorMock
+      .mockReset()
+      .mockResolvedValueOnce({ accountId: ACCOUNT_ID, providerAccountId: PROVIDER_ACCOUNT_ID })
+      .mockResolvedValueOnce({ accountId: ACCOUNT_ID_B, providerAccountId: "provider-account-2" });
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 400,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ error: { code: "server_is_overloaded" } }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: "data: recovered\n\n",
+      });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      protocolTrace: (event) => traces.push(event),
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: false,
+          maxAttempts: 2,
+          maxAttemptsPerAccount: 1,
         }),
       retryDelay: () => Promise.resolve(),
     });

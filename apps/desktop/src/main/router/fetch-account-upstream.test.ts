@@ -548,6 +548,47 @@ describe("FetchAccountUpstream", () => {
     expect(cancelled).toBe(3);
   });
 
+  it("does not clip healthy response reads to the remaining pre-visible budget", async () => {
+    vi.useFakeTimers();
+    try {
+      let output!: ReadableStreamDefaultController<Uint8Array>;
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          output = controller;
+        },
+      });
+      const request = vi.fn<typeof fetch>(() => Promise.resolve(new Response(stream)));
+      const upstream = new FetchAccountUpstream(
+        request,
+        "https://example.invalid",
+        1_000,
+        undefined,
+        undefined,
+        1_000,
+        1_000,
+        1_000,
+      );
+      const response = await upstream.send({
+        ...REQUEST,
+        remainingRecoveryMs: 50,
+        signal: new AbortController().signal,
+      });
+      const iterator = (response.body as AsyncIterable<Uint8Array>)[Symbol.asyncIterator]();
+      const first = iterator.next();
+      output.enqueue(new TextEncoder().encode("visible"));
+      await expect(first).resolves.toMatchObject({ done: false });
+      const next = iterator.next();
+      await vi.advanceTimersByTimeAsync(60);
+      expect(request.mock.calls[0]?.[1]?.signal?.aborted).toBe(false);
+      output.enqueue(new TextEncoder().encode("completed"));
+      output.close();
+      await expect(next).resolves.toMatchObject({ done: false });
+      await expect(iterator.next()).resolves.toMatchObject({ done: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("bounds idle time after streamed response headers", async () => {
     const reports: HttpAttemptFailureDiagnostic[] = [];
     let cancelled = 0;

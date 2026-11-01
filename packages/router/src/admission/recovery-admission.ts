@@ -6,6 +6,6 @@
 export interface RecoveryAdmissionPort {
   /** Release the active work lease and reserve one bounded parked slot. */
   pause(): boolean;
-  /** Reacquire an active work lease immediately before the next attempt. */
-  resume(): Promise<void>;
+  /** Reacquire a lease, honoring the caller's existing pre-visible deadline. */
+  resume(signal?: AbortSignal): Promise<void>;
 }

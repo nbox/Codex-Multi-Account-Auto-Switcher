@@ -453,6 +453,7 @@ async function recoverCreatedOnlyPrewarm(input: {
   emitRouterProtocolTrace(input.trace, {
     requestId: input.upstreamRequest.requestId,
     transport: "native-prewarm",
+    route: "responses",
     requestKind: "prewarm",
     phase: "replay",
     attempt: input.attempt,
@@ -473,6 +474,7 @@ async function recoverCreatedOnlyPrewarm(input: {
       emitRouterProtocolTrace(input.trace, {
         requestId: input.upstreamRequest.requestId,
         transport: "native-prewarm",
+        route: "responses",
         requestKind: "prewarm",
         phase: "upstream-event",
         attempt: input.attempt,
@@ -539,6 +541,7 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
       emitRouterProtocolTrace(options.protocolTrace, {
         requestId,
         transport: "native-prewarm",
+        route: "responses",
         requestKind: "prewarm",
         phase,
         ...details,

@@ -13,6 +13,7 @@ import {
   type ReplayableJsonBody,
 } from "../index.js";
 import { requestAbortReason } from "../transport/request-cancellation.js";
+import { WorkAdmissionController } from "../admission/admission-controller.js";
 
 const ACCOUNT_ID = accountId("00000000-0000-4000-8000-000000000093");
 const ACCOUNT_ID_B = accountId("00000000-0000-4000-8000-000000000095");
@@ -83,6 +84,371 @@ function stalledFailureBody() {
 }
 
 describe("account-aware response handler", () => {
+  it.each(["buffered", "streamed"] as const)(
+    "does not record incomplete output as success (%s)",
+    async (kind) => {
+      const state = ports();
+      const events: RoutingEvent[] = [];
+      const payload =
+        'data: {"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}}\n\n';
+      state.upstreamMock.mockResolvedValue({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body:
+          kind === "buffered"
+            ? payload
+            : (async function* () {
+                await Promise.resolve();
+                yield payload;
+              })(),
+      });
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        events: {
+          append: (event) => {
+            events.push(event);
+          },
+        },
+      });
+      const response = await handler(request());
+      let forwarded = "";
+      if (typeof response.body === "string") forwarded = response.body;
+      else for await (const chunk of response.body as AsyncIterable<string>) forwarded += chunk;
+      expect(forwarded).toBe(payload);
+      expect(state.upstreamMock).toHaveBeenCalledOnce();
+      expect(events.filter(({ kind: eventKind }) => eventKind === "request-completed")).toEqual([]);
+      expect(events.at(-1)).toMatchObject({ kind: "request-failed", reasonCode: "stream-failed" });
+    },
+  );
+
+  it("diagnoses an unknown HTTP 400 without replay or inferring a compact route", async () => {
+    const state = ports();
+    const traces: RouterProtocolTraceEvent[] = [];
+    state.upstreamMock.mockResolvedValue({
+      status: 400,
+      headers: {},
+      body: JSON.stringify({ detail: "private-content-must-not-appear" }),
+    });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      protocolTrace: (event) => traces.push(event),
+    });
+    await expect(handler(request())).resolves.toMatchObject({ status: 400 });
+    expect(state.upstreamMock).toHaveBeenCalledOnce();
+    expect(traces).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          route: "responses",
+          phase: "upstream-response",
+          upstreamStatus: 400,
+          failureCategory: "unknown",
+          upstreamFailureShape: "root-detail-string",
+        }),
+      ]),
+    );
+    expect(JSON.stringify(traces)).not.toContain("private-content-must-not-appear");
+  });
+
+  it.each([false, true])(
+    "does not mark an oversized incomplete event as success (created=%s)",
+    async (created) => {
+      const state = ports();
+      const events: RoutingEvent[] = [];
+      const payload =
+        (created ? 'data: {"type":"response.created"}\n\n' : "") +
+        `data: ${JSON.stringify({ type: "response.incomplete", response: { status: "incomplete", output: [{ text: "x".repeat(4 * 1024 * 1024 + 1) }] } })}\n\n`;
+      state.upstreamMock.mockResolvedValue({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: payload,
+      });
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        events: {
+          append: (event) => {
+            events.push(event);
+          },
+        },
+      });
+      await expect(handler(request())).resolves.toMatchObject({ status: 200, body: payload });
+      expect(events.at(-1)).toMatchObject({ kind: "request-failed", reasonCode: "stream-failed" });
+      expect(events.some((event) => event.kind === "request-completed")).toBe(false);
+      expect(state.upstreamMock).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each(
+    (["selection", "credentials-get", "credentials-refresh", "admission-resume"] as const).flatMap(
+      (phase) => (["deadline", "cancellation"] as const).map((stop) => ({ phase, stop })),
+    ),
+  )("stops a non-cooperative $phase wait on $stop", async ({ phase, stop }) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-02T00:00:00.000Z"));
+    try {
+      const state = ports();
+      const controller = new AbortController();
+      const waitSignals: AbortSignal[] = [];
+      let markStarted: () => void = () => undefined;
+      const started = new Promise<void>((resolve) => (markStarted = resolve));
+      let completeLate: () => void = () => undefined;
+      if (phase === "selection") {
+        state.selectorMock.mockImplementation(({ signal }) => {
+          waitSignals.push(signal);
+          markStarted();
+          return new Promise((resolve) => {
+            completeLate = () =>
+              resolve({ accountId: ACCOUNT_ID, providerAccountId: PROVIDER_ACCOUNT_ID });
+          });
+        });
+      } else if (phase === "credentials-get" || phase === "credentials-refresh") {
+        state.credentialsMock.mockImplementation((_id, options) => {
+          if (phase === "credentials-refresh" && !options?.forceRefresh) {
+            return Promise.resolve({
+              accessToken: ACCESS_TOKEN,
+              providerAccountId: PROVIDER_ACCOUNT_ID,
+            });
+          }
+          if (options?.signal !== undefined) waitSignals.push(options.signal);
+          markStarted();
+          return new Promise((resolve) => {
+            completeLate = () =>
+              resolve({
+                accessToken: "late-refreshed-fixture",
+                providerAccountId: PROVIDER_ACCOUNT_ID,
+              });
+          });
+        });
+        if (phase === "credentials-refresh") {
+          state.upstreamMock.mockResolvedValue({
+            status: 401,
+            body: '{"error":{"code":"invalid_token"}}',
+          });
+        }
+      } else {
+        state.selectorMock.mockResolvedValue(null);
+        state.selector = {
+          select: state.selectorMock,
+          takeUnavailableState: () => ({ reasonCode: "all-circuits-open", temporary: true }),
+        };
+      }
+      const events: RoutingEvent[] = [];
+      const traces: RouterProtocolTraceEvent[] = [];
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        protocolTrace: (event) => traces.push(event),
+        retryPolicy: () =>
+          Promise.resolve({
+            retryTransientErrors: true,
+            retryCapacityErrors: true,
+            maxAttempts: 2,
+            recoveryTimeoutMs: 30_000,
+          }),
+        retryDelay: () => Promise.resolve(),
+        events: { append: (event) => void events.push(event) },
+      });
+      const pending = handler(
+        request({
+          signal: controller.signal,
+          ...(phase !== "admission-resume"
+            ? {}
+            : {
+                recoveryAdmission: {
+                  pause: () => true,
+                  resume: (signal?: AbortSignal) => {
+                    if (signal !== undefined) waitSignals.push(signal);
+                    markStarted();
+                    return new Promise<void>((resolve) => (completeLate = resolve));
+                  },
+                },
+              }),
+        }),
+      );
+      let settled = false;
+      void pending.then(() => (settled = true));
+      await started;
+      if (stop === "deadline") {
+        await vi.advanceTimersByTimeAsync(29_999);
+        expect(settled).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+      } else {
+        controller.abort(requestAbortReason("downstream-websocket-close"));
+      }
+      await expect(pending).resolves.toMatchObject({ status: stop === "deadline" ? 504 : 499 });
+      expect(waitSignals).toHaveLength(1);
+      expect(waitSignals[0]?.aborted).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+      const expectedSends = phase === "credentials-refresh" ? 1 : 0;
+      expect(state.upstreamMock).toHaveBeenCalledTimes(expectedSends);
+      expect(events.at(-1)).toMatchObject({
+        kind: stop === "deadline" ? "request-failed" : "request-cancelled",
+        reasonCode: stop === "deadline" ? "recovery-timeout" : "downstream-websocket-close",
+      });
+      expect(traces.at(-1)).toMatchObject({
+        phase: "terminal",
+        route: "responses",
+        failureCategory: stop === "deadline" ? "deadline" : "cancelled",
+      });
+      const eventCount = events.length;
+      completeLate();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(state.upstreamMock).toHaveBeenCalledTimes(expectedSends);
+      expect(events).toHaveLength(eventCount);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancels a real queued admission resume at the existing recovery deadline", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-02T00:00:00.000Z"));
+    try {
+      const state = ports();
+      const admission = new WorkAdmissionController({ maxActive: 1 });
+      const lease = await admission.acquire({ requestId: "deadline-fixture" });
+      let blocker: ReturnType<WorkAdmissionController["acquire"]> | undefined;
+      let markQueued: () => void = () => undefined;
+      const queued = new Promise<void>((resolve) => (markQueued = resolve));
+      state.selectorMock.mockResolvedValue(null);
+      state.selector = {
+        select: state.selectorMock,
+        takeUnavailableState: () => ({ reasonCode: "all-circuits-open", temporary: true }),
+      };
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        retryPolicy: () =>
+          Promise.resolve({
+            retryTransientErrors: true,
+            retryCapacityErrors: true,
+            maxAttempts: 1,
+            recoveryTimeoutMs: 30_000,
+          }),
+        retryDelay: () => Promise.resolve(),
+      });
+      const pending = handler(
+        request({
+          recoveryAdmission: {
+            pause: () => {
+              expect(admission.park()).toBe(true);
+              lease.release();
+              blocker = admission.acquire({ requestId: "deadline-blocker" });
+              return true;
+            },
+            resume: async (signal) => {
+              try {
+                const acquired = admission.acquire({
+                  requestId: "deadline-resume",
+                  ...(signal === undefined ? {} : { signal }),
+                  timeoutMs: 60_000,
+                });
+                markQueued();
+                (await acquired).release();
+              } finally {
+                admission.unpark();
+              }
+            },
+          },
+        }),
+      );
+      await queued;
+      expect(admission.metrics).toMatchObject({ active: 1, queued: 1, parked: 1 });
+      await vi.advanceTimersByTimeAsync(30_000);
+      await expect(pending).resolves.toMatchObject({ status: 504 });
+      expect(admission.metrics).toMatchObject({ active: 1, queued: 0, parked: 0 });
+      (await blocker)?.release();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(admission.metrics).toMatchObject({
+        active: 0,
+        queued: 0,
+        parked: 0,
+        admittedTotal: 2,
+      });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not resume admission when the retry delay reaches the recovery deadline", async () => {
+    const state = ports();
+    let time = Date.parse("2026-11-02T00:00:00.000Z");
+    state.selectorMock.mockImplementation(() => {
+      time += 29_990;
+      return Promise.resolve(null);
+    });
+    state.selector = {
+      select: state.selectorMock,
+      takeUnavailableState: () => ({ reasonCode: "all-circuits-open", temporary: true }),
+    };
+    const resume = vi.fn(() => Promise.resolve());
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      now: () => new Date(time),
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 1,
+          recoveryTimeoutMs: 30_000,
+        }),
+      retryDelay: (milliseconds) => {
+        time += milliseconds;
+        return Promise.resolve();
+      },
+      retryJitter: () => 0.5,
+    });
+    await expect(
+      handler(request({ recoveryAdmission: { pause: () => true, resume } })),
+    ).resolves.toMatchObject({ status: 504 });
+    expect(resume).not.toHaveBeenCalled();
+    expect(state.selectorMock).toHaveBeenCalledOnce();
+    expect(state.upstreamMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps healthy visible streaming alive after the pre-visible recovery deadline", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-02T00:00:00.000Z"));
+    try {
+      const state = ports();
+      let finish: () => void = () => undefined;
+      const completion = new Promise<void>((resolve) => (finish = resolve));
+      state.upstreamMock.mockResolvedValue({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: (async function* () {
+          yield 'data: {"type":"response.output_text.delta","delta":"visible"}\n\n';
+          await completion;
+          yield 'data: {"type":"response.completed"}\n\n';
+        })(),
+      });
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        retryPolicy: () =>
+          Promise.resolve({
+            retryTransientErrors: true,
+            retryCapacityErrors: true,
+            maxAttempts: 2,
+            recoveryTimeoutMs: 30_000,
+          }),
+      });
+      const response = await handler(request());
+      expect(response.status).toBe(200);
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(state.upstreamMock.mock.calls[0]?.[0].signal.aborted).toBe(false);
+      expect(state.selectorMock.mock.calls[0]?.[0].signal.aborted).toBe(false);
+      expect(state.credentialsMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(false);
+      finish();
+      const chunks: string[] = [];
+      for await (const chunk of response.body as AsyncIterable<string>) chunks.push(chunk);
+      expect(chunks.join("")).toContain("response.completed");
+      expect(state.upstreamMock).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("routes GPT-6.1 Sol without rewriting its model or reasoning effort", async () => {
     const state = ports();
     const handler = createAccountAwareResponsesHandler(state);
@@ -1195,6 +1561,50 @@ describe("account-aware response handler", () => {
     expect(state.upstreamMock.mock.calls[1]?.[0].headers).not.toHaveProperty("x-codex-turn-state");
   });
 
+  it("never restores A turn state when refreshing credentials after failover to B", async () => {
+    const state = ports();
+    state.credentialsMock.mockImplementation((_id, options) =>
+      Promise.resolve({
+        accessToken: options?.forceRefresh ? "refreshed-token-B" : ACCESS_TOKEN,
+        providerAccountId: PROVIDER_ACCOUNT_ID,
+      }),
+    );
+    state.selectorMock
+      .mockReset()
+      .mockResolvedValueOnce({ accountId: ACCOUNT_ID, providerAccountId: PROVIDER_ACCOUNT_ID })
+      .mockResolvedValueOnce({ accountId: ACCOUNT_ID_B, providerAccountId: "provider-account-2" });
+    state.upstreamMock
+      .mockResolvedValueOnce({ status: 503, headers: {}, body: "{}" })
+      .mockResolvedValueOnce({ status: 401, headers: {}, body: "{}" })
+      .mockResolvedValueOnce({ status: 200, headers: {}, body: "recovered" });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: false,
+          maxAttempts: 2,
+          maxAttemptsPerAccount: 1,
+        }),
+      retryDelay: () => Promise.resolve(),
+    });
+
+    await expect(
+      handler(request({ headers: { "X-Codex-Turn-State": "state-owned-by-A" } })),
+    ).resolves.toMatchObject({ status: 200 });
+
+    expect(
+      state.upstreamMock.mock.calls.map(([sent]) => ({
+        account: sent.accountId,
+        state: sent.headers["X-Codex-Turn-State"],
+      })),
+    ).toEqual([
+      { account: ACCOUNT_ID, state: "state-owned-by-A" },
+      { account: ACCOUNT_ID_B, state: undefined },
+      { account: ACCOUNT_ID_B, state: undefined },
+    ]);
+  });
+
   it("caps logical retries for a large replayable request", async () => {
     const state = ports();
     const traces: RouterProtocolTraceEvent[] = [];
@@ -2180,6 +2590,7 @@ describe("account-aware response handler", () => {
     expect(JSON.parse(response.body)).toEqual({
       error: {
         code: "previous_response_not_found",
+        param: "previous_response_id",
         message: "Request could not be completed",
       },
     });

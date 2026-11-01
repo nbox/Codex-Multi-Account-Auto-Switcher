@@ -699,6 +699,72 @@ describe("LoopbackProxyServer", () => {
     expect(admission.metrics).toMatchObject({ active: 0, queued: 0, parked: 0, peakActive: 1 });
   });
 
+  it("honors the recovery caller's cancellation signal while admission is queued", async () => {
+    const admission = new WorkAdmissionController({ maxActive: 1 });
+    const { origin } = await start({
+      admission,
+      responses: async ({ recoveryAdmission }) => {
+        expect(recoveryAdmission?.pause()).toBe(true);
+        const blocker = await admission.acquire({ requestId: "recovery-blocker" });
+        const controller = new AbortController();
+        const resumed = recoveryAdmission!.resume(controller.signal);
+        expect(admission.metrics).toMatchObject({ active: 1, queued: 1, parked: 1 });
+        controller.abort(new DOMException("Recovery deadline exceeded", "TimeoutError"));
+        await expect(resumed).rejects.toThrow();
+        expect(admission.metrics).toMatchObject({ active: 1, queued: 0, parked: 0 });
+        blocker.release();
+        return { status: 504, body: "retry_timeout" };
+      },
+    });
+    const response = await fetch(`${origin}/v1/responses`, {
+      method: "POST",
+      headers: { ...authHeaders(), "content-type": "application/json" },
+      body: JSON.stringify({ model: "model-a" }),
+    });
+    expect(response.status).toBe(504);
+    expect(await response.text()).toBe("retry_timeout");
+    expect(admission.metrics).toMatchObject({ active: 0, queued: 0, parked: 0 });
+  });
+
+  it("releases a late recovery lease after the HTTP request has finished", async () => {
+    const admission = new WorkAdmissionController({ maxActive: 1 });
+    const acquire = admission.acquire.bind(admission);
+    let interceptResume = false;
+    let resolveLate: (lease: Awaited<ReturnType<typeof acquire>>) => void = () => undefined;
+    const lateLease = new Promise<Awaited<ReturnType<typeof acquire>>>(
+      (resolve) => (resolveLate = resolve),
+    );
+    vi.spyOn(admission, "acquire").mockImplementation((input) => {
+      if (interceptResume) {
+        interceptResume = false;
+        return lateLease;
+      }
+      return acquire(input);
+    });
+    let resumed: Promise<void> | undefined;
+    const { origin } = await start({
+      admission,
+      responses: ({ recoveryAdmission }) => {
+        expect(recoveryAdmission?.pause()).toBe(true);
+        interceptResume = true;
+        resumed = recoveryAdmission!.resume(new AbortController().signal);
+        return Promise.resolve({ status: 504, body: "retry_timeout" });
+      },
+    });
+    const response = await fetch(`${origin}/v1/responses`, {
+      method: "POST",
+      headers: { ...authHeaders(), "content-type": "application/json" },
+      body: JSON.stringify({ model: "model-a" }),
+    });
+    expect(response.status).toBe(504);
+    await response.text();
+    expect(admission.metrics).toMatchObject({ active: 0, queued: 0, parked: 0 });
+    const outcome = expect(resumed).rejects.toThrow("Request finished");
+    resolveLate(await acquire({ requestId: "late-http-recovery" }));
+    await outcome;
+    expect(admission.metrics).toMatchObject({ active: 0, queued: 0, parked: 0, admittedTotal: 2 });
+  });
+
   it("rejects recovery parking overflow without releasing the active owner", async () => {
     let markParked: () => void = () => undefined;
     const parked = new Promise<void>((resolve) => {

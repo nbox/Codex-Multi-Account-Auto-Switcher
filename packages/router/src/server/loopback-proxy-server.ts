@@ -896,25 +896,35 @@ export class LoopbackProxyServer {
     response.once("close", abortResponse);
     let admissionLease: AdmissionLease | undefined;
     let recoveryParked = false;
+    let recoveryFinished = false;
     const recoveryAdmission: RecoveryAdmissionPort = {
       pause: () => {
-        if (admissionLease === undefined || recoveryParked) return false;
+        if (recoveryFinished || admissionLease === undefined || recoveryParked) return false;
         if (!this.#admission.park()) return false;
         admissionLease.release();
         admissionLease = undefined;
         recoveryParked = true;
         return true;
       },
-      resume: async () => {
-        if (!recoveryParked || admissionLease !== undefined) return;
+      resume: async (signal) => {
+        if (recoveryFinished || !recoveryParked || admissionLease !== undefined) return;
+        const resumeSignal =
+          signal === undefined ? controller.signal : AbortSignal.any([controller.signal, signal]);
         try {
-          admissionLease = await this.#admission.acquire({
+          const resumedLease = await this.#admission.acquire({
             requestId,
-            signal: controller.signal,
+            signal: resumeSignal,
           });
+          if (recoveryFinished || resumeSignal.aborted) {
+            resumedLease.release();
+            throw resumeSignal.reason ?? new DOMException("Request finished", "AbortError");
+          }
+          admissionLease = resumedLease;
         } finally {
-          this.#admission.unpark();
-          recoveryParked = false;
+          if (recoveryParked) {
+            this.#admission.unpark();
+            recoveryParked = false;
+          }
         }
       },
     };
@@ -1055,6 +1065,7 @@ export class LoopbackProxyServer {
         requestId,
       );
     } finally {
+      recoveryFinished = true;
       if (requestBody !== undefined && isReplayableJsonBody(requestBody)) {
         await requestBody.dispose();
       }

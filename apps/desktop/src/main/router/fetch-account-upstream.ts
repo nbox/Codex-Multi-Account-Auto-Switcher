@@ -440,25 +440,14 @@ async function sendAccountRequest(
         upstreamStatus,
       });
     }
-    const remainingResponseRecoveryMs =
-      remainingRecoveryMs === undefined
-        ? undefined
-        : Math.max(1, remainingRecoveryMs - (performance.now() - startedAt));
-    const responseIdleMs =
-      fullLifecycleTimeout || remainingResponseRecoveryMs === undefined
-        ? fullLifecycleTimeout
-          ? undefined
-          : options.streamedResponseIdleMs
-        : Math.min(options.streamedResponseIdleMs, remainingResponseRecoveryMs);
+    // Pre-visible inspection enforces the shared recovery deadline in the
+    // router. Do not carry its remaining budget into healthy visible output.
+    const responseIdleMs = fullLifecycleTimeout ? undefined : options.streamedResponseIdleMs;
     return {
       status: response.status,
       headers: responseHeaders(response.headers),
       body: responseBody(response.body, cleanup, reportFailure, responseIdleMs, () => {
-        timeoutReason =
-          remainingResponseRecoveryMs !== undefined &&
-          remainingResponseRecoveryMs <= options.streamedResponseIdleMs
-            ? "recovery-deadline"
-            : "response-body";
+        timeoutReason = "response-body";
         abortSource = "local-timeout";
         controller.abort(new DOMException("Upstream response body idle timeout", "TimeoutError"));
       }),

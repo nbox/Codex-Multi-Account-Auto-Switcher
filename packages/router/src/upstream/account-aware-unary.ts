@@ -373,6 +373,7 @@ export function createAccountAwareUnaryHandler(options: {
       emitRouterProtocolTrace(options.protocolTrace, {
         requestId: request.requestId,
         transport: "http",
+        route: request.route,
         requestKind: request.requestKind,
         phase,
         ...details,

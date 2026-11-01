@@ -38,6 +38,7 @@ import { planStaleAnchorRecovery } from "../sessions/stale-anchor-recovery.js";
 import {
   emitRouterProtocolTrace,
   type RouterProtocolTraceSink,
+  type RouterTraceFailureCategory,
   type RouterTraceTransport,
 } from "../diagnostics/protocol-trace.js";
 import {
@@ -324,6 +325,7 @@ function responseEventFromPayload(payload: unknown): ObservedResponseEvent | nul
     record["type"] === "response.created" ||
     record["type"] === "response.completed" ||
     record["type"] === "response.failed" ||
+    record["type"] === "response.incomplete" ||
     record["type"] === "error";
   const isCompleteResponse = record["object"] === "response";
   if (!isEvent && !isCompleteResponse) return null;
@@ -344,6 +346,7 @@ function responseEventFromPayload(payload: unknown): ObservedResponseEvent | nul
   const output = responseRecord["output"];
   const failed =
     record["type"] === "response.failed" ||
+    record["type"] === "response.incomplete" ||
     record["type"] === "error" ||
     (isCompleteResponse &&
       (responseRecord["status"] === "failed" ||
@@ -367,9 +370,9 @@ function terminalEventFromOversizedSseBlock(block: string): ObservedResponseEven
     .map((line) => line.slice("data:".length).trimStart())
     .join("\n")
     .trimStart();
-  const match = /^\{\s*"type"\s*:\s*"response\.(completed|failed)"/u.exec(data);
+  const match = /^\{\s*"type"\s*:\s*"response\.(completed|failed|incomplete)"/u.exec(data);
   if (match === null) return null;
-  const failed = match[1] === "failed";
+  const failed = match[1] !== "completed";
   return {
     responseId: null,
     terminal: failed ? "failed" : "completed",
@@ -526,11 +529,17 @@ async function* observedStream(
   }
 }
 
-function errorResponse(status: number, code: string): ResponsesProxyResponse {
+function errorResponse(status: number, code: string, parameter?: string): ResponsesProxyResponse {
   return {
     status,
     headers: { "content-type": "application/json; charset=utf-8" },
-    body: JSON.stringify({ error: { code, message: "Request could not be completed" } }),
+    body: JSON.stringify({
+      error: {
+        code,
+        ...(parameter === undefined ? {} : { param: parameter }),
+        message: "Request could not be completed",
+      },
+    }),
   };
 }
 
@@ -696,6 +705,7 @@ interface MaterializedFailureResponse {
   readonly response: ResponsesProxyResponse;
   readonly staleAnchorFailure: { readonly code: string; readonly parameter?: string } | null;
   readonly failureCode: string | null;
+  readonly failureParameter?: string;
   readonly failureShape: string | null;
   readonly failureEnvelope:
     | "no-body"
@@ -958,6 +968,7 @@ function jsonFailureShape(root: Record<string, unknown>): string {
 interface PrevisibleStreamInspection {
   readonly response: ResponsesProxyResponse;
   readonly failureCode: string | null;
+  readonly failureParameter?: string;
   readonly failureShape: string | null;
   readonly failureEnvelope: MaterializedFailureResponse["failureEnvelope"] | null;
   readonly releaseReason:
@@ -1082,6 +1093,9 @@ async function inspectPrevisibleStream(
     return {
       response,
       failureCode: inspection?.failureCode ?? null,
+      ...(inspection?.failureParameter === undefined
+        ? {}
+        : { failureParameter: inspection.failureParameter }),
       failureShape: inspection?.failureShape ?? null,
       failureEnvelope: inspection?.failureEnvelope ?? null,
       releaseReason,
@@ -1259,7 +1273,7 @@ function jsonFailureInspection(
   text: string,
 ): Pick<
   MaterializedFailureResponse,
-  "staleAnchorFailure" | "failureCode" | "failureShape" | "failureEnvelope"
+  "staleAnchorFailure" | "failureCode" | "failureParameter" | "failureShape" | "failureEnvelope"
 > {
   const failure = typedUpstreamFailure(text);
   let message: unknown;
@@ -1297,6 +1311,9 @@ function jsonFailureInspection(
   return {
     staleAnchorFailure: typedStaleAnchorFailure(failure, message),
     failureCode: failure?.reasonCode ?? null,
+    ...(failure?.parameter === undefined
+      ? {}
+      : { failureParameter: safeFailureParameter(failure.parameter) }),
     failureShape,
     failureEnvelope: parsedObject ? (errorEnvelope ? "json-error" : "json-object") : "text",
   };
@@ -1312,7 +1329,7 @@ function failureInspection(
   response: ResponsesProxyResponse,
 ): Pick<
   MaterializedFailureResponse,
-  "staleAnchorFailure" | "failureCode" | "failureShape" | "failureEnvelope"
+  "staleAnchorFailure" | "failureCode" | "failureParameter" | "failureShape" | "failureEnvelope"
 > {
   if (text.trim().length === 0) {
     return {
@@ -1365,6 +1382,45 @@ function failureInspection(
 function upstreamFailureReason(status: number, failureCode: string | null): string {
   const base = `upstream-${String(status)}`;
   return failureCode === null ? base : `${base}-${failureCode}`.slice(0, 96);
+}
+
+function safeFailureParameter(value: string): string {
+  return [
+    "previous_response_id",
+    "model",
+    "input",
+    "tools",
+    "instructions",
+    "max_output_tokens",
+    "response_format",
+  ].includes(value)
+    ? value
+    : "unrecognized";
+}
+
+/** Diagnostic labels only: never used to authorize retries. */
+function upstreamFailureCategory(status: number, code: string | null): RouterTraceFailureCategory {
+  if (code === "previous_response_not_found" || code === "codex_previous_response_stale")
+    return "stale-anchor";
+  switch (classifyUpstreamFailure(status, code)?.kind) {
+    case "authentication":
+      return "authentication";
+    case "quota-exhausted":
+    case "rate-limit":
+      return "rate-limit";
+    case "model-capacity":
+      return "capacity";
+    case "model-unsupported":
+      return "invalid-request";
+    case "server":
+      return "upstream-server";
+    case "timeout":
+      return "deadline";
+    case "client":
+      return code === "invalid_request_error" ? "invalid-request" : "unknown";
+    default:
+      return "unknown";
+  }
 }
 
 async function materializeFailureResponse(
@@ -1579,8 +1635,29 @@ export function createAccountAwareResponsesHandler(options: {
       emitRouterProtocolTrace(options.protocolTrace, {
         requestId: request.requestId,
         transport,
+        route: request.route ?? "responses",
         requestKind,
         phase,
+        ...(details.failureCode === undefined
+          ? {}
+          : {
+              failureCategory: request.signal.aborted
+                ? ("cancelled" as const)
+                : details.failureCode === "recovery-timeout"
+                  ? ("deadline" as const)
+                  : details.failureCode.startsWith("stream-")
+                    ? ("stream" as const)
+                    : details.failureCode.startsWith("transport-")
+                      ? ("transport" as const)
+                      : details.failureCode === "account-selection-failed"
+                        ? ("account-selection" as const)
+                        : details.upstreamStatus === undefined
+                          ? ("unknown" as const)
+                          : upstreamFailureCategory(
+                              details.upstreamStatus,
+                              details.upstreamErrorCode ?? null,
+                            ),
+            }),
         ...details,
       });
     const record = (
@@ -1645,15 +1722,74 @@ export function createAccountAwareResponsesHandler(options: {
       retryPolicy.recoveryTimeoutMs > 30 * 60_000
         ? MAX_LONG_RECOVERY_RETRY_AFTER_MS
         : MAX_PROVIDER_RETRY_AFTER_MS;
-    const recoveryExpired = () => now().getTime() >= recoveryDeadline;
+    let recoveryDeadlineReached = false;
+    const recoveryExpired = () => recoveryDeadlineReached || now().getTime() >= recoveryDeadline;
+    // Only pre-visible waits use this deadline. A completed wait must not leave
+    // a timer capable of aborting a later, healthy visible response.
+    const awaitRecovery = async <T>(operation: (signal: AbortSignal) => Promise<T>): Promise<T> => {
+      if (request.signal.aborted) throw request.signal.reason;
+      const remainingMs = recoveryDeadline - now().getTime();
+      if (remainingMs <= 0 || recoveryDeadlineReached) {
+        throw new DOMException("Recovery deadline exceeded", "TimeoutError");
+      }
+      const controller = new AbortController();
+      let rejectWait: (reason: unknown) => void = () => undefined;
+      const interrupted = new Promise<never>((_, reject) => {
+        rejectWait = reject;
+      });
+      const interrupt = (reason: unknown) => {
+        controller.abort(reason);
+        rejectWait(reason);
+      };
+      const onAbort = () => interrupt(request.signal.reason);
+      request.signal.addEventListener("abort", onAbort, { once: true });
+      const timer = setTimeout(() => {
+        recoveryDeadlineReached = true;
+        interrupt(new DOMException("Recovery deadline exceeded", "TimeoutError"));
+      }, remainingMs);
+      timer.unref?.();
+      try {
+        if (request.signal.aborted) onAbort();
+        return await Promise.race([
+          interrupted,
+          Promise.resolve().then(() => {
+            controller.signal.throwIfAborted();
+            return operation(controller.signal);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+        request.signal.removeEventListener("abort", onAbort);
+      }
+    };
+    const recoveryStopResponse = (
+      attempt?: number,
+      accountIdValue?: AccountId,
+    ): ResponsesProxyResponse | null => {
+      if (!request.signal.aborted && !recoveryExpired()) return null;
+      const reasonCode = request.signal.aborted ? cancellationReason() : "recovery-timeout";
+      trace("terminal", {
+        ...(attempt === undefined ? {} : { attempt }),
+        failureCode: reasonCode,
+      });
+      record(
+        request.signal.aborted ? "request-cancelled" : "request-failed",
+        reasonCode,
+        accountIdValue,
+      );
+      return request.signal.aborted
+        ? errorResponse(499, "request_cancelled")
+        : errorResponse(504, "retry_timeout");
+    };
     const waitForRecovery = async (delayMs: number): Promise<boolean> => {
       const parking = request.recoveryAdmission;
       const parked = parking === undefined ? false : parking.pause();
       if (parking !== undefined && !parked) return false;
       try {
-        await (options.retryDelay ?? abortableDelay)(delayMs, request.signal);
-        if (request.signal.aborted) return false;
-        if (parked) await parking!.resume();
+        await awaitRecovery((signal) => (options.retryDelay ?? abortableDelay)(delayMs, signal));
+        if (request.signal.aborted || recoveryExpired()) return false;
+        if (parked) await awaitRecovery((signal) => parking!.resume(signal));
+        if (request.signal.aborted || recoveryExpired()) return false;
         return true;
       } catch {
         return false;
@@ -1727,17 +1863,19 @@ export function createAccountAwareResponsesHandler(options: {
       required: AccountId | undefined,
       excludeAccountIds: readonly AccountId[] = [],
     ) => {
-      const selected = await options.selector.select({
-        requestId: request.requestId,
-        model,
-        ...(request.sessionKey === undefined ? {} : { sessionKey: request.sessionKey }),
-        ...(request.oneRunAccountId === undefined
-          ? {}
-          : { oneRunAccountId: request.oneRunAccountId }),
-        ...(required === undefined ? {} : { requiredAccountId: required }),
-        ...(excludeAccountIds.length === 0 ? {} : { excludeAccountIds }),
-        signal: request.signal,
-      });
+      const selected = await awaitRecovery((signal) =>
+        options.selector.select({
+          requestId: request.requestId,
+          model,
+          ...(request.sessionKey === undefined ? {} : { sessionKey: request.sessionKey }),
+          ...(request.oneRunAccountId === undefined
+            ? {}
+            : { oneRunAccountId: request.oneRunAccountId }),
+          ...(required === undefined ? {} : { requiredAccountId: required }),
+          ...(excludeAccountIds.length === 0 ? {} : { excludeAccountIds }),
+          signal,
+        }),
+      );
       return selected !== null && !excludeAccountIds.includes(selected.accountId) ? selected : null;
     };
 
@@ -1774,7 +1912,14 @@ export function createAccountAwareResponsesHandler(options: {
           const available = await select(requiredAccountId, excluded);
           if (available !== null) return { selected: available, reasonCode: "selected" };
         } catch {
-          return { selected: null, reasonCode: "account-selection-failed" };
+          return {
+            selected: null,
+            reasonCode: request.signal.aborted
+              ? cancellationReason()
+              : recoveryExpired()
+                ? "recovery-timeout"
+                : "account-selection-failed",
+          };
         }
         state = takeUnavailable();
       }
@@ -1799,6 +1944,8 @@ export function createAccountAwareResponsesHandler(options: {
       if (poolBackoffMs > 0) {
         trace("account-selection", { failureCode: "pool-unavailable-backoff" });
         if (!(await waitForRecovery(poolBackoffMs))) {
+          const stopped = recoveryStopResponse();
+          if (stopped !== null) return stopped;
           if (request.signal.aborted) {
             const reasonCode = cancellationReason();
             trace("terminal", { failureCode: reasonCode });
@@ -1821,6 +1968,8 @@ export function createAccountAwareResponsesHandler(options: {
         unavailableReason = recovery.reasonCode;
       }
     } catch {
+      const stopped = recoveryStopResponse();
+      if (stopped !== null) return stopped;
       trace("terminal", { failureCode: "account-selection-failed" });
       record("request-failed", "account-selection-failed");
       return errorResponse(503, "account_selection_failed");
@@ -1874,12 +2023,10 @@ export function createAccountAwareResponsesHandler(options: {
     let lastAccountId = selected.accountId;
     let sendOrdinal = 0;
     let lastSentAccountId: AccountId | undefined;
+    let turnStateAccountId: AccountId | undefined;
     for (let attempt = 1; attempt <= requestRetryPolicy.maxAttempts; attempt += 1) {
-      if (recoveryExpired()) {
-        trace("terminal", { attempt, failureCode: "recovery-timeout" });
-        record("request-failed", "recovery-timeout", lastAccountId);
-        return errorResponse(504, "retry_timeout");
-      }
+      const stopped = recoveryStopResponse(attempt, lastAccountId);
+      if (stopped !== null) return stopped;
       const currentSelection: SelectedAccount = selected;
       lastAccountId = currentSelection.accountId;
       const attemptBody = currentBody;
@@ -1916,10 +2063,14 @@ export function createAccountAwareResponsesHandler(options: {
 
       let credential: Awaited<ReturnType<AccountCredentialPort["get"]>>;
       try {
-        credential = await options.credentials.get(currentSelection.accountId);
+        credential = await awaitRecovery((signal) =>
+          options.credentials.get(currentSelection.accountId, { signal }),
+        );
       } catch {
         credential = null;
       }
+      const credentialStop = recoveryStopResponse(attempt, currentSelection.accountId);
+      if (credentialStop !== null) return credentialStop;
       if (credential === null || credential.accessToken.length === 0) {
         excludedAccountIds.add(currentSelection.accountId);
         const canMove =
@@ -1933,6 +2084,8 @@ export function createAccountAwareResponsesHandler(options: {
             alternate = null;
           }
         }
+        const selectionStop = recoveryStopResponse(attempt, currentSelection.accountId);
+        if (selectionStop !== null) return selectionStop;
         if (alternate !== null) {
           trace("fallback", {
             attempt,
@@ -1975,16 +2128,23 @@ export function createAccountAwareResponsesHandler(options: {
           sendOrdinal += 1;
           const switchedAccount =
             lastSentAccountId !== undefined && lastSentAccountId !== currentSelection.accountId;
-          const upstreamHeaders = switchedAccount
-            ? Object.fromEntries(
-                Object.entries(request.headers).filter(
-                  ([name]) => name.toLowerCase() !== "x-codex-turn-state",
-                ),
-              )
-            : request.headers;
+          turnStateAccountId ??= currentSelection.accountId;
+          const upstreamHeaders =
+            turnStateAccountId !== currentSelection.accountId
+              ? Object.fromEntries(
+                  Object.entries(request.headers).filter(
+                    ([name]) => name.toLowerCase() !== "x-codex-turn-state",
+                  ),
+                )
+              : request.headers;
           lastSentAccountId = currentSelection.accountId;
           trace("upstream-send", {
             attempt,
+            accountChanged: switchedAccount,
+            turnStateDropped:
+              Object.keys(request.headers).some(
+                (name) => name.toLowerCase() === "x-codex-turn-state",
+              ) && turnStateAccountId !== currentSelection.accountId,
             fallback: attempt > 1 && staleRecoveryAttempts === 0,
             replay: authRecovery || (attempt > 1 && staleRecoveryAttempts > 0),
             ...(authRecovery ? { eventType: "credential-refresh-retry" } : {}),
@@ -2020,6 +2180,13 @@ export function createAccountAwareResponsesHandler(options: {
             attempt,
             upstreamStatus: inspected.response.status,
             eventType: `failure:${inspected.failureEnvelope}`,
+            failureCategory: upstreamFailureCategory(
+              inspected.response.status,
+              inspected.failureCode,
+            ),
+            ...(inspected.failureParameter === undefined
+              ? {}
+              : { upstreamErrorParam: inspected.failureParameter }),
             ...(inspected.failureCode === null ? {} : { upstreamErrorCode: inspected.failureCode }),
             ...(inspected.failureShape === null
               ? {}
@@ -2033,29 +2200,21 @@ export function createAccountAwareResponsesHandler(options: {
           let inspected: Awaited<ReturnType<typeof inspect>> | null = await inspect(response);
           if (inspected.response.status === 401) {
             let refreshedCredential: Awaited<ReturnType<AccountCredentialPort["get"]>> = null;
-            const refreshController = new AbortController();
-            const refreshRemainingMs = Math.max(0, recoveryDeadline - now().getTime());
-            if (refreshRemainingMs > 0) {
-              const refreshTimer = setTimeout(
-                () =>
-                  refreshController.abort(
-                    new DOMException("Recovery deadline exceeded", "TimeoutError"),
-                  ),
-                refreshRemainingMs,
-              );
-              refreshTimer.unref?.();
-              const refreshSignal = AbortSignal.any([request.signal, refreshController.signal]);
-              try {
-                refreshedCredential = await options.credentials.get(currentSelection.accountId, {
+            try {
+              refreshedCredential = await awaitRecovery((signal) =>
+                options.credentials.get(currentSelection.accountId, {
                   forceRefresh: true,
-                  signal: refreshSignal,
+                  signal,
                   trigger: "upstream-unauthorized",
-                });
-              } catch {
-                refreshedCredential = null;
-              } finally {
-                clearTimeout(refreshTimer);
-              }
+                }),
+              );
+            } catch {
+              refreshedCredential = null;
+            }
+            const refreshStop = recoveryStopResponse(attempt, currentSelection.accountId);
+            if (refreshStop !== null) {
+              releaseFailedResponse(inspected.response);
+              return refreshStop;
             }
             if (
               refreshedCredential !== null &&
@@ -2145,7 +2304,11 @@ export function createAccountAwareResponsesHandler(options: {
             }
             // Codex recognizes this canonical code and retries with the full
             // request. Never expose provider detail strings or anchor values.
-            return errorResponse(response.status, "previous_response_not_found");
+            return errorResponse(
+              response.status,
+              "previous_response_not_found",
+              inspected.staleAnchorFailure.parameter,
+            );
           }
         }
         const classified = classifyUpstreamFailure(
@@ -2210,6 +2373,17 @@ export function createAccountAwareResponsesHandler(options: {
             trace("upstream-response", {
               attempt,
               upstreamStatus: responseStatus,
+              ...(unclassifiedSseFailure
+                ? {
+                    failureCategory: upstreamFailureCategory(
+                      responseStatus,
+                      previsible.failureCode,
+                    ),
+                    ...(previsible.failureParameter === undefined
+                      ? {}
+                      : { upstreamErrorParam: previsible.failureParameter }),
+                  }
+                : {}),
               ...(previsibleEventType === undefined ? {} : { eventType: previsibleEventType }),
               ...(!unclassifiedSseFailure || previsible.failureCode === null
                 ? {}
@@ -2425,6 +2599,11 @@ export function createAccountAwareResponsesHandler(options: {
         });
       }
 
+      const upstreamStop = recoveryStopResponse(attempt, currentSelection.accountId);
+      if (upstreamStop !== null) {
+        if (response !== null) releaseFailedResponse(response);
+        return upstreamStop;
+      }
       if (failure === null) {
         record("request-failed", "upstream-unclassified", currentSelection.accountId);
         return response ?? errorResponse(502, "upstream_error");
@@ -2483,6 +2662,11 @@ export function createAccountAwareResponsesHandler(options: {
         } catch {
           alternate = null;
         }
+      }
+      const selectionStop = recoveryStopResponse(attempt, currentSelection.accountId);
+      if (selectionStop !== null) {
+        if (response !== null) releaseFailedResponse(response);
+        return selectionStop;
       }
       const decision = evaluateHttpFailover({
         failure,
@@ -2547,6 +2731,8 @@ export function createAccountAwareResponsesHandler(options: {
           return errorResponse(504, "retry_timeout");
         }
         if (!(await waitForRecovery(Math.min(delayMs, remainingMs)))) {
+          const stopped = recoveryStopResponse(attempt, currentSelection.accountId);
+          if (stopped !== null) return stopped;
           if (!request.signal.aborted) return errorResponse(429, "recovery_capacity");
           const reasonCode = cancellationReason();
           trace("terminal", { attempt, failureCode: reasonCode });
@@ -2600,6 +2786,8 @@ export function createAccountAwareResponsesHandler(options: {
           return errorResponse(504, "retry_timeout");
         }
         if (!(await waitForRecovery(Math.min(delayMs, remainingMs)))) {
+          const stopped = recoveryStopResponse(attempt, currentSelection.accountId);
+          if (stopped !== null) return stopped;
           if (!request.signal.aborted) return errorResponse(429, "recovery_capacity");
           const reasonCode = cancellationReason();
           trace("terminal", { attempt, failureCode: reasonCode });

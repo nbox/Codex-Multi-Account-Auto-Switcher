@@ -656,6 +656,82 @@ describe("LoopbackWebSocketServer", () => {
     socket.destroy();
   });
 
+  it("honors the recovery caller's cancellation signal while admission is queued", async () => {
+    const admission = new WorkAdmissionController({ maxActive: 1 });
+    let markDone: () => void = () => undefined;
+    const done = new Promise<void>((resolve) => (markDone = resolve));
+    const { port } = await start({
+      admission,
+      onMessage: async (connection) => {
+        expect(connection.recoveryAdmission?.pause()).toBe(true);
+        const blocker = await admission.acquire({ requestId: "ws-recovery-blocker" });
+        const controller = new AbortController();
+        const resumed = connection.recoveryAdmission!.resume(controller.signal);
+        expect(admission.metrics).toMatchObject({ active: 1, queued: 1, parked: 1 });
+        controller.abort(new DOMException("Recovery deadline exceeded", "TimeoutError"));
+        await expect(resumed).rejects.toThrow();
+        expect(admission.metrics).toMatchObject({ active: 1, queued: 0, parked: 0 });
+        blocker.release();
+        markDone();
+      },
+    });
+    const { socket } = await handshake(port, { token: TOKEN });
+    try {
+      socket.write(clientFrame("recover"));
+      await done;
+      expect(admission.metrics).toMatchObject({ active: 0, queued: 0, parked: 0 });
+    } finally {
+      socket.destroy();
+    }
+  });
+
+  it("releases a late recovery lease after the WebSocket message has finished", async () => {
+    const admission = new WorkAdmissionController({ maxActive: 1 });
+    const acquire = admission.acquire.bind(admission);
+    let interceptResume = false;
+    let resolveLate: (lease: Awaited<ReturnType<typeof acquire>>) => void = () => undefined;
+    const lateLease = new Promise<Awaited<ReturnType<typeof acquire>>>(
+      (resolve) => (resolveLate = resolve),
+    );
+    vi.spyOn(admission, "acquire").mockImplementation((input) => {
+      if (interceptResume) {
+        interceptResume = false;
+        return lateLease;
+      }
+      return acquire(input);
+    });
+    let resumed: Promise<void> | undefined;
+    let markStarted: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => (markStarted = resolve));
+    const { port } = await start({
+      admission,
+      onMessage: (connection) => {
+        expect(connection.recoveryAdmission?.pause()).toBe(true);
+        interceptResume = true;
+        resumed = connection.recoveryAdmission!.resume(new AbortController().signal);
+        markStarted();
+      },
+    });
+    const { socket } = await handshake(port, { token: TOKEN });
+    try {
+      socket.write(clientFrame("recover"));
+      await started;
+      await waitUntil(() => admission.metrics.parked === 0);
+      expect(admission.metrics).toMatchObject({ active: 0, queued: 0, parked: 0 });
+      const outcome = expect(resumed).rejects.toThrow("Request finished");
+      resolveLate(await acquire({ requestId: "late-ws-recovery" }));
+      await outcome;
+      expect(admission.metrics).toMatchObject({
+        active: 0,
+        queued: 0,
+        parked: 0,
+        admittedTotal: 2,
+      });
+    } finally {
+      socket.destroy();
+    }
+  });
+
   it("keeps idle sockets outside work admission and separately bounds connections", async () => {
     const admission = new WorkAdmissionController({ maxActive: 1, maxQueued: 0 });
     const onLocalAdmissionRejection = vi.fn();

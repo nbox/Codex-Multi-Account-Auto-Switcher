@@ -120,6 +120,39 @@ function requestPayload(): string {
 }
 
 describe("createAccountAwareWebSocketPrewarmHandler", () => {
+  it("preserves the upstream stale-anchor status, code and parameter without wrapping it", async () => {
+    const state = downstream();
+    const payload = JSON.stringify({
+      type: "error",
+      status: 400,
+      error: {
+        type: "invalid_request_error",
+        code: "previous_response_not_found",
+        param: "previous_response_id",
+        message: "Previous response not found.",
+      },
+    });
+    const upstream = queuedConnection([{ kind: "text", text: payload }]);
+    const handler = createAccountAwareWebSocketPrewarmHandler({
+      selector: selector().value,
+      credentials: {
+        get: () => Promise.resolve({ accessToken: "token", providerAccountId: "provider-1" }),
+      },
+      upstream: { connect: () => Promise.resolve(upstream) },
+      responseAnchors: {
+        resolveOwner: () => Promise.resolve(FIRST_ACCOUNT),
+        recordOwner: () => Promise.resolve(),
+      },
+    });
+    const request = JSON.parse(requestPayload()) as Record<string, unknown>;
+    request["previous_response_id"] = "resp_anchor";
+
+    await handler(state.value, JSON.stringify(request), "stale-prewarm");
+
+    expect(state.sent).toEqual([payload]);
+    expect(upstream.sent).toHaveLength(1);
+  });
+
   it("forwards a selected-account native prewarm and records its response owner", async () => {
     const state = downstream();
     const traces: RouterProtocolTraceEvent[] = [];
@@ -466,9 +499,9 @@ describe("createAccountAwareWebSocketPrewarmHandler", () => {
 
     expect(connect).toHaveBeenCalledTimes(2);
     expect(connect.mock.calls[1]?.[0].accountId).toBe(SECOND_ACCOUNT);
-    expect(JSON.parse(successful.sent[0] ?? "{}").client_metadata).not.toHaveProperty(
-      "x-codex-turn-state",
-    );
+    expect(
+      (JSON.parse(successful.sent[0] ?? "{}") as Record<string, unknown>)["client_metadata"],
+    ).not.toHaveProperty("x-codex-turn-state");
     expect(state.sent).toHaveLength(2);
     expect(state.closed).toEqual([]);
   });

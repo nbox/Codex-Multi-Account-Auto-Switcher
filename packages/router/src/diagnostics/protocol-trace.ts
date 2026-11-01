@@ -1,4 +1,28 @@
 export type RouterTraceTransport = "http" | "websocket-http" | "native-prewarm";
+/** Canonical route IDs, not inferred from request content or response events. */
+export type RouterTraceRoute =
+  | "responses"
+  | "guardian"
+  | "guardian-classifier"
+  | "responses-compact"
+  | "images-generations"
+  | "images-edits"
+  | "memories-trace-summarize"
+  | "alpha-search"
+  | "unknown";
+export type RouterTraceFailureCategory =
+  | "stale-anchor"
+  | "authentication"
+  | "rate-limit"
+  | "capacity"
+  | "upstream-server"
+  | "invalid-request"
+  | "transport"
+  | "stream"
+  | "deadline"
+  | "cancelled"
+  | "account-selection"
+  | "unknown";
 export type RouterTraceRequestKind =
   | "generation"
   | "ordinary-generation"
@@ -31,6 +55,7 @@ export type RouterTracePhase =
 export interface RouterProtocolTraceEvent {
   readonly requestId: string;
   readonly transport: RouterTraceTransport;
+  readonly route?: RouterTraceRoute;
   readonly requestKind: RouterTraceRequestKind;
   readonly phase: RouterTracePhase;
   readonly attempt?: number;
@@ -49,9 +74,14 @@ export interface RouterProtocolTraceEvent {
   readonly sequenceNumber?: number;
   readonly upstreamStatus?: number;
   readonly upstreamErrorCode?: string;
+  /** Recognized parameter name only; never the parameter's value. */
+  readonly upstreamErrorParam?: string;
   /** Names and value kinds only; never upstream values or messages. */
   readonly upstreamFailureShape?: string;
   readonly failureCode?: string;
+  readonly failureCategory?: RouterTraceFailureCategory;
+  readonly accountChanged?: boolean;
+  readonly turnStateDropped?: boolean;
 }
 
 export type RouterProtocolTraceSink = (event: RouterProtocolTraceEvent) => void;

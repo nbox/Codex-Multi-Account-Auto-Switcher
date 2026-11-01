@@ -221,6 +221,23 @@ describe("createWebSocketHttpBridge", () => {
     );
   });
 
+  it("forwards an incomplete terminal response without adding a transport failure", async () => {
+    const state = connection();
+    const incomplete = {
+      type: "response.incomplete",
+      response: { status: "incomplete", incomplete_details: { reason: "max_output_tokens" } },
+    };
+    const bridge = createWebSocketHttpBridge({
+      responses: () =>
+        Promise.resolve({ status: 200, body: `data: ${JSON.stringify(incomplete)}\n\n` }),
+    });
+
+    await bridge(state.value, JSON.stringify({ type: "response.create", model: "gpt-test" }));
+
+    expect(state.sent.map((payload) => JSON.parse(payload) as unknown)).toEqual([incomplete]);
+    expect(state.closed).toEqual([]);
+  });
+
   it("returns a typed terminal error when SSE closes without a terminal event", async () => {
     const state = connection();
     const bridge = createWebSocketHttpBridge({
@@ -388,7 +405,13 @@ describe("createWebSocketHttpBridge", () => {
       responses: () =>
         Promise.resolve({
           status: 400,
-          body: JSON.stringify({ detail: "Invalid `previous_response_id`." }),
+          body: JSON.stringify({
+            error: {
+              code: "previous_response_not_found",
+              param: "previous_response_id",
+              message: "private upstream message",
+            },
+          }),
         }),
     });
 
@@ -401,11 +424,12 @@ describe("createWebSocketHttpBridge", () => {
         error: {
           type: "invalid_request_error",
           code: "previous_response_not_found",
+          param: "previous_response_id",
           message: "Request could not be completed",
         },
       }),
     ]);
-    expect(state.sent[0]).not.toContain("previous_response_id");
+    expect(state.sent[0]).not.toContain("private upstream message");
   });
 
   it("normalizes a detail-only stale-anchor failure through the complete bridge", async () => {
@@ -453,6 +477,7 @@ describe("createWebSocketHttpBridge", () => {
         error: {
           type: "invalid_request_error",
           code: "previous_response_not_found",
+          param: "previous_response_id",
           message: "Request could not be completed",
         },
       }),

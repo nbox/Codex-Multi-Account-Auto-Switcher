@@ -315,7 +315,10 @@ async function forwardSse(
     if (typeof event !== "object" || event === null || Array.isArray(event)) return;
     const type = (event as Record<string, unknown>)["type"];
     terminalObserved ||=
-      type === "response.completed" || type === "response.failed" || type === "error";
+      type === "response.completed" ||
+      type === "response.failed" ||
+      type === "response.incomplete" ||
+      type === "error";
   };
   for await (const chunk of chunks(body, connection.signal)) {
     if (connection.signal.aborted) return;
@@ -424,13 +427,14 @@ function emitProtocolEvent(
   });
 }
 
-function errorPayload(code: string, status: number): string {
+function errorPayload(code: string, status: number, parameter?: string): string {
   return JSON.stringify({
     type: "error",
     status,
     error: {
       type: "invalid_request_error",
       code,
+      ...(parameter === undefined ? {} : { param: parameter }),
       message: "Request could not be completed",
     },
   });
@@ -462,9 +466,10 @@ async function sendTerminalError(
   connection: LoopbackWebSocketConnection,
   code: string,
   status = 502,
+  parameter?: string,
 ): Promise<void> {
   if (connection.signal.aborted) return;
-  await connection.sendText(errorPayload(code, status)).catch(() => undefined);
+  await connection.sendText(errorPayload(code, status, parameter)).catch(() => undefined);
   await connection.close(1011, "request failed").catch(() => undefined);
 }
 
@@ -475,19 +480,19 @@ class StreamClosedBeforeTerminalError extends Error {
   }
 }
 
-function boundedErrorCode(body: ProxyBody | undefined): string | null {
+function boundedError(body: ProxyBody | undefined): { code: string | null; parameter?: string } {
   if (body === undefined || (typeof body !== "string" && !(body instanceof Uint8Array))) {
-    return null;
+    return { code: null };
   }
   const text = typeof body === "string" ? body : new TextDecoder().decode(body);
-  if (Buffer.byteLength(text, "utf8") > 64 * 1_024) return null;
+  if (Buffer.byteLength(text, "utf8") > 64 * 1_024) return { code: null };
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return null;
+    return { code: null };
   }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { code: null };
   const root = parsed as Record<string, unknown>;
   const error =
     typeof root["error"] === "object" && root["error"] !== null && !Array.isArray(root["error"])
@@ -501,15 +506,20 @@ function boundedErrorCode(body: ProxyBody | undefined): string | null {
     typeof detail === "string" &&
     detail.trim().replaceAll(/\s+/gu, " ") === "Invalid `previous_response_id`."
   ) {
-    return "previous_response_not_found";
+    return { code: "previous_response_not_found", parameter: "previous_response_id" };
   }
-  if (typeof value !== "string" || value.length === 0 || value.length > 128) return null;
+  if (typeof value !== "string" || value.length === 0 || value.length > 128) return { code: null };
   const normalized = value
     .toLowerCase()
     .replaceAll(/[^a-z0-9._-]+/gu, "_")
     .replaceAll(/^_+|_+$/gu, "")
     .slice(0, 64);
-  return normalized.length > 0 ? normalized : null;
+  return {
+    code: normalized.length > 0 ? normalized : null,
+    ...(normalized === "previous_response_not_found" && error["param"] === "previous_response_id"
+      ? { parameter: "previous_response_id" }
+      : {}),
+  };
 }
 
 /** Bridges the current downstream WebSocket protocol to the shared HTTP account pipeline. */
@@ -701,11 +711,12 @@ async function forwardProxyResponse(
   protocolTrace: RouterProtocolTraceSink | undefined,
 ): Promise<void> {
   if (response.status < 200 || response.status >= 300 || response.body === undefined) {
-    const typedCode = boundedErrorCode(response.body);
+    const typed = boundedError(response.body);
     await sendTerminalError(
       connection,
-      downstreamErrorCode(response.status, typedCode),
+      downstreamErrorCode(response.status, typed.code),
       response.status >= 100 && response.status <= 599 ? response.status : 502,
+      typed.parameter,
     );
     return;
   }

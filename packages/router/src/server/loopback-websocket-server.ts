@@ -971,24 +971,34 @@ export class LoopbackWebSocketServer {
       return;
     }
     let parked = false;
+    let recoveryFinished = false;
     const recoveryAdmission: RecoveryAdmissionPort = {
       pause: () => {
-        if (parked) return false;
+        if (recoveryFinished || parked) return false;
         if (!this.#admission.park()) return false;
         lease.release();
         parked = true;
         return true;
       },
-      resume: async () => {
-        if (!parked) return;
+      resume: async (signal) => {
+        if (recoveryFinished || !parked) return;
+        const resumeSignal =
+          signal === undefined ? connection.signal : AbortSignal.any([connection.signal, signal]);
         try {
-          lease = await this.#admission.acquire({
+          const resumedLease = await this.#admission.acquire({
             requestId: randomUUID(),
-            signal: connection.signal,
+            signal: resumeSignal,
           });
+          if (recoveryFinished || resumeSignal.aborted) {
+            resumedLease.release();
+            throw resumeSignal.reason ?? new DOMException("Request finished", "AbortError");
+          }
+          lease = resumedLease;
         } finally {
-          this.#admission.unpark();
-          parked = false;
+          if (parked) {
+            this.#admission.unpark();
+            parked = false;
+          }
         }
       },
     };
@@ -999,6 +1009,7 @@ export class LoopbackWebSocketServer {
       if (!connection.signal.aborted) await handler(connection, payload);
       else if (typeof payload !== "string") await payload.dispose();
     } finally {
+      recoveryFinished = true;
       connection.signal.removeEventListener("abort", release);
       if (parked) {
         this.#admission.unpark();

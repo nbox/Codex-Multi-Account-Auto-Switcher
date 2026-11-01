@@ -55,7 +55,7 @@ export interface DesktopIntegrationActionsOptions {
     | "restoreLatest"
     | "recoveryAssessment"
     | "adoptVerifiedCurrentState"
-  >;
+  > & Partial<Pick<CodexSessionRetagService, "statusNonBlocking">>;
   readonly nativeAuthMode?: Pick<
     NativeAuthModeManager,
     | "status"
@@ -1058,7 +1058,8 @@ export class DesktopIntegrationActions implements IntegrationActions {
   }
 
   public async historyStatus(): Promise<SessionHistoryStatusResponse> {
-    const status = await this.options.sessionRetag.status();
+    const status = await (this.options.sessionRetag.statusNonBlocking?.() ??
+      this.options.sessionRetag.status());
     const recovery = status.repairRequired
       ? await this.options.sessionRetag.recoveryAssessment()
       : null;

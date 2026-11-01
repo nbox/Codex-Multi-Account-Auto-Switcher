@@ -466,6 +466,9 @@ describe("createAccountAwareWebSocketPrewarmHandler", () => {
 
     expect(connect).toHaveBeenCalledTimes(2);
     expect(connect.mock.calls[1]?.[0].accountId).toBe(SECOND_ACCOUNT);
+    expect(JSON.parse(successful.sent[0] ?? "{}").client_metadata).not.toHaveProperty(
+      "x-codex-turn-state",
+    );
     expect(state.sent).toHaveLength(2);
     expect(state.closed).toEqual([]);
   });
@@ -500,7 +503,12 @@ describe("createAccountAwareWebSocketPrewarmHandler", () => {
     expect(state.sent).toContain(
       JSON.stringify({
         type: "error",
-        error: { code: "retry_timeout", message: "Request could not be completed" },
+        status: 504,
+        error: {
+          type: "invalid_request_error",
+          code: "retry_timeout",
+          message: "Request could not be completed",
+        },
       }),
     );
     expect(state.closed).toEqual([{ code: 1011, reason: "upstream failure" }]);
@@ -688,7 +696,12 @@ describe("createAccountAwareWebSocketPrewarmHandler", () => {
     expect(state.sent).toEqual([
       JSON.stringify({
         type: "error",
-        error: { code: "missing_response_created", message: "Request could not be completed" },
+        status: 502,
+        error: {
+          type: "invalid_request_error",
+          code: "missing_response_created",
+          message: "Request could not be completed",
+        },
       }),
     ]);
     expect(state.closed).toEqual([{ code: 1011, reason: "upstream failure" }]);

@@ -293,7 +293,9 @@ describe("bounded parser and event fuzzing", () => {
         expect(sent).toEqual([
           JSON.stringify({
             type: "error",
+            status: 502,
             error: {
+              type: "invalid_request_error",
               code: "invalid_upstream_event",
               message: "Request could not be completed",
             },

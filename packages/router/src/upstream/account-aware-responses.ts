@@ -661,6 +661,12 @@ const MAX_PREVISIBLE_PREFIX_BYTES = MAX_OBSERVED_SSE_EVENT_BYTES * 2;
 const PREVISIBLE_INACTIVITY_TIMEOUT_MS = 10_000;
 const LARGE_CONTEXT_PREVISIBLE_INACTIVITY_TIMEOUT_MS = 120_000;
 const LARGE_CONTEXT_BODY_BYTES = 4 * 1024 * 1024;
+// A large interactive request is safe to replay before visible output, but
+// repeating a ~50 MiB upload across a long-lived recovery profile can leave
+// native Codex waiting indefinitely. Keep the user-configured retry policy for
+// ordinary requests and apply this local safety cap only to large bodies.
+const LARGE_CONTEXT_MAX_LOGICAL_ATTEMPTS = 2;
+const LARGE_CONTEXT_MAX_ATTEMPTS_PER_ACCOUNT = 1;
 
 function defaultPrevisibleInspectionTimeoutMs(body: ProxyRequestBody): number {
   return isReplayableJsonBody(body) && body.byteLength >= LARGE_CONTEXT_BODY_BYTES
@@ -1620,6 +1626,20 @@ export function createAccountAwareResponsesHandler(options: {
       recoveryTimeoutMs: boundedRecoveryTimeout(configuredRetryPolicy?.recoveryTimeoutMs),
       retryIntervalMs: boundedRetryInterval(configuredRetryPolicy?.retryIntervalMs),
     };
+    const largeReplayableRequest =
+      requestKind === "ordinary-generation" &&
+      isReplayableJsonBody(request.body) &&
+      request.body.byteLength >= LARGE_CONTEXT_BODY_BYTES;
+    const requestRetryPolicy = largeReplayableRequest
+      ? {
+          ...retryPolicy,
+          maxAttempts: Math.min(retryPolicy.maxAttempts, LARGE_CONTEXT_MAX_LOGICAL_ATTEMPTS),
+          maxAttemptsPerAccount: Math.min(
+            retryPolicy.maxAttemptsPerAccount,
+            LARGE_CONTEXT_MAX_ATTEMPTS_PER_ACCOUNT,
+          ),
+        }
+      : retryPolicy;
     const recoveryDeadline = now().getTime() + retryPolicy.recoveryTimeoutMs;
     const maxProviderRetryAfterMs =
       retryPolicy.recoveryTimeoutMs > 30 * 60_000
@@ -1729,6 +1749,7 @@ export function createAccountAwareResponsesHandler(options: {
       };
     const waitForTemporarySelection = async (
       initial: AccountSelectionUnavailable,
+      excluded: readonly AccountId[] = [],
     ): Promise<{ readonly selected: SelectedAccount | null; readonly reasonCode: string }> => {
       let state = initial;
       while (state.temporary && !request.signal.aborted && !recoveryExpired()) {
@@ -1750,7 +1771,7 @@ export function createAccountAwareResponsesHandler(options: {
         if (!(await waitForRecovery(delayMs))) break;
         if (request.signal.aborted || recoveryExpired()) break;
         try {
-          const available = await select(requiredAccountId);
+          const available = await select(requiredAccountId, excluded);
           if (available !== null) return { selected: available, reasonCode: "selected" };
         } catch {
           return { selected: null, reasonCode: "account-selection-failed" };
@@ -1852,7 +1873,8 @@ export function createAccountAwareResponsesHandler(options: {
     let retriesOnCurrentAccount = 0;
     let lastAccountId = selected.accountId;
     let sendOrdinal = 0;
-    for (let attempt = 1; attempt <= retryPolicy.maxAttempts; attempt += 1) {
+    let lastSentAccountId: AccountId | undefined;
+    for (let attempt = 1; attempt <= requestRetryPolicy.maxAttempts; attempt += 1) {
       if (recoveryExpired()) {
         trace("terminal", { attempt, failureCode: "recovery-timeout" });
         record("request-failed", "recovery-timeout", lastAccountId);
@@ -1866,8 +1888,8 @@ export function createAccountAwareResponsesHandler(options: {
       trace("account-selection", {
         attempt,
         accountAttempt,
-        maxAttempts: retryPolicy.maxAttempts,
-        maxAttemptsPerAccount: retryPolicy.maxAttemptsPerAccount,
+        maxAttempts: requestRetryPolicy.maxAttempts,
+        maxAttemptsPerAccount: requestRetryPolicy.maxAttemptsPerAccount,
         fallback: attempt > 1 && staleRecoveryAttempts === 0,
         replay: attempt > 1 && staleRecoveryAttempts > 0,
         ...(currentSelection.routingPriority === undefined
@@ -1904,7 +1926,7 @@ export function createAccountAwareResponsesHandler(options: {
           anchorSource === undefined ||
           (anchorSource === "session-injected" && freshReplayBody !== undefined);
         let alternate: SelectedAccount | null = null;
-        if (attempt < retryPolicy.maxAttempts && canMove) {
+        if (attempt < requestRetryPolicy.maxAttempts && canMove) {
           try {
             alternate = await select(undefined, [...excludedAccountIds]);
           } catch {
@@ -1951,6 +1973,16 @@ export function createAccountAwareResponsesHandler(options: {
             throw new DOMException("Recovery deadline exceeded", "TimeoutError");
           }
           sendOrdinal += 1;
+          const switchedAccount =
+            lastSentAccountId !== undefined && lastSentAccountId !== currentSelection.accountId;
+          const upstreamHeaders = switchedAccount
+            ? Object.fromEntries(
+                Object.entries(request.headers).filter(
+                  ([name]) => name.toLowerCase() !== "x-codex-turn-state",
+                ),
+              )
+            : request.headers;
+          lastSentAccountId = currentSelection.accountId;
           trace("upstream-send", {
             attempt,
             fallback: attempt > 1 && staleRecoveryAttempts === 0,
@@ -1969,7 +2001,7 @@ export function createAccountAwareResponsesHandler(options: {
             accessToken: selectedCredential.accessToken,
             model,
             body: attemptBody,
-            headers: request.headers,
+            headers: upstreamHeaders,
             ...(request.route === undefined ? {} : { route: request.route }),
             ...(request.sessionKey === undefined ? {} : { sessionKey: request.sessionKey }),
             attempt,
@@ -2000,13 +2032,31 @@ export function createAccountAwareResponsesHandler(options: {
         if (response.status >= 400) {
           let inspected: Awaited<ReturnType<typeof inspect>> | null = await inspect(response);
           if (inspected.response.status === 401) {
-            const refreshedCredential = await options.credentials
-              .get(currentSelection.accountId, {
-                forceRefresh: true,
-                signal: request.signal,
-                trigger: "upstream-unauthorized",
-              })
-              .catch(() => null);
+            let refreshedCredential: Awaited<ReturnType<AccountCredentialPort["get"]>> = null;
+            const refreshController = new AbortController();
+            const refreshRemainingMs = Math.max(0, recoveryDeadline - now().getTime());
+            if (refreshRemainingMs > 0) {
+              const refreshTimer = setTimeout(
+                () =>
+                  refreshController.abort(
+                    new DOMException("Recovery deadline exceeded", "TimeoutError"),
+                  ),
+                refreshRemainingMs,
+              );
+              refreshTimer.unref?.();
+              const refreshSignal = AbortSignal.any([request.signal, refreshController.signal]);
+              try {
+                refreshedCredential = await options.credentials.get(currentSelection.accountId, {
+                  forceRefresh: true,
+                  signal: refreshSignal,
+                  trigger: "upstream-unauthorized",
+                });
+              } catch {
+                refreshedCredential = null;
+              } finally {
+                clearTimeout(refreshTimer);
+              }
+            }
             if (
               refreshedCredential !== null &&
               refreshedCredential.accessToken !== credential.accessToken
@@ -2051,7 +2101,7 @@ export function createAccountAwareResponsesHandler(options: {
                 completeFreshInputAvailable: freshReplayBody !== undefined,
                 staleRecoveryAttempts,
               });
-              if (recovery.eligible && attempt < retryPolicy.maxAttempts) {
+              if (recovery.eligible && attempt < requestRetryPolicy.maxAttempts) {
                 trace("replay", {
                   attempt,
                   replay: true,
@@ -2355,6 +2405,7 @@ export function createAccountAwareResponsesHandler(options: {
         }
         failure ??= classified;
       } catch (error) {
+        const failedResponseStatus = response?.status;
         if (response !== null) {
           releaseFailedResponse(response, error);
           response = null;
@@ -2363,6 +2414,14 @@ export function createAccountAwareResponsesHandler(options: {
         trace("upstream-response", {
           attempt,
           failureCode: `transport-${failure.kind}`,
+          ...(failure.kind === "timeout" && failedResponseStatus !== undefined
+            ? {
+                eventType:
+                  failedResponseStatus >= 200 && failedResponseStatus < 300
+                    ? "previsible-timeout"
+                    : "upstream-timeout",
+              }
+            : {}),
         });
       }
 
@@ -2399,7 +2458,7 @@ export function createAccountAwareResponsesHandler(options: {
         lifecycle: "upstream-pending",
         replayBarriers: [],
         attemptsUsed: attempt,
-        maxAttempts: retryPolicy.maxAttempts,
+        maxAttempts: requestRetryPolicy.maxAttempts,
         // Evaluate as if an alternate may exist so the handler can decide
         // whether it needs to ask the selector for one.  Passing `false`
         // here would turn every retry-next-account failure into
@@ -2408,13 +2467,13 @@ export function createAccountAwareResponsesHandler(options: {
         hasAlternateAccount: true,
         allowAuthenticationReplay,
         sameAccountRetriesUsed: retriesOnCurrentAccount,
-        maxSameAccountRetries: retryPolicy.maxAttemptsPerAccount - 1,
-        retryTransientErrors: retryPolicy.retryTransientErrors,
-        retryCapacityErrors: retryPolicy.retryCapacityErrors,
+        maxSameAccountRetries: requestRetryPolicy.maxAttemptsPerAccount - 1,
+        retryTransientErrors: requestRetryPolicy.retryTransientErrors,
+        retryCapacityErrors: requestRetryPolicy.retryCapacityErrors,
         retryTransientOnSameAccount: true,
       });
       if (
-        attempt < retryPolicy.maxAttempts &&
+        attempt < requestRetryPolicy.maxAttempts &&
         preliminary.action === "retry-next-account" &&
         canReplayOnAnotherAccount
       ) {
@@ -2430,7 +2489,7 @@ export function createAccountAwareResponsesHandler(options: {
         lifecycle: "upstream-pending",
         replayBarriers: [],
         attemptsUsed: attempt,
-        maxAttempts: retryPolicy.maxAttempts,
+        maxAttempts: requestRetryPolicy.maxAttempts,
         hasAlternateAccount: alternate !== null,
         allowPoolRetry:
           canReplayOnAnotherAccount &&
@@ -2444,9 +2503,9 @@ export function createAccountAwareResponsesHandler(options: {
           ].includes(failure.kind),
         allowAuthenticationReplay,
         sameAccountRetriesUsed: retriesOnCurrentAccount,
-        maxSameAccountRetries: retryPolicy.maxAttemptsPerAccount - 1,
-        retryTransientErrors: retryPolicy.retryTransientErrors,
-        retryCapacityErrors: retryPolicy.retryCapacityErrors,
+        maxSameAccountRetries: requestRetryPolicy.maxAttemptsPerAccount - 1,
+        retryTransientErrors: requestRetryPolicy.retryTransientErrors,
+        retryCapacityErrors: requestRetryPolicy.retryCapacityErrors,
         retryTransientOnSameAccount: true,
       });
       recordSelectionFailure(
@@ -2463,15 +2522,15 @@ export function createAccountAwareResponsesHandler(options: {
         const delayMs = retryDelayMilliseconds(
           retriesOnCurrentAccount,
           decision.cooldownMs,
-          retryPolicy.retryIntervalMs,
+          requestRetryPolicy.retryIntervalMs,
           options.retryJitter ?? Math.random,
           maxProviderRetryAfterMs,
         );
         trace("replay", {
           attempt,
           accountAttempt,
-          maxAttempts: retryPolicy.maxAttempts,
-          maxAttemptsPerAccount: retryPolicy.maxAttemptsPerAccount,
+          maxAttempts: requestRetryPolicy.maxAttempts,
+          maxAttemptsPerAccount: requestRetryPolicy.maxAttemptsPerAccount,
           retryDelayMs: delayMs,
           retryReason: decision.reason,
           replay: true,
@@ -2518,15 +2577,15 @@ export function createAccountAwareResponsesHandler(options: {
         const delayMs = retryDelayMilliseconds(
           Math.max(1, retriesOnCurrentAccount + 1),
           decision.cooldownMs,
-          retryPolicy.retryIntervalMs,
+          requestRetryPolicy.retryIntervalMs,
           options.retryJitter ?? Math.random,
           maxProviderRetryAfterMs,
         );
         trace("replay", {
           attempt,
           accountAttempt,
-          maxAttempts: retryPolicy.maxAttempts,
-          maxAttemptsPerAccount: retryPolicy.maxAttemptsPerAccount,
+          maxAttempts: requestRetryPolicy.maxAttempts,
+          maxAttemptsPerAccount: requestRetryPolicy.maxAttemptsPerAccount,
           retryDelayMs: delayMs,
           retryReason: decision.reason,
           fallback: true,
@@ -2552,7 +2611,7 @@ export function createAccountAwareResponsesHandler(options: {
           record("request-failed", "recovery-timeout", currentSelection.accountId);
           return errorResponse(504, "retry_timeout");
         }
-        excludedAccountIds.clear();
+        if (!largeReplayableRequest) excludedAccountIds.clear();
         if (anchorSource === "session-injected" && freshReplayBody !== undefined) {
           currentBody = { ...freshReplayBody };
         }
@@ -2560,12 +2619,18 @@ export function createAccountAwareResponsesHandler(options: {
         anchorSource = undefined;
         let available: SelectedAccount | null;
         try {
-          available = await select(undefined);
+          available = await select(
+            undefined,
+            excludedAccountIds.size === 0 ? undefined : [...excludedAccountIds],
+          );
         } catch {
           available = null;
         }
         if (available === null) {
-          const recovery = await waitForTemporarySelection(takeUnavailable());
+          const recovery = await waitForTemporarySelection(
+            takeUnavailable(),
+            largeReplayableRequest ? [...excludedAccountIds] : [],
+          );
           available = recovery.selected;
           if (available === null) {
             const reasonCode = recovery.reasonCode;
@@ -2584,7 +2649,7 @@ export function createAccountAwareResponsesHandler(options: {
         }
         retriesOnCurrentAccount =
           available.accountId === currentSelection.accountId
-            ? retryPolicy.maxAttemptsPerAccount - 1
+            ? requestRetryPolicy.maxAttemptsPerAccount - 1
             : 0;
         selected = available;
         continue;
@@ -2610,9 +2675,9 @@ export function createAccountAwareResponsesHandler(options: {
     }
 
     trace("terminal", {
-      attempt: retryPolicy.maxAttempts,
-      maxAttempts: retryPolicy.maxAttempts,
-      maxAttemptsPerAccount: retryPolicy.maxAttemptsPerAccount,
+      attempt: requestRetryPolicy.maxAttempts,
+      maxAttempts: requestRetryPolicy.maxAttempts,
+      maxAttemptsPerAccount: requestRetryPolicy.maxAttemptsPerAccount,
       failureCode: "attempt-budget-exhausted",
     });
     record("request-failed", "attempt-budget-exhausted", lastAccountId);

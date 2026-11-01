@@ -205,6 +205,7 @@ describe("createWebSocketHttpBridge", () => {
     expect(responses).toHaveBeenCalledWith(
       expect.objectContaining({
         body: { model: "gpt-test", stream: true },
+        sessionKey: "session-from-handshake",
         requestKind: "background-generation",
         headers: {
           originator: "codex_app",
@@ -218,6 +219,33 @@ describe("createWebSocketHttpBridge", () => {
         },
       }),
     );
+  });
+
+  it("returns a typed terminal error when SSE closes without a terminal event", async () => {
+    const state = connection();
+    const bridge = createWebSocketHttpBridge({
+      responses: () =>
+        Promise.resolve({
+          status: 200,
+          body: 'data: {"type":"response.created"}\n\n',
+        }),
+    });
+
+    await bridge(state.value, JSON.stringify({ type: "response.create", model: "gpt-test" }));
+
+    expect(state.sent.map((payload) => JSON.parse(payload) as unknown)).toEqual([
+      { type: "response.created" },
+      {
+        type: "error",
+        status: 502,
+        error: {
+          type: "invalid_request_error",
+          code: "stream_closed_before_terminal",
+          message: "Request could not be completed",
+        },
+      },
+    ]);
+    expect(state.closed).toEqual([{ code: 1011, reason: "request failed" }]);
   });
 
   it("records terminal token usage when generation arrives through the WebSocket bridge", async () => {
@@ -343,7 +371,9 @@ describe("createWebSocketHttpBridge", () => {
     expect(state.sent).toEqual([
       JSON.stringify({
         type: "error",
+        status: 400,
         error: {
+          type: "invalid_request_error",
           code: "upstream_400_invalid_request_error",
           message: "Request could not be completed",
         },
@@ -367,7 +397,9 @@ describe("createWebSocketHttpBridge", () => {
     expect(state.sent).toEqual([
       JSON.stringify({
         type: "error",
+        status: 400,
         error: {
+          type: "invalid_request_error",
           code: "previous_response_not_found",
           message: "Request could not be completed",
         },
@@ -417,7 +449,9 @@ describe("createWebSocketHttpBridge", () => {
     expect(state.sent).toEqual([
       JSON.stringify({
         type: "error",
+        status: 400,
         error: {
+          type: "invalid_request_error",
           code: "previous_response_not_found",
           message: "Request could not be completed",
         },

@@ -43,6 +43,24 @@ for ordinary requests, or 120 seconds for replayable bodies of at least 4 MiB. T
 known byte length without reading the body again. Both remain bounded by the shared recovery
 deadline; visible output and tool effects retain the existing no-replay barrier.
 
+Large interactive replayable requests use a local maximum of two logical attempts and one
+attempt per account. This cap does not change the persisted retry preferences for ordinary
+requests; it prevents a multi-megabyte context upload from consuming a long recovery profile
+through repeated full replays. A credential refresh is a physical resend inside one logical
+attempt. When failover changes accounts, the previous account's opaque `x-codex-turn-state` is
+not forwarded.
+
+The WebSocket bridge emits a bounded terminal error envelope with a top-level HTTP status. If
+an SSE body closes without `response.completed`, `response.failed`, or `error`, it emits the
+distinct `stream_closed_before_terminal` code instead of leaving the native client waiting for
+its own idle watchdog. These codes contain no provider message, credential, account identifier,
+or response body.
+
+The integration history-status IPC path returns the last known inventory immediately (or a
+conservative empty preview on a cold start) and refreshes the full JSONL/SQLite inventory in the
+background. Mutation workflows still use the authoritative blocking status before changing
+history, so a UI refresh cannot block the Electron main IPC path or weaken recovery safety.
+
 `ROUTER_UPSTREAM_SSE_ERROR` records detected response error events, including errors inside an
 HTTP 200 response or after streaming output has started. Entries include the request correlation
 ID, transport, request category, attempt, HTTP status and, when available, a bounded upstream error

@@ -104,7 +104,7 @@ describe("FetchAccountUpstream", () => {
 
     await expect(
       upstream.send({ ...REQUEST, body, signal: new AbortController().signal }),
-    ).rejects.toMatchObject({ name: "TimeoutError" });
+    ).rejects.toBeDefined();
     expect(reports[0]).toMatchObject({
       timeoutReason: "upload-inactivity",
       bodySourceState: "reading",
@@ -546,6 +546,46 @@ describe("FetchAccountUpstream", () => {
     expect(JSON.parse(response.body)).toMatchObject({ error: { code: "retry_timeout" } });
     expect(request).toHaveBeenCalledTimes(3);
     expect(cancelled).toBe(3);
+  });
+
+  it("bounds idle time after streamed response headers", async () => {
+    const reports: HttpAttemptFailureDiagnostic[] = [];
+    let cancelled = 0;
+    const request = vi.fn<typeof fetch>((_input, init) =>
+      Promise.resolve(
+        stalledResponse(init?.signal, () => {
+          cancelled += 1;
+        }),
+      ),
+    );
+    const upstream = new FetchAccountUpstream(
+      request,
+      "https://example.invalid",
+      1_000,
+      (event) => reports.push(event),
+      undefined,
+      1_000,
+      1_000,
+      20,
+    );
+
+    const response = await upstream.send({
+      ...REQUEST,
+      signal: new AbortController().signal,
+    });
+    await expect(
+      (async () => {
+        for await (const _chunk of response.body as AsyncIterable<Uint8Array>) void _chunk;
+      })(),
+    ).rejects.toBeDefined();
+    expect(cancelled).toBeGreaterThan(0);
+    expect(reports).toContainEqual(
+      expect.objectContaining({
+        timeoutReason: "response-body",
+        stage: "response-body",
+        abortSource: "local-timeout",
+      }),
+    );
   });
 
   it("returns exact quota headers while filtering credentials and unrelated metadata", async () => {

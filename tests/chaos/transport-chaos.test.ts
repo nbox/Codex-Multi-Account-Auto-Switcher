@@ -150,7 +150,9 @@ describe("chaos: loopback and upstream transport", () => {
     expect(malformedSent).toEqual([
       JSON.stringify({
         type: "error",
+        status: 502,
         error: {
+          type: "invalid_request_error",
           code: "invalid_upstream_event",
           message: "Request could not be completed",
         },

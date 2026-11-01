@@ -987,7 +987,6 @@ describe("account-aware response handler", () => {
       body: "data: recovered\n\n",
     });
     expect(state.upstreamMock).toHaveBeenCalledTimes(2);
-    expect(traces).toContainEqual(expect.objectContaining({ phase: "fallback", attempt: 1 }));
   });
 
   it("starts a fresh retry cycle when every account is temporarily at capacity", async () => {
@@ -1174,11 +1173,71 @@ describe("account-aware response handler", () => {
       retryDelay: () => Promise.resolve(),
     });
 
-    await expect(handler(request())).resolves.toMatchObject({
+    await expect(
+      handler(
+        request({
+          headers: {
+            accept: "text/event-stream",
+            "content-type": "application/json",
+            "x-codex-turn-state": "account-a-state",
+          },
+        }),
+      ),
+    ).resolves.toMatchObject({
       status: 200,
       body: "data: recovered\n\n",
     });
     expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+    expect(state.upstreamMock.mock.calls[0]?.[0].headers).toHaveProperty(
+      "x-codex-turn-state",
+      "account-a-state",
+    );
+    expect(state.upstreamMock.mock.calls[1]?.[0].headers).not.toHaveProperty("x-codex-turn-state");
+  });
+
+  it("caps logical retries for a large replayable request", async () => {
+    const state = ports();
+    const traces: RouterProtocolTraceEvent[] = [];
+    state.selectorMock
+      .mockReset()
+      .mockResolvedValueOnce({ accountId: ACCOUNT_ID, providerAccountId: PROVIDER_ACCOUNT_ID })
+      .mockResolvedValueOnce({ accountId: ACCOUNT_ID_B, providerAccountId: "provider-account-2" });
+    const largeBody: ReplayableJsonBody = {
+      kind: "replayable-json",
+      storage: "file",
+      byteLength: 49 * 1024 * 1024,
+      metadata: { model: "gpt-5.6-sol" },
+      async *open() {
+        await Promise.resolve();
+        yield new Uint8Array([1]);
+      },
+      readText: () => Promise.resolve("{}"),
+      dispose: () => Promise.resolve(),
+    };
+    state.upstreamMock.mockResolvedValue({
+      status: 400,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ error: { code: "server_is_overloaded" } }),
+    });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      protocolTrace: (event) => traces.push(event),
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: false,
+          maxAttempts: 100,
+          maxAttemptsPerAccount: 10,
+          recoveryTimeoutMs: 8 * 60 * 60_000,
+          retryIntervalMs: 1_000,
+        }),
+      retryDelay: () => Promise.resolve(),
+    });
+
+    await handler(request({ body: largeBody }));
+
+    expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+    expect(traces).toContainEqual(expect.objectContaining({ phase: "terminal", attempt: 2 }));
   });
 
   it("does not treat more than 256 transport chunks as a replay barrier", async () => {

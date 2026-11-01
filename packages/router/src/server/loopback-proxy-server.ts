@@ -54,6 +54,7 @@ const SESSION_KEY_HEADERS = [
   "session-id",
   "session_id",
   "x-codex-conversation-id",
+  "x-codex-parent-thread-id",
   "thread-id",
 ] as const;
 

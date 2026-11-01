@@ -19,6 +19,7 @@ export const UPSTREAM_CODEX_BASE_URL = "https://chatgpt.com/backend-api/codex/";
 const DEFAULT_UPSTREAM_TIMEOUT_MS = 120_000;
 const MAX_UPSTREAM_TIMEOUT_MS = 120_000;
 const DEFAULT_STREAMED_ATTEMPT_CAP_MS = 300_000;
+const DEFAULT_STREAMED_RESPONSE_IDLE_MS = 300_000;
 const DEFAULT_UNARY_UPSTREAM_TIMEOUT_MS = 600_000;
 const MAX_UNARY_UPSTREAM_TIMEOUT_MS = 600_000;
 
@@ -123,12 +124,33 @@ async function* responseBody(
   body: ReadableStream<Uint8Array>,
   cleanup: () => void,
   onFailure: (error: unknown) => void,
+  idleTimeoutMs: number | undefined,
+  onIdleTimeout: (() => void) | undefined,
 ): AsyncGenerator<Uint8Array> {
   const reader = body.getReader();
   let exhausted = false;
   try {
     while (true) {
-      const next = await reader.read();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let next: ReadableStreamReadResult<Uint8Array>;
+      try {
+        next = await Promise.race([
+          reader.read(),
+          ...(idleTimeoutMs === undefined
+            ? []
+            : [
+                new Promise<never>((_, reject) => {
+                  timer = setTimeout(() => {
+                    onIdleTimeout?.();
+                    reject(new DOMException("Upstream response body idle timeout", "TimeoutError"));
+                  }, idleTimeoutMs);
+                  timer.unref?.();
+                }),
+              ]),
+        ]);
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
       if (next.done) {
         exhausted = true;
         return;
@@ -136,6 +158,8 @@ async function* responseBody(
       yield next.value;
     }
   } catch (error) {
+    // A timeout race can leave the reader pending until controller.abort()
+    // settles it. Keep the original timeout as the reported failure.
     onFailure(error);
     throw error;
   } finally {
@@ -169,6 +193,7 @@ async function sendAccountRequest(
   options: {
     readonly streamedAttemptCapMs: number;
     readonly streamedSourceIdleMs: number;
+    readonly streamedResponseIdleMs: number;
   },
 ): Promise<ResponsesProxyResponse> {
   const startedAt = performance.now();
@@ -415,10 +440,28 @@ async function sendAccountRequest(
         upstreamStatus,
       });
     }
+    const remainingResponseRecoveryMs =
+      remainingRecoveryMs === undefined
+        ? undefined
+        : Math.max(1, remainingRecoveryMs - (performance.now() - startedAt));
+    const responseIdleMs =
+      fullLifecycleTimeout || remainingResponseRecoveryMs === undefined
+        ? fullLifecycleTimeout
+          ? undefined
+          : options.streamedResponseIdleMs
+        : Math.min(options.streamedResponseIdleMs, remainingResponseRecoveryMs);
     return {
       status: response.status,
       headers: responseHeaders(response.headers),
-      body: responseBody(response.body, cleanup, reportFailure),
+      body: responseBody(response.body, cleanup, reportFailure, responseIdleMs, () => {
+        timeoutReason =
+          remainingResponseRecoveryMs !== undefined &&
+          remainingResponseRecoveryMs <= options.streamedResponseIdleMs
+            ? "recovery-deadline"
+            : "response-body";
+        abortSource = "local-timeout";
+        controller.abort(new DOMException("Upstream response body idle timeout", "TimeoutError"));
+      }),
       cancel,
     };
   } catch (error) {
@@ -440,6 +483,7 @@ export class FetchAccountUpstream implements AccountUpstreamPort {
       ? DEFAULT_STREAMED_ATTEMPT_CAP_MS
       : timeoutMs,
     private readonly streamedSourceIdleMs = timeoutMs,
+    private readonly streamedResponseIdleMs = DEFAULT_STREAMED_RESPONSE_IDLE_MS,
   ) {
     upstreamTimeout(timeoutMs);
   }
@@ -463,6 +507,7 @@ export class FetchAccountUpstream implements AccountUpstreamPort {
       {
         streamedAttemptCapMs: this.streamedAttemptCapMs,
         streamedSourceIdleMs: this.streamedSourceIdleMs,
+        streamedResponseIdleMs: this.streamedResponseIdleMs,
       },
     );
   }
@@ -501,6 +546,7 @@ export class FetchAccountUnaryUpstream implements AccountUnaryUpstreamPort {
       {
         streamedAttemptCapMs: this.timeoutMs,
         streamedSourceIdleMs: this.timeoutMs,
+        streamedResponseIdleMs: this.timeoutMs,
       },
     );
   }

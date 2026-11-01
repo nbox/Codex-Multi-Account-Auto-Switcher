@@ -1,4 +1,3 @@
-import { isAccountScopedReference } from "../body/account-scoped-references.js";
 import { createHash } from "node:crypto";
 
 import type { AccountId } from "@codex-switcher/core";
@@ -162,14 +161,14 @@ function isToolOutput(record: Readonly<Record<string, unknown>>): boolean {
   );
 }
 
-export function containsAccountScopedFile(value: unknown, depth = 0): boolean {
+function containsAccountScopedFile(value: unknown, depth = 0): boolean {
   if (depth > MAX_CANONICAL_DEPTH) return true;
   if (Array.isArray(value)) {
     return value.some((entry) => containsAccountScopedFile(entry, depth + 1));
   }
   if (typeof value !== "object" || value === null) return false;
   for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-    if (isAccountScopedReference(key, entry)) return true;
+    if (key === "file_id" && typeof entry === "string" && entry.length > 0) return true;
     if (containsAccountScopedFile(entry, depth + 1)) return true;
   }
   return false;

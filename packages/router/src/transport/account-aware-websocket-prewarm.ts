@@ -1,11 +1,3 @@
-import { containsAccountScopedFile } from "../sessions/fresh-replay-continuity.js";
-import { TurnStateOwnership } from "../upstream/turn-state-ownership.js";
-import {
-  abortableOperation,
-  bestEffortSideEffect,
-  withinRecoveryDeadline,
-} from "../upstream/abortable-operation.js";
-import { deriveSessionKey } from "../upstream/session-key.js";
 import {
   boundedRecoveryTimeout,
   boundedRetryInterval,
@@ -190,6 +182,24 @@ function boundedString(value: unknown, maximum: number): string | undefined {
     : undefined;
 }
 
+const SESSION_KEY_HEADERS = [
+  "x-codex-session-id",
+  "session-id",
+  "session_id",
+  "x-codex-conversation-id",
+  "x-codex-parent-thread-id",
+  "thread-id",
+] as const;
+
+function sessionKeyFromHeaders(headers: Readonly<Record<string, string>>): string | undefined {
+  for (const expected of SESSION_KEY_HEADERS) {
+    const entry = Object.entries(headers).find(([name]) => name.toLowerCase() === expected);
+    const value = boundedString(entry?.[1], 256);
+    if (value !== undefined) return value;
+  }
+  return undefined;
+}
+
 function parsePrewarm(payload: string): ParsedPrewarm {
   if (Buffer.byteLength(payload, "utf8") > MAX_PREWARM_BYTES) {
     throw new PrewarmFailure("prewarm_payload_too_large");
@@ -209,7 +219,7 @@ function parsePrewarm(payload: string): ParsedPrewarm {
   }
   const model = boundedString(body["model"], 256);
   if (model === undefined) throw new PrewarmFailure("invalid_model");
-  const sessionKey = deriveSessionKey(body["prompt_cache_key"], {});
+  const sessionKey = boundedString(body["prompt_cache_key"], 256);
   const responseAnchor =
     body["previous_response_id"] === undefined || body["previous_response_id"] === null
       ? undefined
@@ -337,8 +347,7 @@ class NativePrewarmSequence {
     if (
       event.type.startsWith("codex.") ||
       event.type === "responsesapi.websocket_timing" ||
-      event.type === "responsesapi.websocket_metadata" ||
-      event.type === "response.metadata"
+      event.type === "responsesapi.websocket_metadata"
     )
       return "metadata";
     if (this.#terminal) throw new PrewarmFailure("event_after_prewarm_terminal");
@@ -440,7 +449,6 @@ async function recoverCreatedOnlyPrewarm(input: {
   readonly responseId: string;
   readonly trace?: RouterProtocolTraceSink;
   readonly attempt: number;
-  readonly turnStates: TurnStateOwnership;
 }): Promise<"response.completed" | "response.failed"> {
   emitRouterProtocolTrace(input.trace, {
     requestId: input.upstreamRequest.requestId,
@@ -450,33 +458,18 @@ async function recoverCreatedOnlyPrewarm(input: {
     attempt: input.attempt,
     replay: true,
   });
-  const upstream = await abortableOperation(
-    () => input.upstreamPort.connect(input.upstreamRequest),
-    input.upstreamRequest.signal,
-    (late) => {
-      void late.close().catch(() => undefined);
-    },
-  );
+  const upstream = await input.upstreamPort.connect(input.upstreamRequest);
   try {
-    await abortableOperation(() => upstream.sendText(input.payload), input.upstreamRequest.signal);
+    await upstream.sendText(input.payload);
     const sequence = new NativePrewarmSequence();
     for (let eventCount = 1; eventCount <= MAX_PREWARM_EVENTS; eventCount += 1) {
-      const message = await abortableOperation(
-        () => upstream.receive(),
-        input.upstreamRequest.signal,
-      );
+      const message = await upstream.receive();
       if (message.kind !== "text") {
         throw new PrewarmFailure(
           message.kind === "error" ? message.code : "upstream_closed_before_terminal",
         );
       }
       const event = responseEvent(message.text);
-      if (event.type === "response.metadata") {
-        const metadata = JSON.parse(message.text) as {
-          readonly headers?: Readonly<Record<string, string>>;
-        };
-        input.turnStates.rememberHeaders(metadata.headers, input.upstreamRequest.accountId);
-      }
       emitRouterProtocolTrace(input.trace, {
         requestId: input.upstreamRequest.requestId,
         transport: "native-prewarm",
@@ -501,7 +494,7 @@ async function recoverCreatedOnlyPrewarm(input: {
     }
     throw new PrewarmFailure("prewarm_event_limit");
   } finally {
-    void upstream.close().catch(() => undefined);
+    await upstream.close().catch(() => undefined);
   }
 }
 
@@ -517,7 +510,6 @@ async function closeWithFailure(
 /** Selected-account native exchange for Codex's no-generation WebSocket prewarm. */
 export function createAccountAwareWebSocketPrewarmHandler(options: {
   readonly selector: AccountSelectionPort;
-  readonly turnStateOwnership?: TurnStateOwnership;
   readonly credentials: AccountCredentialPort;
   readonly upstream: AccountWebSocketUpstreamPort;
   readonly responseAnchors?: ResponseAnchorOwnershipPort;
@@ -536,7 +528,6 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
   readonly retryJitter?: () => number;
 }): NativeWebSocketPrewarmHandler {
   const now = options.now ?? (() => new Date());
-  const turnStates = options.turnStateOwnership ?? new TurnStateOwnership();
   return async (downstream, payload, requestId) => {
     const trace = (
       phase: Parameters<typeof emitRouterProtocolTrace>[1]["phase"],
@@ -556,16 +547,7 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
     try {
       prewarm = parsePrewarm(payload);
       if (prewarm.sessionKey === undefined) {
-        const rawMetadata = prewarm.body["client_metadata"];
-        const metadata =
-          typeof rawMetadata === "object" && rawMetadata !== null && !Array.isArray(rawMetadata)
-            ? (rawMetadata as Record<string, unknown>)
-            : {};
-        const parent = boundedString(metadata["x-codex-parent-thread-id"], 256);
-        const headerSessionKey = deriveSessionKey(undefined, {
-          ...downstream.upstreamHeaders,
-          ...(parent === undefined ? {} : { "x-codex-parent-thread-id": parent }),
-        });
+        const headerSessionKey = sessionKeyFromHeaders(downstream.upstreamHeaders);
         if (headerSessionKey !== undefined) prewarm = { ...prewarm, sessionKey: headerSessionKey };
       }
     } catch (error) {
@@ -595,46 +577,6 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
     record("request-accepted", "websocket-prewarm-accepted", undefined, "service-prewarm");
 
     let requiredAccountId: AccountId | undefined;
-    const configuredRetryPolicy = await options.retryPolicy?.().catch(() => undefined);
-    const retryTransientErrors = configuredRetryPolicy?.retryTransientErrors ?? true;
-    const maxAttempts =
-      prewarm.responseAnchor === undefined &&
-      downstream.oneRunAccountId === undefined &&
-      !containsAccountScopedFile(prewarm.body)
-        ? boundedRetrySetting(
-            configuredRetryPolicy?.maxAttempts,
-            DEFAULT_MAX_RETRY_ATTEMPTS,
-            MAX_RETRY_ATTEMPTS,
-          )
-        : 1;
-    const maxAttemptsPerAccount =
-      prewarm.responseAnchor === undefined &&
-      downstream.oneRunAccountId === undefined &&
-      !containsAccountScopedFile(prewarm.body)
-        ? boundedRetrySetting(
-            configuredRetryPolicy?.maxAttemptsPerAccount,
-            DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
-            MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
-          )
-        : 1;
-    const retryIntervalMs = boundedRetryInterval(configuredRetryPolicy?.retryIntervalMs);
-    const recoveryDeadline =
-      now().getTime() + boundedRecoveryTimeout(configuredRetryPolicy?.recoveryTimeoutMs);
-    const recoveryExpired = () => now().getTime() >= recoveryDeadline;
-    const waitForRecovery = async (delayMs: number): Promise<boolean> => {
-      const parking = downstream.recoveryAdmission;
-      const parked = parking === undefined ? false : parking.pause();
-      if (parking !== undefined && !parked) return false;
-      try {
-        await (options.retryDelay ?? abortablePrewarmDelay)(delayMs, downstream.signal);
-        if (downstream.signal.aborted) return false;
-        if (parked) await parking!.resume();
-        return true;
-      } catch {
-        return false;
-      }
-    };
-
     if (prewarm.responseAnchor !== undefined) {
       if (options.responseAnchors === undefined) {
         trace("terminal", { failureCode: "anchor-owner-unknown" });
@@ -644,18 +586,8 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
       }
       try {
         requiredAccountId =
-          (await withinRecoveryDeadline(
-            recoveryDeadline,
-            () => now().getTime(),
-            downstream.signal,
-            () => options.responseAnchors!.resolveOwner(prewarm.responseAnchor!),
-          )) ?? undefined;
+          (await options.responseAnchors.resolveOwner(prewarm.responseAnchor)) ?? undefined;
       } catch {
-        if (downstream.signal.aborted) return;
-        if (recoveryExpired()) {
-          await closeWithFailure(downstream, "retry_timeout");
-          return;
-        }
         trace("terminal", { failureCode: "anchor-owner-lookup-failed" });
         record("request-failed", "anchor-owner-lookup-failed");
         await closeWithFailure(downstream, "anchor_owner_lookup_failed");
@@ -679,9 +611,45 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
       }
     }
 
+    const configuredRetryPolicy = await options.retryPolicy?.().catch(() => undefined);
+    const retryTransientErrors = configuredRetryPolicy?.retryTransientErrors ?? true;
+    const maxAttempts =
+      requiredAccountId === undefined && downstream.oneRunAccountId === undefined
+        ? boundedRetrySetting(
+            configuredRetryPolicy?.maxAttempts,
+            DEFAULT_MAX_RETRY_ATTEMPTS,
+            MAX_RETRY_ATTEMPTS,
+          )
+        : 1;
+    const maxAttemptsPerAccount =
+      requiredAccountId === undefined && downstream.oneRunAccountId === undefined
+        ? boundedRetrySetting(
+            configuredRetryPolicy?.maxAttemptsPerAccount,
+            DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
+            MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
+          )
+        : 1;
+    const retryIntervalMs = boundedRetryInterval(configuredRetryPolicy?.retryIntervalMs);
+    const recoveryDeadline =
+      now().getTime() + boundedRecoveryTimeout(configuredRetryPolicy?.recoveryTimeoutMs);
+    const recoveryExpired = () => now().getTime() >= recoveryDeadline;
+    const waitForRecovery = async (delayMs: number): Promise<boolean> => {
+      const parking = downstream.recoveryAdmission;
+      const parked = parking === undefined ? false : parking.pause();
+      if (parking !== undefined && !parked) return false;
+      try {
+        await (options.retryDelay ?? abortablePrewarmDelay)(delayMs, downstream.signal);
+        if (downstream.signal.aborted) return false;
+        if (parked) await parking!.resume();
+        return true;
+      } catch {
+        return false;
+      }
+    };
     const excludedAccountIds = new Set<AccountId>();
     const accountAttemptCounts = new Map<AccountId, number>();
     let retrySelection: SelectedAccount | null = null;
+    let lastSentAccountId: AccountId | undefined;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       if (recoveryExpired()) {
         trace("terminal", { attempt, failureCode: "recovery-timeout" });
@@ -695,33 +663,22 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
         retrySelection = null;
       } else {
         try {
-          selected = await withinRecoveryDeadline(
-            recoveryDeadline,
-            () => now().getTime(),
-            downstream.signal,
-            (signal) =>
-              options.selector.select({
-                requestId,
-                model: prewarm.model,
-                ...(prewarm.sessionKey === undefined ? {} : { sessionKey: prewarm.sessionKey }),
-                ...(downstream.oneRunAccountId === undefined
-                  ? {}
-                  : { oneRunAccountId: downstream.oneRunAccountId }),
-                ...(requiredAccountId === undefined ? {} : { requiredAccountId }),
-                ...(excludedAccountIds.size === 0
-                  ? {}
-                  : { excludeAccountIds: [...excludedAccountIds] }),
-                signal,
-              }),
-          );
+          selected = await options.selector.select({
+            requestId,
+            model: prewarm.model,
+            ...(prewarm.sessionKey === undefined ? {} : { sessionKey: prewarm.sessionKey }),
+            ...(downstream.oneRunAccountId === undefined
+              ? {}
+              : { oneRunAccountId: downstream.oneRunAccountId }),
+            ...(requiredAccountId === undefined ? {} : { requiredAccountId }),
+            ...(excludedAccountIds.size === 0
+              ? {}
+              : { excludeAccountIds: [...excludedAccountIds] }),
+            signal: downstream.signal,
+          });
         } catch {
           selected = null;
         }
-      }
-      if (downstream.signal.aborted) return;
-      if (recoveryExpired()) {
-        await closeWithFailure(downstream, "retry_timeout");
-        return;
       }
       if (
         selected === null ||
@@ -757,19 +714,9 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
 
       let credential: Awaited<ReturnType<AccountCredentialPort["get"]>>;
       try {
-        credential = await withinRecoveryDeadline(
-          recoveryDeadline,
-          () => now().getTime(),
-          downstream.signal,
-          (signal) => options.credentials.get(selected.accountId, { signal }),
-        );
+        credential = await options.credentials.get(selected.accountId);
       } catch {
         credential = null;
-      }
-      if (downstream.signal.aborted) return;
-      if (recoveryExpired()) {
-        await closeWithFailure(downstream, "retry_timeout");
-        return;
       }
       if (credential === null || credential.accessToken.length === 0) {
         excludedAccountIds.add(selected.accountId);
@@ -782,14 +729,10 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
 
       let prepared: ReturnType<typeof preparedPayload>;
       try {
-        const initial = preparedPayload(prewarm, selected.accountId);
         prepared = preparedPayload(
           prewarm,
           selected.accountId,
-          turnStates.allows(
-            { ...downstream.upstreamHeaders, ...initial.metadataHeaders },
-            selected.accountId,
-          ),
+          lastSentAccountId === undefined || lastSentAccountId === selected.accountId,
         );
       } catch (error) {
         const code = error instanceof PrewarmFailure ? error.code : "invalid_client_metadata";
@@ -798,10 +741,16 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
         await closeWithFailure(downstream, code);
         return;
       }
-      const upstreamHeaders = turnStates.filter(
-        { ...downstream.upstreamHeaders, ...prepared.metadataHeaders },
-        selected.accountId,
-      );
+      const switchedAccount =
+        lastSentAccountId !== undefined && lastSentAccountId !== selected.accountId;
+      const upstreamHeaders = switchedAccount
+        ? Object.fromEntries(
+            Object.entries({ ...downstream.upstreamHeaders, ...prepared.metadataHeaders }).filter(
+              ([name]) => name.toLowerCase() !== "x-codex-turn-state",
+            ),
+          )
+        : { ...downstream.upstreamHeaders, ...prepared.metadataHeaders };
+      lastSentAccountId = selected.accountId;
       const upstreamRequest: AccountWebSocketUpstreamRequest = {
         requestId,
         accountId: selected.accountId,
@@ -822,17 +771,38 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
       const awaitAttempt = async <T>(
         operation: () => Promise<T>,
         timeoutCode: string,
-        onLateValue?: (value: T) => void,
       ): Promise<T> => {
-        try {
-          if (recoveryExpired() && !attemptSignal.aborted)
-            attemptDeadlineController.abort(new PrewarmFailure(timeoutCode));
-          return await abortableOperation(operation, attemptSignal, onLateValue);
-        } catch (error) {
-          if (attemptSignal.aborted && !downstream.signal.aborted)
-            throw new PrewarmFailure(timeoutCode);
-          throw error;
-        }
+        if (attemptSignal.aborted) throw new PrewarmFailure(timeoutCode);
+        return new Promise<T>((resolve, reject) => {
+          let settled = false;
+          const onAbort = () => {
+            if (settled) return;
+            settled = true;
+            attemptSignal.removeEventListener("abort", onAbort);
+            reject(
+              downstream.signal.aborted
+                ? new DOMException("Request cancelled", "AbortError")
+                : new PrewarmFailure(timeoutCode),
+            );
+          };
+          attemptSignal.addEventListener("abort", onAbort, { once: true });
+          operation().then(
+            (value) => {
+              if (settled) return;
+              settled = true;
+              attemptSignal.removeEventListener("abort", onAbort);
+              resolve(value);
+            },
+            (error) => {
+              if (settled) return;
+              settled = true;
+              attemptSignal.removeEventListener("abort", onAbort);
+              reject(
+                error instanceof Error ? error : new Error("Upstream prewarm operation failed"),
+              );
+            },
+          );
+        });
       };
       let upstream: AccountWebSocketUpstreamConnection | undefined;
       let eventCount = 0;
@@ -847,9 +817,6 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
         upstream = await awaitAttempt(
           () => options.upstream.connect(boundedUpstreamRequest),
           "upstream_connect_timeout",
-          (late) => {
-            void late.close().catch(() => undefined);
-          },
         );
         trace("upstream-send", {
           attempt,
@@ -868,12 +835,6 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
             );
           }
           const event = responseEvent(message.text);
-          if (event.type === "response.metadata") {
-            const metadata = JSON.parse(message.text) as {
-              readonly headers?: Readonly<Record<string, string>>;
-            };
-            turnStates.rememberHeaders(metadata.headers, selected.accountId);
-          }
           trace("upstream-event", {
             attempt,
             fallback: attempt > 1,
@@ -882,52 +843,40 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
           });
           if (event.type === "error") {
             recordSelectionFailure(options.selector, requestId, selected.accountId, "upstream");
-            await closeWithFailure(downstream, "websocket_prewarm_upstream_error");
+            await downstream.sendText(message.text);
             eventForwarded = true;
             trace("terminal", {
               attempt,
               failureCode: "websocket-prewarm-upstream-error",
             });
             record("request-failed", "websocket-prewarm-upstream-error", selected.accountId);
+            await downstream.close(1011, "upstream error");
             return;
           }
           const progression = sequence.accept(event);
           if (event.responseId !== undefined && options.responseAnchors !== undefined) {
-            try {
-              await awaitAttempt(
-                () =>
-                  options.responseAnchors!.recordOwner({
-                    responseId: event.responseId!,
-                    accountId: selected.accountId,
-                    ...(prewarm.sessionKey === undefined ? {} : { sessionKey: prewarm.sessionKey }),
-                  }),
-                "upstream_state_timeout",
-              );
-            } catch (error) {
-              if (attemptSignal.aborted) throw error;
-              // Ownership failure makes a future anchored request fail closed.
-            }
+            await options.responseAnchors
+              .recordOwner({
+                responseId: event.responseId,
+                accountId: selected.accountId,
+                ...(prewarm.sessionKey === undefined ? {} : { sessionKey: prewarm.sessionKey }),
+              })
+              .catch(() => undefined);
           }
           await downstream.sendText(message.text);
           eventForwarded = true;
           if (progression === "terminal") {
             if (event.type === "response.completed") {
               try {
-                await bestEffortSideEffect(
-                  () =>
-                    options.selector.recordAccepted?.({
-                      requestId,
-                      accountId: selected.accountId,
-                      ...(prewarm.sessionKey === undefined
-                        ? {}
-                        : { sessionKey: prewarm.sessionKey }),
-                      ...(downstream.oneRunAccountId === undefined
-                        ? {}
-                        : { oneRunAccountId: downstream.oneRunAccountId }),
-                      responseStatus: 200,
-                    }),
-                  downstream.signal,
-                );
+                await options.selector.recordAccepted?.({
+                  requestId,
+                  accountId: selected.accountId,
+                  ...(prewarm.sessionKey === undefined ? {} : { sessionKey: prewarm.sessionKey }),
+                  ...(downstream.oneRunAccountId === undefined
+                    ? {}
+                    : { oneRunAccountId: downstream.oneRunAccountId }),
+                  responseStatus: 200,
+                });
               } catch {
                 // Affinity is an optimization and cannot replace a valid terminal event.
               }
@@ -950,12 +899,17 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
             return;
           }
         }
-        throw attemptSignal.reason;
+        trace("terminal", { attempt, failureCode: "request-cancelled" });
+        record("request-cancelled", "request-cancelled", selected.accountId);
+        return;
       } catch (error) {
         if (downstream.signal.aborted) {
           trace("terminal", { attempt, failureCode: "request-cancelled" });
           record("request-cancelled", "request-cancelled", selected.accountId);
           return;
+        }
+        if (attemptDeadlineController.signal.aborted && !downstream.signal.aborted) {
+          error = new PrewarmFailure("upstream_receive_timeout");
         }
         if (
           retryTransientErrors &&
@@ -1016,7 +970,7 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
           isRetryableBeforeVisible(error);
         if (canRecoverCreatedOnly) {
           try {
-            void upstream?.close().catch(() => undefined);
+            await upstream?.close().catch(() => undefined);
             upstream = undefined;
             record("upstream-started", "websocket-prewarm-replay-started", selected.accountId);
             const terminal = await recoverCreatedOnlyPrewarm({
@@ -1027,25 +981,18 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
               responseId: recoverResponseId,
               ...(options.protocolTrace === undefined ? {} : { trace: options.protocolTrace }),
               attempt: attempt + 1,
-              turnStates,
             });
             if (terminal === "response.completed") {
               try {
-                await bestEffortSideEffect(
-                  () =>
-                    options.selector.recordAccepted?.({
-                      requestId,
-                      accountId: selected.accountId,
-                      ...(prewarm.sessionKey === undefined
-                        ? {}
-                        : { sessionKey: prewarm.sessionKey }),
-                      ...(downstream.oneRunAccountId === undefined
-                        ? {}
-                        : { oneRunAccountId: downstream.oneRunAccountId }),
-                      responseStatus: 200,
-                    }),
-                  downstream.signal,
-                );
+                await options.selector.recordAccepted?.({
+                  requestId,
+                  accountId: selected.accountId,
+                  ...(prewarm.sessionKey === undefined ? {} : { sessionKey: prewarm.sessionKey }),
+                  ...(downstream.oneRunAccountId === undefined
+                    ? {}
+                    : { oneRunAccountId: downstream.oneRunAccountId }),
+                  responseStatus: 200,
+                });
               } catch {
                 // Affinity is an optimization and cannot replace a valid terminal event.
               }
@@ -1084,7 +1031,7 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
               failureCode: code,
             });
             record("request-failed", code, selected.accountId);
-            await closeWithFailure(downstream, code);
+            await downstream.close(1011, "prewarm replay failed").catch(() => undefined);
             return;
           }
         }
@@ -1101,11 +1048,13 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
           failureCode: code,
         });
         record("request-failed", code, selected.accountId);
-        await closeWithFailure(downstream, code);
+        if (sequence.responseId !== undefined)
+          await downstream.close(1011, "upstream failure").catch(() => undefined);
+        else await closeWithFailure(downstream, code);
         return;
       } finally {
         clearTimeout(attemptDeadlineTimer);
-        void upstream?.close().catch(() => undefined);
+        await upstream?.close().catch(() => undefined);
       }
     }
   };

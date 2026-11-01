@@ -1,6 +1,5 @@
 import {
   CODEX_BACKEND_BASE_PATH,
-  TurnStateOwnership,
   createAccountAwareWebSocketPrewarmHandler,
   createAccountAwareUnaryHandler,
   createAccountAwareResponsesHandler,
@@ -393,9 +392,7 @@ export class DesktopRouterRuntime implements LifecycleService {
         options.onHttpAttemptHeaders,
       );
     const websocketUpstream = options.websocketUpstream ?? new UndiciAccountWebSocketUpstream();
-    const turnStateOwnership = new TurnStateOwnership();
     const responseHandler = createAccountAwareResponsesHandler({
-      turnStateOwnership,
       selector,
       credentials,
       upstream: {
@@ -445,7 +442,6 @@ export class DesktopRouterRuntime implements LifecycleService {
         return unaryHandler(request);
       });
     const prewarmHandler = createAccountAwareWebSocketPrewarmHandler({
-      turnStateOwnership,
       selector,
       credentials,
       upstream: {

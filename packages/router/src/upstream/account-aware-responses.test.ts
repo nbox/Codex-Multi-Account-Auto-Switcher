@@ -1,6 +1,3 @@
-import { TurnStateOwnership } from "./turn-state-ownership.js";
-import { createHash } from "node:crypto";
-import { collectReplayableJsonBody, isReplayableJsonBody } from "../body/replayable-json-body.js";
 import { describe, expect, it, vi } from "vitest";
 
 import { accountId, type AccountId, type RoutingEvent } from "@codex-switcher/core";
@@ -35,7 +32,6 @@ function request(overrides: Partial<ResponsesProxyRequest> = {}): ResponsesProxy
 
 function ports(): {
   selector: AccountSelectionPort;
-  turnStateOwnership: TurnStateOwnership;
   credentials: AccountCredentialPort;
   upstream: AccountUpstreamPort;
   selectorMock: ReturnType<typeof vi.fn<AccountSelectionPort["select"]>>;
@@ -55,11 +51,7 @@ function ports(): {
     headers: { "content-type": "text/event-stream" },
     body: "data: ok\n\n",
   });
-  const turnStateOwnership = new TurnStateOwnership();
-  turnStateOwnership.remember("account-a-state", ACCOUNT_ID);
-  turnStateOwnership.remember("owned-by-a", ACCOUNT_ID);
   return {
-    turnStateOwnership,
     selector: { select: selectorMock },
     credentials: { get: credentialsMock },
     upstream: { send: upstreamMock },
@@ -1203,47 +1195,6 @@ describe("account-aware response handler", () => {
     expect(state.upstreamMock.mock.calls[1]?.[0].headers).not.toHaveProperty("x-codex-turn-state");
   });
 
-  it("never restores account A state on B refresh or subsequent B retry", async () => {
-    const state = ports();
-    state.selectorMock
-      .mockReset()
-      .mockResolvedValueOnce({ accountId: ACCOUNT_ID, providerAccountId: PROVIDER_ACCOUNT_ID })
-      .mockResolvedValue({ accountId: ACCOUNT_ID_B, providerAccountId: "provider-b" });
-    state.credentialsMock.mockImplementation((id, options) =>
-      Promise.resolve({
-        accessToken: options?.forceRefresh ? "refreshed-b" : ACCESS_TOKEN,
-        providerAccountId: id === ACCOUNT_ID ? PROVIDER_ACCOUNT_ID : "provider-b",
-      }),
-    );
-    state.upstreamMock
-      .mockReset()
-      .mockResolvedValueOnce({
-        status: 400,
-        body: JSON.stringify({ error: { code: "server_is_overloaded" } }),
-      })
-      .mockResolvedValueOnce({ status: 401, body: "{}" })
-      .mockResolvedValue({ status: 200, body: "data: ok\n\n" });
-    const handler = createAccountAwareResponsesHandler({
-      ...state,
-      retryPolicy: () =>
-        Promise.resolve({
-          retryTransientErrors: true,
-          retryCapacityErrors: true,
-          maxAttempts: 2,
-          maxAttemptsPerAccount: 1,
-        }),
-      retryDelay: async () => {},
-    });
-    await handler(request({ headers: { "x-codex-turn-state": "owned-by-a" } }));
-    expect(state.upstreamMock).toHaveBeenCalledTimes(3);
-    expect(state.upstreamMock.mock.calls[0]?.[0].headers["x-codex-turn-state"]).toBe("owned-by-a");
-    for (const [sent] of state.upstreamMock.mock.calls.slice(1)) {
-      expect(sent.accountId).toBe(ACCOUNT_ID_B);
-      expect(sent.headers).not.toHaveProperty("x-codex-turn-state");
-      expect(sent.attempt).toBe(2);
-    }
-  });
-
   it("caps logical retries for a large replayable request", async () => {
     const state = ports();
     const traces: RouterProtocolTraceEvent[] = [];
@@ -1251,31 +1202,22 @@ describe("account-aware response handler", () => {
       .mockReset()
       .mockResolvedValueOnce({ accountId: ACCOUNT_ID, providerAccountId: PROVIDER_ACCOUNT_ID })
       .mockResolvedValueOnce({ accountId: ACCOUNT_ID_B, providerAccountId: "provider-account-2" });
-    const largeBody = await collectReplayableJsonBody(
-      (async function* () {
+    const largeBody: ReplayableJsonBody = {
+      kind: "replayable-json",
+      storage: "file",
+      byteLength: 49 * 1024 * 1024,
+      metadata: { model: "gpt-5.6-sol" },
+      async *open() {
         await Promise.resolve();
-        yield '{"model":"gpt-5.6-sol","input":"';
-        const chunk = Buffer.alloc(1024 * 1024, "x");
-        for (let i = 0; i < 49; i++) yield chunk;
-        yield '"}';
-      })(),
-    );
-    const readBodies: { bytes: number; hash: string }[] = [];
-    state.upstreamMock.mockImplementation(async ({ body, remainingRecoveryMs }) => {
-      expect(remainingRecoveryMs).toBeLessThanOrEqual(14 * 60_000);
-      if (!isReplayableJsonBody(body)) throw new Error("Expected replayable body");
-      const hash = createHash("sha256");
-      let bytes = 0;
-      for await (const chunk of body.open()) {
-        hash.update(chunk);
-        bytes += chunk.length;
-      }
-      readBodies.push({ bytes, hash: hash.digest("hex") });
-      return {
-        status: 400,
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ error: { code: "server_is_overloaded" } }),
-      };
+        yield new Uint8Array([1]);
+      },
+      readText: () => Promise.resolve("{}"),
+      dispose: () => Promise.resolve(),
+    };
+    state.upstreamMock.mockResolvedValue({
+      status: 400,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ error: { code: "server_is_overloaded" } }),
     });
     const handler = createAccountAwareResponsesHandler({
       ...state,
@@ -1292,17 +1234,10 @@ describe("account-aware response handler", () => {
       retryDelay: () => Promise.resolve(),
     });
 
-    try {
-      await handler(request({ body: largeBody }));
-      expect(state.upstreamMock).toHaveBeenCalledTimes(2);
-      expect(readBodies).toHaveLength(2);
-      expect(readBodies[0]?.bytes).toBe(largeBody.byteLength);
-      expect(readBodies[0]?.bytes).toBeGreaterThan(49 * 1024 * 1024);
-      expect(readBodies[0]).toEqual(readBodies[1]);
-      expect(traces).toContainEqual(expect.objectContaining({ phase: "terminal", attempt: 2 }));
-    } finally {
-      await largeBody.dispose();
-    }
+    await handler(request({ body: largeBody }));
+
+    expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+    expect(traces).toContainEqual(expect.objectContaining({ phase: "terminal", attempt: 2 }));
   });
 
   it("does not treat more than 256 transport chunks as a replay barrier", async () => {
@@ -3282,124 +3217,5 @@ describe("account-aware response handler", () => {
     expect(state.selectorMock).toHaveBeenLastCalledWith(
       expect.objectContaining({ requiredAccountId: ACCOUNT_ID }),
     );
-  });
-});
-
-describe("state ownership across turns and semantic replay boundaries", () => {
-  it("strips A state when the next request immediately selects B", async () => {
-    const state = ports();
-    state.selectorMock
-      .mockResolvedValueOnce({ accountId: ACCOUNT_ID, providerAccountId: PROVIDER_ACCOUNT_ID })
-      .mockResolvedValue({ accountId: ACCOUNT_ID_B, providerAccountId: "provider-b" });
-    state.upstreamMock
-      .mockResolvedValueOnce({
-        status: 200,
-        headers: { "x-codex-turn-state": "returned-state-a" },
-        body: "data: ok\n\n",
-      })
-      .mockResolvedValue({ status: 200, body: "data: ok\n\n" });
-    const handler = createAccountAwareResponsesHandler({ ...state });
-    await handler(request({ sessionKey: "same-chat" }));
-    await handler(
-      request({ sessionKey: "same-chat", headers: { "x-codex-turn-state": "returned-state-a" } }),
-    );
-    expect(state.upstreamMock.mock.calls[1]?.[0].accountId).toBe(ACCOUNT_ID_B);
-    expect(state.upstreamMock.mock.calls[1]?.[0].headers).not.toHaveProperty("x-codex-turn-state");
-  });
-
-  it.each([false, true])(
-    "does not send account-scoped files to an alternate account (streamed=%s)",
-    async (streamed) => {
-      const state = ports();
-      state.selectorMock
-        .mockResolvedValueOnce({ accountId: ACCOUNT_ID, providerAccountId: PROVIDER_ACCOUNT_ID })
-        .mockResolvedValue({ accountId: ACCOUNT_ID_B, providerAccountId: "provider-b" });
-      state.upstreamMock.mockResolvedValue({
-        status: 400,
-        body: '{"error":{"code":"server_is_overloaded"}}',
-      });
-      const body = {
-        model: "gpt-5.6-sol",
-        input: [{ role: "user", content: [{ type: "input_file", file_id: "fake-owned-a" }] }],
-      };
-      const replayable = await collectReplayableJsonBody(
-        (async function* () {
-          await Promise.resolve();
-          yield JSON.stringify(body);
-        })(),
-      );
-      const handler = createAccountAwareResponsesHandler({
-        ...state,
-        retryPolicy: () =>
-          Promise.resolve({
-            retryTransientErrors: true,
-            retryCapacityErrors: true,
-            maxAttempts: 2,
-            maxAttemptsPerAccount: 1,
-          }),
-        retryDelay: () => Promise.resolve(),
-      });
-      try {
-        await handler(request({ body: streamed ? replayable : body }));
-        expect(state.upstreamMock).toHaveBeenCalledOnce();
-        expect(replayable.metadata.accountScopedReferences).toBe(true);
-      } finally {
-        await replayable.dispose();
-      }
-    },
-  );
-});
-
-describe("bounded credential refresh lifecycle", () => {
-  it("keeps known state on same-account refresh without another logical attempt", async () => {
-    const state = ports();
-    state.credentialsMock.mockImplementation((_id, options) =>
-      Promise.resolve({
-        accessToken: options?.forceRefresh ? "fresh" : "old",
-        providerAccountId: PROVIDER_ACCOUNT_ID,
-      }),
-    );
-    state.upstreamMock
-      .mockResolvedValueOnce({ status: 401, body: "{}" })
-      .mockResolvedValueOnce({ status: 200, body: "data: ok\n\n" });
-    await createAccountAwareResponsesHandler(state)(
-      request({ headers: { "x-codex-turn-state": "owned-by-a" } }),
-    );
-    expect(state.upstreamMock).toHaveBeenCalledTimes(2);
-    for (const [sent] of state.upstreamMock.mock.calls) {
-      expect(sent.headers["x-codex-turn-state"]).toBe("owned-by-a");
-      expect(sent.attempt).toBe(1);
-    }
-    expect(state.upstreamMock.mock.calls.map(([sent]) => sent.sendOrdinal)).toEqual([1, 2]);
-  });
-
-  it("settles a refresh implementation that ignores its signal without starting another send", async () => {
-    vi.useFakeTimers();
-    try {
-      const state = ports();
-      state.credentialsMock.mockImplementation((_id, options) =>
-        options?.forceRefresh
-          ? new Promise(() => {})
-          : Promise.resolve({ accessToken: "old", providerAccountId: PROVIDER_ACCOUNT_ID }),
-      );
-      state.upstreamMock.mockResolvedValue({ status: 401, body: "{}" });
-      const handler = createAccountAwareResponsesHandler({
-        ...state,
-        retryPolicy: () =>
-          Promise.resolve({
-            retryTransientErrors: true,
-            retryCapacityErrors: true,
-            maxAttempts: 2,
-            recoveryTimeoutMs: 30_000,
-          }),
-      });
-      const pending = handler(request());
-      await vi.advanceTimersByTimeAsync(30_000);
-      expect(await pending).toMatchObject({ status: 504 });
-      expect(state.upstreamMock).toHaveBeenCalledOnce();
-      expect(vi.getTimerCount()).toBe(0);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });

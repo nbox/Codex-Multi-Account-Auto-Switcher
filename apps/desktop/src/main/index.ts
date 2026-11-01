@@ -1,4 +1,3 @@
-import { SessionHistoryReadWorker } from "./integration/session-history-read-worker-client.js";
 import {
   app,
   BrowserWindow,
@@ -740,9 +739,7 @@ async function startDesktopApplication(): Promise<void> {
     platform: process.platform,
     leaseManager: integrationLease,
   });
-  const historyReader = new SessionHistoryReadWorker(codexHome.codexHome);
   const integrationActions = new DesktopIntegrationActions({
-    readHistoryStatus: () => historyReader.read(),
     service: integration,
     discover: discoverInstalledCodex,
     router,
@@ -1088,10 +1085,7 @@ async function startDesktopApplication(): Promise<void> {
   }
   logger.info("APP_SERVICES_STARTED", "Application services started");
   const shutdown = new ShutdownCoordinator({
-    stopServices: async () => {
-      await historyReader.close();
-      await application.lifecycle.stop();
-    },
+    stopServices: () => application.lifecycle.stop(),
     exit: (code) => {
       app.exit(code);
     },

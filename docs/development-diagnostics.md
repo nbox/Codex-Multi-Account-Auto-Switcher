@@ -43,19 +43,12 @@ for ordinary requests, or 120 seconds for replayable bodies of at least 4 MiB. T
 known byte length without reading the body again. Both remain bounded by the shared recovery
 deadline; visible output and tool effects retain the existing no-replay barrier.
 
-Large interactive replayable requests use a local maximum of two logical attempts, one
-attempt per account, and a recovery budget capped at 14 minutes (or the shorter configured
-budget). This is a local safety bound, not a provider timeout guarantee. This cap does not change the persisted retry preferences for ordinary
+Large interactive replayable requests use a local maximum of two logical attempts and one
+attempt per account. This cap does not change the persisted retry preferences for ordinary
 requests; it prevents a multi-megabyte context upload from consuming a long recovery profile
 through repeated full replays. A credential refresh is a physical resend inside one logical
 attempt. When failover changes accounts, the previous account's opaque `x-codex-turn-state` is
-not forwarded. Ownership is remembered across HTTP and prewarm exchanges in a bounded,
-process-local registry of state hashes. Unknown state (including after restart or eviction) is
-conservatively omitted rather than assigned to the first selected account. This can lose a
-sticky-routing optimization; it does not claim perfect native equivalence. Known same-owner
-state survives retries and token refresh. Account-scoped file/container references prevent
-cross-account replay; streaming ingress records this bounded safety metadata without retaining
-or rewriting prompt content.
+not forwarded.
 
 The WebSocket bridge emits a bounded terminal error envelope with a top-level HTTP status. If
 an SSE body closes without `response.completed`, `response.failed`, or `error`, it emits the
@@ -63,13 +56,10 @@ distinct `stream_closed_before_terminal` code instead of leaving the native clie
 its own idle watchdog. These codes contain no provider message, credential, account identifier,
 or response body.
 
-The integration history-status IPC path performs JSONL/SQLite reads in a dedicated read-only
-worker, with coalesced reads and a 120-second worker deadline. Cold reads return real results or
-an explicit failure, never an empty placeholder. The inventory cache uses a short TTL followed
-by stat/mtime/size fingerprints, so unchanged history is not rehashed on every UI refresh.
-The renderer can show its existing bounded loading error before a cold scan completes; retrying
-then joins the active read or uses its warm cache. Mutation workflows retain authoritative
-checks in the original service and never authorize a history change from the worker snapshot.
+The integration history-status IPC path returns the last known inventory immediately (or a
+conservative empty preview on a cold start) and refreshes the full JSONL/SQLite inventory in the
+background. Mutation workflows still use the authoritative blocking status before changing
+history, so a UI refresh cannot block the Electron main IPC path or weaken recovery safety.
 
 `ROUTER_UPSTREAM_SSE_ERROR` records detected response error events, including errors inside an
 HTTP 200 response or after streaming output has started. Entries include the request correlation

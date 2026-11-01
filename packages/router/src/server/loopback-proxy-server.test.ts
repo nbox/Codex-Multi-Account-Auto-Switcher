@@ -357,7 +357,7 @@ describe("LoopbackProxyServer", () => {
       body: JSON.stringify({ model: "model-a", prompt_cache_key: "session-from-body" }),
     });
     expect(response.status).toBe(204);
-    expect(requests[0]?.sessionKey).toBe("session-from-body");
+    expect(requests[0]?.sessionKey).toBe("session-from-header");
     expect(requests[0]?.headers).toMatchObject({
       "content-type": "application/json",
       "x-codex-session-id": "session-from-header",

@@ -1,4 +1,3 @@
-import { historyStatusDto } from "./session-history-status-dto.js";
 import {
   CodexIntegrationError,
   CodexSessionRetagError,
@@ -6,6 +5,7 @@ import {
   type CodexIntegrationService,
   type CodexIntegrationStatus,
   type CodexRouterConnection,
+  type CodexSessionRecoveryAssessment,
   type CodexSessionRetagService,
   type CodexSessionRetagStatus,
 } from "@codex-switcher/codex-integration";
@@ -55,9 +55,7 @@ export interface DesktopIntegrationActionsOptions {
     | "restoreLatest"
     | "recoveryAssessment"
     | "adoptVerifiedCurrentState"
-  >;
-  /** Read-only worker path for UI; mutation preflights still use sessionRetag. */
-  readonly readHistoryStatus?: () => Promise<SessionHistoryStatusResponse>;
+  > & Partial<Pick<CodexSessionRetagService, "statusNonBlocking">>;
   readonly nativeAuthMode?: Pick<
     NativeAuthModeManager,
     | "status"
@@ -112,6 +110,20 @@ function errorCode(error: unknown): IntegrationMutationResponse["errorCode"] {
     return error.code === "repair-required" ? "repair-required" : "history-operation-failed";
   }
   return "unknown";
+}
+
+function historyStatusDto(
+  status: CodexSessionRetagStatus,
+  recovery: CodexSessionRecoveryAssessment | null,
+): SessionHistoryStatusResponse {
+  return {
+    apiVersion: IPC_API_VERSION,
+    forward: { ...status.forward, methods: [...status.forward.methods] },
+    reverse: { ...status.reverse, methods: [...status.reverse.methods] },
+    repairRequired: status.repairRequired,
+    backupAvailable: status.backupAvailable,
+    recovery,
+  };
 }
 
 function historyFailure(
@@ -1046,8 +1058,8 @@ export class DesktopIntegrationActions implements IntegrationActions {
   }
 
   public async historyStatus(): Promise<SessionHistoryStatusResponse> {
-    if (this.options.readHistoryStatus !== undefined) return this.options.readHistoryStatus();
-    const status = await this.options.sessionRetag.status();
+    const status = await (this.options.sessionRetag.statusNonBlocking?.() ??
+      this.options.sessionRetag.status());
     const recovery = status.repairRequired
       ? await this.options.sessionRetag.recoveryAssessment()
       : null;

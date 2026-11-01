@@ -801,18 +801,3 @@ describe("CodexSessionRetagService", () => {
     });
   });
 });
-
-describe("external recovery changes invalidate independent reader cache", () => {
-  it("observes journal creation and removal even when session files never change", async () => {
-    const home = await fixtureRoot();
-    const retag = service(home, undefined, { statusCacheTtlMs: 0 });
-    expect((await retag.status()).repairRequired).toBe(false);
-    const directory = path.join(home, "backups", "codex-switcher", "provider-retag");
-    await mkdir(directory, { recursive: true });
-    const journal = path.join(directory, "active-transaction.json");
-    await writeFile(journal, "{}");
-    expect((await retag.status()).repairRequired).toBe(true);
-    await unlink(journal);
-    expect((await retag.status()).repairRequired).toBe(false);
-  });
-});

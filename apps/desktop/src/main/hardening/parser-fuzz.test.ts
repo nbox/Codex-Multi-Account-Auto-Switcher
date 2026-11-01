@@ -280,15 +280,12 @@ describe("bounded parser and event fuzzing", () => {
         await expect(
           bridge(connection(sent), JSON.stringify({ type: "response.create" })),
         ).resolves.toBeUndefined();
-        expect(sent).toHaveLength(1);
-        expect(sent[0]).toContain("stream_closed_before_terminal");
+        expect(sent).toEqual([]);
       } else if (validJson) {
         await expect(
           bridge(connection(sent), JSON.stringify({ type: "response.create" })),
         ).resolves.toBeUndefined();
-        expect(sent[0]).toBe(singleLinePayload);
-        expect(sent).toHaveLength(2);
-        expect(sent[1]).toContain("stream_closed_before_terminal");
+        expect(sent).toEqual([singleLinePayload]);
       } else {
         await expect(
           bridge(connection(sent), JSON.stringify({ type: "response.create" })),

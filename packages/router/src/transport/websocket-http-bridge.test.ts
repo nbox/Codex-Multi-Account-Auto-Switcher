@@ -440,6 +440,9 @@ describe("createWebSocketHttpBridge", () => {
           turnMetadataSize: "le-8k",
           clientRequestKind: "other",
           effectiveRequestKind: "other",
+          turnMetadataContinuity: "first",
+          previousResponseIdPresent: false,
+          inputPresent: false,
           sessionKeySource: "header",
           responsesLite: true,
         }),
@@ -489,6 +492,54 @@ describe("createWebSocketHttpBridge", () => {
       ]),
     );
     expect(JSON.stringify(traces)).not.toContain(oversized);
+  });
+
+  it("records turn metadata continuity without retaining or exposing its value", async () => {
+    const state = connection(new AbortController(), ONE_RUN_ACCOUNT);
+    const traces: RouterProtocolTraceEvent[] = [];
+    const bridge = createWebSocketHttpBridge({
+      responses: vi.fn().mockResolvedValue({
+        status: 200,
+        body: 'data: {"type":"response.completed"}\n\n',
+      }),
+      protocolTrace: (event) => traces.push(event),
+    });
+
+    await bridge(
+      state.value,
+      JSON.stringify({
+        type: "response.create",
+        model: "gpt-test",
+        input: [{ role: "user", content: "first" }],
+        previous_response_id: "resp-1",
+        client_metadata: { "x-codex-turn-metadata": '{"turn_id":"turn-1"}' },
+      }),
+    );
+    await bridge(
+      state.value,
+      JSON.stringify({
+        type: "response.create",
+        model: "gpt-test",
+        input: [{ role: "user", content: "second" }],
+        client_metadata: { "x-codex-turn-metadata": '{"turn_id":"turn-2"}' },
+      }),
+    );
+
+    const accepted = traces.filter((event) => event.phase === "accepted");
+    expect(accepted).toEqual([
+      expect.objectContaining({
+        turnMetadataContinuity: "first",
+        previousResponseIdPresent: true,
+        inputPresent: true,
+      }),
+      expect.objectContaining({
+        turnMetadataContinuity: "changed",
+        previousResponseIdPresent: false,
+        inputPresent: true,
+      }),
+    ]);
+    expect(JSON.stringify(accepted)).not.toContain("turn-1");
+    expect(JSON.stringify(accepted)).not.toContain("turn-2");
   });
 
   it("forwards an incomplete terminal response without adding a transport failure", async () => {

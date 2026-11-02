@@ -119,6 +119,11 @@ export interface RouterProtocolTraceEvent {
   readonly turnMetadataSize?: "absent" | "le-8k" | "gt-8k";
   readonly clientRequestKind?: "absent" | "turn" | "prewarm" | "compaction" | "memory" | "other";
   readonly effectiveRequestKind?: "absent" | "turn" | "prewarm" | "compaction" | "memory" | "other";
+  /** Whether opaque turn metadata changed on this local WebSocket connection. */
+  readonly turnMetadataContinuity?: "unavailable" | "first" | "same" | "changed";
+  /** Presence only; the response-chain identifier is never logged. */
+  readonly previousResponseIdPresent?: boolean;
+  readonly inputPresent?: boolean;
   readonly sessionKeySource?: "header" | "prompt-cache-key" | "none";
   readonly sessionKeyMatchesPromptCacheKey?: boolean;
   readonly responsesLite?: boolean;

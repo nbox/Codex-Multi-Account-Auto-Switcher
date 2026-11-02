@@ -132,6 +132,13 @@ WebSocket terminal error. It records the request/build correlation, bounded stat
 code/parameter and `delivery: written | unwritten`. `written` means the local socket write
 completed, not that Codex received or acted on the error. This witness arrives after the routing
 aggregate is finalized and is not counted as another upstream response or an incomplete request.
+
+WebSocket conversion traces also include three bounded turn-boundary witnesses:
+`turnMetadataContinuity` (`first`, `same`, `changed`, or `unavailable`),
+`previousResponseIdPresent`, and `inputPresent`. They contain no metadata values or response IDs.
+Use them to distinguish a stale response chain crossing a Codex turn from a same-turn compaction
+failure. A `changed` value means only that the opaque turn metadata changed on the local socket;
+it is evidence for correlation, not a routing or retry instruction.
 It remains available when development tracing is disabled. Raw provider bodies are not included.
 
 `ROUTER_UPSTREAM_SSE_ERROR` records detected response error events, including errors inside an

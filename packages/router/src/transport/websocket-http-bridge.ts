@@ -187,6 +187,7 @@ function headerValue(headers: Readonly<Record<string, string>>, name: string): s
 }
 
 type MetadataRequestKind = NonNullable<RouterProtocolTraceEvent["clientRequestKind"]>;
+type TurnMetadataContinuity = NonNullable<RouterProtocolTraceEvent["turnMetadataContinuity"]>;
 
 function metadataRequestKind(value: unknown): MetadataRequestKind {
   if (value === undefined) return "absent";
@@ -207,6 +208,20 @@ function metadataRequestKind(value: unknown): MetadataRequestKind {
   }
 }
 
+function turnMetadataContinuity(
+  previous: string | undefined,
+  current: string | undefined,
+): TurnMetadataContinuity {
+  if (current === undefined) return "unavailable";
+  if (previous === undefined) return "first";
+  return previous === current ? "same" : "changed";
+}
+
+function previousResponseIdPresent(body: Record<string, unknown> | ReplayableJsonBody): boolean {
+  if (isReplayableJsonBody(body)) return typeof body.metadata.previousResponseId === "string";
+  return typeof body["previous_response_id"] === "string";
+}
+
 function traceCreateConversion(input: {
   readonly sink: RouterProtocolTraceSink | undefined;
   readonly requestId: string;
@@ -216,6 +231,9 @@ function traceCreateConversion(input: {
   readonly headers: Readonly<Record<string, string>>;
   readonly promptCacheKey: unknown;
   readonly streamBeforeInput: boolean | undefined;
+  readonly turnMetadataContinuity: TurnMetadataContinuity;
+  readonly previousResponseIdPresent: boolean;
+  readonly inputPresent: boolean;
 }): void {
   if (input.sink === undefined) return;
   const metadata = input.clientMetadata;
@@ -251,6 +269,9 @@ function traceCreateConversion(input: {
           : "gt-8k",
     clientRequestKind: metadataRequestKind(frameValue),
     effectiveRequestKind: metadataRequestKind(effectiveValue),
+    turnMetadataContinuity: input.turnMetadataContinuity,
+    previousResponseIdPresent: input.previousResponseIdPresent,
+    inputPresent: input.inputPresent,
     sessionKeySource:
       headerSessionKey !== undefined
         ? "header"
@@ -634,6 +655,7 @@ export function createWebSocketHttpBridge(
   const maxEventBytes = eventLimit(options.maxEventBytes);
   const recoveryHeartbeatIntervalMs = heartbeatInterval(options.recoveryHeartbeatIntervalMs);
   const createRequestId = options.createRequestId ?? randomUUID;
+  const previousTurnMetadata = new WeakMap<LoopbackWebSocketConnection, string>();
   return async (connection, incomingPayload) => {
     const route = connection.route ?? "responses";
     let payload: string;
@@ -670,6 +692,7 @@ export function createWebSocketHttpBridge(
         );
         const sessionKey = sessionKeyFromHeaders(requestHeaders, promptCacheKey);
         const requestId = createRequestId();
+        const effectiveTurnMetadata = headerValue(requestHeaders, "x-codex-turn-metadata");
         traceCreateConversion({
           sink: options.protocolTrace,
           requestId,
@@ -679,7 +702,15 @@ export function createWebSocketHttpBridge(
           headers: requestHeaders,
           promptCacheKey,
           streamBeforeInput: converted.streamBeforeInput,
+          turnMetadataContinuity: turnMetadataContinuity(
+            previousTurnMetadata.get(connection),
+            effectiveTurnMetadata,
+          ),
+          previousResponseIdPresent: previousResponseIdPresent(body),
+          inputPresent: Object.hasOwn(body, "input"),
         });
+        if (effectiveTurnMetadata !== undefined)
+          previousTurnMetadata.set(connection, effectiveTurnMetadata);
         let response: Awaited<ReturnType<WebSocketHttpBridgeOptions["responses"]>>;
         const stopRecoveryHeartbeat = startRecoveryHeartbeat({
           connection,
@@ -751,6 +782,7 @@ export function createWebSocketHttpBridge(
     const sessionKey = sessionKeyFromHeaders(requestHeaders, parsed.body["prompt_cache_key"]);
     const requestId = createRequestId();
     const bodyKeys = Object.keys(parsed.body);
+    const effectiveTurnMetadata = headerValue(requestHeaders, "x-codex-turn-metadata");
     traceCreateConversion({
       sink: options.protocolTrace,
       requestId,
@@ -762,7 +794,15 @@ export function createWebSocketHttpBridge(
       streamBeforeInput: bodyKeys.includes("input")
         ? bodyKeys.indexOf("stream") < bodyKeys.indexOf("input")
         : undefined,
+      turnMetadataContinuity: turnMetadataContinuity(
+        previousTurnMetadata.get(connection),
+        effectiveTurnMetadata,
+      ),
+      previousResponseIdPresent: previousResponseIdPresent(parsed.body),
+      inputPresent: bodyKeys.includes("input"),
     });
+    if (effectiveTurnMetadata !== undefined)
+      previousTurnMetadata.set(connection, effectiveTurnMetadata);
     let response: Awaited<ReturnType<WebSocketHttpBridgeOptions["responses"]>>;
     const stopRecoveryHeartbeat = startRecoveryHeartbeat({
       connection,

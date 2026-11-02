@@ -63,6 +63,9 @@ Notable user-visible changes are recorded here.
   cancellation without shortening healthy response streaming to the remaining recovery budget.
 - Existing local diagnostics distinguish canonical routes from request-shape heuristics and add
   a build identifier and allowlisted failure metadata without recording response content.
+- WebSocket diagnostics now record bounded turn-boundary continuity and anchor/input presence so
+  stale cross-turn chains can be distinguished from same-turn compaction failures without logging
+  metadata values, response IDs or request content.
 
 - Pre-visible SSE inactivity waits now use 120 seconds only for replayable request bodies of at
   least 4 MiB; ordinary and unknown-size requests retain 10 seconds, within the shared recovery

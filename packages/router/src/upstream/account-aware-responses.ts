@@ -705,7 +705,11 @@ function retryDelayMilliseconds(
 
 interface MaterializedFailureResponse {
   readonly response: ResponsesProxyResponse;
-  readonly staleAnchorFailure: { readonly code: string; readonly parameter?: string } | null;
+  readonly staleAnchorFailure: {
+    readonly code: string;
+    readonly parameter?: string;
+    readonly requiresClientFreshInput?: true;
+  } | null;
   readonly failureCode: string | null;
   readonly failureParameter?: string;
   readonly failureShape: string | null;
@@ -1273,6 +1277,7 @@ function typedStaleAnchorFailure(
 
 function jsonFailureInspection(
   text: string,
+  httpStatus?: number,
 ): Pick<
   MaterializedFailureResponse,
   "staleAnchorFailure" | "failureCode" | "failureParameter" | "failureShape" | "failureEnvelope"
@@ -1296,6 +1301,22 @@ function jsonFailureInspection(
         };
       }
       failureShape = jsonFailureShape(root);
+      // This backend rejects the WebSocket continuation field on HTTP. A
+      // client delta is not a full transcript, even if it contains assistant
+      // items: let Codex rebuild that request through its existing fallback.
+      if (httpStatus === 400 && root["detail"] === "Unsupported parameter: previous_response_id") {
+        return {
+          staleAnchorFailure: {
+            code: "previous_response_not_found",
+            parameter: "previous_response_id",
+            requiresClientFreshInput: true,
+          },
+          failureCode: "previous_response_not_found",
+          failureParameter: "previous_response_id",
+          failureShape,
+          failureEnvelope: "json-object",
+        };
+      }
       errorEnvelope =
         root["type"] === "error" ||
         root["type"] === "response.failed" ||
@@ -1341,7 +1362,7 @@ function failureInspection(
       failureEnvelope: "empty",
     };
   }
-  const direct = jsonFailureInspection(text);
+  const direct = jsonFailureInspection(text, response.status);
   const looksLikeSse =
     contentType(response).includes("text/event-stream") || /(?:^|\r?\n)data:/u.test(text);
   if (!looksLikeSse || direct.failureEnvelope !== "text") return direct;
@@ -1451,11 +1472,13 @@ function safeHttp400Detail(inspection: MaterializedFailureResponse): {
     return unknown;
   }
   const parameter =
-    /^(Unsupported parameter|Unknown parameter|Missing required parameter): (['"`])([a-z_][a-z0-9_.]{0,63})\2\.?$/u.exec(
+    /^(Unsupported parameter|Unknown parameter|Missing required parameter): (?:(['"`])([a-z_][a-z0-9_.]{0,63})\2|([a-z_][a-z0-9_.]{0,63}))\.?$/u.exec(
       detail,
     );
   if (parameter !== null) {
-    const field = SAFE_DETAIL_FIELDS.find((candidate) => candidate === parameter[3]);
+    const field = SAFE_DETAIL_FIELDS.find(
+      (candidate) => candidate === (parameter[3] ?? parameter[4]),
+    );
     return {
       upstreamDetailKind:
         parameter[1] === "Missing required parameter"
@@ -1921,7 +1944,12 @@ export function createAccountAwareResponsesHandler(options: {
         }
       }
     } else if (!isReplayableJsonBody(request.body)) {
-      const prepared = continuity.prepare(request.sessionKey, request.body);
+      // WS clients can send their own connection-local anchors, but this HTTP
+      // bridge must not manufacture another one after a full-input fallback.
+      const prepared =
+        transport === "websocket-http"
+          ? null
+          : continuity.prepare(request.sessionKey, request.body);
       if (
         prepared !== null &&
         (request.oneRunAccountId === undefined || request.oneRunAccountId === prepared.accountId) &&
@@ -2327,7 +2355,14 @@ export function createAccountAwareResponsesHandler(options: {
             inspected.staleAnchorFailure !== null &&
             (anchorSource !== undefined || clientAnchor.kind === "anchor")
           ) {
-            if (anchorSource !== undefined && !isReplayableJsonBody(attemptBody)) {
+            if (
+              anchorSource !== undefined &&
+              !isReplayableJsonBody(attemptBody) &&
+              !(
+                anchorSource === "client-supplied" &&
+                inspected.staleAnchorFailure.requiresClientFreshInput === true
+              )
+            ) {
               const anchoredReplayCandidate =
                 freshReplayBody === undefined
                   ? attemptBody
@@ -2355,7 +2390,10 @@ export function createAccountAwareResponsesHandler(options: {
                 });
                 staleRecoveryAttempts += 1;
                 currentBody = { ...recovery.payload };
-                if (anchorSource === "session-injected") {
+                if (
+                  anchorSource === "session-injected" &&
+                  inspected.staleAnchorFailure.requiresClientFreshInput !== true
+                ) {
                   let alternate: SelectedAccount | null = null;
                   excludedAccountIds.add(currentSelection.accountId);
                   try {
@@ -2603,6 +2641,7 @@ export function createAccountAwareResponsesHandler(options: {
                 }
               }
               if (
+                transport !== "websocket-http" &&
                 event.completedOutput !== null &&
                 request.sessionKey !== undefined &&
                 completeBodyForContinuity !== undefined

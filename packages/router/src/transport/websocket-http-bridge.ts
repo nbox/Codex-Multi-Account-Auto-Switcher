@@ -281,7 +281,11 @@ function parseCreate(payload: string): ParsedCreate | null {
     body: {
       ...Object.fromEntries(
         Object.entries(record).filter(
-          ([key]) => key !== "type" && key !== "client_metadata" && key !== "background",
+          ([key, value]) =>
+            key !== "type" &&
+            key !== "client_metadata" &&
+            key !== "background" &&
+            !(key === "previous_response_id" && value === null),
         ),
       ),
       stream: true,

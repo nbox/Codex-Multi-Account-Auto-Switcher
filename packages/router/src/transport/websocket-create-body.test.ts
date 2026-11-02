@@ -14,6 +14,45 @@ function chunked(value: string): AsyncIterable<string> {
 }
 
 describe("large WebSocket response.create conversion", () => {
+  it.each([null, "resp-anchor"])("omits only an empty response anchor (%s)", async (anchor) => {
+    const source = await collectReplayableJsonBody(
+      chunked(
+        JSON.stringify({
+          type: "response.create",
+          model: "gpt-test",
+          previous_response_id: anchor,
+          input: [],
+        }),
+      ),
+      { maxBytes: 4_096, memoryBytes: 64 },
+    );
+    const prepared = await prepareWebSocketCreateBody(source);
+    try {
+      const parsed = JSON.parse(await prepared.body.readText(4_096)) as Record<string, unknown>;
+      expect(Object.hasOwn(parsed, "previous_response_id")).toBe(anchor !== null);
+      if (anchor !== null) expect(parsed["previous_response_id"]).toBe(anchor);
+    } finally {
+      await prepared.body.dispose();
+      await source.dispose();
+    }
+  });
+
+  it("rejects conflicting duplicate anchors rather than dropping a nonempty one", async () => {
+    const source = await collectReplayableJsonBody(
+      chunked(
+        '{"type":"response.create","model":"gpt-test","previous_response_id":"resp-a","previous_response_id":null}',
+      ),
+      { maxBytes: 4_096, memoryBytes: 64 },
+    );
+    try {
+      await expect(prepareWebSocketCreateBody(source)).rejects.toThrow(
+        "invalid-websocket-create-body",
+      );
+    } finally {
+      await source.dispose();
+    }
+  });
+
   it("removes only transport members and keeps the Responses body replayable", async () => {
     const input = [{ role: "user", content: [{ type: "input_text", text: "x".repeat(8_192) }] }];
     const source = await collectReplayableJsonBody(

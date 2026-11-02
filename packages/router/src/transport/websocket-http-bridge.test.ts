@@ -10,6 +10,7 @@ import {
   type ResponseAnchorOwnershipPort,
 } from "../upstream/account-aware-responses.js";
 import { createWebSocketHttpBridge } from "./websocket-http-bridge.js";
+import { collectReplayableJsonBody, isReplayableJsonBody } from "../body/replayable-json-body.js";
 
 const ONE_RUN_ACCOUNT = accountId("11111111-1111-4111-8111-111111111111");
 const ALTERNATE_ACCOUNT = accountId("22222222-2222-4222-8222-222222222222");
@@ -53,6 +54,116 @@ function connection(
 }
 
 describe("createWebSocketHttpBridge", () => {
+  it.each(["string", "file"] as const)(
+    "delegates an unsupported client anchor, then accepts full input without reinjecting one (%s)",
+    async (bodyMode) => {
+      const captured: Array<{ input: unknown; anchor: unknown; hasAnchor: boolean }> = [];
+      const output = [{ role: "assistant", content: "done" }];
+      const upstream = vi.fn<AccountUpstreamPort["send"]>(async (request) => {
+        const body = isReplayableJsonBody(request.body)
+          ? (JSON.parse(await request.body.readText(6 * 1024 * 1024)) as Record<string, unknown>)
+          : request.body;
+        captured.push({
+          input: body["input"],
+          anchor: body["previous_response_id"],
+          hasAnchor: Object.hasOwn(body, "previous_response_id"),
+        });
+        if (captured.length === 1) {
+          return {
+            status: 400,
+            body: '{"detail":"Unsupported parameter: previous_response_id"}',
+          };
+        }
+        return {
+          status: 200,
+          body: (async function* () {
+            await Promise.resolve();
+            yield `data: ${JSON.stringify({
+              type: "response.completed",
+              response: { id: "resp_full", output },
+            })}\n\n`;
+          })(),
+        };
+      });
+      const select = vi.fn<AccountSelectionPort["select"]>().mockResolvedValue({
+        accountId: ONE_RUN_ACCOUNT,
+        providerAccountId: "provider-1",
+      });
+      const handler = createAccountAwareResponsesHandler({
+        selector: { select },
+        credentials: {
+          get: () =>
+            Promise.resolve({ accessToken: "fixture-token", providerAccountId: "provider-1" }),
+        },
+        responseAnchors: {
+          resolveOwner: () => Promise.resolve(ONE_RUN_ACCOUNT),
+          recordOwner: () => Promise.resolve(),
+        },
+        upstream: { send: upstream },
+      });
+      const bridge = createWebSocketHttpBridge({ responses: handler });
+      const send = async (input: unknown[], anchor?: string | null) => {
+        const state = connection(new AbortController(), undefined, { "session-id": "same-chat" });
+        const payload = JSON.stringify({
+          type: "response.create",
+          model: "gpt-test",
+          input,
+          ...(anchor === undefined ? {} : { previous_response_id: anchor }),
+          ...(bodyMode === "file" ? { padding: "x".repeat(4 * 1024 * 1024) } : {}),
+        });
+        if (bodyMode === "string") await bridge(state.value, payload);
+        else {
+          const source = await collectReplayableJsonBody(
+            (async function* () {
+              await Promise.resolve();
+              yield payload;
+            })(),
+            { maxBytes: 6 * 1024 * 1024, memoryBytes: 64 },
+          );
+          expect(source.storage).toBe("file");
+          await bridge(state.value, source);
+        }
+        return state;
+      };
+      // An incremental window can contain prior assistant evidence without
+      // containing the complete conversation. It must never be replayed locally.
+      const delta = [
+        { role: "user", content: "partial window" },
+        { role: "assistant", content: "partial answer" },
+        { role: "user", content: "compact" },
+      ];
+      const failed = await send(delta, "resp_ws_anchor");
+      expect(upstream).toHaveBeenCalledOnce();
+      expect(failed.sent.map((entry) => JSON.parse(entry) as unknown)).toEqual([
+        {
+          type: "error",
+          status: 400,
+          error: {
+            type: "invalid_request_error",
+            code: "previous_response_not_found",
+            param: "previous_response_id",
+            message: "Request could not be completed",
+          },
+        },
+      ]);
+      expect(captured[0]).toEqual({ input: delta, anchor: "resp_ws_anchor", hasAnchor: true });
+
+      const full = [{ role: "user", content: "earliest history" }, ...delta];
+      const recovered = await send(full, null);
+      expect(recovered.sent.some((entry) => entry.includes("response.completed"))).toBe(true);
+      const followUp = [...full, ...output, { role: "user", content: "next" }];
+      await send(followUp);
+      expect(upstream).toHaveBeenCalledTimes(3);
+      expect(captured.slice(1)).toEqual([
+        { input: full, anchor: undefined, hasAnchor: false },
+        { input: followUp, anchor: undefined, hasAnchor: false },
+      ]);
+      expect(select.mock.calls.every(([input]) => input.excludeAccountIds === undefined)).toBe(
+        true,
+      );
+    },
+  );
+
   it("keeps a pre-visible recovery request alive without creating model output", async () => {
     vi.useFakeTimers();
     try {
@@ -601,7 +712,7 @@ describe("createWebSocketHttpBridge", () => {
     expect(state.sent).toEqual([]);
   });
 
-  it("fresh-replays verified HTTP continuity once during a WebSocket follow-up", async () => {
+  it("preserves full HTTP context for a WebSocket follow-up and quota failover", async () => {
     const owners = new Map<string, AccountId>();
     const responseAnchors: ResponseAnchorOwnershipPort = {
       resolveOwner: (responseId) => Promise.resolve(owners.get(responseId) ?? null),
@@ -686,10 +797,10 @@ describe("createWebSocketHttpBridge", () => {
     expect(upstream.mock.calls[1]?.[0]).toMatchObject({
       accountId: ONE_RUN_ACCOUNT,
       body: {
-        input: [{ role: "user", content: "continue" }],
-        previous_response_id: "resp_cross_transport",
+        input: fullInput,
       },
     });
+    expect(upstream.mock.calls[1]?.[0].body).not.toHaveProperty("previous_response_id");
     expect(upstream.mock.calls[2]?.[0]).toMatchObject({
       accountId: ALTERNATE_ACCOUNT,
       body: { input: fullInput },

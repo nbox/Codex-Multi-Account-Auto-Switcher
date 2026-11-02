@@ -333,12 +333,15 @@ export async function prepareWebSocketCreateBody(
     backgroundMembers[0] === undefined
       ? false
       : (await parsedMemberValue(source, backgroundMembers[0])) === true;
+  const anchorMembers = members.filter((member) => member.key === "previous_response_id");
+  if (anchorMembers.length > 1) throw invalidCreateBody();
   const retained = members.filter(
     (member) =>
       member.key !== "type" &&
       member.key !== "client_metadata" &&
       member.key !== "background" &&
-      member.key !== "stream",
+      member.key !== "stream" &&
+      !(member.key === "previous_response_id" && source.metadata.previousResponseId === null),
   );
   const writer = new ReplayableJsonBodyWriter({ maxBytes: DEFAULT_MAX_INGRESS_BODY_BYTES });
   try {

@@ -152,6 +152,7 @@ describe("account-aware response handler", () => {
 
   it.each([
     ["Unsupported parameter: 'background'.", "unsupported-parameter", "background"],
+    ["Unsupported parameter: background", "unsupported-parameter", "background"],
     ['Unknown parameter: "generate"', "unsupported-parameter", "generate"],
     ["Missing required parameter: `input`.", "missing-required-parameter", "input"],
     [
@@ -2554,6 +2555,111 @@ describe("account-aware response handler", () => {
       ACCOUNT_ID,
       ACCOUNT_ID_B,
     ]);
+  });
+
+  it.each([
+    [400, "Unsupported parameter: input"],
+    [400, "prefix Unsupported parameter: previous_response_id"],
+    [400, "Unsupported parameter: previous_response_id; private suffix"],
+    [500, "Unsupported parameter: previous_response_id"],
+  ])(
+    "does not authorize anchor recovery for an unrelated response (%s, %s)",
+    async (status, detail) => {
+      const state = ports();
+      const body = JSON.stringify({ detail });
+      state.upstreamMock.mockResolvedValue({ status, body });
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        responseAnchors: {
+          resolveOwner: () => Promise.resolve(ACCOUNT_ID),
+          recordOwner: () => Promise.resolve(),
+        },
+        retryPolicy: () =>
+          Promise.resolve({
+            retryTransientErrors: false,
+            retryCapacityErrors: false,
+            maxAttempts: 1,
+          }),
+      });
+      const result = await handler(
+        request({
+          transport: "websocket-http",
+          body: { model: "gpt-test", input: "continue", previous_response_id: "resp_owned" },
+        }),
+      );
+      expect(result.status).toBe(status);
+      expect(result.body).not.toContain('"code":"previous_response_not_found"');
+      expect(state.upstreamMock).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("does not reinterpret an unsupported-anchor message after visible SSE output", async () => {
+    const state = ports();
+    const events: RoutingEvent[] = [];
+    const payload =
+      'data: {"type":"response.output_text.delta","delta":"visible"}\n\ndata: {"type":"error","detail":"Unsupported parameter: previous_response_id"}\n\n';
+    state.upstreamMock.mockResolvedValue({
+      status: 200,
+      body: (async function* () {
+        await Promise.resolve();
+        yield payload;
+      })(),
+    });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      events: { append: (event) => void events.push(event) },
+    });
+    const result = await handler(request({ transport: "websocket-http" }));
+    for await (const chunk of result.body as AsyncIterable<Uint8Array | string>) void chunk;
+    expect(state.upstreamMock).toHaveBeenCalledOnce();
+    expect(events.filter(({ kind }) => kind === "upstream-started")).toHaveLength(1);
+    expect(events.at(-1)?.kind).toBe("request-failed");
+  });
+
+  it("recovers an unsupported router-injected anchor once with known full input on the same account", async () => {
+    const state = ports();
+    const full = [
+      { role: "user", content: "first" },
+      { role: "assistant", content: "answer" },
+      { role: "user", content: "next" },
+    ];
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 400,
+        body: '{"detail":"Unsupported parameter: previous_response_id"}',
+      })
+      .mockResolvedValueOnce({ status: 200, body: "recovered" });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      responseAnchors: {
+        resolveOwner: () => Promise.resolve(ACCOUNT_ID),
+        recordOwner: () => Promise.resolve(),
+      },
+      freshReplayContinuity: {
+        prepare: () => ({
+          responseId: "resp_cached",
+          accountId: ACCOUNT_ID,
+          anchoredBody: {
+            model: "gpt-test",
+            input: full.slice(2),
+            previous_response_id: "resp_cached",
+          },
+          freshBody: { model: "gpt-test", input: full },
+        }),
+        record: () => true,
+        forget: () => true,
+      },
+    });
+    await expect(
+      handler(request({ body: { model: "gpt-test", input: full } })),
+    ).resolves.toMatchObject({ status: 200 });
+    expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+    expect(state.selectorMock).toHaveBeenCalledOnce();
+    expect(state.upstreamMock.mock.calls[1]?.[0]).toMatchObject({
+      accountId: ACCOUNT_ID,
+      body: { input: full },
+    });
+    expect(state.upstreamMock.mock.calls[1]?.[0].body).not.toHaveProperty("previous_response_id");
   });
 
   it("replays a complete client transcript once on the same owner when its anchor is stale", async () => {

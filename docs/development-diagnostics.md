@@ -8,7 +8,8 @@ operational and error log needed for recovery; no diagnostic data is uploaded.
 
 **This diagnostic candidate intentionally records HTTP error response bodies without redaction.**
 It is enabled in the normal runtime for the explicitly requested investigation, independently of
-the Detailed logging switch. Remove this temporary capture before publishing a release.
+the Detailed logging switch. It remains enabled at the maintainer's request during this
+investigation; release privacy review must explicitly account for this sensitive capture.
 
 `ROUTER_UPSTREAM_ERROR_BODY_SENSITIVE` in the local `application.jsonl` log records each received
 HTTP error body chunk as unmasked `bodyText` and lossless `bodyBase64`, plus request/build/attempt
@@ -108,6 +109,18 @@ witnesses describe conversion only; they do not establish account ownership, ups
 or the cause of an HTTP 400. Exact root `detail` templates are summarized separately as a finite
 kind/allowlisted field; arbitrary provider detail text is not part of these summaries and the labels do not
 change retry or routing policy.
+
+The confirmed HTTP 400 `{"detail":"Unsupported parameter: previous_response_id"}` is handled
+separately from diagnostic labels. For a client-supplied anchor, the router returns the existing
+`previous_response_not_found`/`previous_response_id` signal so Codex can rebuild full input; it
+does not replay a potentially incremental window locally. The matcher is limited to that exact
+root detail and HTTP status, not an arbitrary HTTP 400 or an SSE message inside HTTP 200.
+The WebSocket-to-HTTP conversion omits a null anchor, preserves non-null client anchors, and
+does not inject or hash/store its own continuity anchors. Durable response ownership remains
+enabled. Other HTTP clients retain the existing continuity path: a verified router-injected
+anchor can recover once using its retained complete input, without switching accounts merely
+because the parameter was unsupported. No transcript is reconstructed or written to chat storage.
+Synthetic coverage does not prove the installed Codex version's live full-input fallback.
 
 `ROUTER_UPSTREAM_SSE_ERROR` records detected response error events, including errors inside an
 HTTP 200 response or after streaming output has started. Entries include the request correlation

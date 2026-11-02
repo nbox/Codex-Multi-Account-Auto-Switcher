@@ -271,6 +271,9 @@ describe("DevelopmentTrace", () => {
       clientMetadataPresent: true,
       turnMetadataProjection: "rejected-frame",
       turnMetadataSize: "gt-8k",
+      turnMetadataContinuity: "changed",
+      previousResponseIdPresent: true,
+      inputPresent: true,
       clientRequestKind: "compaction",
       effectiveRequestKind: "turn",
       sessionKeySource: "header",
@@ -290,6 +293,9 @@ describe("DevelopmentTrace", () => {
     expect(serialized).toContain('"upstreamDetailKind":"context-too-large"');
     expect(serialized).toContain('"upstreamDetailField":"input"');
     expect(serialized).toContain('"turnMetadataProjection":"rejected-frame"');
+    expect(serialized).toContain('"turnMetadataContinuity":"changed"');
+    expect(serialized).toContain('"previousResponseIdPresent":true');
+    expect(serialized).toContain('"inputPresent":true');
     expect(serialized).toContain('"sessionKeyMatchesPromptCacheKey":false');
     expect(
       safeRouterProtocolTraceDetails({

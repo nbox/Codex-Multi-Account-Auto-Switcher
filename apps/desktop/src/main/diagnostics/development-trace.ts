@@ -103,6 +103,9 @@ interface PendingProtocolTrace {
   clientMetadataPresent: boolean | undefined;
   turnMetadataProjection: RouterProtocolTraceEvent["turnMetadataProjection"];
   turnMetadataSize: RouterProtocolTraceEvent["turnMetadataSize"];
+  turnMetadataContinuity: RouterProtocolTraceEvent["turnMetadataContinuity"];
+  previousResponseIdPresent: boolean | undefined;
+  inputPresent: boolean | undefined;
   clientRequestKind: RouterProtocolTraceEvent["clientRequestKind"];
   effectiveRequestKind: RouterProtocolTraceEvent["effectiveRequestKind"];
   sessionKeySource: RouterProtocolTraceEvent["sessionKeySource"];
@@ -134,6 +137,13 @@ function protocolTraceDetails(protocol: PendingProtocolTrace | undefined): Recor
     ...(protocol.turnMetadataSize === undefined
       ? {}
       : { turnMetadataSize: protocol.turnMetadataSize }),
+    ...(protocol.turnMetadataContinuity === undefined
+      ? {}
+      : { turnMetadataContinuity: protocol.turnMetadataContinuity }),
+    ...(protocol.previousResponseIdPresent === undefined
+      ? {}
+      : { previousResponseIdPresent: protocol.previousResponseIdPresent }),
+    ...(protocol.inputPresent === undefined ? {} : { inputPresent: protocol.inputPresent }),
     ...(protocol.clientRequestKind === undefined
       ? {}
       : { clientRequestKind: protocol.clientRequestKind }),
@@ -346,6 +356,13 @@ export function safeRouterProtocolTraceDetails(
       ? {}
       : { turnMetadataProjection: event.turnMetadataProjection }),
     ...(event.turnMetadataSize === undefined ? {} : { turnMetadataSize: event.turnMetadataSize }),
+    ...(event.turnMetadataContinuity === undefined
+      ? {}
+      : { turnMetadataContinuity: event.turnMetadataContinuity }),
+    ...(event.previousResponseIdPresent === undefined
+      ? {}
+      : { previousResponseIdPresent: event.previousResponseIdPresent === true }),
+    ...(event.inputPresent === undefined ? {} : { inputPresent: event.inputPresent === true }),
     ...(event.clientRequestKind === undefined
       ? {}
       : { clientRequestKind: event.clientRequestKind }),
@@ -586,6 +603,9 @@ export class DevelopmentTrace implements IpcInvocationObserver {
       clientMetadataPresent: undefined,
       turnMetadataProjection: undefined,
       turnMetadataSize: undefined,
+      turnMetadataContinuity: undefined,
+      previousResponseIdPresent: undefined,
+      inputPresent: undefined,
       clientRequestKind: undefined,
       effectiveRequestKind: undefined,
       sessionKeySource: undefined,
@@ -605,6 +625,11 @@ export class DevelopmentTrace implements IpcInvocationObserver {
     if (event.turnMetadataProjection !== undefined)
       pending.turnMetadataProjection = event.turnMetadataProjection;
     if (event.turnMetadataSize !== undefined) pending.turnMetadataSize = event.turnMetadataSize;
+    if (event.turnMetadataContinuity !== undefined)
+      pending.turnMetadataContinuity = event.turnMetadataContinuity;
+    if (event.previousResponseIdPresent !== undefined)
+      pending.previousResponseIdPresent = event.previousResponseIdPresent;
+    if (event.inputPresent !== undefined) pending.inputPresent = event.inputPresent;
     if (event.clientRequestKind !== undefined) pending.clientRequestKind = event.clientRequestKind;
     if (event.effectiveRequestKind !== undefined)
       pending.effectiveRequestKind = event.effectiveRequestKind;

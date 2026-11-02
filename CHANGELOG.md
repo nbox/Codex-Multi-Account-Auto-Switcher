@@ -45,6 +45,11 @@ Notable user-visible changes are recorded here.
 
 ### Fixed
 
+- WebSocket stale-anchor errors use Codex's standard full-input retry wording while retaining
+  their structured code and parameter; unrelated errors remain generic. This does not change
+  retry budgets or establish that every installed Codex version completes the fallback.
+- Local operational diagnostics separately report whether the bridge wrote a converted terminal
+  error, without adding a second upstream response or exposing provider error text.
 - The exact unsupported `previous_response_id` HTTP error now retains Codex's existing full-input
   recovery signal instead of becoming a generic terminal error. Client deltas are not replayed
   without their context; WebSocket-to-HTTP requests no longer receive router-injected anchors.

@@ -32,6 +32,70 @@ function trace(enabled = true, buildId = "b4ca12abcdef") {
 }
 
 describe("DevelopmentTrace", () => {
+  it.each([true, false])(
+    "records late downstream errors outside request aggregates (enabled=%s)",
+    (enabled) => {
+      const { store, subject } = trace(enabled);
+      subject.start();
+      const id = requestId("00000000-0000-4000-8000-000000000910");
+      const base = { requestId: id, occurredAt: "2026-07-23T12:00:00.000Z" };
+      subject.recordRoutingEvent({ ...base, kind: "request-accepted" });
+      subject.recordRoutingEvent({ ...base, kind: "request-failed" });
+      for (const delivery of ["written", "unwritten"]) {
+        subject.recordRouterProtocolEvent({
+          requestId: id,
+          transport: "websocket-http",
+          requestKind: "generation",
+          phase: "terminal",
+          eventType: `router.downstream-error-${delivery}`,
+          upstreamStatus: 400,
+          upstreamErrorCode: "previous_response_not_found",
+          upstreamErrorParam: "previous_response_id",
+        });
+      }
+      const errors = store.search({ query: "ROUTER_DOWNSTREAM_ERROR", limit: 10 });
+      expect(errors).toHaveLength(2);
+      expect(errors[0]?.details).toMatchObject({
+        requestId: id,
+        buildId: "b4ca12abcdef",
+        status: 400,
+        errorCode: "previous_response_not_found",
+        parameter: "previous_response_id",
+        delivery: "unwritten",
+      });
+      expect(errors[1]?.details).toMatchObject({ delivery: "written" });
+      // Reusing the test ID exposes any orphan protocol aggregate left by the
+      // late witness; the new lifecycle must contain no inherited response/error.
+      subject.recordRoutingEvent({ ...base, kind: "request-accepted" });
+      subject.recordRoutingEvent({ ...base, kind: "request-completed" });
+      const completed = store.search({ query: "DEV_ROUTER_REQUEST", limit: 10 })[0];
+      if (enabled) {
+        expect(completed?.details).toMatchObject({ outcome: "request-completed" });
+        expect(completed?.details).not.toHaveProperty("protocolEvents");
+        expect(completed?.details).not.toHaveProperty("upstream");
+      } else expect(completed).toBeUndefined();
+      subject.finish();
+    },
+  );
+
+  it("keeps arbitrary downstream error fields out of operational diagnostics", () => {
+    const { store, subject } = trace(false);
+    subject.recordRouterProtocolEvent({
+      requestId: "00000000-0000-4000-8000-000000000910",
+      transport: "websocket-http",
+      requestKind: "generation",
+      phase: "terminal",
+      eventType: "router.downstream-error-written",
+      upstreamStatus: 999,
+      upstreamErrorCode: "private-provider-detail",
+      upstreamErrorParam: "private-parameter-value",
+    });
+    const entry = store.search({ query: "ROUTER_DOWNSTREAM_ERROR", limit: 10 })[0];
+    expect(entry?.details).toMatchObject({ errorCode: "unrecognized", parameter: "unrecognized" });
+    expect(entry?.details).not.toHaveProperty("status");
+    expect(JSON.stringify(entry)).not.toContain("private-");
+  });
+
   it("records actions individually and aggregates read, renderer, and router lifecycle data", () => {
     const { store, subject } = trace();
     subject.start();

@@ -536,6 +536,38 @@ export class DevelopmentTrace implements IpcInvocationObserver {
   }
 
   public recordRouterProtocolEvent(event: RouterProtocolTraceEvent): void {
+    if (
+      event.phase === "terminal" &&
+      event.transport === "websocket-http" &&
+      (event.eventType === "router.downstream-error-written" ||
+        event.eventType === "router.downstream-error-unwritten")
+    ) {
+      // This witness arrives after the routing aggregate was finalized. Keep it
+      // as an operational error record, never resurrect an orphan aggregate.
+      this.#options.logger.warn(
+        "ROUTER_DOWNSTREAM_ERROR",
+        "WebSocket terminal error write result",
+        {
+          requestId: event.requestId,
+          buildId: this.#buildId,
+          transport: event.transport,
+          delivery: event.eventType === "router.downstream-error-written" ? "written" : "unwritten",
+          ...(event.upstreamStatus !== undefined &&
+          Number.isInteger(event.upstreamStatus) &&
+          event.upstreamStatus >= 100 &&
+          event.upstreamStatus <= 599
+            ? { status: event.upstreamStatus }
+            : {}),
+          ...(event.upstreamErrorCode === undefined
+            ? {}
+            : { errorCode: safeUpstreamErrorCode(event.upstreamErrorCode) }),
+          ...(event.upstreamErrorParam === undefined
+            ? {}
+            : { parameter: safeUpstreamErrorParam(event.upstreamErrorParam) }),
+        },
+      );
+      return;
+    }
     if (!this.enabled) return;
     const key = event.requestId;
     const pending = this.#protocolTraces.get(key) ?? {

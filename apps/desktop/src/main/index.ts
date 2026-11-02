@@ -596,6 +596,13 @@ async function startDesktopApplication(): Promise<void> {
     onHttpErrorResponseBody: (event) => logger.sensitiveUpstreamErrorBody(event, buildId),
     protocolTrace: (event) => {
       developmentTrace.recordRouterProtocolEvent(event);
+      if (
+        event.eventType === "router.downstream-error-written" ||
+        event.eventType === "router.downstream-error-unwritten"
+      ) {
+        // Recorded separately; it is not another upstream/rate-limit outcome.
+        return;
+      }
       const protocolDetails = { buildId, ...safeRouterProtocolTraceDetails(event) };
       if (
         (event.phase === "upstream-response" || event.phase === "upstream-event") &&

@@ -121,6 +121,18 @@ enabled. Other HTTP clients retain the existing continuity path: a verified rout
 anchor can recover once using its retained complete input, without switching accounts merely
 because the parameter was unsupported. No transcript is reconstructed or written to chat storage.
 Synthetic coverage does not prove the installed Codex version's live full-input fallback.
+The bridge uses Codex's standard stale-anchor message instead of a generic failure message.
+The structured error code carries the retry signal in the inspected client source; matching
+the standard wording makes the intended fallback understandable, but is not evidence that
+a stalled chat has recovered. Confirm recovery by observing the next full-input request and its
+successful terminal event, not by the wording or absence of an error banner alone.
+
+`ROUTER_DOWNSTREAM_ERROR` is a separate operational witness for HTTP errors converted to a
+WebSocket terminal error. It records the request/build correlation, bounded status, allowlisted
+code/parameter and `delivery: written | unwritten`. `written` means the local socket write
+completed, not that Codex received or acted on the error. This witness arrives after the routing
+aggregate is finalized and is not counted as another upstream response or an incomplete request.
+It remains available when development tracing is disabled. Raw provider bodies are not included.
 
 `ROUTER_UPSTREAM_SSE_ERROR` records detected response error events, including errors inside an
 HTTP 200 response or after streaming output has started. Entries include the request correlation

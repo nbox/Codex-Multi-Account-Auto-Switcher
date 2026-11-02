@@ -520,6 +520,12 @@ function emitProtocolEvent(
 }
 
 function errorPayload(code: string, status: number, parameter?: string): string {
+  // Match Codex's own stale-anchor wording without forwarding provider text.
+  // The structured code, not this message, carries the retry signal.
+  const message =
+    code === "previous_response_not_found"
+      ? "Previous response was not found. Retrying the full request."
+      : "Request could not be completed";
   return JSON.stringify({
     type: "error",
     status,
@@ -527,7 +533,7 @@ function errorPayload(code: string, status: number, parameter?: string): string 
       type: "invalid_request_error",
       code,
       ...(parameter === undefined ? {} : { param: parameter }),
-      message: "Request could not be completed",
+      message,
     },
   });
 }
@@ -559,10 +565,14 @@ async function sendTerminalError(
   code: string,
   status = 502,
   parameter?: string,
-): Promise<void> {
-  if (connection.signal.aborted) return;
-  await connection.sendText(errorPayload(code, status, parameter)).catch(() => undefined);
+): Promise<boolean> {
+  if (connection.signal.aborted) return false;
+  const written = await connection.sendText(errorPayload(code, status, parameter)).then(
+    () => true,
+    () => false,
+  );
   await connection.close(1011, "request failed").catch(() => undefined);
+  return written;
 }
 
 class StreamClosedBeforeTerminalError extends Error {
@@ -827,12 +837,21 @@ async function forwardProxyResponse(
 ): Promise<void> {
   if (response.status < 200 || response.status >= 300 || response.body === undefined) {
     const typed = boundedError(response.body);
-    await sendTerminalError(
-      connection,
-      downstreamErrorCode(response.status, typed.code),
-      response.status >= 100 && response.status <= 599 ? response.status : 502,
-      typed.parameter,
-    );
+    const code = downstreamErrorCode(response.status, typed.code);
+    const status = response.status >= 100 && response.status <= 599 ? response.status : 502;
+    const written = await sendTerminalError(connection, code, status, typed.parameter);
+    // The account pipeline has already finalized its request aggregate. The
+    // sink records this late boundary witness separately, not as another response.
+    emitRouterProtocolTrace(protocolTrace, {
+      requestId,
+      transport: "websocket-http",
+      requestKind: "generation",
+      phase: "terminal",
+      eventType: written ? "router.downstream-error-written" : "router.downstream-error-unwritten",
+      upstreamStatus: status,
+      upstreamErrorCode: code,
+      ...(typed.parameter === undefined ? {} : { upstreamErrorParam: typed.parameter }),
+    });
     return;
   }
   const metadataEvent = turnStateMetadataEvent(response.headers);

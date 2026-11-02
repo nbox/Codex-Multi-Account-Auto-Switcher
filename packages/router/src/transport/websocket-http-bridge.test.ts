@@ -101,7 +101,11 @@ describe("createWebSocketHttpBridge", () => {
         },
         upstream: { send: upstream },
       });
-      const bridge = createWebSocketHttpBridge({ responses: handler });
+      const traces: RouterProtocolTraceEvent[] = [];
+      const bridge = createWebSocketHttpBridge({
+        responses: handler,
+        protocolTrace: (event) => traces.push(event),
+      });
       const send = async (input: unknown[], anchor?: string | null) => {
         const state = connection(new AbortController(), undefined, { "session-id": "same-chat" });
         const payload = JSON.stringify({
@@ -142,12 +146,24 @@ describe("createWebSocketHttpBridge", () => {
             type: "invalid_request_error",
             code: "previous_response_not_found",
             param: "previous_response_id",
-            message: "Request could not be completed",
+            message: "Previous response was not found. Retrying the full request.",
           },
         },
       ]);
       expect(captured[0]).toEqual({ input: delta, anchor: "resp_ws_anchor", hasAnchor: true });
+      expect(failed.closed).toEqual([{ code: 1011, reason: "request failed" }]);
+      expect(traces).toContainEqual(
+        expect.objectContaining({
+          phase: "terminal",
+          eventType: "router.downstream-error-written",
+          upstreamStatus: 400,
+          upstreamErrorCode: "previous_response_not_found",
+          upstreamErrorParam: "previous_response_id",
+        }),
+      );
 
+      // This simulates the native client's next request; it does not prove
+      // that an installed Codex version performs that fallback.
       const full = [{ role: "user", content: "earliest history" }, ...delta];
       const recovered = await send(full, null);
       expect(recovered.sent.some((entry) => entry.includes("response.completed"))).toBe(true);
@@ -160,6 +176,85 @@ describe("createWebSocketHttpBridge", () => {
       ]);
       expect(select.mock.calls.every(([input]) => input.excludeAccountIds === undefined)).toBe(
         true,
+      );
+    },
+  );
+
+  it.each(["pre-visible", "text", "tool"] as const)(
+    "keeps capacity recovery inside the existing replay boundary (%s)",
+    async (barrier) => {
+      const state = connection(new AbortController(), undefined);
+      const prefix =
+        barrier === "pre-visible"
+          ? { type: "response.created", response: { id: "resp_busy" } }
+          : barrier === "text"
+            ? { type: "response.output_text.delta", delta: "already visible" }
+            : {
+                type: "response.output_item.added",
+                item: { type: "function_call", call_id: "tool-once", name: "fixture_tool" },
+              };
+      const capacity = {
+        type: "response.failed",
+        response: { status: "failed", error: { code: "model_at_capacity" } },
+      };
+      const completed = { type: "response.completed", response: { id: "resp_recovered" } };
+      const upstream = vi
+        .fn<AccountUpstreamPort["send"]>()
+        .mockResolvedValueOnce({
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+          body: (async function* () {
+            await Promise.resolve();
+            yield `data: ${JSON.stringify(prefix)}\n\n`;
+            yield `data: ${JSON.stringify(capacity)}\n\n`;
+          })(),
+        })
+        .mockResolvedValueOnce({
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+          body: `data: ${JSON.stringify(completed)}\n\n`,
+        });
+      const select = vi
+        .fn<AccountSelectionPort["select"]>()
+        .mockResolvedValueOnce({ accountId: ONE_RUN_ACCOUNT, providerAccountId: "provider-1" })
+        .mockResolvedValueOnce({ accountId: ALTERNATE_ACCOUNT, providerAccountId: "provider-2" });
+      const bridge = createWebSocketHttpBridge({
+        responses: createAccountAwareResponsesHandler({
+          selector: { select },
+          credentials: {
+            get: (selected) =>
+              Promise.resolve({
+                accessToken: "fixture-token",
+                providerAccountId: selected === ONE_RUN_ACCOUNT ? "provider-1" : "provider-2",
+              }),
+          },
+          upstream: { send: upstream },
+          retryPolicy: () =>
+            Promise.resolve({
+              retryTransientErrors: true,
+              retryCapacityErrors: true,
+              maxAttempts: 2,
+              maxAttemptsPerAccount: 1,
+            }),
+          retryDelay: () => Promise.resolve(),
+        }),
+      });
+
+      await bridge(
+        state.value,
+        JSON.stringify({
+          type: "response.create",
+          model: "gpt-test",
+          input: "full input",
+        }),
+      );
+
+      expect(state.sent.map((payload) => JSON.parse(payload) as unknown)).toEqual(
+        barrier === "pre-visible" ? [completed] : [prefix, capacity],
+      );
+      expect(state.closed).toEqual([]);
+      expect(upstream.mock.calls.map(([request]) => request.accountId)).toEqual(
+        barrier === "pre-visible" ? [ONE_RUN_ACCOUNT, ALTERNATE_ACCOUNT] : [ONE_RUN_ACCOUNT],
       );
     },
   );
@@ -600,11 +695,39 @@ describe("createWebSocketHttpBridge", () => {
           type: "invalid_request_error",
           code: "previous_response_not_found",
           param: "previous_response_id",
-          message: "Request could not be completed",
+          message: "Previous response was not found. Retrying the full request.",
         },
       }),
     ]);
     expect(state.sent[0]).not.toContain("private upstream message");
+  });
+
+  it("records an unwritten terminal error without replacing the original failure", async () => {
+    const state = connection();
+    state.value.sendText = vi.fn().mockRejectedValue(new Error("fixture socket closed"));
+    const traces: RouterProtocolTraceEvent[] = [];
+    const bridge = createWebSocketHttpBridge({
+      responses: () =>
+        Promise.resolve({
+          status: 400,
+          body: JSON.stringify({ error: { code: "previous_response_not_found" } }),
+        }),
+      protocolTrace: (event) => traces.push(event),
+    });
+
+    await expect(
+      bridge(state.value, JSON.stringify({ type: "response.create", model: "gpt-test" })),
+    ).resolves.toBeUndefined();
+
+    expect(state.closed).toEqual([{ code: 1011, reason: "request failed" }]);
+    expect(traces).toContainEqual(
+      expect.objectContaining({
+        eventType: "router.downstream-error-unwritten",
+        upstreamStatus: 400,
+        upstreamErrorCode: "previous_response_not_found",
+      }),
+    );
+    expect(JSON.stringify(traces)).not.toContain("fixture socket closed");
   });
 
   it("normalizes a detail-only stale-anchor failure through the complete bridge", async () => {
@@ -653,7 +776,7 @@ describe("createWebSocketHttpBridge", () => {
           type: "invalid_request_error",
           code: "previous_response_not_found",
           param: "previous_response_id",
-          message: "Request could not be completed",
+          message: "Previous response was not found. Retrying the full request.",
         },
       }),
     ]);

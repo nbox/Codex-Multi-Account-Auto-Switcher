@@ -50,7 +50,8 @@ Notable user-visible changes are recorded here.
   without their context; WebSocket-to-HTTP requests no longer receive router-injected anchors.
 - Empty WebSocket response anchors are omitted from HTTP requests in both buffered and file-backed
   conversion paths; nonempty anchors and response ownership checks remain intact.
-- Alternate-account token refresh no longer restores the original account's opaque turn state.
+- Alternate-account retries, including repeated native prewarm attempts, no longer restore the
+  original account's opaque turn state.
 - Incomplete Responses events are forwarded as terminal, non-successful outcomes without a
   spurious stream-closed error. Native stale-anchor error signals retain their structured fields.
 - Pre-visible selection, credential and admission waits respect the configured deadline and

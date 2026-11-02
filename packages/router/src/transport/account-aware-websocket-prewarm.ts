@@ -652,7 +652,7 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
     const excludedAccountIds = new Set<AccountId>();
     const accountAttemptCounts = new Map<AccountId, number>();
     let retrySelection: SelectedAccount | null = null;
-    let lastSentAccountId: AccountId | undefined;
+    let turnStateAccountId: AccountId | undefined;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       if (recoveryExpired()) {
         trace("terminal", { attempt, failureCode: "recovery-timeout" });
@@ -731,11 +731,12 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
       }
 
       let prepared: ReturnType<typeof preparedPayload>;
+      turnStateAccountId ??= selected.accountId;
       try {
         prepared = preparedPayload(
           prewarm,
           selected.accountId,
-          lastSentAccountId === undefined || lastSentAccountId === selected.accountId,
+          turnStateAccountId === selected.accountId,
         );
       } catch (error) {
         const code = error instanceof PrewarmFailure ? error.code : "invalid_client_metadata";
@@ -744,16 +745,14 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
         await closeWithFailure(downstream, code);
         return;
       }
-      const switchedAccount =
-        lastSentAccountId !== undefined && lastSentAccountId !== selected.accountId;
-      const upstreamHeaders = switchedAccount
-        ? Object.fromEntries(
-            Object.entries({ ...downstream.upstreamHeaders, ...prepared.metadataHeaders }).filter(
-              ([name]) => name.toLowerCase() !== "x-codex-turn-state",
-            ),
-          )
-        : { ...downstream.upstreamHeaders, ...prepared.metadataHeaders };
-      lastSentAccountId = selected.accountId;
+      const upstreamHeaders =
+        turnStateAccountId !== selected.accountId
+          ? Object.fromEntries(
+              Object.entries({ ...downstream.upstreamHeaders, ...prepared.metadataHeaders }).filter(
+                ([name]) => name.toLowerCase() !== "x-codex-turn-state",
+              ),
+            )
+          : { ...downstream.upstreamHeaders, ...prepared.metadataHeaders };
       const upstreamRequest: AccountWebSocketUpstreamRequest = {
         requestId,
         accountId: selected.accountId,

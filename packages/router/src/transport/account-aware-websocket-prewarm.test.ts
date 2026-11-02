@@ -506,6 +506,77 @@ describe("createAccountAwareWebSocketPrewarmHandler", () => {
     expect(state.closed).toEqual([]);
   });
 
+  it("never restores the original turn state on a repeated alternate-account attempt", async () => {
+    const state = downstream();
+    const connection = {
+      ...state.value,
+      upstreamHeaders: {
+        ...state.value.upstreamHeaders,
+        "x-codex-turn-state": "opaque-prewarm-turn-state",
+      },
+    };
+    const successful = queuedConnection([
+      {
+        kind: "text",
+        text: JSON.stringify({
+          type: "response.created",
+          sequence_number: 0,
+          response: { id: "resp_second_retry" },
+        }),
+      },
+      {
+        kind: "text",
+        text: JSON.stringify({
+          type: "response.completed",
+          sequence_number: 1,
+          response: { id: "resp_second_retry", output: [] },
+        }),
+      },
+    ]);
+    const attempts = [queuedConnection([]), queuedConnection([]), queuedConnection([]), successful];
+    const connect = vi.fn<AccountWebSocketUpstreamPort["connect"]>(() =>
+      Promise.resolve(attempts.shift()!),
+    );
+    const handler = createAccountAwareWebSocketPrewarmHandler({
+      selector: selector().value,
+      credentials: {
+        get: (selectedAccount) =>
+          Promise.resolve({
+            accessToken: `token-${String(selectedAccount)}`,
+            providerAccountId: selectedAccount === FIRST_ACCOUNT ? "provider-1" : "provider-2",
+          }),
+      },
+      upstream: { connect },
+      retryPolicy: () => Promise.resolve({ maxAttempts: 4, maxAttemptsPerAccount: 2 }),
+      retryDelay: () => Promise.resolve(),
+    });
+    const sentAttempts = [...attempts];
+
+    await handler(connection, requestPayload(), "prewarm-owner-retry");
+
+    expect(connect.mock.calls.map(([request]) => request.accountId)).toEqual([
+      FIRST_ACCOUNT,
+      FIRST_ACCOUNT,
+      SECOND_ACCOUNT,
+      SECOND_ACCOUNT,
+    ]);
+    for (let index = 0; index < sentAttempts.length; index += 1) {
+      const payload = JSON.parse(sentAttempts[index]?.sent[0] ?? "{}") as {
+        readonly client_metadata?: Readonly<Record<string, string>>;
+      };
+      const headers = connect.mock.calls[index]?.[0].headers;
+      if (index < 2) {
+        expect(payload.client_metadata?.["x-codex-turn-state"]).toBe("opaque-prewarm-turn-state");
+        expect(headers?.["x-codex-turn-state"]).toBe("opaque-prewarm-turn-state");
+      } else {
+        expect(payload.client_metadata).not.toHaveProperty("x-codex-turn-state");
+        expect(headers).not.toHaveProperty("x-codex-turn-state");
+      }
+    }
+    expect(state.sent).toHaveLength(2);
+    expect(state.closed).toEqual([]);
+  });
+
   it("stops pre-visible recovery when the shared deadline expires", async () => {
     const state = downstream();
     const selected = selector();

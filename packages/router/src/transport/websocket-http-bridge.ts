@@ -16,6 +16,7 @@ import { prepareWebSocketCreateBody } from "./websocket-create-body.js";
 import {
   emitRouterProtocolTrace,
   type RouterProtocolTraceSink,
+  type RouterProtocolTraceEvent,
   type RouterTraceRequestKind,
 } from "../diagnostics/protocol-trace.js";
 import { classifyWebSocketRequestTraceKind } from "../diagnostics/request-classification.js";
@@ -44,6 +45,7 @@ interface ParsedCreate {
   readonly body: Record<string, unknown>;
   readonly headers: Readonly<Record<string, string>>;
   readonly requestKind: RouterTraceRequestKind;
+  readonly clientMetadata: unknown;
 }
 
 const CLIENT_METADATA_HEADERS = new Set([
@@ -180,6 +182,91 @@ function sessionKeyFromHeaders(
   return boundedSessionKey(promptCacheKey);
 }
 
+function headerValue(headers: Readonly<Record<string, string>>, name: string): string | undefined {
+  return Object.entries(headers).find(([key]) => key.toLowerCase() === name)?.[1];
+}
+
+type MetadataRequestKind = NonNullable<RouterProtocolTraceEvent["clientRequestKind"]>;
+
+function metadataRequestKind(value: unknown): MetadataRequestKind {
+  if (value === undefined) return "absent";
+  // The converter already bounds control members. Avoid parsing an unbounded
+  // string on the small-frame path merely for diagnostics.
+  if (typeof value !== "string" || value.length > 65_536) return "other";
+  try {
+    const record = JSON.parse(value) as unknown;
+    const kind =
+      typeof record === "object" && record !== null && !Array.isArray(record)
+        ? (record as Record<string, unknown>)["request_kind"]
+        : undefined;
+    return kind === "turn" || kind === "prewarm" || kind === "compaction" || kind === "memory"
+      ? kind
+      : "other";
+  } catch {
+    return "other";
+  }
+}
+
+function traceCreateConversion(input: {
+  readonly sink: RouterProtocolTraceSink | undefined;
+  readonly requestId: string;
+  readonly requestKind: RouterTraceRequestKind;
+  readonly route: RouterProtocolTraceEvent["route"];
+  readonly clientMetadata: unknown;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly promptCacheKey: unknown;
+  readonly streamBeforeInput: boolean | undefined;
+}): void {
+  if (input.sink === undefined) return;
+  const metadata = input.clientMetadata;
+  const present = typeof metadata === "object" && metadata !== null && !Array.isArray(metadata);
+  const frameValue = present
+    ? Object.entries(metadata as Record<string, unknown>).find(
+        ([key]) => key.toLowerCase() === "x-codex-turn-metadata",
+      )?.[1]
+    : undefined;
+  const effectiveValue = headerValue(input.headers, "x-codex-turn-metadata");
+  const headerSessionKey = sessionKeyFromHeaders(input.headers, undefined);
+  const promptCacheKey = boundedSessionKey(input.promptCacheKey);
+  emitRouterProtocolTrace(input.sink, {
+    requestId: input.requestId,
+    transport: "websocket-http",
+    ...(input.route === undefined ? {} : { route: input.route }),
+    requestKind: input.requestKind,
+    phase: "accepted",
+    clientMetadataPresent: present,
+    turnMetadataProjection:
+      frameValue !== undefined
+        ? boundedHeaderValue(frameValue) === null
+          ? "rejected-frame"
+          : "frame"
+        : effectiveValue === undefined
+          ? "none"
+          : "handshake",
+    turnMetadataSize:
+      frameValue === undefined
+        ? "absent"
+        : typeof frameValue === "string" && frameValue.length <= 8_192
+          ? "le-8k"
+          : "gt-8k",
+    clientRequestKind: metadataRequestKind(frameValue),
+    effectiveRequestKind: metadataRequestKind(effectiveValue),
+    sessionKeySource:
+      headerSessionKey !== undefined
+        ? "header"
+        : promptCacheKey === undefined
+          ? "none"
+          : "prompt-cache-key",
+    ...(headerSessionKey === undefined || promptCacheKey === undefined
+      ? {}
+      : { sessionKeyMatchesPromptCacheKey: headerSessionKey === promptCacheKey }),
+    responsesLite: headerValue(input.headers, "x-openai-internal-codex-responses-lite") === "true",
+    ...(input.streamBeforeInput === undefined
+      ? {}
+      : { streamBeforeInput: input.streamBeforeInput }),
+  });
+}
+
 function parseCreate(payload: string): ParsedCreate | null {
   let parsed: unknown;
   try {
@@ -200,6 +287,7 @@ function parseCreate(payload: string): ParsedCreate | null {
       stream: true,
     },
     headers: clientMetadataHeaders(record["client_metadata"]),
+    clientMetadata: record["client_metadata"],
     requestKind: classifyWebSocketRequestTraceKind({
       body: record,
       background: record["background"] === true,
@@ -568,6 +656,16 @@ export function createWebSocketHttpBridge(
         );
         const sessionKey = sessionKeyFromHeaders(requestHeaders, promptCacheKey);
         const requestId = createRequestId();
+        traceCreateConversion({
+          sink: options.protocolTrace,
+          requestId,
+          route,
+          requestKind: converted.requestKind,
+          clientMetadata: converted.clientMetadata,
+          headers: requestHeaders,
+          promptCacheKey,
+          streamBeforeInput: converted.streamBeforeInput,
+        });
         let response: Awaited<ReturnType<WebSocketHttpBridgeOptions["responses"]>>;
         const stopRecoveryHeartbeat = startRecoveryHeartbeat({
           connection,
@@ -638,6 +736,19 @@ export function createWebSocketHttpBridge(
     const requestHeaders = mergedHeaders(connection, parsed.headers);
     const sessionKey = sessionKeyFromHeaders(requestHeaders, parsed.body["prompt_cache_key"]);
     const requestId = createRequestId();
+    const bodyKeys = Object.keys(parsed.body);
+    traceCreateConversion({
+      sink: options.protocolTrace,
+      requestId,
+      route,
+      requestKind: parsed.requestKind,
+      clientMetadata: parsed.clientMetadata,
+      headers: requestHeaders,
+      promptCacheKey: parsed.body["prompt_cache_key"],
+      streamBeforeInput: bodyKeys.includes("input")
+        ? bodyKeys.indexOf("stream") < bodyKeys.indexOf("input")
+        : undefined,
+    });
     let response: Awaited<ReturnType<WebSocketHttpBridgeOptions["responses"]>>;
     const stopRecoveryHeartbeat = startRecoveryHeartbeat({
       connection,

@@ -82,6 +82,8 @@ interface UpstreamResponseAggregate {
   readonly errorParam: string | undefined;
   readonly failureCategory: RouterProtocolTraceEvent["failureCategory"];
   readonly failureShape: string | undefined;
+  readonly upstreamDetailKind: string | undefined;
+  readonly upstreamDetailField: string | undefined;
   count: number;
 }
 
@@ -98,6 +100,15 @@ interface PendingProtocolTrace {
   failureCategory: RouterProtocolTraceEvent["failureCategory"];
   accountChanged: boolean;
   turnStateDropped: boolean;
+  clientMetadataPresent: boolean | undefined;
+  turnMetadataProjection: RouterProtocolTraceEvent["turnMetadataProjection"];
+  turnMetadataSize: RouterProtocolTraceEvent["turnMetadataSize"];
+  clientRequestKind: RouterProtocolTraceEvent["clientRequestKind"];
+  effectiveRequestKind: RouterProtocolTraceEvent["effectiveRequestKind"];
+  sessionKeySource: RouterProtocolTraceEvent["sessionKeySource"];
+  sessionKeyMatchesPromptCacheKey: boolean | undefined;
+  responsesLite: boolean | undefined;
+  streamBeforeInput: boolean | undefined;
   readonly events: Map<string, ProtocolEventAggregate>;
   readonly upstream: Map<string, UpstreamResponseAggregate>;
 }
@@ -114,6 +125,31 @@ function protocolTraceDetails(protocol: PendingProtocolTrace | undefined): Recor
     replayCount: protocol.replayCount,
     accountChanged: protocol.accountChanged,
     turnStateDropped: protocol.turnStateDropped,
+    ...(protocol.clientMetadataPresent === undefined
+      ? {}
+      : { clientMetadataPresent: protocol.clientMetadataPresent }),
+    ...(protocol.turnMetadataProjection === undefined
+      ? {}
+      : { turnMetadataProjection: protocol.turnMetadataProjection }),
+    ...(protocol.turnMetadataSize === undefined
+      ? {}
+      : { turnMetadataSize: protocol.turnMetadataSize }),
+    ...(protocol.clientRequestKind === undefined
+      ? {}
+      : { clientRequestKind: protocol.clientRequestKind }),
+    ...(protocol.effectiveRequestKind === undefined
+      ? {}
+      : { effectiveRequestKind: protocol.effectiveRequestKind }),
+    ...(protocol.sessionKeySource === undefined
+      ? {}
+      : { sessionKeySource: protocol.sessionKeySource }),
+    ...(protocol.sessionKeyMatchesPromptCacheKey === undefined
+      ? {}
+      : { sessionKeyMatchesPromptCacheKey: protocol.sessionKeyMatchesPromptCacheKey }),
+    ...(protocol.responsesLite === undefined ? {} : { responsesLite: protocol.responsesLite }),
+    ...(protocol.streamBeforeInput === undefined
+      ? {}
+      : { streamBeforeInput: protocol.streamBeforeInput }),
     ...(protocol.failurePhase === undefined ? {} : { lastFailurePhase: protocol.failurePhase }),
     ...(protocol.failureCode === undefined ? {} : { lastFailureCode: protocol.failureCode }),
     ...(protocol.failureCategory === undefined
@@ -215,6 +251,35 @@ const SAFE_FAILURE_CATEGORIES = new Set<RouterProtocolTraceEvent["failureCategor
   "account-selection",
   "unknown",
 ]);
+const SAFE_UPSTREAM_DETAIL_KINDS = new Set([
+  "unsupported-parameter",
+  "missing-required-parameter",
+  "context-too-large",
+  "invalid-encrypted-content",
+  "unknown",
+]);
+const SAFE_UPSTREAM_DETAIL_FIELDS = new Set([
+  "previous_response_id",
+  "model",
+  "input",
+  "tools",
+  "instructions",
+  "max_output_tokens",
+  "response_format",
+  "background",
+  "store",
+  "stream",
+  "include",
+  "prompt_cache_key",
+  "parallel_tool_calls",
+  "reasoning",
+  "text",
+  "temperature",
+  "top_p",
+  "truncation",
+  "service_tier",
+  "generate",
+]);
 
 function safeUpstreamErrorParam(value: string): string {
   return SAFE_UPSTREAM_ERROR_PARAMS.has(value) ? value : "unrecognized";
@@ -228,6 +293,14 @@ function safeFailureCategory(
   value: RouterProtocolTraceEvent["failureCategory"],
 ): RouterProtocolTraceEvent["failureCategory"] {
   return value === undefined || SAFE_FAILURE_CATEGORIES.has(value) ? value : "unknown";
+}
+
+function safeUpstreamDetailKind(value: string): string {
+  return SAFE_UPSTREAM_DETAIL_KINDS.has(value) ? value : "unknown";
+}
+
+function safeUpstreamDetailField(value: string): string {
+  return SAFE_UPSTREAM_DETAIL_FIELDS.has(value) ? value : "unrecognized";
 }
 
 function safeFailureLabel(value: string): string {
@@ -260,6 +333,33 @@ export function safeRouterProtocolTraceDetails(
     ...(event.turnStateDropped === undefined
       ? {}
       : { turnStateDropped: event.turnStateDropped === true }),
+    ...(event.upstreamDetailKind === undefined
+      ? {}
+      : { upstreamDetailKind: safeUpstreamDetailKind(event.upstreamDetailKind) }),
+    ...(event.upstreamDetailField === undefined
+      ? {}
+      : { upstreamDetailField: safeUpstreamDetailField(event.upstreamDetailField) }),
+    ...(event.clientMetadataPresent === undefined
+      ? {}
+      : { clientMetadataPresent: event.clientMetadataPresent === true }),
+    ...(event.turnMetadataProjection === undefined
+      ? {}
+      : { turnMetadataProjection: event.turnMetadataProjection }),
+    ...(event.turnMetadataSize === undefined ? {} : { turnMetadataSize: event.turnMetadataSize }),
+    ...(event.clientRequestKind === undefined
+      ? {}
+      : { clientRequestKind: event.clientRequestKind }),
+    ...(event.effectiveRequestKind === undefined
+      ? {}
+      : { effectiveRequestKind: event.effectiveRequestKind }),
+    ...(event.sessionKeySource === undefined ? {} : { sessionKeySource: event.sessionKeySource }),
+    ...(event.sessionKeyMatchesPromptCacheKey === undefined
+      ? {}
+      : { sessionKeyMatchesPromptCacheKey: event.sessionKeyMatchesPromptCacheKey === true }),
+    ...(event.responsesLite === undefined ? {} : { responsesLite: event.responsesLite === true }),
+    ...(event.streamBeforeInput === undefined
+      ? {}
+      : { streamBeforeInput: event.streamBeforeInput === true }),
   };
 }
 
@@ -451,6 +551,15 @@ export class DevelopmentTrace implements IpcInvocationObserver {
       failureCategory: undefined,
       accountChanged: false,
       turnStateDropped: false,
+      clientMetadataPresent: undefined,
+      turnMetadataProjection: undefined,
+      turnMetadataSize: undefined,
+      clientRequestKind: undefined,
+      effectiveRequestKind: undefined,
+      sessionKeySource: undefined,
+      sessionKeyMatchesPromptCacheKey: undefined,
+      responsesLite: undefined,
+      streamBeforeInput: undefined,
       events: new Map<string, ProtocolEventAggregate>(),
       upstream: new Map<string, UpstreamResponseAggregate>(),
     };
@@ -459,6 +568,20 @@ export class DevelopmentTrace implements IpcInvocationObserver {
     pending.lastPhase = event.phase;
     pending.accountChanged ||= event.accountChanged === true;
     pending.turnStateDropped ||= event.turnStateDropped === true;
+    if (event.clientMetadataPresent !== undefined)
+      pending.clientMetadataPresent = event.clientMetadataPresent;
+    if (event.turnMetadataProjection !== undefined)
+      pending.turnMetadataProjection = event.turnMetadataProjection;
+    if (event.turnMetadataSize !== undefined) pending.turnMetadataSize = event.turnMetadataSize;
+    if (event.clientRequestKind !== undefined) pending.clientRequestKind = event.clientRequestKind;
+    if (event.effectiveRequestKind !== undefined)
+      pending.effectiveRequestKind = event.effectiveRequestKind;
+    if (event.sessionKeySource !== undefined) pending.sessionKeySource = event.sessionKeySource;
+    if (event.sessionKeyMatchesPromptCacheKey !== undefined) {
+      pending.sessionKeyMatchesPromptCacheKey = event.sessionKeyMatchesPromptCacheKey;
+    }
+    if (event.responsesLite !== undefined) pending.responsesLite = event.responsesLite;
+    if (event.streamBeforeInput !== undefined) pending.streamBeforeInput = event.streamBeforeInput;
     if (
       pending.requestKind === "unknown" ||
       pending.requestKind === "generation" ||
@@ -501,13 +624,23 @@ export class DevelopmentTrace implements IpcInvocationObserver {
         event.upstreamFailureShape === undefined
           ? undefined
           : boundedProtocolLabel(event.upstreamFailureShape);
-      const upstreamKeyWithShape = `${upstreamKey}:${failureShape ?? "none"}`;
+      const detailKind =
+        event.upstreamDetailKind === undefined
+          ? undefined
+          : safeUpstreamDetailKind(event.upstreamDetailKind);
+      const detailField =
+        event.upstreamDetailField === undefined
+          ? undefined
+          : safeUpstreamDetailField(event.upstreamDetailField);
+      const upstreamKeyWithShape = `${upstreamKey}:${failureShape ?? "none"}:${detailKind ?? "none"}:${detailField ?? "none"}`;
       const aggregate = pending.upstream.get(upstreamKeyWithShape) ?? {
         status: event.upstreamStatus,
         errorCode: upstreamErrorCode,
         errorParam: upstreamErrorParam,
         failureCategory,
         failureShape,
+        upstreamDetailKind: detailKind,
+        upstreamDetailField: detailField,
         count: 0,
       };
       aggregate.count += 1;

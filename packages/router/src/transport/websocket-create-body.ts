@@ -19,6 +19,8 @@ export interface PreparedWebSocketCreateBody {
   readonly body: ReplayableJsonBody;
   readonly clientMetadata: unknown;
   readonly requestKind: RouterTraceRequestKind;
+  /** Witness of the emitted HTTP body order, not the incoming frame order. */
+  readonly streamBeforeInput?: boolean;
 }
 
 type RootPhase = "start" | "key" | "colon" | "value" | "after-value" | "done";
@@ -346,6 +348,7 @@ export async function prepareWebSocketCreateBody(
       body,
       clientMetadata,
       requestKind: classifyWebSocketRequestTraceKind({ body: source, background }),
+      ...(retained.some((member) => member.key === "input") ? { streamBeforeInput: false } : {}),
     };
   } catch (error) {
     await writer.abort();

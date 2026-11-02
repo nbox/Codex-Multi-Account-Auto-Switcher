@@ -182,7 +182,12 @@ describe("createWebSocketHttpBridge", () => {
       status: 200,
       body: 'data: {"type":"response.completed"}\n\n',
     });
-    const bridge = createWebSocketHttpBridge({ responses });
+    const traces: RouterProtocolTraceEvent[] = [];
+    const bridge = createWebSocketHttpBridge({
+      responses,
+      protocolTrace: (event) => traces.push(event),
+      createRequestId: () => "metadata-request",
+    });
 
     await bridge(
       state.value,
@@ -219,6 +224,65 @@ describe("createWebSocketHttpBridge", () => {
         },
       }),
     );
+    expect(traces).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          requestId: "metadata-request",
+          phase: "accepted",
+          clientMetadataPresent: true,
+          turnMetadataProjection: "frame",
+          turnMetadataSize: "le-8k",
+          clientRequestKind: "other",
+          effectiveRequestKind: "other",
+          sessionKeySource: "header",
+          responsesLite: true,
+        }),
+      ]),
+    );
+  });
+
+  it("records when oversized frame metadata leaves the handshake projection effective", async () => {
+    const state = connection(new AbortController(), ONE_RUN_ACCOUNT, {
+      "x-codex-turn-metadata": '{"request_kind":"turn"}',
+      session_id: "session-1",
+    });
+    const traces: RouterProtocolTraceEvent[] = [];
+    const bridge = createWebSocketHttpBridge({
+      responses: vi.fn().mockResolvedValue({
+        status: 400,
+        body: JSON.stringify({ detail: "Request could not be completed" }),
+      }),
+      protocolTrace: (event) => traces.push(event),
+      createRequestId: () => "oversized-metadata-request",
+    });
+
+    const oversized = JSON.stringify({ request_kind: "compaction", pad: "x".repeat(9_000) });
+    await bridge(
+      state.value,
+      JSON.stringify({
+        type: "response.create",
+        model: "gpt-test",
+        prompt_cache_key: "session-1",
+        client_metadata: { "x-codex-turn-metadata": oversized },
+      }),
+    );
+
+    expect(traces).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          requestId: "oversized-metadata-request",
+          phase: "accepted",
+          clientMetadataPresent: true,
+          turnMetadataProjection: "rejected-frame",
+          turnMetadataSize: "gt-8k",
+          clientRequestKind: "compaction",
+          effectiveRequestKind: "turn",
+          sessionKeySource: "header",
+          sessionKeyMatchesPromptCacheKey: true,
+        }),
+      ]),
+    );
+    expect(JSON.stringify(traces)).not.toContain(oversized);
   });
 
   it("forwards an incomplete terminal response without adding a transport failure", async () => {

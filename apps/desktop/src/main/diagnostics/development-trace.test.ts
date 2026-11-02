@@ -186,6 +186,59 @@ describe("DevelopmentTrace", () => {
     expect(store.search({ query: "", limit: 10 })).toEqual([]);
   });
 
+  it("records bounded conversion witnesses without accepting arbitrary diagnostic labels", () => {
+    const { store, subject } = trace();
+    const id = "00000000-0000-4000-8000-000000000907";
+    subject.start();
+    subject.recordRoutingEvent({
+      requestId: requestId(id),
+      kind: "request-accepted",
+      occurredAt: "2026-07-23T12:00:00.000Z",
+      reasonCode: "accepted",
+    });
+    subject.recordRouterProtocolEvent({
+      requestId: id,
+      transport: "websocket-http",
+      requestKind: "compact-anchored-continuation",
+      phase: "upstream-response",
+      upstreamStatus: 400,
+      upstreamDetailKind: "context-too-large",
+      upstreamDetailField: "input",
+      clientMetadataPresent: true,
+      turnMetadataProjection: "rejected-frame",
+      turnMetadataSize: "gt-8k",
+      clientRequestKind: "compaction",
+      effectiveRequestKind: "turn",
+      sessionKeySource: "header",
+      sessionKeyMatchesPromptCacheKey: false,
+      responsesLite: true,
+      streamBeforeInput: false,
+    });
+    subject.recordRoutingEvent({
+      requestId: requestId(id),
+      kind: "request-failed",
+      occurredAt: "2026-07-23T12:00:00.100Z",
+      reasonCode: "upstream-400",
+    });
+    subject.finish();
+
+    const serialized = JSON.stringify(store.search({ query: "DEV_ROUTER_REQUEST", limit: 10 }));
+    expect(serialized).toContain('"upstreamDetailKind":"context-too-large"');
+    expect(serialized).toContain('"upstreamDetailField":"input"');
+    expect(serialized).toContain('"turnMetadataProjection":"rejected-frame"');
+    expect(serialized).toContain('"sessionKeyMatchesPromptCacheKey":false');
+    expect(
+      safeRouterProtocolTraceDetails({
+        requestId: id,
+        transport: "websocket-http",
+        requestKind: "generation",
+        phase: "accepted",
+        upstreamDetailKind: "private-detail" as RouterProtocolTraceEvent["upstreamDetailKind"],
+        upstreamDetailField: "private-field" as RouterProtocolTraceEvent["upstreamDetailField"],
+      }),
+    ).toMatchObject({ upstreamDetailKind: "unknown", upstreamDetailField: "unrecognized" });
+  });
+
   it("keeps actual route, safe failure metadata, and state changes beside the final outcome", () => {
     const { store, subject } = trace();
     const id = requestId("00000000-0000-4000-8000-000000000905");

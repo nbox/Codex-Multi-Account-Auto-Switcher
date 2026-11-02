@@ -40,6 +40,8 @@ import {
   type RouterProtocolTraceSink,
   type RouterTraceFailureCategory,
   type RouterTraceTransport,
+  type RouterTraceUpstreamDetailField,
+  type RouterTraceUpstreamDetailKind,
 } from "../diagnostics/protocol-trace.js";
 import {
   classifyRequestTraceKind,
@@ -1398,6 +1400,90 @@ function safeFailureParameter(value: string): string {
     : "unrecognized";
 }
 
+const SAFE_DETAIL_FIELDS: readonly RouterTraceUpstreamDetailField[] = [
+  "previous_response_id",
+  "model",
+  "input",
+  "tools",
+  "instructions",
+  "max_output_tokens",
+  "response_format",
+  "background",
+  "store",
+  "stream",
+  "include",
+  "prompt_cache_key",
+  "parallel_tool_calls",
+  "reasoning",
+  "text",
+  "temperature",
+  "top_p",
+  "truncation",
+  "service_tier",
+  "generate",
+];
+
+/** Only bounded HTTP 400 root.detail strings; the returned labels never enter routing logic. */
+function safeHttp400Detail(inspection: MaterializedFailureResponse): {
+  readonly upstreamDetailKind?: RouterTraceUpstreamDetailKind;
+  readonly upstreamDetailField?: RouterTraceUpstreamDetailField;
+} {
+  if (inspection.response.status !== 400) return {};
+  const body = inspection.response.body;
+  const text =
+    typeof body === "string"
+      ? body
+      : body instanceof Uint8Array && body.byteLength <= MAX_FAILURE_BODY_BYTES
+        ? new TextDecoder().decode(body)
+        : undefined;
+  if (text === undefined || Buffer.byteLength(text, "utf8") > MAX_FAILURE_BODY_BYTES) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    return {};
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
+  const detail = (parsed as Record<string, unknown>)["detail"];
+  if (typeof detail !== "string") return {};
+  const unknown = { upstreamDetailKind: "unknown" } as const;
+  if (detail.length === 0 || detail.length > 4_096 || /[\u0000-\u001f\u007f]/u.test(detail)) {
+    return unknown;
+  }
+  const parameter =
+    /^(Unsupported parameter|Unknown parameter|Missing required parameter): (['"`])([a-z_][a-z0-9_.]{0,63})\2\.?$/u.exec(
+      detail,
+    );
+  if (parameter !== null) {
+    const field = SAFE_DETAIL_FIELDS.find((candidate) => candidate === parameter[3]);
+    return {
+      upstreamDetailKind:
+        parameter[1] === "Missing required parameter"
+          ? "missing-required-parameter"
+          : "unsupported-parameter",
+      ...(field === undefined ? {} : { upstreamDetailField: field }),
+    };
+  }
+  if (
+    detail ===
+      "Your input exceeds the context window of this model. Please adjust your input and try again." ||
+    detail === "Context length exceeded." ||
+    detail === "Input is too long."
+  ) {
+    return { upstreamDetailKind: "context-too-large" };
+  }
+  if (
+    detail === "Invalid encrypted content." ||
+    detail === "The encrypted content could not be verified." ||
+    /^The encrypted content (['"`]?)[A-Za-z0-9_-]{1,3072}={0,2}\1 could not be verified\.$/u.test(
+      detail,
+    )
+  ) {
+    return { upstreamDetailKind: "invalid-encrypted-content" };
+  }
+  return unknown;
+}
+
 /** Diagnostic labels only: never used to authorize retries. */
 function upstreamFailureCategory(status: number, code: string | null): RouterTraceFailureCategory {
   if (code === "previous_response_not_found" || code === "codex_previous_response_stale")
@@ -2191,6 +2277,7 @@ export function createAccountAwareResponsesHandler(options: {
             ...(inspected.failureShape === null
               ? {}
               : { upstreamFailureShape: inspected.failureShape }),
+            ...safeHttp400Detail(inspected),
           });
           return inspected;
         };

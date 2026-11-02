@@ -143,10 +143,164 @@ describe("account-aware response handler", () => {
           upstreamStatus: 400,
           failureCategory: "unknown",
           upstreamFailureShape: "root-detail-string",
+          upstreamDetailKind: "unknown",
         }),
       ]),
     );
     expect(JSON.stringify(traces)).not.toContain("private-content-must-not-appear");
+  });
+
+  it.each([
+    ["Unsupported parameter: 'background'.", "unsupported-parameter", "background"],
+    ['Unknown parameter: "generate"', "unsupported-parameter", "generate"],
+    ["Missing required parameter: `input`.", "missing-required-parameter", "input"],
+    [
+      "Your input exceeds the context window of this model. Please adjust your input and try again.",
+      "context-too-large",
+      undefined,
+    ],
+    ["Context length exceeded.", "context-too-large", undefined],
+    ["Input is too long.", "context-too-large", undefined],
+    ["Invalid encrypted content.", "invalid-encrypted-content", undefined],
+    ["The encrypted content could not be verified.", "invalid-encrypted-content", undefined],
+    [
+      "The encrypted content private-encrypted-token-not-for-traces== could not be verified.",
+      "invalid-encrypted-content",
+      undefined,
+    ],
+    ["Unsupported parameter: 'private_account_identifier'.", "unsupported-parameter", undefined],
+    ["prefix Unsupported parameter: 'input'.", "unknown", undefined],
+    ["Missing required parameter: 'input'. private-suffix", "unknown", undefined],
+    ["Unsupported parameter: 'input\".", "unknown", undefined],
+    ["Unsupported parameter: 'input'.\nprivate-suffix", "unknown", undefined],
+    ["private-detail-".repeat(400), "unknown", undefined],
+  ] as const)(
+    "summarizes HTTP 400 detail without changing routing: %s",
+    async (detail, kind, field) => {
+      const state = ports();
+      const traces: RouterProtocolTraceEvent[] = [];
+      const events: RoutingEvent[] = [];
+      const body = JSON.stringify({ detail });
+      state.upstreamMock.mockResolvedValue({ status: 400, headers: {}, body });
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        protocolTrace: (event) => traces.push(event),
+        events: { append: (event) => void events.push(event) },
+      });
+
+      await expect(handler(request())).resolves.toMatchObject({ status: 400, body });
+      expect(state.upstreamMock).toHaveBeenCalledOnce();
+      expect(state.selectorMock).toHaveBeenCalledOnce();
+      const inspected = traces.find((event) => event.phase === "upstream-response");
+      expect(inspected).toMatchObject({
+        upstreamStatus: 400,
+        failureCategory: "unknown",
+        upstreamFailureShape: "root-detail-string",
+        upstreamDetailKind: kind,
+      });
+      expect(inspected?.upstreamDetailField).toBe(field);
+      expect(inspected).not.toHaveProperty("upstreamErrorCode");
+      expect(inspected).not.toHaveProperty("upstreamErrorParam");
+      expect(events.at(-1)).toMatchObject({ kind: "request-failed", reasonCode: "upstream-400" });
+      expect(traces.some((event) => event.phase === "fallback" || event.phase === "replay")).toBe(
+        false,
+      );
+      expect(JSON.stringify(traces)).not.toContain(detail);
+      expect(JSON.stringify(traces)).not.toContain("private-encrypted-token-not-for-traces");
+      expect(JSON.stringify(traces)).not.toContain("private_account_identifier");
+    },
+  );
+
+  it.each(["bytes", "stream"])(
+    "summarizes bounded materialized HTTP 400 %s bodies",
+    async (kind) => {
+      const state = ports();
+      const traces: RouterProtocolTraceEvent[] = [];
+      const bytes = new TextEncoder().encode(
+        JSON.stringify({ detail: "Missing required parameter: 'model'." }),
+      );
+      state.upstreamMock.mockResolvedValue({
+        status: 400,
+        headers: {},
+        body:
+          kind === "bytes"
+            ? bytes
+            : (async function* () {
+                await Promise.resolve();
+                yield bytes;
+              })(),
+      });
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        protocolTrace: (event) => traces.push(event),
+      });
+      await expect(handler(request())).resolves.toMatchObject({ status: 400 });
+      expect(state.upstreamMock).toHaveBeenCalledOnce();
+      expect(traces.find((event) => event.phase === "upstream-response")).toMatchObject({
+        upstreamDetailKind: "missing-required-parameter",
+        upstreamDetailField: "model",
+        failureCategory: "unknown",
+      });
+    },
+  );
+
+  it.each([
+    { status: 400, payload: { detail: { message: "Invalid encrypted content." } } },
+    { status: 400, payload: { error: { message: "Invalid encrypted content." } } },
+    { status: 400, payload: { response: { detail: "Invalid encrypted content." } } },
+    { status: 400, payload: [{ detail: "Invalid encrypted content." }] },
+    { status: 422, payload: { detail: "Invalid encrypted content." } },
+  ])(
+    "does not widen detail diagnostics beyond HTTP 400 root.detail (%j)",
+    async ({ status, payload }) => {
+      const state = ports();
+      const traces: RouterProtocolTraceEvent[] = [];
+      state.upstreamMock.mockResolvedValue({ status, headers: {}, body: JSON.stringify(payload) });
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        protocolTrace: (event) => traces.push(event),
+      });
+      await expect(handler(request())).resolves.toMatchObject({ status });
+      expect(state.upstreamMock).toHaveBeenCalledOnce();
+      for (const trace of traces) {
+        expect(trace).not.toHaveProperty("upstreamDetailKind");
+        expect(trace).not.toHaveProperty("upstreamDetailField");
+      }
+    },
+  );
+
+  it("keeps typed retry policy independent of conflicting detail diagnostics", async () => {
+    const state = ports();
+    const traces: RouterProtocolTraceEvent[] = [];
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 400,
+        headers: {},
+        body: JSON.stringify({
+          error: { code: "server_is_overloaded" },
+          detail: "Missing required parameter: 'input'.",
+        }),
+      })
+      .mockResolvedValueOnce({ status: 200, headers: {}, body: "recovered" });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      protocolTrace: (event) => traces.push(event),
+      retryPolicy: () => Promise.resolve({ maxAttempts: 2, maxAttemptsPerAccount: 2 }),
+      retryDelay: () => Promise.resolve(),
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({ status: 200, body: "recovered" });
+    expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+    expect(traces.find((event) => event.phase === "upstream-response")).toMatchObject({
+      upstreamErrorCode: "server_is_overloaded",
+      upstreamDetailKind: "missing-required-parameter",
+      upstreamDetailField: "input",
+    });
+    expect(traces).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ phase: "replay", failureCode: "transient-retry" }),
+      ]),
+    );
   });
 
   it.each([false, true])(

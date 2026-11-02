@@ -75,6 +75,16 @@ Unknown HTTP 400 causes stay unknown and do not gain retries. Normal builds stam
 the Git revision (with `-dirty` for tracked changes); standalone tsc/archive builds can report
 `unversioned`. No branch names, paths, diffs, request bodies or upstream messages are stamped.
 
+For the WebSocket-to-HTTP boundary, the same aggregate may include finite, payload-free witnesses:
+whether `client_metadata` was present, whether the turn-metadata projection came from the frame,
+the handshake, or was rejected by the bounded header limit, its size bucket, the request-kind labels
+found in those projections, the session-key source and equality with `prompt_cache_key` when both
+exist, the Responses Lite flag, and whether `stream` preceded `input` in the emitted body. These
+witnesses describe conversion only; they do not establish account ownership, upstream acceptance,
+or the cause of an HTTP 400. Exact root `detail` templates are summarized separately as a finite
+kind/allowlisted field; arbitrary provider detail text is never recorded and these labels do not
+change retry or routing policy.
+
 `ROUTER_UPSTREAM_SSE_ERROR` records detected response error events, including errors inside an
 HTTP 200 response or after streaming output has started. Entries include the request correlation
 ID, transport, request category, attempt, HTTP status and, when available, a bounded upstream error

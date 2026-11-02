@@ -23,6 +23,33 @@ export type RouterTraceFailureCategory =
   | "cancelled"
   | "account-selection"
   | "unknown";
+export type RouterTraceUpstreamDetailKind =
+  | "unsupported-parameter"
+  | "missing-required-parameter"
+  | "context-too-large"
+  | "invalid-encrypted-content"
+  | "unknown";
+export type RouterTraceUpstreamDetailField =
+  | "previous_response_id"
+  | "model"
+  | "input"
+  | "tools"
+  | "instructions"
+  | "max_output_tokens"
+  | "response_format"
+  | "background"
+  | "store"
+  | "stream"
+  | "include"
+  | "prompt_cache_key"
+  | "parallel_tool_calls"
+  | "reasoning"
+  | "text"
+  | "temperature"
+  | "top_p"
+  | "truncation"
+  | "service_tier"
+  | "generate";
 export type RouterTraceRequestKind =
   | "generation"
   | "ordinary-generation"
@@ -78,10 +105,24 @@ export interface RouterProtocolTraceEvent {
   readonly upstreamErrorParam?: string;
   /** Names and value kinds only; never upstream values or messages. */
   readonly upstreamFailureShape?: string;
+  /** Exact-template diagnostic only; never used to classify failures or authorize retries. */
+  readonly upstreamDetailKind?: RouterTraceUpstreamDetailKind;
+  /** Allowlisted parameter from an exact detail template; never an arbitrary provider value. */
+  readonly upstreamDetailField?: RouterTraceUpstreamDetailField;
   readonly failureCode?: string;
   readonly failureCategory?: RouterTraceFailureCategory;
   readonly accountChanged?: boolean;
   readonly turnStateDropped?: boolean;
+  /** Conversion witnesses only; never metadata values or session identities. */
+  readonly clientMetadataPresent?: boolean;
+  readonly turnMetadataProjection?: "none" | "frame" | "handshake" | "rejected-frame";
+  readonly turnMetadataSize?: "absent" | "le-8k" | "gt-8k";
+  readonly clientRequestKind?: "absent" | "turn" | "prewarm" | "compaction" | "memory" | "other";
+  readonly effectiveRequestKind?: "absent" | "turn" | "prewarm" | "compaction" | "memory" | "other";
+  readonly sessionKeySource?: "header" | "prompt-cache-key" | "none";
+  readonly sessionKeyMatchesPromptCacheKey?: boolean;
+  readonly responsesLite?: boolean;
+  readonly streamBeforeInput?: boolean;
 }
 
 export type RouterProtocolTraceSink = (event: RouterProtocolTraceEvent) => void;

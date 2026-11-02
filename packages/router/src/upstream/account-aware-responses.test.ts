@@ -285,7 +285,13 @@ describe("account-aware response handler", () => {
     const handler = createAccountAwareResponsesHandler({
       ...state,
       protocolTrace: (event) => traces.push(event),
-      retryPolicy: () => Promise.resolve({ maxAttempts: 2, maxAttemptsPerAccount: 2 }),
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 2,
+          maxAttemptsPerAccount: 2,
+        }),
       retryDelay: () => Promise.resolve(),
     });
 

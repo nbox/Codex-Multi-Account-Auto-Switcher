@@ -11,6 +11,56 @@ const FIXTURE_SECRETS = [
 ] as const;
 
 describe("diagnostic redaction", () => {
+  it("intentionally preserves full sensitive upstream error bodies without changing normal redaction", () => {
+    const lines: string[] = [];
+    const logger = new RedactedLogger(new JsonLineLogSink((line) => lines.push(line)));
+    const body = JSON.stringify({
+      detail: "private@example.com",
+      access_token: FIXTURE_SECRETS[0],
+      text: "x".repeat(20_000),
+    });
+    logger.sensitiveUpstreamErrorBody(
+      {
+        requestId: "fixture-request",
+        transport: "http",
+        upstreamStatus: 400,
+        phase: "chunk",
+        chunkIndex: 0,
+        bytesReceived: Buffer.byteLength(body),
+        bodyText: body,
+        bodyBase64: Buffer.from(body).toString("base64"),
+      },
+      "fixture-build",
+    );
+    const entry = JSON.parse(lines[0] ?? "{}") as {
+      details: { bodyText: string; bodyBase64: string };
+    };
+    expect(entry.details.bodyText).toBe(body);
+    expect(Buffer.from(entry.details.bodyBase64, "base64").toString()).toBe(body);
+    logger.warn("REGULAR_EVENT", "redaction stays enabled", { access_token: FIXTURE_SECRETS[0] });
+    expect(lines[1]).not.toContain(FIXTURE_SECRETS[0]);
+    const broken = new RedactedLogger({
+      write() {
+        throw new Error("sink failure");
+      },
+    });
+    expect(() =>
+      broken.sensitiveUpstreamErrorBody(
+        {
+          requestId: "fixture-request",
+          transport: "http",
+          upstreamStatus: 400,
+          phase: "complete",
+          chunkIndex: 0,
+          bytesReceived: 0,
+          bodyText: "",
+          bodyBase64: "",
+        },
+        "fixture-build",
+      ),
+    ).not.toThrow();
+  });
+
   it("redacts bearer, JWT, assignment, prefixed-token, and URL query forms", () => {
     const input = [
       `Bearer ${FIXTURE_SECRETS[0]}`,

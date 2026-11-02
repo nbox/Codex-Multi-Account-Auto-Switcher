@@ -246,6 +246,8 @@ export class DesktopDiagnosticPreviewActions implements DiagnosticPreviewActions
       },
       recentErrors: this.options.logs
         .search({ query: "", limit: 50 })
+        // Raw capture stays intact in local JSONL, never in the shareable summary.
+        .filter(({ eventCode }) => eventCode !== "ROUTER_UPSTREAM_ERROR_BODY_SENSITIVE")
         .filter(
           ({ level, eventCode }) =>
             level === "warn" ||

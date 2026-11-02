@@ -4,6 +4,29 @@ Development runs record a compact, secret-redacted trace for manual smoke testin
 releases do not record UI actions or renderer performance. They retain only the existing local
 operational and error log needed for recovery; no diagnostic data is uploaded.
 
+## Temporary sensitive HTTP error capture
+
+**This diagnostic candidate intentionally records HTTP error response bodies without redaction.**
+It is enabled in the normal runtime for the explicitly requested investigation, independently of
+the Detailed logging switch. Remove this temporary capture before publishing a release.
+
+`ROUTER_UPSTREAM_ERROR_BODY_SENSITIVE` in the local `application.jsonl` log records each received
+HTTP error body chunk as unmasked `bodyText` and lossless `bodyBase64`, plus request/build/attempt
+correlation, chunk index, and received byte count. Concatenate text in chunk-index order (including
+the final decoder flush); for exact bytes concatenate the Base64-decoded chunks. No string
+truncation or secret filtering is applied to these fields. The final `phase: complete` confirms
+end-of-body; `incomplete` means the request was cancelled, the consumer stopped, or reading failed.
+Existing body inspection/time limits and log rotation remain unchanged; this capture does not
+drain an unlimited response after cancellation. Preserve the current log and `.previous` promptly.
+
+This exception captures HTTP statuses 400–599, not successful responses or SSE error events inside
+HTTP 200. It does not separately capture request bodies, authentication headers, or response
+headers, but the provider may itself include private text, tokens, or identifiers in its error
+body. Those values will be recorded verbatim. Treat both log files as confidential and do not
+publish them or attach them to public issues. Raw capture records are excluded from the normal
+shareable JSON diagnostics export; it is not a substitute for the raw local log files. Files
+retain owner-only permissions.
+
 ## Detailed logging for a failed transition
 
 The **Detailed logging** switch in Settings is separate from the **Diagnostics section** switch.
@@ -17,7 +40,8 @@ Enable it immediately before reproducing a failure, then open **Diagnostics** an
 redacted bundle or copy the matching log entries. Disable it after the session; it expires
 automatically after 24 hours. Export and preview remain redacted even while detailed logging is
 enabled: access/refresh/ID tokens, authorization headers, cookies, passwords, OAuth codes,
-credentials, message bodies, and other secret material are never recorded or exported.
+credentials, message bodies, and other secret material are excluded from this normal trace/export.
+The temporary raw HTTP error capture described above is an explicit exception in the local logs.
 
 ## Router failure diagnostics
 
@@ -82,14 +106,14 @@ found in those projections, the session-key source and equality with `prompt_cac
 exist, the Responses Lite flag, and whether `stream` preceded `input` in the emitted body. These
 witnesses describe conversion only; they do not establish account ownership, upstream acceptance,
 or the cause of an HTTP 400. Exact root `detail` templates are summarized separately as a finite
-kind/allowlisted field; arbitrary provider detail text is never recorded and these labels do not
+kind/allowlisted field; arbitrary provider detail text is not part of these summaries and the labels do not
 change retry or routing policy.
 
 `ROUTER_UPSTREAM_SSE_ERROR` records detected response error events, including errors inside an
 HTTP 200 response or after streaming output has started. Entries include the request correlation
 ID, transport, request category, attempt, HTTP status and, when available, a bounded upstream error
 code or field-shape summary. Raw error messages, response text, credentials and upstream response
-IDs are not logged. No error code is invented when the provider omits it.
+IDs are not part of these SSE summaries. No error code is invented when the provider omits it.
 
 Control events such as `response.metadata`, `keepalive` and `ping` are not classified as errors,
 even if their metadata contains code-like fields. An SSE failure summary uses the actual error
@@ -133,6 +157,7 @@ The development trace records:
 
 Prompts, model responses, request bodies, headers, tokens, credentials, email addresses, account
 identifiers, chat identifiers, and upstream response identifiers are not part of the trace.
+The separately marked temporary HTTP error-body records are exempt from this redaction guarantee.
 
 Cancellation diagnostics describe what the router can prove. A WebSocket close initiated by Codex
 is recorded as `downstream-websocket-close` (or a transport-close variant), while a local router

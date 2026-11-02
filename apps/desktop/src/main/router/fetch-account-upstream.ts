@@ -68,6 +68,21 @@ export interface HttpAttemptHeadersDiagnostic {
   readonly upstreamStatus: number;
 }
 
+/** Temporary sensitive capture: complete received HTTP error bytes, with no redaction. */
+export interface HttpErrorResponseBodyDiagnostic {
+  readonly requestId: string;
+  readonly transport: "http" | "http-json";
+  readonly upstreamStatus: number;
+  readonly attempt?: number;
+  readonly sendOrdinal?: number;
+  readonly phase: "chunk" | "complete" | "incomplete";
+  readonly chunkIndex: number;
+  readonly bytesReceived: number;
+  readonly bodyText: string;
+  /** Authoritative bytes; text decoding alone is not lossless for invalid UTF-8. */
+  readonly bodyBase64: string;
+}
+
 const DIAGNOSTIC_ERROR_NAMES = new Set(["Error", "TypeError", "AbortError", "TimeoutError"]);
 const DIAGNOSTIC_ERROR_CODES = new Set([
   "ABORT_ERR",
@@ -126,6 +141,12 @@ async function* responseBody(
   onFailure: (error: unknown) => void,
   idleTimeoutMs: number | undefined,
   onIdleTimeout: (() => void) | undefined,
+  capture:
+    | {
+        readonly chunk: (bytes: Uint8Array) => void;
+        readonly finish: (complete: boolean) => void;
+      }
+    | undefined,
 ): AsyncGenerator<Uint8Array> {
   const reader = body.getReader();
   let exhausted = false;
@@ -155,6 +176,7 @@ async function* responseBody(
         exhausted = true;
         return;
       }
+      capture?.chunk(next.value);
       yield next.value;
     }
   } catch (error) {
@@ -163,6 +185,7 @@ async function* responseBody(
     onFailure(error);
     throw error;
   } finally {
+    capture?.finish(exhausted);
     if (!exhausted) void reader.cancel().catch(() => undefined);
     reader.releaseLock();
     cleanup();
@@ -190,6 +213,7 @@ async function sendAccountRequest(
   transport: "http" | "http-json",
   onFailure: ((event: HttpAttemptFailureDiagnostic) => void) | undefined,
   onHeaders: ((event: HttpAttemptHeadersDiagnostic) => void) | undefined,
+  onErrorResponseBody: ((event: HttpErrorResponseBodyDiagnostic) => void) | undefined,
   options: {
     readonly streamedAttemptCapMs: number;
     readonly streamedSourceIdleMs: number;
@@ -403,8 +427,47 @@ async function sendAccountRequest(
     }
     headersReceivedMs = Math.round(performance.now() - startedAt);
     upstreamStatus = response.status;
+    // Observe only bytes already consumed by the router. Do not clone/drain an
+    // unbounded error body or change its cancellation and inspection limits.
+    let chunkIndex = 0;
+    let bytesReceived = 0;
+    const decoder = new TextDecoder();
+    const reportBody = (phase: HttpErrorResponseBodyDiagnostic["phase"], bytes?: Uint8Array) => {
+      try {
+        onErrorResponseBody?.({
+          requestId: request.requestId,
+          transport,
+          upstreamStatus: response.status,
+          ...(request.attempt === undefined ? {} : { attempt: request.attempt }),
+          ...(request.sendOrdinal === undefined ? {} : { sendOrdinal: request.sendOrdinal }),
+          phase,
+          chunkIndex: chunkIndex++,
+          bytesReceived,
+          bodyText:
+            bytes === undefined ? decoder.decode() : decoder.decode(bytes, { stream: true }),
+          bodyBase64: bytes === undefined ? "" : Buffer.from(bytes).toString("base64"),
+        });
+      } catch {
+        // Capture failures must not replace the provider response or error.
+      }
+    };
+    const capture =
+      response.status >= 400 && onErrorResponseBody !== undefined
+        ? {
+            chunk: (bytes: Uint8Array) => {
+              // Bound individual JSONL records, not the received response text.
+              for (let offset = 0; offset < bytes.byteLength; offset += 8_192) {
+                const part = bytes.subarray(offset, offset + 8_192);
+                bytesReceived += part.byteLength;
+                reportBody("chunk", part);
+              }
+            },
+            finish: (complete: boolean) => reportBody(complete ? "complete" : "incomplete"),
+          }
+        : undefined;
     if (!fullLifecycleTimeout) clearTimers();
     if (response.body === null) {
+      capture?.finish(true);
       if (streaming && bodyBytes >= 4 * 1024 * 1024 && onHeaders !== undefined) {
         reportHeaders({
           requestId: request.requestId,
@@ -446,11 +509,18 @@ async function sendAccountRequest(
     return {
       status: response.status,
       headers: responseHeaders(response.headers),
-      body: responseBody(response.body, cleanup, reportFailure, responseIdleMs, () => {
-        timeoutReason = "response-body";
-        abortSource = "local-timeout";
-        controller.abort(new DOMException("Upstream response body idle timeout", "TimeoutError"));
-      }),
+      body: responseBody(
+        response.body,
+        cleanup,
+        reportFailure,
+        responseIdleMs,
+        () => {
+          timeoutReason = "response-body";
+          abortSource = "local-timeout";
+          controller.abort(new DOMException("Upstream response body idle timeout", "TimeoutError"));
+        },
+        capture,
+      ),
       cancel,
     };
   } catch (error) {
@@ -473,6 +543,7 @@ export class FetchAccountUpstream implements AccountUpstreamPort {
       : timeoutMs,
     private readonly streamedSourceIdleMs = timeoutMs,
     private readonly streamedResponseIdleMs = DEFAULT_STREAMED_RESPONSE_IDLE_MS,
+    private readonly onErrorResponseBody?: (event: HttpErrorResponseBodyDiagnostic) => void,
   ) {
     upstreamTimeout(timeoutMs);
   }
@@ -493,6 +564,7 @@ export class FetchAccountUpstream implements AccountUpstreamPort {
       "http",
       this.onFailure,
       this.onHeaders,
+      this.onErrorResponseBody,
       {
         streamedAttemptCapMs: this.streamedAttemptCapMs,
         streamedSourceIdleMs: this.streamedSourceIdleMs,
@@ -510,6 +582,7 @@ export class FetchAccountUnaryUpstream implements AccountUnaryUpstreamPort {
     private readonly timeoutMs = DEFAULT_UNARY_UPSTREAM_TIMEOUT_MS,
     private readonly onFailure?: (event: HttpAttemptFailureDiagnostic) => void,
     private readonly onHeaders?: (event: HttpAttemptHeadersDiagnostic) => void,
+    private readonly onErrorResponseBody?: (event: HttpErrorResponseBodyDiagnostic) => void,
   ) {
     upstreamTimeout(timeoutMs, MAX_UNARY_UPSTREAM_TIMEOUT_MS);
     const parsed = new URL(baseUrl);
@@ -532,6 +605,7 @@ export class FetchAccountUnaryUpstream implements AccountUnaryUpstreamPort {
       "http-json",
       this.onFailure,
       this.onHeaders,
+      this.onErrorResponseBody,
       {
         streamedAttemptCapMs: this.timeoutMs,
         streamedSourceIdleMs: this.timeoutMs,

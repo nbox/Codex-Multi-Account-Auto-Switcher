@@ -233,8 +233,12 @@ describe("DevelopmentTrace", () => {
         transport: "websocket-http",
         requestKind: "generation",
         phase: "accepted",
-        upstreamDetailKind: "private-detail" as RouterProtocolTraceEvent["upstreamDetailKind"],
-        upstreamDetailField: "private-field" as RouterProtocolTraceEvent["upstreamDetailField"],
+        upstreamDetailKind: "private-detail" as NonNullable<
+          RouterProtocolTraceEvent["upstreamDetailKind"]
+        >,
+        upstreamDetailField: "private-field" as NonNullable<
+          RouterProtocolTraceEvent["upstreamDetailField"]
+        >,
       }),
     ).toMatchObject({ upstreamDetailKind: "unknown", upstreamDetailField: "unrecognized" });
   });

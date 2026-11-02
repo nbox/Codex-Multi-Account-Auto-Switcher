@@ -8,6 +8,7 @@ import {
   FetchAccountUnaryUpstream,
   FetchAccountUpstream,
   type HttpAttemptFailureDiagnostic,
+  type HttpErrorResponseBodyDiagnostic,
 } from "./fetch-account-upstream.js";
 
 const REQUEST = {
@@ -21,6 +22,152 @@ const REQUEST = {
 } as const;
 
 describe("HTTP attempt diagnostics", () => {
+  it.each([false, true])(
+    "captures complete unredacted HTTP error bodies (unary=%s)",
+    async (unary) => {
+      const reports: HttpErrorResponseBodyDiagnostic[] = [];
+      const text = JSON.stringify({
+        detail: "Unsupported parameter: context_management",
+        token: "Bearer sensitive-upstream-token",
+        owner: "private@example.com",
+        privateText: `${"x".repeat(20_000)}🙂привет`,
+      });
+      const bytes = new TextEncoder().encode(text);
+      const request = vi.fn<typeof fetch>().mockResolvedValue(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(bytes.subarray(0, bytes.byteLength - 5));
+              controller.enqueue(bytes.subarray(bytes.byteLength - 5));
+              controller.close();
+            },
+          }),
+          { status: 400 },
+        ),
+      );
+      const record = (event: HttpErrorResponseBodyDiagnostic) => void reports.push(event);
+      const upstream = unary
+        ? new FetchAccountUnaryUpstream(request, undefined, undefined, undefined, undefined, record)
+        : new FetchAccountUpstream(
+            request,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            record,
+          );
+      const response = unary
+        ? await (upstream as FetchAccountUnaryUpstream).send({
+            ...REQUEST,
+            route: "responses-compact",
+            signal: new AbortController().signal,
+          })
+        : await (upstream as FetchAccountUpstream).send({
+            ...REQUEST,
+            signal: new AbortController().signal,
+          });
+      const received: Uint8Array[] = [];
+      for await (const chunk of response.body as AsyncIterable<Uint8Array>) received.push(chunk);
+      expect(Buffer.concat(received)).toEqual(Buffer.from(bytes));
+      expect(reports.at(-1)).toMatchObject({
+        phase: "complete",
+        bytesReceived: bytes.byteLength,
+        upstreamStatus: 400,
+        transport: unary ? "http-json" : "http",
+      });
+      expect(reports.map((event) => event.bodyText).join("")).toBe(text);
+      expect(
+        Buffer.concat(reports.map((event) => Buffer.from(event.bodyBase64, "base64"))),
+      ).toEqual(Buffer.from(bytes));
+      expect(reports.map((event) => event.chunkIndex)).toEqual(reports.map((_, index) => index));
+      expect(JSON.stringify(reports)).not.toContain(REQUEST.accessToken);
+      expect(JSON.stringify(reports)).not.toContain(REQUEST.body.input);
+      expect(JSON.stringify(reports)).not.toContain("private-state-not-for-logs");
+    },
+  );
+
+  it("does not capture successful responses and cannot break a response if the logger throws", async () => {
+    for (const status of [200, 400]) {
+      const record = vi.fn(() => {
+        throw new Error("broken sensitive sink");
+      });
+      const request = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(new Response("original-body", { status }));
+      const upstream = new FetchAccountUpstream(
+        request,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        record,
+      );
+      const response = await upstream.send({ ...REQUEST, signal: new AbortController().signal });
+      const chunks: Uint8Array[] = [];
+      for await (const chunk of response.body as AsyncIterable<Uint8Array>) chunks.push(chunk);
+      expect(Buffer.concat(chunks).toString()).toBe("original-body");
+      expect(record).toHaveBeenCalledTimes(status === 400 ? 2 : 0);
+    }
+  });
+
+  it("marks partial error bodies incomplete when the consumer stops reading", async () => {
+    const reports: HttpErrorResponseBodyDiagnostic[] = [];
+    const request = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("partial-private-body"));
+          },
+        }),
+        { status: 400 },
+      ),
+    );
+    const upstream = new FetchAccountUpstream(
+      request,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (event) => void reports.push(event),
+    );
+    const response = await upstream.send({ ...REQUEST, signal: new AbortController().signal });
+    for await (const chunk of response.body as AsyncIterable<Uint8Array>) {
+      expect(chunk.byteLength).toBeGreaterThan(0);
+      break;
+    }
+    expect(reports.at(-1)).toMatchObject({ phase: "incomplete", bytesReceived: 20 });
+    expect(reports.some((event) => event.phase === "complete")).toBe(false);
+  });
+
+  it("records an empty complete body for a bodyless HTTP error", async () => {
+    const reports: HttpErrorResponseBodyDiagnostic[] = [];
+    const request = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 503 }));
+    const upstream = new FetchAccountUpstream(
+      request,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (event) => void reports.push(event),
+    );
+    await upstream.send({ ...REQUEST, signal: new AbortController().signal });
+    expect(reports).toMatchObject([
+      { phase: "complete", bodyText: "", bodyBase64: "", bytesReceived: 0 },
+    ]);
+  });
+
   it.each([false, true])(
     "separates a local deadline from a caller abort (caller=%s)",
     async (callerAbort) => {

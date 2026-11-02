@@ -61,6 +61,20 @@ describe("IpcDiagnosticPreviewService", () => {
 
   it("returns a bounded secret-free preview and unregisters its handler", async () => {
     const logs = new BoundedLogStore();
+    const sensitiveBody = "private-http-response-only-for-local-file";
+    new RedactedLogger(logs).sensitiveUpstreamErrorBody(
+      {
+        requestId: "sensitive-fixture",
+        transport: "http",
+        upstreamStatus: 400,
+        phase: "chunk",
+        chunkIndex: 0,
+        bytesReceived: Buffer.byteLength(sensitiveBody),
+        bodyText: sensitiveBody,
+        bodyBase64: Buffer.from(sensitiveBody).toString("base64"),
+      },
+      "fixture-build",
+    );
     new RedactedLogger(logs, () => "2026-07-23T10:00:00.000Z").error(
       "APP_FAILURE",
       "Bearer access-token-secret at /Users/private-user/Library/state.json",
@@ -143,6 +157,12 @@ describe("IpcDiagnosticPreviewService", () => {
     expect(response.apiVersion).toBe(1);
     expect(response.byteLength).toBeGreaterThan(0);
     expect(JSON.stringify(response)).not.toContain("access-token-secret");
+    expect(response.json).not.toContain(sensitiveBody);
+    expect(response.json).not.toContain(Buffer.from(sensitiveBody).toString("base64"));
+    expect(response.json).not.toContain("ROUTER_UPSTREAM_ERROR_BODY_SENSITIVE");
+    expect(
+      logs.search({ query: "ROUTER_UPSTREAM_ERROR_BODY_SENSITIVE", limit: 1 })[0]?.details,
+    ).toMatchObject({ bodyText: sensitiveBody });
     expect(response.json).toContain("<home>/Library/state.json");
     expect(response.json).not.toContain("/Users/private-user");
     expect(JSON.stringify(response)).toContain("APP_FAILURE");

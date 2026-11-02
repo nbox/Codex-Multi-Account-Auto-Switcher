@@ -1,4 +1,5 @@
 import { redactText, sanitizeLogValue, type RedactedValue } from "./redaction.js";
+import type { HttpErrorResponseBodyDiagnostic } from "../router/fetch-account-upstream.js";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -44,6 +45,33 @@ export class RedactedLogger {
 
   public error(eventCode: string, message: string, details?: unknown): void {
     this.#emit("error", eventCode, message, details);
+  }
+
+  /** User-authorized diagnostic exception. Never pass request headers or credentials here. */
+  public sensitiveUpstreamErrorBody(event: HttpErrorResponseBodyDiagnostic, buildId: string): void {
+    try {
+      this.sink.write({
+        timestamp: this.now(),
+        level: "warn",
+        eventCode: "ROUTER_UPSTREAM_ERROR_BODY_SENSITIVE",
+        message: "Unredacted HTTP error response body; do not publish this log",
+        details: {
+          buildId,
+          requestId: event.requestId,
+          transport: event.transport,
+          upstreamStatus: event.upstreamStatus,
+          ...(event.attempt === undefined ? {} : { attempt: event.attempt }),
+          ...(event.sendOrdinal === undefined ? {} : { sendOrdinal: event.sendOrdinal }),
+          phase: event.phase,
+          chunkIndex: event.chunkIndex,
+          bytesReceived: event.bytesReceived,
+          bodyText: event.bodyText,
+          bodyBase64: event.bodyBase64,
+        },
+      });
+    } catch {
+      // Sensitive capture is still diagnostic only; it cannot break routing.
+    }
   }
 
   public flush(): void {

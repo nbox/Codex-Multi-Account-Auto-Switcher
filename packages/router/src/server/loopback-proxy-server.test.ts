@@ -235,6 +235,12 @@ describe("LoopbackProxyServer", () => {
     expect(await response.text()).toBe("data: first\n\ndata: second\n\n");
     expect(handler).toHaveBeenCalledTimes(1);
     expect(requests[0]).toMatchObject({ body: { model: "model-a", unknown: { preserve: true } } });
+    expect(requests[0]?.bodyByteLength).toBe(
+      Buffer.byteLength(
+        JSON.stringify({ model: "model-a", unknown: { preserve: true }, stream: true }),
+        "utf8",
+      ),
+    );
     expect(requests[0]?.headers).toMatchObject({
       accept: "text/event-stream",
       "content-type": "application/json",

@@ -856,6 +856,31 @@ describe("createWebSocketHttpBridge", () => {
     ]);
   });
 
+  it("forwards the original frame size alongside a materialized request", async () => {
+    const state = connection(new AbortController(), ONE_RUN_ACCOUNT);
+    const requests: Array<{ readonly bodyByteLength?: number }> = [];
+    const payload = JSON.stringify({
+      type: "response.create",
+      model: "gpt-test",
+      input: [{ role: "user", content: "size metadata" }],
+    });
+    const bridge = createWebSocketHttpBridge({
+      responses: vi.fn((request: { readonly bodyByteLength?: number }) => {
+        requests.push(request);
+        return Promise.resolve({
+          status: 200,
+          body: 'data: {"type":"response.completed"}\n\n',
+        });
+      }),
+    });
+
+    await bridge(state.value, payload);
+
+    expect(requests).toEqual([
+      expect.objectContaining({ bodyByteLength: Buffer.byteLength(payload, "utf8") }),
+    ]);
+  });
+
   it("settles cancellation even when a hostile upstream read never resolves", async () => {
     const controller = new AbortController();
     const state = connection(controller);

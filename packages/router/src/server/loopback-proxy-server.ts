@@ -84,6 +84,8 @@ export interface ProxyModelsRequest {
 export interface ResponsesProxyRequest {
   readonly requestId: string;
   readonly body: ProxyRequestBody;
+  /** Original UTF-8 JSON size before optional materialization. */
+  readonly bodyByteLength?: number;
   readonly headers: Readonly<Record<string, string>>;
   readonly transport?: "http" | "websocket-http";
   readonly requestKind?: RouterTraceRequestKind;
@@ -959,6 +961,7 @@ export class LoopbackProxyServer {
         const common = {
           requestId,
           body,
+          bodyByteLength: preparedBody.byteLength,
           headers: selectSafeUpstreamRequestHeaders(request),
           ...(requestSessionKey === undefined ? {} : { sessionKey: requestSessionKey }),
           ...(oneRunAccountId === undefined ? {} : { oneRunAccountId }),

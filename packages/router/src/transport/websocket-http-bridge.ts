@@ -723,6 +723,7 @@ export function createWebSocketHttpBridge(
           response = await options.responses({
             requestId,
             body,
+            bodyByteLength: prepared.byteLength,
             headers: requestHeaders,
             transport: "websocket-http",
             requestKind: converted.requestKind,
@@ -815,6 +816,7 @@ export function createWebSocketHttpBridge(
       response = await options.responses({
         requestId,
         body: parsed.body,
+        bodyByteLength: Buffer.byteLength(payload, "utf8"),
         headers: requestHeaders,
         transport: "websocket-http",
         requestKind: parsed.requestKind,

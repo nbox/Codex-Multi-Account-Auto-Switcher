@@ -1811,6 +1811,41 @@ describe("account-aware response handler", () => {
     expect(traces).toContainEqual(expect.objectContaining({ phase: "terminal", attempt: 2 }));
   });
 
+  it("caps logical retries when a large request was materialized before routing", async () => {
+    const state = ports();
+    state.selectorMock
+      .mockReset()
+      .mockResolvedValueOnce({ accountId: ACCOUNT_ID, providerAccountId: PROVIDER_ACCOUNT_ID })
+      .mockResolvedValueOnce({ accountId: ACCOUNT_ID_B, providerAccountId: "provider-account-2" });
+    state.upstreamMock.mockResolvedValue({
+      status: 400,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ error: { code: "server_is_overloaded" } }),
+    });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: false,
+          maxAttempts: 100,
+          maxAttemptsPerAccount: 10,
+          recoveryTimeoutMs: 8 * 60 * 60_000,
+          retryIntervalMs: 1_000,
+        }),
+      retryDelay: () => Promise.resolve(),
+    });
+
+    await handler(
+      request({
+        body: { model: "gpt-5.6-sol", input: "materialized-large-request" },
+        bodyByteLength: 49 * 1024 * 1024,
+      }),
+    );
+
+    expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+  });
+
   it("does not treat more than 256 transport chunks as a replay barrier", async () => {
     const state = ports();
     async function* fragmentedCapacityStream() {

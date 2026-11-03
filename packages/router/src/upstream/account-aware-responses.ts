@@ -679,6 +679,14 @@ const LARGE_CONTEXT_BODY_BYTES = 4 * 1024 * 1024;
 const LARGE_CONTEXT_MAX_LOGICAL_ATTEMPTS = 2;
 const LARGE_CONTEXT_MAX_ATTEMPTS_PER_ACCOUNT = 1;
 
+function requestBodyByteLength(request: ResponsesProxyRequest): number | undefined {
+  const provided = request.bodyByteLength;
+  if (provided !== undefined) {
+    return Number.isSafeInteger(provided) && provided >= 0 ? provided : undefined;
+  }
+  return isReplayableJsonBody(request.body) ? request.body.byteLength : undefined;
+}
+
 function defaultPrevisibleInspectionTimeoutMs(body: ProxyRequestBody): number {
   return isReplayableJsonBody(body) && body.byteLength >= LARGE_CONTEXT_BODY_BYTES
     ? LARGE_CONTEXT_PREVISIBLE_INACTIVITY_TIMEOUT_MS
@@ -1814,8 +1822,7 @@ export function createAccountAwareResponsesHandler(options: {
     };
     const largeReplayableRequest =
       requestKind === "ordinary-generation" &&
-      isReplayableJsonBody(request.body) &&
-      request.body.byteLength >= LARGE_CONTEXT_BODY_BYTES;
+      (requestBodyByteLength(request) ?? 0) >= LARGE_CONTEXT_BODY_BYTES;
     const requestRetryPolicy = largeReplayableRequest
       ? {
           ...retryPolicy,

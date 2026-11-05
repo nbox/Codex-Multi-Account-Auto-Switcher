@@ -31,7 +31,10 @@ export class LoopbackCodexRouterServer {
       throw new TypeError("Codex router requires a local client token verifier");
     }
     this.#options = options;
-    this.#proxy = new LoopbackProxyServer(options);
+    this.#proxy = new LoopbackProxyServer({
+      ...options,
+      webSocketResponses: options.webSocketResponses ?? options.websocket !== undefined,
+    });
   }
 
   public get status(): LoopbackServerStatus {

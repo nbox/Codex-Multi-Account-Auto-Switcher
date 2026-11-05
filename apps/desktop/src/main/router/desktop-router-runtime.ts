@@ -482,6 +482,7 @@ export class DesktopRouterRuntime implements LifecycleService {
       port: options.port,
       clientTokenVerifier: createConstantTimeTokenVerifier(options.localToken),
       clientTokenHeader: CODEX_SWITCHER_CLIENT_TOKEN_HEADER,
+      webSocketResponses: this.#features.webSocketResponses,
       ...(options.verifyNativeBearer === undefined
         ? {}
         : { nativeBearerVerifier: { verify: options.verifyNativeBearer } }),

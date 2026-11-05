@@ -243,7 +243,9 @@ with WebSocket Responses or background quota checks. Restart the application aft
 mode. Compatibility mode keeps authenticated HTTP routing enabled.
 
 For a temporary diagnostic build that keeps quota probes enabled while disabling only the local
-WebSocket bridge, start the development app with `CODEX_SWITCHER_HTTP_ONLY=1`. This is an
+WebSocket bridge, start the development app with `CODEX_SWITCHER_HTTP_ONLY=1`. The loopback
+Responses route answers a native WebSocket handshake with `426 Upgrade Required`, so Codex can
+fall back to HTTP instead of retrying a misleading `405 Method Not Allowed`. This is an
 experimental comparison switch, not a separate production mode; remove it after the HTTP-only
 continuation test.
 

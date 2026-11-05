@@ -171,7 +171,7 @@ describe("LoopbackCodexRouterServer", () => {
         "",
       ].join("\r\n"),
     );
-    await expect(responsePromise).resolves.not.toContain("101 Switching Protocols");
+    await expect(responsePromise).resolves.toContain("426 Upgrade Required");
     socket.destroy();
   });
 });

@@ -344,6 +344,26 @@ describe("LoopbackProxyServer", () => {
     expect(JSON.stringify(events)).not.toContain("secret");
   });
 
+  it("signals HTTP fallback for a native WebSocket handshake when WebSockets are disabled", async () => {
+    const events: Array<{ readonly status: number; readonly reasonCode: string }> = [];
+    const { origin } = await start({
+      webSocketResponses: false,
+      onLocalRouteRejection: (event) => events.push(event),
+    });
+
+    const response = await fetch(`${origin}/v1/responses`, {
+      method: "GET",
+      headers: authHeaders(),
+    });
+
+    expect(response.status).toBe(426);
+    expect(response.headers.get("upgrade")).toBe("websocket");
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: "upgrade_required" },
+    });
+    expect(events).toEqual([{ status: 426, reasonCode: "upgrade_required" }]);
+  });
+
   it("derives one bounded session key and preserves the allowlisted native session header", async () => {
     const requests: ResponsesProxyRequest[] = [];
     const { origin } = await start({

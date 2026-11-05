@@ -141,8 +141,8 @@ export interface LocalRouteRejectionEvent {
     | CodexUnaryRouteId
     | "unknown";
   readonly method: string;
-  readonly status: 404 | 405 | 501;
-  readonly reasonCode: "not_found" | "method_not_allowed" | "unsupported";
+  readonly status: 404 | 405 | 426 | 501;
+  readonly reasonCode: "not_found" | "method_not_allowed" | "upgrade_required" | "unsupported";
   readonly durationMs: number;
 }
 
@@ -174,6 +174,11 @@ export interface LoopbackProxyServerOptions {
   /** Optional diagnostic admission for the exact trusted native UI bearer. */
   readonly nativeBearerVerifier?: LocalClientTokenVerifier;
   readonly oneRunAccountPinResolver?: OneRunAccountPinResolver;
+  /**
+   * When false, a native WebSocket handshake must be told to fall back to
+   * HTTP instead of receiving a misleading 405 from the HTTP route.
+   */
+  readonly webSocketResponses?: boolean;
   readonly onRequestBodyEvent?: (event: RequestBodyEvent) => void;
   readonly onLocalRouteRejection?: (event: LocalRouteRejectionEvent) => void;
   readonly onLocalAdmissionRejection?: (event: LocalAdmissionRejectionEvent) => void;
@@ -624,6 +629,7 @@ export class LoopbackProxyServer {
   readonly #clientTokenHeader: string | undefined;
   readonly #nativeBearerVerifier: LocalClientTokenVerifier | undefined;
   readonly #oneRunAccountPinResolver: OneRunAccountPinResolver | undefined;
+  readonly #webSocketResponses: boolean;
   readonly #onRequestBodyEvent: ((event: RequestBodyEvent) => void) | undefined;
   readonly #onLocalRouteRejection: ((event: LocalRouteRejectionEvent) => void) | undefined;
   readonly #onLocalAdmissionRejection: ((event: LocalAdmissionRejectionEvent) => void) | undefined;
@@ -651,6 +657,7 @@ export class LoopbackProxyServer {
     this.#clientTokenHeader = options.clientTokenHeader;
     this.#nativeBearerVerifier = options.nativeBearerVerifier;
     this.#oneRunAccountPinResolver = options.oneRunAccountPinResolver;
+    this.#webSocketResponses = options.webSocketResponses ?? true;
     this.#onRequestBodyEvent = options.onRequestBodyEvent;
     this.#onLocalRouteRejection = options.onLocalRouteRejection;
     this.#onLocalAdmissionRejection = options.onLocalAdmissionRejection;
@@ -879,12 +886,22 @@ export class LoopbackProxyServer {
     }
     if (request.method !== "POST") {
       response.setHeader("allow", "POST");
-      sendError(response, 405, "method_not_allowed", requestId);
+      const websocketFallback =
+        request.method === "GET" && streamingRoute === "responses" && !this.#webSocketResponses;
+      const status = websocketFallback ? 426 : 405;
+      const reasonCode = websocketFallback ? "upgrade_required" : "method_not_allowed";
+      if (websocketFallback) response.setHeader("upgrade", "websocket");
+      sendError(
+        response,
+        status,
+        websocketFallback ? "upgrade_required" : "method_not_allowed",
+        requestId,
+      );
       this.#emitLocalRouteRejection({
         route: streamingRoute ?? unaryRoute?.id ?? "unknown",
         method: request.method ?? "UNKNOWN",
-        status: 405,
-        reasonCode: "method_not_allowed",
+        status,
+        reasonCode,
         durationMs: performance.now() - startedAt,
       });
       return;

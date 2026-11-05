@@ -1016,6 +1016,9 @@ class PrevisibleSseObserver {
           activityObserved: false,
         };
       }
+      if (block.split("\n").some((line) => line.startsWith(":"))) {
+        activityObserved = true;
+      }
       const data = block
         .split("\n")
         .filter((line) => line.startsWith("data:"))

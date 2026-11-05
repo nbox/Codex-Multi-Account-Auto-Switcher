@@ -2343,6 +2343,47 @@ describe("account-aware response handler", () => {
     expect(state.upstreamMock).toHaveBeenCalledOnce();
   });
 
+  it("treats SSE comment keepalives as pre-visible activity", async () => {
+    const state = ports();
+    let time = Date.parse("2026-09-10T00:00:00.000Z");
+    let reads = 0;
+    async function* keepaliveStream() {
+      while (true) {
+        await Promise.resolve();
+        reads += 1;
+        time += 1_000;
+        yield ": keepalive\n\n";
+      }
+    }
+    state.upstreamMock.mockResolvedValue({
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+      body: keepaliveStream(),
+    });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 20,
+          maxAttemptsPerAccount: 3,
+          recoveryTimeoutMs: 90_000,
+        }),
+      previsibleInspectionTimeoutMs: 20_000,
+      retryDelay: () => Promise.resolve(),
+      retryJitter: () => 0.5,
+      now: () => new Date(time),
+    });
+
+    const response = await handler(request());
+
+    expect(response.status).toBe(504);
+    expect(response.body).toContain("retry_timeout");
+    expect(reads).toBe(90);
+    expect(state.upstreamMock).toHaveBeenCalledOnce();
+  });
+
   it("stops and records cancellation during retry backoff", async () => {
     const state = ports();
     const controller = new AbortController();

@@ -128,6 +128,11 @@ export interface RouterProtocolTraceEvent {
   readonly sessionKeyMatchesPromptCacheKey?: boolean;
   readonly responsesLite?: boolean;
   readonly streamBeforeInput?: boolean;
+  /** Secret-free stream-finalization witness for a downstream/HTTP boundary. */
+  readonly streamEnd?: "eof" | "error" | "cancelled";
+  readonly streamBytes?: number;
+  readonly streamEvents?: number;
+  readonly terminalObserved?: boolean;
 }
 
 export type RouterProtocolTraceSink = (event: RouterProtocolTraceEvent) => void;

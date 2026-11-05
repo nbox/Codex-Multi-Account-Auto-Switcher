@@ -112,6 +112,10 @@ interface PendingProtocolTrace {
   sessionKeyMatchesPromptCacheKey: boolean | undefined;
   responsesLite: boolean | undefined;
   streamBeforeInput: boolean | undefined;
+  streamEnd: RouterProtocolTraceEvent["streamEnd"];
+  streamBytes: number | undefined;
+  streamEvents: number | undefined;
+  terminalObserved: boolean | undefined;
   readonly events: Map<string, ProtocolEventAggregate>;
   readonly upstream: Map<string, UpstreamResponseAggregate>;
 }
@@ -160,6 +164,12 @@ function protocolTraceDetails(protocol: PendingProtocolTrace | undefined): Recor
     ...(protocol.streamBeforeInput === undefined
       ? {}
       : { streamBeforeInput: protocol.streamBeforeInput }),
+    ...(protocol.streamEnd === undefined ? {} : { streamEnd: protocol.streamEnd }),
+    ...(protocol.streamBytes === undefined ? {} : { streamBytes: protocol.streamBytes }),
+    ...(protocol.streamEvents === undefined ? {} : { streamEvents: protocol.streamEvents }),
+    ...(protocol.terminalObserved === undefined
+      ? {}
+      : { terminalObserved: protocol.terminalObserved }),
     ...(protocol.failurePhase === undefined ? {} : { lastFailurePhase: protocol.failurePhase }),
     ...(protocol.failureCode === undefined ? {} : { lastFailureCode: protocol.failureCode }),
     ...(protocol.failureCategory === undefined
@@ -612,6 +622,10 @@ export class DevelopmentTrace implements IpcInvocationObserver {
       sessionKeyMatchesPromptCacheKey: undefined,
       responsesLite: undefined,
       streamBeforeInput: undefined,
+      streamEnd: undefined,
+      streamBytes: undefined,
+      streamEvents: undefined,
+      terminalObserved: undefined,
       events: new Map<string, ProtocolEventAggregate>(),
       upstream: new Map<string, UpstreamResponseAggregate>(),
     };
@@ -639,6 +653,10 @@ export class DevelopmentTrace implements IpcInvocationObserver {
     }
     if (event.responsesLite !== undefined) pending.responsesLite = event.responsesLite;
     if (event.streamBeforeInput !== undefined) pending.streamBeforeInput = event.streamBeforeInput;
+    if (event.streamEnd !== undefined) pending.streamEnd = event.streamEnd;
+    if (event.streamBytes !== undefined) pending.streamBytes = event.streamBytes;
+    if (event.streamEvents !== undefined) pending.streamEvents = event.streamEvents;
+    if (event.terminalObserved !== undefined) pending.terminalObserved = event.terminalObserved;
     if (
       pending.requestKind === "unknown" ||
       pending.requestKind === "generation" ||

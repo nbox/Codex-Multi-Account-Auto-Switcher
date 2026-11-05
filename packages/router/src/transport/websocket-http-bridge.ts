@@ -20,6 +20,7 @@ import {
   type RouterTraceRequestKind,
 } from "../diagnostics/protocol-trace.js";
 import { classifyWebSocketRequestTraceKind } from "../diagnostics/request-classification.js";
+import { requestCancellationReason } from "./request-cancellation.js";
 
 const DEFAULT_MAX_EVENT_BYTES = 4 * 1024 * 1024;
 const MAX_EVENT_BYTES = 16 * 1024 * 1024;
@@ -47,6 +48,8 @@ interface ParsedCreate {
   readonly requestKind: RouterTraceRequestKind;
   readonly clientMetadata: unknown;
 }
+
+type ParseCreateResult = ParsedCreate | "unsupported-stream-id" | null;
 
 const CLIENT_METADATA_HEADERS = new Set([
   "x-codex-parent-thread-id",
@@ -288,7 +291,7 @@ function traceCreateConversion(input: {
   });
 }
 
-function parseCreate(payload: string): ParsedCreate | null {
+function parseCreate(payload: string): ParseCreateResult {
   let parsed: unknown;
   try {
     parsed = JSON.parse(payload);
@@ -298,6 +301,7 @@ function parseCreate(payload: string): ParsedCreate | null {
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
   const record = parsed as Record<string, unknown>;
   if (record["type"] !== "response.create") return null;
+  if (record["stream_id"] !== undefined) return "unsupported-stream-id";
   return {
     body: {
       ...Object.fromEntries(
@@ -424,6 +428,26 @@ async function forwardSse(
   const decoder = new TextDecoder();
   let buffer = "";
   let terminalObserved = false;
+  let streamBytes = 0;
+  let streamEvents = 0;
+  const emitStreamBoundary = (
+    streamEnd: NonNullable<RouterProtocolTraceEvent["streamEnd"]>,
+    eventType: string,
+    failureCode?: string,
+  ): void => {
+    emitRouterProtocolTrace(protocolTrace, {
+      requestId,
+      transport: "websocket-http",
+      requestKind: "generation",
+      phase: "terminal",
+      eventType,
+      ...(failureCode === undefined ? {} : { failureCode }),
+      streamEnd,
+      streamBytes,
+      streamEvents,
+      terminalObserved,
+    });
+  };
   const observeTerminal = (event: unknown): void => {
     if (typeof event !== "object" || event === null || Array.isArray(event)) return;
     const type = (event as Record<string, unknown>)["type"];
@@ -433,47 +457,85 @@ async function forwardSse(
       type === "response.incomplete" ||
       type === "error";
   };
-  for await (const chunk of chunks(body, connection.signal)) {
-    if (connection.signal.aborted) return;
-    buffer += typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true });
-    if (Buffer.byteLength(buffer, "utf8") > maxEventBytes * 2) {
-      throwInvalidUpstreamEvent(
-        protocolTrace,
-        requestId,
-        "Upstream event buffer exceeded its limit",
+  try {
+    for await (const chunk of chunks(body, connection.signal)) {
+      if (connection.signal.aborted) {
+        emitStreamBoundary(
+          "cancelled",
+          "stream-cancelled",
+          requestCancellationReason(connection.signal),
+        );
+        return;
+      }
+      streamBytes +=
+        typeof chunk === "string" ? Buffer.byteLength(chunk, "utf8") : chunk.byteLength;
+      buffer += typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true });
+      if (Buffer.byteLength(buffer, "utf8") > maxEventBytes * 2) {
+        throwInvalidUpstreamEvent(
+          protocolTrace,
+          requestId,
+          "Upstream event buffer exceeded its limit",
+        );
+      }
+      buffer = buffer.replaceAll("\r\n", "\n");
+      let boundary = buffer.indexOf("\n\n");
+      while (boundary >= 0) {
+        const block = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        const payload = dataPayload(block);
+        if (payload !== null) {
+          if (Buffer.byteLength(payload, "utf8") > maxEventBytes) {
+            throwInvalidUpstreamEvent(
+              protocolTrace,
+              requestId,
+              "Upstream event exceeded its limit",
+            );
+          }
+          const event = parseProtocolPayload(payload, protocolTrace, requestId);
+          observeTerminal(event);
+          emitProtocolEvent(protocolTrace, requestId, event);
+          await connection.sendText(payload);
+          streamEvents += 1;
+        }
+        boundary = buffer.indexOf("\n\n");
+      }
+    }
+    buffer += decoder.decode();
+    const finalPayload = dataPayload(buffer.replaceAll("\r\n", "\n"));
+    if (finalPayload !== null) {
+      if (Buffer.byteLength(finalPayload, "utf8") > maxEventBytes) {
+        throwInvalidUpstreamEvent(protocolTrace, requestId, "Upstream event exceeded its limit");
+      }
+      const event = parseProtocolPayload(finalPayload, protocolTrace, requestId);
+      observeTerminal(event);
+      emitProtocolEvent(protocolTrace, requestId, event);
+      await connection.sendText(finalPayload);
+      streamEvents += 1;
+    }
+    emitStreamBoundary(
+      "eof",
+      terminalObserved ? "stream-terminal-eof" : "stream-closed-before-terminal",
+    );
+    if (!terminalObserved && !connection.signal.aborted) {
+      throw new StreamClosedBeforeTerminalError();
+    }
+  } catch (error) {
+    if (terminalObserved) {
+      emitStreamBoundary(
+        "error",
+        "stream-terminal-read-error-ignored",
+        "terminal-already-observed",
+      );
+      return;
+    }
+    if (!(error instanceof StreamClosedBeforeTerminalError)) {
+      emitStreamBoundary(
+        connection.signal.aborted ? "cancelled" : "error",
+        connection.signal.aborted ? "stream-cancelled" : "stream-read-error",
+        connection.signal.aborted ? requestCancellationReason(connection.signal) : undefined,
       );
     }
-    buffer = buffer.replaceAll("\r\n", "\n");
-    let boundary = buffer.indexOf("\n\n");
-    while (boundary >= 0) {
-      const block = buffer.slice(0, boundary);
-      buffer = buffer.slice(boundary + 2);
-      const payload = dataPayload(block);
-      if (payload !== null) {
-        if (Buffer.byteLength(payload, "utf8") > maxEventBytes) {
-          throwInvalidUpstreamEvent(protocolTrace, requestId, "Upstream event exceeded its limit");
-        }
-        const event = parseProtocolPayload(payload, protocolTrace, requestId);
-        observeTerminal(event);
-        emitProtocolEvent(protocolTrace, requestId, event);
-        await connection.sendText(payload);
-      }
-      boundary = buffer.indexOf("\n\n");
-    }
-  }
-  buffer += decoder.decode();
-  const finalPayload = dataPayload(buffer.replaceAll("\r\n", "\n"));
-  if (finalPayload !== null) {
-    if (Buffer.byteLength(finalPayload, "utf8") > maxEventBytes) {
-      throwInvalidUpstreamEvent(protocolTrace, requestId, "Upstream event exceeded its limit");
-    }
-    const event = parseProtocolPayload(finalPayload, protocolTrace, requestId);
-    observeTerminal(event);
-    emitProtocolEvent(protocolTrace, requestId, event);
-    await connection.sendText(finalPayload);
-  }
-  if (!terminalObserved && !connection.signal.aborted) {
-    throw new StreamClosedBeforeTerminalError();
+    throw error;
   }
 }
 
@@ -777,6 +839,10 @@ export function createWebSocketHttpBridge(
     const parsed = parseCreate(payload);
     if (parsed === null) {
       await sendTerminalError(connection, "invalid_request", 400);
+      return;
+    }
+    if (parsed === "unsupported-stream-id") {
+      await sendTerminalError(connection, "unsupported_stream_id", 400);
       return;
     }
     const requestHeaders = mergedHeaders(connection, parsed.headers);

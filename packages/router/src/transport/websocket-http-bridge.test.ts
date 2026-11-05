@@ -561,7 +561,9 @@ describe("createWebSocketHttpBridge", () => {
 
   it("returns a typed terminal error when SSE closes without a terminal event", async () => {
     const state = connection();
+    const traces: RouterProtocolTraceEvent[] = [];
     const bridge = createWebSocketHttpBridge({
+      protocolTrace: (event) => traces.push(event),
       responses: () =>
         Promise.resolve({
           status: 200,
@@ -579,6 +581,131 @@ describe("createWebSocketHttpBridge", () => {
         error: {
           type: "invalid_request_error",
           code: "stream_closed_before_terminal",
+          message: "Request could not be completed",
+        },
+      },
+    ]);
+    expect(state.closed).toEqual([{ code: 1011, reason: "request failed" }]);
+    expect(traces).toContainEqual(
+      expect.objectContaining({
+        eventType: "stream-closed-before-terminal",
+        streamEnd: "eof",
+        streamBytes: expect.any(Number),
+        streamEvents: 1,
+        terminalObserved: false,
+      }),
+    );
+  });
+
+  it("records a completed stream boundary without exposing payloads", async () => {
+    const state = connection();
+    const traces: RouterProtocolTraceEvent[] = [];
+    const bridge = createWebSocketHttpBridge({
+      protocolTrace: (event) => traces.push(event),
+      responses: () =>
+        Promise.resolve({
+          status: 200,
+          body: 'data: {"type":"response.completed"}\n\n',
+        }),
+    });
+
+    await bridge(state.value, JSON.stringify({ type: "response.create", model: "gpt-test" }));
+
+    expect(traces).toContainEqual(
+      expect.objectContaining({
+        eventType: "stream-terminal-eof",
+        streamEnd: "eof",
+        streamBytes: expect.any(Number),
+        streamEvents: 1,
+        terminalObserved: true,
+      }),
+    );
+    expect(traces.at(-1)).not.toHaveProperty("upstreamErrorCode");
+  });
+
+  it("records a transport read error separately from a clean EOF", async () => {
+    const state = connection();
+    const traces: RouterProtocolTraceEvent[] = [];
+    const bridge = createWebSocketHttpBridge({
+      protocolTrace: (event) => traces.push(event),
+      responses: () =>
+        Promise.resolve({
+          status: 200,
+          body: (async function* () {
+            yield 'data: {"type":"response.created"}\n\n';
+            throw new Error("fixture transport failure");
+          })(),
+        }),
+    });
+
+    await bridge(state.value, JSON.stringify({ type: "response.create", model: "gpt-test" }));
+
+    expect(traces).toContainEqual(
+      expect.objectContaining({
+        eventType: "stream-read-error",
+        streamEnd: "error",
+        streamBytes: expect.any(Number),
+        streamEvents: 1,
+        terminalObserved: false,
+      }),
+    );
+    expect(JSON.stringify(traces)).not.toContain("fixture transport failure");
+  });
+
+  it("does not turn a read error after response.completed into a client error", async () => {
+    const state = connection();
+    const traces: RouterProtocolTraceEvent[] = [];
+    const bridge = createWebSocketHttpBridge({
+      protocolTrace: (event) => traces.push(event),
+      responses: () =>
+        Promise.resolve({
+          status: 200,
+          body: (async function* () {
+            yield 'data: {"type":"response.completed"}\n\n';
+            throw new Error("fixture EPIPE");
+          })(),
+        }),
+    });
+
+    await bridge(state.value, JSON.stringify({ type: "response.create", model: "gpt-test" }));
+
+    expect(state.sent.map((payload) => JSON.parse(payload) as unknown)).toEqual([
+      { type: "response.completed" },
+    ]);
+    expect(state.closed).toEqual([]);
+    expect(traces).toContainEqual(
+      expect.objectContaining({
+        eventType: "stream-terminal-read-error-ignored",
+        streamEnd: "error",
+        terminalObserved: true,
+      }),
+    );
+  });
+
+  it("rejects named WebSocket lanes before converting to HTTP", async () => {
+    const state = connection();
+    const upstream = vi.fn();
+    const bridge = createWebSocketHttpBridge({
+      responses: upstream,
+    });
+
+    await bridge(
+      state.value,
+      JSON.stringify({
+        type: "response.create",
+        model: "gpt-test",
+        stream_id: "lane-1",
+      }),
+    );
+
+    expect(upstream).not.toHaveBeenCalled();
+    expect(state.sent.map((payload) => JSON.parse(payload) as unknown)).toEqual([
+      {
+        type: "error",
+        status: 400,
+        error: {
+          type: "invalid_request_error",
+          code: "unsupported_stream_id",
           message: "Request could not be completed",
         },
       },

@@ -2,7 +2,8 @@ import type { AccountId } from "@codex-switcher/core";
 import { isSafeUpstreamRequestHeader } from "@codex-switcher/router";
 
 const RESPONSES_WEBSOCKET_BETA = "responses_websockets=2026-02-06";
-const INCOMPATIBLE_WEBSOCKET_BETAS = new Set(["responses=experimental"]);
+const RESPONSES_HTTP_BETA = "responses=experimental";
+const INCOMPATIBLE_WEBSOCKET_BETAS = new Set([RESPONSES_HTTP_BETA]);
 
 export interface AccountUpstreamIdentity {
   readonly accountId: AccountId;
@@ -39,6 +40,20 @@ function websocketBeta(value: string | null): string {
   return tokens.join(", ");
 }
 
+function httpBeta(value: string | null): string {
+  const tokens = (value ?? "")
+    .split(",")
+    .map((token) => token.trim())
+    .filter(
+      (token) =>
+        token.length > 0 &&
+        token.toLowerCase() !== RESPONSES_WEBSOCKET_BETA &&
+        token.toLowerCase() !== RESPONSES_HTTP_BETA,
+    );
+  tokens.push(RESPONSES_HTTP_BETA);
+  return tokens.join(", ");
+}
+
 /** Builds the final selected-account egress headers without retaining native credentials. */
 export function buildAccountUpstreamHeaders(
   request: AccountUpstreamIdentity,
@@ -71,8 +86,8 @@ export function buildAccountUpstreamHeaders(
     headers.set("content-type", "application/json");
     if (transport === "http-json") {
       if (!request.headers["accept"]) headers.set("accept", "application/json");
-    } else if (!headers.has("openai-beta")) {
-      headers.set("openai-beta", "responses=experimental");
+    } else {
+      headers.set("openai-beta", httpBeta(headers.get("openai-beta")));
     }
   } else {
     headers.delete("accept");

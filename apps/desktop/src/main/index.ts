@@ -51,6 +51,7 @@ import {
   CodexStorageCleanerService,
   ConfigurationMutationLeaseManager,
   HttpCodexRouterVerifier,
+  createProtocolFeatureFlags,
   discoverCodexCli,
   protocolFeaturesForMode,
   resolveCodexBindingPaths,
@@ -361,7 +362,10 @@ async function startDesktopApplication(): Promise<void> {
     process.platform,
   );
   const activeCompatibilityMode = compatibilityModeStore.readMode();
-  const protocolFeatures = protocolFeaturesForMode(activeCompatibilityMode);
+  const httpOnlyCandidate = process.env["CODEX_SWITCHER_HTTP_ONLY"] === "1";
+  const protocolFeatures = httpOnlyCandidate
+    ? createProtocolFeatureFlags({ webSocketResponses: false })
+    : protocolFeaturesForMode(activeCompatibilityMode);
   const discoverInstalledCodex = () =>
     discoverCodexCli({
       platform: process.platform,

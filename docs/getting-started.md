@@ -242,6 +242,11 @@ Use **Settings → Protocol compatibility → Compatibility** when a newer Codex
 with WebSocket Responses or background quota checks. Restart the application after changing the
 mode. Compatibility mode keeps authenticated HTTP routing enabled.
 
+For a temporary diagnostic build that keeps quota probes enabled while disabling only the local
+WebSocket bridge, start the development app with `CODEX_SWITCHER_HTTP_ONLY=1`. This is an
+experimental comparison switch, not a separate production mode; remove it after the HTTP-only
+continuation test.
+
 ## Stop using the router
 
 Open **Integration** and choose **Disconnect / restore native**. When product-tagged chat metadata

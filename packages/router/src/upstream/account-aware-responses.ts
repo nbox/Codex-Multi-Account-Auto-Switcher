@@ -672,12 +672,6 @@ const MAX_PREVISIBLE_PREFIX_BYTES = MAX_OBSERVED_SSE_EVENT_BYTES * 2;
 const PREVISIBLE_INACTIVITY_TIMEOUT_MS = 10_000;
 const LARGE_CONTEXT_PREVISIBLE_INACTIVITY_TIMEOUT_MS = 120_000;
 const LARGE_CONTEXT_BODY_BYTES = 4 * 1024 * 1024;
-// A large interactive request is safe to replay before visible output, but
-// repeating a ~50 MiB upload across a long-lived recovery profile can leave
-// native Codex waiting indefinitely. Keep the user-configured retry policy for
-// ordinary requests and apply this local safety cap only to large bodies.
-const LARGE_CONTEXT_MAX_LOGICAL_ATTEMPTS = 2;
-const LARGE_CONTEXT_MAX_ATTEMPTS_PER_ACCOUNT = 1;
 
 function requestBodyByteLength(request: ResponsesProxyRequest): number | undefined {
   const provided = request.bodyByteLength;
@@ -1826,16 +1820,13 @@ export function createAccountAwareResponsesHandler(options: {
     const largeReplayableRequest =
       requestKind === "ordinary-generation" &&
       (requestBodyByteLength(request) ?? 0) >= LARGE_CONTEXT_BODY_BYTES;
-    const requestRetryPolicy = largeReplayableRequest
-      ? {
-          ...retryPolicy,
-          maxAttempts: Math.min(retryPolicy.maxAttempts, LARGE_CONTEXT_MAX_LOGICAL_ATTEMPTS),
-          maxAttemptsPerAccount: Math.min(
-            retryPolicy.maxAttemptsPerAccount,
-            LARGE_CONTEXT_MAX_ATTEMPTS_PER_ACCOUNT,
-          ),
-        }
-      : retryPolicy;
+    // Large bodies need a longer inactivity window while uploading and waiting
+    // for the first response event, but they remain subject to the same
+    // replay-safe retry policy and recovery deadline as ordinary requests.
+    // Keeping retry accounting in one place avoids a hidden second policy that
+    // turns a transient upstream outage into a user-visible failure after two
+    // attempts.
+    const requestRetryPolicy = retryPolicy;
     const recoveryDeadline = now().getTime() + retryPolicy.recoveryTimeoutMs;
     const maxProviderRetryAfterMs =
       retryPolicy.recoveryTimeoutMs > 30 * 60_000

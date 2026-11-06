@@ -184,12 +184,19 @@ describe("shipped runtime dependency audit", () => {
     }
   });
 
-  it("rejects reports filtered by global ignores rather than hiding runtime findings", () => {
+  it("rejects reports that claim vulnerabilities without advisory provenance", () => {
     const filtered = report();
     filtered.metadata.vulnerabilities.high = 1;
-    expect(() => parseAuditResult(result(filtered), "Synthetic")).toThrow(
-      "filtered reports are not accepted",
-    );
+    expect(() => parseAuditResult(result(filtered), "Synthetic")).toThrow("totals disagree");
+  });
+
+  it("accepts overlapping advisories whose totals count package instances", () => {
+    const overlapping = report({
+      "123": advisory("undici", "7.29.1", "high"),
+      "456": advisory("undici", "7.29.1", "high"),
+    });
+    overlapping.metadata.vulnerabilities.high = 1;
+    expect(parseAuditResult(result(overlapping), "Synthetic")).toHaveLength(2);
   });
 
   it("rejects unexpected advisory severity, missing provenance and inconsistent exit codes", () => {

@@ -590,7 +590,7 @@ describe("createWebSocketHttpBridge", () => {
       expect.objectContaining({
         eventType: "stream-closed-before-terminal",
         streamEnd: "eof",
-        streamBytes: expect.any(Number),
+        streamBytes: expect.any(Number) as unknown as number,
         streamEvents: 1,
         terminalObserved: false,
       }),
@@ -615,7 +615,7 @@ describe("createWebSocketHttpBridge", () => {
       expect.objectContaining({
         eventType: "stream-terminal-eof",
         streamEnd: "eof",
-        streamBytes: expect.any(Number),
+        streamBytes: expect.any(Number) as unknown as number,
         streamEvents: 1,
         terminalObserved: true,
       }),
@@ -632,6 +632,7 @@ describe("createWebSocketHttpBridge", () => {
         Promise.resolve({
           status: 200,
           body: (async function* () {
+            await Promise.resolve();
             yield 'data: {"type":"response.created"}\n\n';
             throw new Error("fixture transport failure");
           })(),
@@ -644,7 +645,7 @@ describe("createWebSocketHttpBridge", () => {
       expect.objectContaining({
         eventType: "stream-read-error",
         streamEnd: "error",
-        streamBytes: expect.any(Number),
+        streamBytes: expect.any(Number) as unknown as number,
         streamEvents: 1,
         terminalObserved: false,
       }),
@@ -661,6 +662,7 @@ describe("createWebSocketHttpBridge", () => {
         Promise.resolve({
           status: 200,
           body: (async function* () {
+            await Promise.resolve();
             yield 'data: {"type":"response.completed"}\n\n';
             throw new Error("fixture EPIPE");
           })(),

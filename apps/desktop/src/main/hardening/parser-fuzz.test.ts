@@ -282,10 +282,33 @@ describe("bounded parser and event fuzzing", () => {
         ).resolves.toBeUndefined();
         expect(sent).toEqual([]);
       } else if (validJson) {
+        const parsedPayload: unknown = JSON.parse(singleLinePayload);
+        const terminalObserved =
+          typeof parsedPayload === "object" &&
+          parsedPayload !== null &&
+          !Array.isArray(parsedPayload) &&
+          ["response.completed", "response.failed", "error"].includes(
+            (parsedPayload as Record<string, unknown>)["type"] as string,
+          );
         await expect(
           bridge(connection(sent), JSON.stringify({ type: "response.create" })),
         ).resolves.toBeUndefined();
-        expect(sent).toEqual([singleLinePayload]);
+        expect(sent).toEqual(
+          terminalObserved
+            ? [singleLinePayload]
+            : [
+                singleLinePayload,
+                JSON.stringify({
+                  type: "error",
+                  status: 502,
+                  error: {
+                    type: "invalid_request_error",
+                    code: "stream_closed_before_terminal",
+                    message: "Request could not be completed",
+                  },
+                }),
+              ],
+        );
       } else {
         await expect(
           bridge(connection(sent), JSON.stringify({ type: "response.create" })),

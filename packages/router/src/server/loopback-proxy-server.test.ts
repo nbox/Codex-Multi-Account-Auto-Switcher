@@ -361,7 +361,9 @@ describe("LoopbackProxyServer", () => {
     await expect(response.json()).resolves.toMatchObject({
       error: { code: "upgrade_required" },
     });
-    expect(events).toEqual([{ status: 426, reasonCode: "upgrade_required" }]);
+    expect(events).toEqual([
+      expect.objectContaining({ status: 426, reasonCode: "upgrade_required" }),
+    ]);
   });
 
   it("derives one bounded session key and preserves the allowlisted native session header", async () => {

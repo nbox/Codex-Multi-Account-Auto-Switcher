@@ -55,7 +55,8 @@ export interface DesktopIntegrationActionsOptions {
     | "restoreLatest"
     | "recoveryAssessment"
     | "adoptVerifiedCurrentState"
-  > & Partial<Pick<CodexSessionRetagService, "statusNonBlocking">>;
+  > &
+    Partial<Pick<CodexSessionRetagService, "statusNonBlocking">>;
   readonly nativeAuthMode?: Pick<
     NativeAuthModeManager,
     | "status"

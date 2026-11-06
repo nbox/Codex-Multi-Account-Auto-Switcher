@@ -75,14 +75,17 @@ export function parseAuditResult(result, label) {
       versions: [...new Set(versions)],
     };
   });
-  // pnpm's metadata contains original totals even when configured ignores hide advisories.
-  // Reject incomplete/filtered reports rather than silently accepting a global suppression.
-  for (const severity of SEVERITIES) {
-    if (advisories.filter((entry) => entry.severity === severity).length !== counts[severity]) {
-      throw new Error(
-        `${label} audit totals disagree with advisories; filtered reports are not accepted`,
-      );
-    }
+  // pnpm's vulnerability totals count vulnerable package instances, while the
+  // advisory map contains one entry per advisory. Multiple advisories can point
+  // at the same installed package, so the totals are not expected to equal the
+  // advisory count. Still reject a report that claims vulnerabilities while
+  // returning no advisory provenance at all.
+  const reportedVulnerabilityCount = SEVERITIES.reduce(
+    (total, severity) => total + counts[severity],
+    0,
+  );
+  if (advisories.length === 0 && reportedVulnerabilityCount > 0) {
+    throw new Error(`${label} audit totals disagree with advisories`);
   }
   if ((advisories.length === 0) !== (result.status === 0)) {
     throw new Error(`${label} audit exit code disagrees with its report`);

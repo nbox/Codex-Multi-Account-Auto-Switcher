@@ -4,6 +4,8 @@
 
 README проекта: [English](../../README.md) · [Русский](../../README.ru.md) · [简体中文](../../README.zh-Hans.md) · [Español](../../README.es.md) · [Deutsch](../../README.de.md) · [Français](../../README.fr.md) · [Português (Brasil)](../../README.pt-BR.md) · [हिन्दी](../../README.hi.md) · [日本語](../../README.ja.md) · [한국어](../../README.ko.md)
 
+Быстрые ссылки: [Возможности](../capabilities.ru.md) · [Частые вопросы](../faq.ru.md)
+
 Codex Multi-Account Auto-Switcher — локальный менеджер аккаунтов и маршрутизатор запросов Codex
 с учётом лимитов. Используйте принадлежащие вам аккаунты: переключайте их вручную или направляйте
 новые запросы через совместимый пул. Проект независим от OpenAI. Он не обходит лимиты, не выдаёт

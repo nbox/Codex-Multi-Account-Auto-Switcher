@@ -11,6 +11,10 @@
 </p>
 
 <p align="center">
+  <strong>Open-source ChatGPT/Codex Desktop multi-account switching for macOS and Windows.</strong>
+</p>
+
+<p align="center">
   <a href="../../releases/latest"><img src="https://img.shields.io/badge/download-latest%20release-2563eb" alt="Latest release" /></a>
   <img src="https://img.shields.io/badge/macOS-26%20Tahoe-111827" alt="macOS 26 Tahoe" />
   <img src="https://img.shields.io/badge/Windows-11-0078d4" alt="Windows 11" />
@@ -18,14 +22,13 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-6b7280" alt="GNU GPL v3 or later" /></a>
 </p>
 
-Codex Multi-Account Auto-Switcher is an open-source OpenAI Codex account switcher, ChatGPT
-multi-account manager, and quota-aware local router for people who use more than one account. It
-brings provider-reported quota monitoring, model-aware automatic switching, safe failover, token
-usage views, `auth.json` import, and local Codex storage cleanup into one macOS and Windows interface.
+Codex Multi-Account Auto-Switcher is an open-source ChatGPT/Codex Desktop account manager for people
+who use more than one OpenAI account. It shows provider-reported quotas, routes new Codex work through
+a compatible local account pool, and performs bounded failover when a request hits a temporary limit
+or upstream error. The native Codex interface, chats, files, projects, and voice remain in Codex.
 
-In practical terms, it is a local Sub2API-style account router for Codex: the account pool,
-quota-aware routing, and failover run on your computer instead of through a hosted gateway. It is
-an independent Codex-focused application, not the Sub2API project itself.
+The account vault, quota-aware routing, and recovery logic run locally on your computer. The project
+does not provide a hosted gateway, does not bypass provider limits, and is not affiliated with OpenAI.
 
 [Latest Release](../../releases/latest) · [User guide](docs/guides/en.md) ·
 [Installation](docs/installation.md) · [Recovery](docs/uninstall-and-recovery.md)
@@ -33,13 +36,35 @@ an independent Codex-focused application, not the Sub2API project itself.
 > This is an independent community project. It is not affiliated with, endorsed by, or supported
 > by OpenAI. Review the security and distribution notes before installing.
 
-## Why this project
+## What this is
 
-Codex normally uses one native sign-in at a time. This app keeps several user-owned accounts in an
-encrypted local vault and adds a reversible integration layer around Codex. You can keep native
-manual switching, or let the local router choose a compatible account for new work. Healthy session
-accounts are preferred; continuations that rely on an account-owned response anchor require that
-verified owner.
+Codex Desktop normally uses one native sign-in at a time. This app keeps several accounts that you
+own in an encrypted local vault and adds a reversible integration layer around Codex:
+
+- **Automatic switching** routes new work through a compatible account pool using quota, model,
+  workspace, subscription, priority, and account-health information.
+- **Native manual switching** lets you choose one account and restart Codex through a guarded handoff.
+- **Native feature preservation** keeps Codex's own projects, files, tools, chats, dictation, and
+  voice experience instead of rebuilding them in a separate chat client.
+
+## What this is not
+
+- An official OpenAI product or a replacement for ChatGPT or Codex.
+- A way to bypass subscription, rate, or model limits.
+- A hosted proxy, cloud account service, or shared account database.
+- A voice/Realtime proxy. Voice and dictation stay on Codex's native path; Switcher does not migrate
+  an active voice session between accounts.
+
+## At a glance
+
+| Need                                    | Switcher behavior                                                                               |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Use several ChatGPT/Codex accounts      | Save owned accounts locally and select an eligible pool                                         |
+| Avoid manual quota checks               | Refresh provider-reported five-hour and weekly windows when available                           |
+| Keep working after a pre-output failure | Retry within the configured budget and fail over to an eligible account                         |
+| Protect continuations and tool work     | Keep verified response ownership and never replay after visible output or a side effect         |
+| Keep native Codex behavior              | Use the existing Codex Desktop/CLI integration and native account identity                      |
+| Inspect or clean local history          | Preview protected chats, create verified snapshots, and use `codex-routerctl` recovery commands |
 
 ## Features
 
@@ -113,7 +138,7 @@ only an ad-hoc integrity signature. Verify `SHA256SUMS.txt` first; direct macOS 
 require Gatekeeper confirmation, and Windows may display SmartScreen. The complete platform steps
 are in [Installation](docs/installation.md).
 
-## First use
+## First use (Quick start)
 
 1. Start **Codex Multi-Account Auto-Switcher**.
 2. Open **Dashboard → Add account** and finish authorization in your browser.
@@ -221,6 +246,8 @@ build is recorded in its release notes.
 ## Documentation
 
 - [User guide: accounts, quotas, privacy, and safe recovery](docs/guides/en.md)
+- [Capability reference](docs/capabilities.md)
+- [Frequently asked questions](docs/faq.md)
 - [Installation and checksum verification](docs/installation.md)
 - [Getting started and daily use](docs/getting-started.md)
 - [Manual updates and rollback](docs/updates.md)

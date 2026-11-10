@@ -4,6 +4,8 @@ Guides: [English](en.md) · [Русский](ru.md) · [简体中文](zh-Hans.md
 
 Project READMEs: [English](../../README.md) · [Русский](../../README.ru.md) · [简体中文](../../README.zh-Hans.md) · [Español](../../README.es.md) · [Deutsch](../../README.de.md) · [Français](../../README.fr.md) · [Português (Brasil)](../../README.pt-BR.md) · [हिन्दी](../../README.hi.md) · [日本語](../../README.ja.md) · [한국어](../../README.ko.md)
 
+Quick references: [Capabilities](../capabilities.md) · [FAQ](../faq.md)
+
 Codex Multi-Account Auto-Switcher is a local account manager and quota-aware router for Codex.
 Use accounts you own, switch them explicitly, or route new work through a compatible pool.
 It is independent of OpenAI and does not bypass quotas, grant model access, or run models offline.

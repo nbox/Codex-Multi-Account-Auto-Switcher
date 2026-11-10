@@ -6,10 +6,9 @@ operational and error log needed for recovery; no diagnostic data is uploaded.
 
 ## Temporary sensitive HTTP error capture
 
-**This diagnostic candidate intentionally records HTTP error response bodies without redaction.**
-It is enabled in the normal runtime for the explicitly requested investigation, independently of
-the Detailed logging switch. It remains enabled at the maintainer's request during this
-investigation; release privacy review must explicitly account for this sensitive capture.
+**The development trace intentionally records HTTP error response bodies without redaction.**
+It is enabled by default for development runs, independently of the Detailed logging switch.
+Published builds do not capture these bodies.
 
 `ROUTER_UPSTREAM_ERROR_BODY_SENSITIVE` in the local `application.jsonl` log records each received
 HTTP error body chunk as unmasked `bodyText` and lossless `bodyBase64`, plus request/build/attempt
@@ -27,6 +26,23 @@ body. Those values will be recorded verbatim. Treat both log files as confidenti
 publish them or attach them to public issues. Raw capture records are excluded from the normal
 shareable JSON diagnostics export; it is not a substitute for the raw local log files. Files
 retain owner-only permissions.
+
+### Unknown local WebSocket messages
+
+When development tracing is enabled, a local WebSocket frame rejected before
+the account pipeline is written as `ROUTER_LOCAL_MESSAGE_SENSITIVE`. This
+forensic record contains the complete incoming frame as both UTF-8 text and
+base64, its safe top-level `messageType`, route, parser stage, rejection reason,
+and byte count. It is written only to the owner-local development log, is
+excluded from diagnostic previews and exports, and must not be published. The
+capture contains no request headers, cookies, or authorization metadata. It may
+still contain prompts, tool arguments, or other user data, so treat the raw
+JSONL file as private.
+
+This channel is intentionally separate from the normal redacted protocol trace:
+unknown fields are preserved verbatim for compatibility investigations, while
+regular operational logging remains safe and bounded. Packaged production
+runtime does not enable the forensic callback.
 
 ## Detailed logging for a failed transition
 
@@ -286,6 +302,11 @@ The log is stored at:
 - Windows: `%APPDATA%\Codex Multi-Account Auto-Switcher\logs\application.jsonl`
 
 The active file rotates at 2 MiB and retains one `.previous` file.
+
+For a local WebSocket `400 invalid_request`, look for `ROUTER_DOWNSTREAM_ERROR` with
+`source: local`. Its regular record contains the request ID, safe message type, rejection stage
+and reason, and input size. The complete input itself is available only in the separate
+development-only `ROUTER_LOCAL_MESSAGE_SENSITIVE` record described above.
 
 ## Manual smoke session
 

@@ -75,6 +75,22 @@ describe("IpcDiagnosticPreviewService", () => {
       },
       "fixture-build",
     );
+    new RedactedLogger(logs).sensitiveLocalWebSocketMessage(
+      {
+        requestId: "local-sensitive-fixture",
+        transport: "websocket-http",
+        route: "responses",
+        stage: "parse-message",
+        reason: "unexpected-message-type",
+        messageType: "response.cancel",
+        ingressBytes: 18,
+        storage: "memory",
+        complete: true,
+        rawBodyText: "private-local-frame",
+        rawBodyBase64: Buffer.from("private-local-frame").toString("base64"),
+      },
+      "fixture-build",
+    );
     new RedactedLogger(logs, () => "2026-07-23T10:00:00.000Z").error(
       "APP_FAILURE",
       "Bearer access-token-secret at /Users/private-user/Library/state.json",
@@ -160,6 +176,7 @@ describe("IpcDiagnosticPreviewService", () => {
     expect(response.json).not.toContain(sensitiveBody);
     expect(response.json).not.toContain(Buffer.from(sensitiveBody).toString("base64"));
     expect(response.json).not.toContain("ROUTER_UPSTREAM_ERROR_BODY_SENSITIVE");
+    expect(response.json).not.toContain("ROUTER_LOCAL_MESSAGE_SENSITIVE");
     expect(
       logs.search({ query: "ROUTER_UPSTREAM_ERROR_BODY_SENSITIVE", limit: 1 })[0]?.details,
     ).toMatchObject({ bodyText: sensitiveBody });

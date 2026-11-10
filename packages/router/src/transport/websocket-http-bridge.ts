@@ -12,11 +12,15 @@ import type {
 } from "../server/loopback-proxy-server.js";
 import type { LoopbackWebSocketConnection } from "../server/loopback-websocket-server.js";
 import type { NativeWebSocketPrewarmHandler } from "./account-aware-websocket-prewarm.js";
-import { prepareWebSocketCreateBody } from "./websocket-create-body.js";
+import {
+  InvalidWebSocketCreateBodyError,
+  prepareWebSocketCreateBody,
+} from "./websocket-create-body.js";
 import {
   emitRouterProtocolTrace,
   type RouterProtocolTraceSink,
   type RouterProtocolTraceEvent,
+  type LocalWebSocketMessageDiagnostic,
   type RouterTraceRequestKind,
 } from "../diagnostics/protocol-trace.js";
 import { classifyWebSocketRequestTraceKind } from "../diagnostics/request-classification.js";
@@ -36,6 +40,8 @@ export interface WebSocketHttpBridgeOptions {
   readonly maxEventBytes?: number;
   readonly createRequestId?: () => string;
   readonly onRequestBodyEvent?: (event: RequestBodyEvent) => void;
+  /** Development-only capture of a rejected local frame; never receives headers. */
+  readonly onSensitiveLocalMessage?: (event: LocalWebSocketMessageDiagnostic) => void;
   readonly protocolTrace?: RouterProtocolTraceSink;
   readonly nativePrewarm?: NativeWebSocketPrewarmHandler;
   /** Application-level liveness while the account pipeline is still pre-visible. */
@@ -49,7 +55,52 @@ interface ParsedCreate {
   readonly clientMetadata: unknown;
 }
 
-type ParseCreateResult = ParsedCreate | "unsupported-stream-id" | null;
+type ParseCreateResult =
+  | ParsedCreate
+  | "unsupported-stream-id"
+  | "invalid-json"
+  | "invalid-envelope"
+  | "missing-message-type"
+  | "unexpected-message-type";
+
+type LocalRequestRejection = NonNullable<RouterProtocolTraceEvent["localRequestRejection"]>;
+
+function safeMessageType(payload: string): string | undefined {
+  try {
+    const parsed = JSON.parse(payload) as unknown;
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+    if (!Object.hasOwn(parsed, "type")) return undefined;
+    const type = (parsed as Record<string, unknown>)["type"];
+    if (typeof type !== "string") return "unrecognized";
+    return /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(type) ? type : "unrecognized";
+  } catch {
+    return undefined;
+  }
+}
+
+const LOCAL_BODY_ERROR_REASONS = new Set([
+  "invalid-json",
+  "body-too-large",
+  "spool-capacity-exhausted",
+  "spool-budget-exhausted",
+  "ENOSPC",
+  "ENOENT",
+  "EACCES",
+  "EPERM",
+  "EIO",
+  "EMFILE",
+  "ENFILE",
+]);
+
+function localBodyErrorReason(error: unknown): string {
+  if (error instanceof InvalidWebSocketCreateBodyError) return error.reason;
+  if (error instanceof Error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (typeof code === "string" && LOCAL_BODY_ERROR_REASONS.has(code)) return code;
+    if (LOCAL_BODY_ERROR_REASONS.has(error.message)) return error.message;
+  }
+  return "unclassified";
+}
 
 const CLIENT_METADATA_HEADERS = new Set([
   "x-codex-parent-thread-id",
@@ -296,11 +347,13 @@ function parseCreate(payload: string): ParseCreateResult {
   try {
     parsed = JSON.parse(payload);
   } catch {
-    return null;
+    return "invalid-json";
   }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+    return "invalid-envelope";
   const record = parsed as Record<string, unknown>;
-  if (record["type"] !== "response.create") return null;
+  if (!Object.hasOwn(record, "type")) return "missing-message-type";
+  if (record["type"] !== "response.create") return "unexpected-message-type";
   if (record["stream_id"] !== undefined) return "unsupported-stream-id";
   return {
     body: {
@@ -720,6 +773,51 @@ export function createWebSocketHttpBridge(
   const previousTurnMetadata = new WeakMap<LoopbackWebSocketConnection, string>();
   return async (connection, incomingPayload) => {
     const route = connection.route ?? "responses";
+    const requestId = createRequestId();
+    const rejectLocalRequest = async (stage: LocalRequestRejection["stage"], reason: string) => {
+      const messageType =
+        typeof incomingPayload === "string" ? safeMessageType(incomingPayload) : undefined;
+      if (typeof incomingPayload === "string") {
+        try {
+          options.onSensitiveLocalMessage?.({
+            requestId,
+            transport: "websocket-http",
+            route,
+            stage,
+            reason,
+            ...(messageType === undefined ? {} : { messageType }),
+            ingressBytes: Buffer.byteLength(incomingPayload, "utf8"),
+            storage: "memory",
+            complete: true,
+            rawBodyText: incomingPayload,
+            rawBodyBase64: Buffer.from(incomingPayload, "utf8").toString("base64"),
+          });
+        } catch {
+          // Forensic capture must never affect request routing.
+        }
+      }
+      const written = await sendTerminalError(connection, "invalid_request", 400);
+      emitRouterProtocolTrace(options.protocolTrace, {
+        requestId,
+        transport: "websocket-http",
+        route,
+        requestKind: "unknown",
+        phase: "terminal",
+        eventType: written
+          ? "router.downstream-error-written"
+          : "router.downstream-error-unwritten",
+        localRequestRejection: {
+          stage,
+          reason,
+          ...(messageType === undefined ? {} : { messageType }),
+          ingressBytes:
+            typeof incomingPayload === "string"
+              ? Buffer.byteLength(incomingPayload, "utf8")
+              : incomingPayload.byteLength,
+          storage: typeof incomingPayload === "string" ? "memory" : incomingPayload.storage,
+        },
+      });
+    };
     let payload: string;
     if (typeof incomingPayload === "string") {
       payload = incomingPayload;
@@ -728,11 +826,12 @@ export function createWebSocketHttpBridge(
           await sendTerminalError(connection, "native_prewarm_unavailable", 503);
           return;
         }
-        await options.nativePrewarm(connection, payload, createRequestId());
+        await options.nativePrewarm(connection, payload, requestId);
         return;
       }
     } else {
       let prepared: ReplayableJsonBody | undefined;
+      let stage: LocalRequestRejection["stage"] = "prepare-body";
       try {
         const converted = await prepareWebSocketCreateBody(incomingPayload);
         prepared = converted.body;
@@ -743,7 +842,9 @@ export function createWebSocketHttpBridge(
           forwardedBytes: prepared.byteLength,
           storage: prepared.storage,
         });
+        stage = "materialize-body";
         const materialized = await materializeReplayableJsonBody(prepared);
+        stage = "prepare-request";
         const body = materialized ?? prepared;
         const promptCacheKey = isReplayableJsonBody(body)
           ? body.metadata.promptCacheKey
@@ -753,7 +854,6 @@ export function createWebSocketHttpBridge(
           clientMetadataHeaders(converted.clientMetadata),
         );
         const sessionKey = sessionKeyFromHeaders(requestHeaders, promptCacheKey);
-        const requestId = createRequestId();
         const effectiveTurnMetadata = headerValue(requestHeaders, "x-codex-turn-metadata");
         traceCreateConversion({
           sink: options.protocolTrace,
@@ -822,14 +922,8 @@ export function createWebSocketHttpBridge(
           );
         }
         return;
-      } catch {
-        emitBodyEvent(options.onRequestBodyEvent, {
-          transport: "websocket",
-          outcome: "rejected",
-          ingressBytes: incomingPayload.byteLength,
-          reasonCode: "invalid_request",
-        });
-        await sendTerminalError(connection, "invalid_request", 400);
+      } catch (error) {
+        await rejectLocalRequest(stage, localBodyErrorReason(error));
         return;
       } finally {
         await prepared?.dispose();
@@ -837,17 +931,16 @@ export function createWebSocketHttpBridge(
       }
     }
     const parsed = parseCreate(payload);
-    if (parsed === null) {
-      await sendTerminalError(connection, "invalid_request", 400);
-      return;
-    }
     if (parsed === "unsupported-stream-id") {
       await sendTerminalError(connection, "unsupported_stream_id", 400);
       return;
     }
+    if (typeof parsed === "string") {
+      await rejectLocalRequest("parse-message", parsed);
+      return;
+    }
     const requestHeaders = mergedHeaders(connection, parsed.headers);
     const sessionKey = sessionKeyFromHeaders(requestHeaders, parsed.body["prompt_cache_key"]);
-    const requestId = createRequestId();
     const bodyKeys = Object.keys(parsed.body);
     const effectiveTurnMetadata = headerValue(requestHeaders, "x-codex-turn-metadata");
     traceCreateConversion({

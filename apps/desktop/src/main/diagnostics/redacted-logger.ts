@@ -1,5 +1,6 @@
 import { redactText, sanitizeLogValue, type RedactedValue } from "./redaction.js";
 import type { HttpErrorResponseBodyDiagnostic } from "../router/fetch-account-upstream.js";
+import type { LocalWebSocketMessageDiagnostic } from "@codex-switcher/router";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -71,6 +72,41 @@ export class RedactedLogger {
       });
     } catch {
       // Sensitive capture is still diagnostic only; it cannot break routing.
+    }
+  }
+
+  /**
+   * Development-only forensic capture. The payload is deliberately written
+   * through this separate method so raw protocol frames cannot enter normal
+   * redacted logs or shareable diagnostic exports by accident.
+   */
+  public sensitiveLocalWebSocketMessage(
+    event: LocalWebSocketMessageDiagnostic,
+    buildId: string,
+  ): void {
+    try {
+      this.sink.write({
+        timestamp: this.now(),
+        level: "warn",
+        eventCode: "ROUTER_LOCAL_MESSAGE_SENSITIVE",
+        message: "Unredacted local WebSocket message; do not publish this log",
+        details: {
+          buildId,
+          requestId: event.requestId,
+          transport: event.transport,
+          route: event.route,
+          stage: event.stage,
+          reason: event.reason,
+          ...(event.messageType === undefined ? {} : { messageType: event.messageType }),
+          ingressBytes: event.ingressBytes,
+          storage: event.storage,
+          complete: event.complete,
+          ...(event.rawBodyText === undefined ? {} : { rawBodyText: event.rawBodyText }),
+          ...(event.rawBodyBase64 === undefined ? {} : { rawBodyBase64: event.rawBodyBase64 }),
+        },
+      });
+    } catch {
+      // Forensic capture must never affect request routing.
     }
   }
 

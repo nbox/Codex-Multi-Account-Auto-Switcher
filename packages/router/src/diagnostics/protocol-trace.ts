@@ -103,6 +103,15 @@ export interface RouterProtocolTraceEvent {
   readonly upstreamErrorCode?: string;
   /** Recognized parameter name only; never the parameter's value. */
   readonly upstreamErrorParam?: string;
+  /** Local WebSocket rejection, before the upstream account pipeline. */
+  readonly localRequestRejection?: {
+    readonly stage: "parse-message" | "prepare-body" | "materialize-body" | "prepare-request";
+    readonly reason: string;
+    /** Safe top-level WebSocket message type, when it can be parsed. */
+    readonly messageType?: string;
+    readonly ingressBytes: number;
+    readonly storage: "memory" | "file";
+  };
   /** Names and value kinds only; never upstream values or messages. */
   readonly upstreamFailureShape?: string;
   /** Exact-template diagnostic only; never used to classify failures or authorize retries. */
@@ -133,6 +142,27 @@ export interface RouterProtocolTraceEvent {
   readonly streamBytes?: number;
   readonly streamEvents?: number;
   readonly terminalObserved?: boolean;
+}
+
+/**
+ * Development-only forensic capture for a local WebSocket message rejected
+ * before it reaches an account or the upstream provider. This type is kept
+ * separate from RouterProtocolTraceEvent so raw payloads cannot accidentally
+ * enter the normal operational trace or a shareable diagnostic bundle.
+ */
+export interface LocalWebSocketMessageDiagnostic {
+  readonly requestId: string;
+  readonly transport: "websocket-http";
+  readonly route: RouterTraceRoute;
+  readonly stage: "parse-message" | "prepare-body" | "materialize-body" | "prepare-request";
+  readonly reason: string;
+  readonly messageType?: string;
+  readonly ingressBytes: number;
+  readonly storage: "memory" | "file";
+  readonly complete: boolean;
+  /** Full raw local protocol frame. Never include request headers here. */
+  readonly rawBodyText?: string;
+  readonly rawBodyBase64?: string;
 }
 
 export type RouterProtocolTraceSink = (event: RouterProtocolTraceEvent) => void;

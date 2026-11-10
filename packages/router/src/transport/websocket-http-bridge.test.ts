@@ -12,6 +12,8 @@ import {
 import { createWebSocketHttpBridge } from "./websocket-http-bridge.js";
 import { collectReplayableJsonBody, isReplayableJsonBody } from "../body/replayable-json-body.js";
 
+type WebSocketResponseHandler = Parameters<typeof createWebSocketHttpBridge>[0]["responses"];
+
 const ONE_RUN_ACCOUNT = accountId("11111111-1111-4111-8111-111111111111");
 const ALTERNATE_ACCOUNT = accountId("22222222-2222-4222-8222-222222222222");
 
@@ -54,6 +56,118 @@ function connection(
 }
 
 describe("createWebSocketHttpBridge", () => {
+  it.each([
+    ['{"input":"private-input"', "invalid-json"],
+    ["[]", "invalid-envelope"],
+    ['{"input":"private-input"}', "missing-message-type"],
+    ['{"type":"private-message-type","input":"private-input"}', "unexpected-message-type"],
+  ])("diagnoses a local text rejection (%s)", async (payload, reason) => {
+    const state = connection();
+    const responses = vi.fn<WebSocketResponseHandler>();
+    const protocolTrace = vi.fn();
+    const bridge = createWebSocketHttpBridge({
+      responses,
+      protocolTrace,
+      createRequestId: () => "local-request-id",
+    });
+
+    await bridge(state.value, payload);
+
+    expect(responses).not.toHaveBeenCalled();
+    expect(protocolTrace).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        requestId: "local-request-id",
+        eventType: "router.downstream-error-written",
+        localRequestRejection: expect.objectContaining({
+          stage: "parse-message",
+          reason,
+          ingressBytes: Buffer.byteLength(payload),
+          storage: "memory",
+        }),
+      }),
+    );
+    expect(JSON.stringify(protocolTrace.mock.calls)).not.toContain("private-input");
+    expect(state.sent).toEqual([
+      JSON.stringify({
+        type: "error",
+        status: 400,
+        error: {
+          type: "invalid_request_error",
+          code: "invalid_request",
+          message: "Request could not be completed",
+        },
+      }),
+    ]);
+  });
+
+  it("captures the complete rejected local frame and its message type in forensic mode", async () => {
+    const payload = JSON.stringify({
+      type: "response.cancel",
+      response_id: "resp-private",
+      unexpected: { changed: true, nested: ["value"] },
+    });
+    const state = connection();
+    const responses = vi.fn<WebSocketResponseHandler>();
+    const forensic = vi.fn();
+    const bridge = createWebSocketHttpBridge({
+      responses,
+      onSensitiveLocalMessage: forensic,
+      createRequestId: () => "forensic-request-id",
+    });
+
+    await bridge(state.value, payload);
+
+    expect(forensic).toHaveBeenCalledExactlyOnceWith({
+      requestId: "forensic-request-id",
+      transport: "websocket-http",
+      route: "responses",
+      stage: "parse-message",
+      reason: "unexpected-message-type",
+      messageType: "response.cancel",
+      ingressBytes: Buffer.byteLength(payload, "utf8"),
+      storage: "memory",
+      complete: true,
+      rawBodyText: payload,
+      rawBodyBase64: Buffer.from(payload, "utf8").toString("base64"),
+    });
+  });
+
+  it("records why a spooled request was rejected without forwarding it", async () => {
+    const payload =
+      '{"type":"response.create","previous_response_id":"private-anchor","previous_response_id":null}';
+    const source = await collectReplayableJsonBody(
+      (async function* () {
+        await Promise.resolve();
+        yield payload;
+      })(),
+      { maxBytes: 4_096, memoryBytes: 32 },
+    );
+    const state = connection();
+    const responses = vi.fn<WebSocketResponseHandler>();
+    const protocolTrace = vi.fn();
+    const bridge = createWebSocketHttpBridge({ responses, protocolTrace });
+
+    try {
+      await bridge(state.value, source);
+
+      expect(responses).not.toHaveBeenCalled();
+      expect(protocolTrace).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          eventType: "router.downstream-error-written",
+          localRequestRejection: {
+            stage: "prepare-body",
+            reason: "duplicate-response-anchor",
+            ingressBytes: Buffer.byteLength(payload),
+            storage: "file",
+          },
+        }),
+      );
+      expect(JSON.stringify(protocolTrace.mock.calls)).not.toContain("private-anchor");
+    } finally {
+      await source.dispose();
+    }
+  });
+
   it.each(["string", "file"] as const)(
     "delegates an unsupported client anchor, then accepts full input without reinjecting one (%s)",
     async (bodyMode) => {

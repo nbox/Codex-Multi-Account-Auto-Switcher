@@ -20,6 +20,7 @@ import {
   type ResponseAnchorOwnershipPort,
   type ResponseTokenUsageSink,
   type RouterProtocolTraceSink,
+  type LocalWebSocketMessageDiagnostic,
   type RoutingEventSink,
 } from "@codex-switcher/router";
 import {
@@ -212,6 +213,7 @@ export interface DesktopRouterRuntimeOptions {
   readonly onHttpAttemptFailure?: (event: HttpAttemptFailureDiagnostic) => void;
   readonly onHttpAttemptHeaders?: (event: HttpAttemptHeadersDiagnostic) => void;
   readonly onHttpErrorResponseBody?: (event: HttpErrorResponseBodyDiagnostic) => void;
+  readonly onSensitiveLocalMessage?: (event: LocalWebSocketMessageDiagnostic) => void;
   readonly onLocalRouteRejection?: (event: LocalRouteRejectionEvent) => void;
   readonly onLocalAdmissionRejection?: (event: LocalAdmissionRejectionEvent) => void;
   readonly protocolTrace?: RouterProtocolTraceSink;
@@ -520,6 +522,9 @@ export class DesktopRouterRuntime implements LifecycleService {
                 ...(options.onRequestBodyEvent === undefined
                   ? {}
                   : { onRequestBodyEvent: options.onRequestBodyEvent }),
+                ...(options.onSensitiveLocalMessage === undefined
+                  ? {}
+                  : { onSensitiveLocalMessage: options.onSensitiveLocalMessage }),
               }),
             },
           }

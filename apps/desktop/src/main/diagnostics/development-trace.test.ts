@@ -58,6 +58,7 @@ describe("DevelopmentTrace", () => {
       expect(errors[0]?.details).toMatchObject({
         requestId: id,
         buildId: "b4ca12abcdef",
+        source: "upstream",
         status: 400,
         errorCode: "previous_response_not_found",
         parameter: "previous_response_id",
@@ -77,6 +78,40 @@ describe("DevelopmentTrace", () => {
       subject.finish();
     },
   );
+
+  it("records a local rejection even with development tracing disabled", () => {
+    const { store, subject } = trace(false);
+    const id = "00000000-0000-4000-8000-000000000911";
+    subject.recordRouterProtocolEvent({
+      requestId: id,
+      transport: "websocket-http",
+      route: "responses",
+      requestKind: "unknown",
+      phase: "terminal",
+      eventType: "router.downstream-error-written",
+      localRequestRejection: {
+        stage: "prepare-body",
+        reason: "duplicate-response-anchor",
+        ingressBytes: 15_000,
+        storage: "file",
+      },
+    });
+
+    const errors = store.search({ query: "ROUTER_DOWNSTREAM_ERROR", limit: 10 });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.details).toMatchObject({
+      requestId: id,
+      source: "local",
+      status: 400,
+      errorCode: "invalid_request",
+      route: "responses",
+      stage: "prepare-body",
+      reason: "duplicate-response-anchor",
+      ingressBytes: 15_000,
+      storage: "file",
+      delivery: "written",
+    });
+  });
 
   it("keeps arbitrary downstream error fields out of operational diagnostics", () => {
     const { store, subject } = trace(false);

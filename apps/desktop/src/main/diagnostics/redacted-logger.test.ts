@@ -61,6 +61,37 @@ describe("diagnostic redaction", () => {
     ).not.toThrow();
   });
 
+  it("preserves a full local forensic frame only through the sensitive sink", () => {
+    const lines: string[] = [];
+    const logger = new RedactedLogger(new JsonLineLogSink((line) => lines.push(line)));
+    const body = JSON.stringify({
+      type: "response.cancel",
+      unexpected: { value: "access-token-private-frame" },
+    });
+    logger.sensitiveLocalWebSocketMessage(
+      {
+        requestId: "local-request",
+        transport: "websocket-http",
+        route: "responses",
+        stage: "parse-message",
+        reason: "unexpected-message-type",
+        messageType: "response.cancel",
+        ingressBytes: Buffer.byteLength(body),
+        storage: "memory",
+        complete: true,
+        rawBodyText: body,
+        rawBodyBase64: Buffer.from(body).toString("base64"),
+      },
+      "fixture-build",
+    );
+    expect(JSON.parse(lines[0] ?? "{}")).toMatchObject({
+      eventCode: "ROUTER_LOCAL_MESSAGE_SENSITIVE",
+      details: { rawBodyText: body, messageType: "response.cancel" },
+    });
+    logger.warn("REGULAR_EVENT", "redacted operational log", { body });
+    expect(lines[1]).not.toContain("access-token-private-frame");
+  });
+
   it("redacts bearer, JWT, assignment, prefixed-token, and URL query forms", () => {
     const input = [
       `Bearer ${FIXTURE_SECRETS[0]}`,

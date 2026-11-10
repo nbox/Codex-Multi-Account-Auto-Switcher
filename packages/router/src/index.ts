@@ -165,6 +165,7 @@ export {
 } from "./transport/account-aware-websocket-prewarm.js";
 export {
   emitRouterProtocolTrace,
+  type LocalWebSocketMessageDiagnostic,
   type RouterProtocolTraceEvent,
   type RouterProtocolTraceSink,
   type RouterTracePhase,

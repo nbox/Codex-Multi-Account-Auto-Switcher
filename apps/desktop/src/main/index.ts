@@ -595,9 +595,13 @@ async function startDesktopApplication(): Promise<void> {
     onHttpAttemptHeaders: (event) => {
       logger.info("ROUTER_HTTP_ATTEMPT_HEADERS", "HTTP attempt received response headers", event);
     },
-    // Temporary explicit user-requested capture for the unresolved upstream 400.
-    // This intentionally bypasses redaction only for HTTP error response bodies.
-    onHttpErrorResponseBody: (event) => logger.sensitiveUpstreamErrorBody(event, buildId),
+    // Only development diagnostics may retain unredacted HTTP error bodies.
+    ...(runtimeConfig.developmentTraceEnabled
+      ? {
+          onHttpErrorResponseBody: (event) => logger.sensitiveUpstreamErrorBody(event, buildId),
+          onSensitiveLocalMessage: (event) => logger.sensitiveLocalWebSocketMessage(event, buildId),
+        }
+      : {}),
     protocolTrace: (event) => {
       developmentTrace.recordRouterProtocolEvent(event);
       if (

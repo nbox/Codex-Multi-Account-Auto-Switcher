@@ -30,8 +30,29 @@ function isWhitespace(byte: number): boolean {
   return byte === 0x20 || byte === 0x09 || byte === 0x0a || byte === 0x0d;
 }
 
-function invalidCreateBody(): Error {
-  return new Error("invalid-websocket-create-body");
+export class InvalidWebSocketCreateBodyError extends Error {
+  public constructor(
+    public readonly reason:
+      | "invalid-envelope"
+      | "root-key-too-large"
+      | "control-member-too-large"
+      | "invalid-control-member"
+      | "missing-message-type"
+      | "duplicate-message-type"
+      | "unexpected-message-type"
+      | "duplicate-client-metadata"
+      | "duplicate-background"
+      | "duplicate-response-anchor"
+      | "incomplete-body-copy",
+  ) {
+    super("invalid-websocket-create-body");
+  }
+}
+
+function invalidCreateBody(
+  reason: InvalidWebSocketCreateBodyError["reason"] = "invalid-envelope",
+): InvalidWebSocketCreateBodyError {
+  return new InvalidWebSocketCreateBodyError(reason);
 }
 
 /**
@@ -122,7 +143,7 @@ class RootMemberScanner {
     }
     if (byte !== 0x22) {
       this.#keyBytes.push(byte);
-      if (this.#keyBytes.length > 8_192) throw invalidCreateBody();
+      if (this.#keyBytes.length > 8_192) throw invalidCreateBody("root-key-too-large");
       return;
     }
     try {
@@ -237,7 +258,8 @@ async function readRange(
   start: number,
   end: number,
 ): Promise<Uint8Array> {
-  if (end < start || end - start > MAX_CONTROL_MEMBER_BYTES) throw invalidCreateBody();
+  if (end < start || end - start > MAX_CONTROL_MEMBER_BYTES)
+    throw invalidCreateBody("control-member-too-large");
   const chunks: Uint8Array[] = [];
   let offset = 0;
   for await (const chunk of body.open()) {
@@ -254,14 +276,11 @@ async function readRange(
 }
 
 async function parsedMemberValue(body: ReplayableJsonBody, member: RootMember): Promise<unknown> {
+  const bytes = await readRange(body, member.valueStart, member.end);
   try {
-    return JSON.parse(
-      new TextDecoder("utf-8", { fatal: true }).decode(
-        await readRange(body, member.valueStart, member.end),
-      ),
-    ) as unknown;
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
   } catch {
-    throw invalidCreateBody();
+    throw invalidCreateBody("invalid-control-member");
   }
 }
 
@@ -300,7 +319,7 @@ async function writeSelectedMembers(
     }
     offset = chunkEnd;
   }
-  if (memberIndex !== members.length) throw invalidCreateBody();
+  if (memberIndex !== members.length) throw invalidCreateBody("incomplete-body-copy");
   if (members.length > 0) await writer.write(",");
   await writer.write('"stream":true}');
 }
@@ -315,26 +334,25 @@ export async function prepareWebSocketCreateBody(
 ): Promise<PreparedWebSocketCreateBody> {
   const members = await scanMembers(source);
   const typeMembers = members.filter((member) => member.key === "type");
-  if (
-    typeMembers.length !== 1 ||
-    (await parsedMemberValue(source, typeMembers[0] as RootMember)) !== "response.create"
-  ) {
-    throw invalidCreateBody();
-  }
+  const [typeMember] = typeMembers;
+  if (typeMember === undefined) throw invalidCreateBody("missing-message-type");
+  if (typeMembers.length > 1) throw invalidCreateBody("duplicate-message-type");
+  if ((await parsedMemberValue(source, typeMember)) !== "response.create")
+    throw invalidCreateBody("unexpected-message-type");
   const metadataMembers = members.filter((member) => member.key === "client_metadata");
-  if (metadataMembers.length > 1) throw invalidCreateBody();
+  if (metadataMembers.length > 1) throw invalidCreateBody("duplicate-client-metadata");
   const clientMetadata =
     metadataMembers[0] === undefined
       ? undefined
       : await parsedMemberValue(source, metadataMembers[0]);
   const backgroundMembers = members.filter((member) => member.key === "background");
-  if (backgroundMembers.length > 1) throw invalidCreateBody();
+  if (backgroundMembers.length > 1) throw invalidCreateBody("duplicate-background");
   const background =
     backgroundMembers[0] === undefined
       ? false
       : (await parsedMemberValue(source, backgroundMembers[0])) === true;
   const anchorMembers = members.filter((member) => member.key === "previous_response_id");
-  if (anchorMembers.length > 1) throw invalidCreateBody();
+  if (anchorMembers.length > 1) throw invalidCreateBody("duplicate-response-anchor");
   const retained = members.filter(
     (member) =>
       member.key !== "type" &&

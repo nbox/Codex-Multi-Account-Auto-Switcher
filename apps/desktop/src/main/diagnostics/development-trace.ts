@@ -569,8 +569,9 @@ export class DevelopmentTrace implements IpcInvocationObserver {
       (event.eventType === "router.downstream-error-written" ||
         event.eventType === "router.downstream-error-unwritten")
     ) {
-      // This witness arrives after the routing aggregate was finalized. Keep it
-      // as an operational error record, never resurrect an orphan aggregate.
+      // This witness is outside the routing aggregate: it was either finalized
+      // upstream or never started for a local rejection.
+      const local = event.localRequestRejection;
       this.#options.logger.warn(
         "ROUTER_DOWNSTREAM_ERROR",
         "WebSocket terminal error write result",
@@ -579,6 +580,19 @@ export class DevelopmentTrace implements IpcInvocationObserver {
           buildId: this.#buildId,
           transport: event.transport,
           delivery: event.eventType === "router.downstream-error-written" ? "written" : "unwritten",
+          source: local === undefined ? "upstream" : "local",
+          ...(local === undefined
+            ? {}
+            : {
+                status: 400,
+                errorCode: "invalid_request",
+                route: event.route,
+                stage: local.stage,
+                reason: local.reason,
+                ...(local.messageType === undefined ? {} : { messageType: local.messageType }),
+                ingressBytes: local.ingressBytes,
+                storage: local.storage,
+              }),
           ...(event.upstreamStatus !== undefined &&
           Number.isInteger(event.upstreamStatus) &&
           event.upstreamStatus >= 100 &&

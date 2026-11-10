@@ -498,6 +498,15 @@
     "desktopRunning": "Le processus Codex est lancé. Cela ne confirme pas la connexion au compte.",
     "desktopUnknown": "Impossible de vérifier le processus Codex.",
     "mode": {
+      "profileBlockedTitle": "Changement de compte suspendu",
+      "profileAdoptionTitle": "Codex est ouvert directement",
+      "profileAdoptionDescription": "Switcher a retrouvé le même profil Codex après un changement de volume système. Confirmez-le pour activer le changement natif sans modifier votre session ni vos discussions.",
+      "profileAdoptionAction": "Confirmer le profil et activer le changement",
+      "profileAdoptionSucceeded": "Profil confirmé. Le changement natif est disponible.",
+      "profileBlockedDescription": "Switcher n’a pas pu vérifier le lien avec ce profil Codex. Si Codex s’ouvre directement, vous pouvez continuer à l’utiliser. Ne renommez ni ne remplacez ses fichiers.",
+      "profileDetachDescription": "Switcher peut retirer sa connexion locale et rouvrir Codex avec votre session actuelle. Les discussions, projets et comptes enregistrés restent inchangés. Les tâches en cours peuvent être interrompues.",
+      "profileDetachAction": "Ouvrir Codex sans Switcher",
+      "profileDetachSucceeded": "Codex s’est ouvert sans Switcher. Si nécessaire, connectez-vous directement dans Codex.",
       "kicker": "Mode d’intégration",
       "title": "Choisir comment Codex utilise les comptes",
       "description": {

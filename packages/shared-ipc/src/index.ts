@@ -634,6 +634,7 @@ export const integrationStatusResponseSchema = z
     router: integrationRouterSchema,
     cli: integrationCliSchema,
     restartRequired: z.boolean(),
+    emergencyDetachAvailable: z.literal(true).optional(),
     desktopState: z
       .enum([
         "running",
@@ -660,10 +661,22 @@ export const disconnectIntegrationRequestSchema = z
 export const repairIntegrationRequestSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
-    strategy: z.enum(["restore-native", "reconnect"]),
+    strategy: z.enum([
+      "restore-native",
+      "reconnect",
+      "open-without-switcher",
+      "adopt-native-profile",
+    ]),
     consent: z.literal(true).optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (request) =>
+      (request.strategy !== "open-without-switcher" &&
+        request.strategy !== "adopt-native-profile") ||
+      request.consent === true,
+  );
+export type IntegrationRepairStrategy = z.infer<typeof repairIntegrationRequestSchema>["strategy"];
 export const sessionRetagPreviewSchema = z
   .object({
     sourceProvider: z.enum(["openai", "codex-switcher"]),
@@ -1066,6 +1079,7 @@ export const nativeSwitchGuardStatusResponseSchema = z
       "refresh-draining",
       "switching",
       "ownership-unverified",
+      "profile-unverified",
       "interface-account-unset",
     ]),
   })
@@ -1098,6 +1112,7 @@ export const integrationModeStatusResponseSchema = z
     credentialConflict: nativeCredentialConflictSchema.nullable().optional(),
     available: z.boolean(),
     errorCode: integrationModeErrorCodeSchema,
+    profileAdoptionAvailable: z.literal(true).optional(),
   })
   .strict();
 export const importNativeAccountRequestSchema = z
@@ -1623,7 +1638,7 @@ export interface RendererApi {
   getIntegrationStatus(): Promise<IntegrationStatusResponse>;
   connectIntegration(consent: true): Promise<IntegrationMutationResponse>;
   disconnectIntegration(restoreChats?: boolean): Promise<IntegrationMutationResponse>;
-  repairIntegration(strategy: "restore-native" | "reconnect"): Promise<IntegrationMutationResponse>;
+  repairIntegration(strategy: IntegrationRepairStrategy): Promise<IntegrationMutationResponse>;
   getSessionHistoryStatus(): Promise<SessionHistoryStatusResponse>;
   adoptSessionHistory(): Promise<RestartCodexResponse>;
   restoreSessionHistory(): Promise<RestartCodexResponse>;

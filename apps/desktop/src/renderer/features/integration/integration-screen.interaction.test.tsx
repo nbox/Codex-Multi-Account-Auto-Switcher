@@ -709,8 +709,6 @@ describe("IntegrationPanel interactions", () => {
   });
 
   it.each([
-    ["automatic-router", "native-profile-changed"],
-    ["native-manual", "native-profile-changed"],
     ["automatic-router", "native-auth-drift"],
     ["automatic-router", "native-auth-missing"],
     ["native-manual", "native-auth-drift"],
@@ -742,11 +740,9 @@ describe("IntegrationPanel interactions", () => {
       });
       render(<IntegrationScreen />);
       const explanation =
-        errorCode === "native-profile-changed"
-          ? "The Codex profile directory changed or its connection to the saved Switcher state could not be verified. Account changes are blocked until the new profile is explicitly reconciled. Your current sign-in and backups remain unchanged."
-          : errorCode === "native-auth-drift"
-            ? "The current Codex sign-in does not match the state saved by Switcher. Account changes are blocked until this difference is reviewed. Your current sign-in and backups remain unchanged."
-            : "Switcher could not verify a complete native sign-in in the supported Codex credential file. Account changes are blocked. This does not establish that Codex is signed out.";
+        errorCode === "native-auth-drift"
+          ? "The current Codex sign-in does not match the state saved by Switcher. Account changes are blocked until this difference is reviewed. Your current sign-in and backups remain unchanged."
+          : "Switcher could not verify a complete native sign-in in the supported Codex credential file. Account changes are blocked. This does not establish that Codex is signed out.";
       expect(await screen.findByText(explanation)).toBeInstanceOf(HTMLElement);
       const nativeTab = await screen.findByRole<HTMLButtonElement>("tab", {
         name: "Native manual",
@@ -763,6 +759,55 @@ describe("IntegrationPanel interactions", () => {
       expect(activateNativeAccount).not.toHaveBeenCalled();
       expect(activateAutomaticIntegration).not.toHaveBeenCalled();
       expect(recoverNativeIntegration).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([false, true])(
+    "offers only the verified emergency exit for a profile mismatch (available: %s)",
+    async (eligible) => {
+      const repairIntegration = vi.fn<RendererApi["repairIntegration"]>().mockResolvedValue({
+        apiVersion: 1,
+        changed: true,
+        errorCode: null,
+        status: NOT_CONNECTED,
+      });
+      const restartCodex = vi.fn<RendererApi["restartCodex"]>();
+      const getRoutingStatus = vi.fn<RendererApi["getRoutingStatus"]>();
+      installRendererApi({
+        repairIntegration,
+        restartCodex,
+        getRoutingStatus,
+        getIntegrationMode: vi.fn().mockResolvedValue({
+          ...modeStatus("automatic-router", FIRST_ACCOUNT_ID),
+          available: false,
+          errorCode: "native-profile-changed",
+        }),
+        getIntegrationStatus: vi.fn().mockResolvedValue({
+          ...NOT_CONNECTED,
+          code: "repair-required",
+          desktopState: "not-running",
+          ...(eligible ? { emergencyDetachAvailable: true } : {}),
+        }),
+        getSessionHistoryStatus: vi.fn().mockResolvedValue(HISTORY),
+        listAccounts: vi.fn().mockResolvedValue({ accounts: ACCOUNTS, apiVersion: 1 }),
+      });
+      render(<IntegrationScreen />);
+      await screen.findByText("Account switching is paused");
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
+      expect(screen.queryByRole("tab")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Restart Codex" })).toBeNull();
+      expect(screen.getByRole("link", { name: "Open diagnostics" })).toBeInstanceOf(HTMLElement);
+      const open = screen.queryByRole("button", { name: "Open Codex without Switcher" });
+      if (eligible) {
+        expect(open).toBeInstanceOf(HTMLElement);
+        await userEvent.setup().click(open!);
+        expect(repairIntegration).toHaveBeenCalledExactlyOnceWith("open-without-switcher");
+      } else {
+        expect(open).toBeNull();
+        expect(repairIntegration).not.toHaveBeenCalled();
+      }
+      expect(restartCodex).not.toHaveBeenCalled();
+      expect(getRoutingStatus).not.toHaveBeenCalled();
     },
   );
 

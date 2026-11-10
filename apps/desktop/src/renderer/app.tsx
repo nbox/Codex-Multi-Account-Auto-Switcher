@@ -313,7 +313,7 @@ export function App() {
           {t(`${screenKey}.title`)}
         </h1>
 
-        <NativeSwitchGuardStatus />
+        <NativeSwitchGuardStatus integrationPage={activeRoute === "integration"} />
 
         {activeRoute === "dashboard" ? (
           <OverviewScreen

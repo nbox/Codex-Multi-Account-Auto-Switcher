@@ -492,6 +492,15 @@
     "desktopRunning": "Codex प्रक्रिया चल रही है। इससे साइन इन की पुष्टि नहीं होती।",
     "desktopUnknown": "Codex प्रक्रिया की जाँच नहीं हो सकी।",
     "mode": {
+      "profileBlockedTitle": "खाता बदलना रुका हुआ है",
+      "profileAdoptionTitle": "Codex सीधे खुला है",
+      "profileAdoptionDescription": "सिस्टम वॉल्यूम बदलने के बाद Switcher को वही Codex प्रोफ़ाइल मिली। साइन-इन या चैट बदले बिना नेटिव खाता स्विचिंग चालू करने के लिए इसे पक्का करें।",
+      "profileAdoptionAction": "प्रोफ़ाइल पक्की करें और स्विचिंग चालू करें",
+      "profileAdoptionSucceeded": "प्रोफ़ाइल पक्की है। नेटिव खाता स्विचिंग उपलब्ध है।",
+      "profileBlockedDescription": "Switcher इस Codex प्रोफ़ाइल से अपना कनेक्शन सत्यापित नहीं कर सका। अगर Codex सीधे खुलता है, तो आप उसमें काम जारी रख सकते हैं। इसकी फ़ाइलों का नाम न बदलें और उन्हें न बदलें।",
+      "profileDetachDescription": "Switcher अपना स्थानीय कनेक्शन हटाकर आपके मौजूदा साइन-इन के साथ Codex खोल सकता है। चैट, प्रोजेक्ट और सहेजे गए खाते नहीं बदलेंगे। चल रहे काम रुक सकते हैं।",
+      "profileDetachAction": "Switcher के बिना Codex खोलें",
+      "profileDetachSucceeded": "Codex, Switcher के बिना खुल गया। अगर कहा जाए, तो सीधे Codex में साइन इन करें।",
       "kicker": "एकीकरण मोड",
       "title": "Codex खातों का उपयोग कैसे करे",
       "description": {

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, readdir, rm, stat, writeFile, rename, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { atomicWriteFile } from "@codex-switcher/platform-node";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +19,7 @@ import {
 } from "./binding-transaction.js";
 import { CodexBackupRotation, type CodexBackupRotationStore } from "./backup-rotation.js";
 import { ConfigurationMutationLeaseManager } from "./mutation-lease.js";
+import { readCodexProfileIdentity } from "./profile-identity.js";
 import { createBoundCodexConfig } from "../config/toml-binding.js";
 
 const CONNECTION = {
@@ -91,6 +92,16 @@ async function exists(target: string): Promise<boolean> {
   }
 }
 
+async function simulateDeviceRenumbering(paths: CodexBindingPaths): Promise<void> {
+  for (const target of [paths.statePath, paths.backupPath]) {
+    const record = JSON.parse(await readFile(target, "utf8")) as {
+      profileIdentity: { device: string };
+    };
+    record.profileIdentity.device = String(BigInt(record.profileIdentity.device) + 1n);
+    await writeFile(target, JSON.stringify(record));
+  }
+}
+
 afterEach(async () => {
   await Promise.all(
     temporaryDirectories.splice(0).map(async (directory) => {
@@ -100,6 +111,98 @@ afterEach(async () => {
 });
 
 describe("profile ownership boundary", () => {
+  it.each([false, true])(
+    "detaches a verified binding after a device-only mismatch (native provider: %s)",
+    async (nativeProviderDiagnostic) => {
+      const { paths, root } = await fixture();
+      const original =
+        'model_provider = "openai"\n[projects."/example"]\ntrust_level = "trusted"\n';
+      const authPath = join(root, "codex-home", "auth.json");
+      await mkdir(join(root, "codex-home"));
+      await writeFile(paths.configPath, original);
+      await writeFile(authPath, "untouched");
+      const integration = service(paths);
+      await integration.connect({
+        consent: true,
+        connection: { ...CONNECTION, bearerToken: "T".repeat(43), nativeProviderDiagnostic },
+      });
+      await simulateDeviceRenumbering(paths);
+      const pathsToPreserve = [paths.statePath, paths.backupPath, authPath];
+      const preserved = await Promise.all(pathsToPreserve.map((p) => readFile(p, "utf8")));
+      const bound = await readFile(paths.configPath, "utf8");
+      await expect(integration.inspect()).resolves.toMatchObject({
+        code: "repair-required",
+        emergencyDetachAvailable: true,
+      });
+      await expect(integration.disconnect()).rejects.toMatchObject({ code: "repair-required" });
+      await expect(integration.detachUnverifiedProfile()).resolves.toMatchObject({
+        changed: true,
+        status: { code: "repair-required", bound: false },
+      });
+      expect(await readFile(paths.configPath, "utf8")).toBe(original);
+      expect(await Promise.all(pathsToPreserve.map((p) => readFile(p, "utf8")))).toEqual(preserved);
+
+      for (const altered of [
+        original,
+        bound.replace("requires_openai_auth = true", "requires_openai_auth = false"),
+        `note = """\n${bound}\n[decoy]\n"""\n`,
+      ]) {
+        await writeFile(paths.configPath, altered);
+        expect((await integration.inspect()).emergencyDetachAvailable).toBeUndefined();
+        await expect(integration.detachUnverifiedProfile()).rejects.toMatchObject({
+          code: "configuration-conflict",
+        });
+        expect(await readFile(paths.configPath, "utf8")).toBe(altered);
+      }
+    },
+  );
+
+  it("does not overwrite a concurrent config edit during emergency detach", async () => {
+    const { paths } = await fixture();
+    await service(paths).connect({
+      consent: true,
+      connection: { ...CONNECTION, bearerToken: "T".repeat(43) },
+    });
+    await simulateDeviceRenumbering(paths);
+    const edited = `${await readFile(paths.configPath, "utf8")}# concurrent edit\n`;
+    let configReads = 0;
+    const integration = service(paths, {
+      fileSystem: {
+        readFile: async (target, encoding) => {
+          if (target === paths.configPath && ++configReads === 2) {
+            await writeFile(target, edited);
+          }
+          return readFile(target, encoding);
+        },
+      },
+    });
+
+    await expect(integration.detachUnverifiedProfile()).rejects.toMatchObject({
+      code: "configuration-conflict",
+    });
+    expect(await readFile(paths.configPath, "utf8")).toBe(edited);
+  });
+
+  it("adopts a device-only binding drift without changing config", async () => {
+    const { paths } = await fixture();
+    const original = 'model_provider = "openai"\n';
+    await mkdir(dirname(paths.configPath), { recursive: true });
+    await writeFile(paths.configPath, original);
+    const integration = service(paths);
+    await integration.connect({ consent: true, connection: CONNECTION });
+    const boundConfig = await readFile(paths.configPath, "utf8");
+    await simulateDeviceRenumbering(paths);
+
+    await expect(integration.adoptUnverifiedProfile()).resolves.toMatchObject({ changed: true });
+    expect(await readFile(paths.configPath, "utf8")).toBe(boundConfig);
+    const current = await readCodexProfileIdentity(dirname(paths.configPath));
+    const state = parseCodexBindingState(await readFile(paths.statePath, "utf8"));
+    const backup = parseCodexBindingBackup(await readFile(paths.backupPath, "utf8"));
+    expect(state?.profileIdentity).toEqual(current);
+    expect(backup?.profileIdentity).toEqual(current);
+    await expect(integration.disconnect()).resolves.toMatchObject({ changed: true });
+  });
+
   it.each(["connect", "disconnect", "repair"] as const)(
     "blocks %s against a replacement profile and preserves the old artifacts",
     async (operation) => {
@@ -112,7 +215,12 @@ describe("profile ownership boundary", () => {
       await rename(home, home + "-preserved");
       await mkdir(home);
       await writeFile(f.paths.configPath, "[desktop]\n");
-      expect(await integration.inspect()).toMatchObject({ code: "repair-required" });
+      const status = await integration.inspect();
+      expect(status).toMatchObject({ code: "repair-required" });
+      expect(status.emergencyDetachAvailable).toBeUndefined();
+      await expect(integration.detachUnverifiedProfile()).rejects.toMatchObject({
+        code: "configuration-conflict",
+      });
       const action =
         operation === "connect"
           ? integration.connect({ consent: true, connection: CONNECTION })

@@ -18,6 +18,7 @@ import {
   integrationModeStatusResponseSchema,
   integrationStatusResponseSchema,
   disconnectIntegrationRequestSchema,
+  repairIntegrationRequestSchema,
   importNativeAccountRequestSchema,
   resolveNativeCredentialConflictRequestSchema,
   ipcChannels,
@@ -53,6 +54,20 @@ import {
 } from "./index.js";
 
 describe("shared IPC contract", () => {
+  it("requires explicit consent to detach the local Codex connection", () => {
+    const request = { apiVersion: IPC_API_VERSION, strategy: "open-without-switcher" };
+    expect(repairIntegrationRequestSchema.safeParse(request).success).toBe(false);
+    expect(repairIntegrationRequestSchema.safeParse({ ...request, consent: true }).success).toBe(
+      true,
+    );
+    expect(
+      repairIntegrationRequestSchema.safeParse({
+        apiVersion: IPC_API_VERSION,
+        strategy: "adopt-native-profile",
+      }).success,
+    ).toBe(false);
+  });
+
   it("defaults disconnect to no history changes and preserves typed restart failure details", () => {
     expect(disconnectIntegrationRequestSchema.parse({ apiVersion: 1 }).restoreChats).toBe(false);
     expect(

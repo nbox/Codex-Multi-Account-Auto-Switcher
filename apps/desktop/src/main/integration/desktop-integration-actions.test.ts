@@ -80,6 +80,68 @@ function restarter(restart = vi.fn().mockResolvedValue("restarted" as const)) {
 }
 
 describe("DesktopIntegrationActions", () => {
+  it("does not stop Codex on a known profile mismatch except for the explicit config-only exit", async () => {
+    const desktopRestarter = restarter();
+    const retag = sessionRetag();
+    const detachUnverifiedProfile = vi.fn().mockResolvedValue({ changed: true });
+    const service = {
+      inspect: vi.fn().mockResolvedValue({
+        ...status,
+        code: "repair-required",
+        emergencyDetachAvailable: true,
+      }),
+      verify: vi.fn(),
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      repair: vi.fn(),
+      detachUnverifiedProfile,
+    };
+    const activateInterfaceAccountWhileStopped = vi.fn();
+    const actions = new DesktopIntegrationActions({
+      service,
+      discover: () => ({ status: "not-found", searchedPaths: [] }),
+      router: { connection: () => null },
+      desktopRestarter,
+      sessionRetag: retag,
+      nativeAuthMode: {
+        status: vi.fn().mockResolvedValue({
+          mode: "automatic-router",
+          activeAccountId: null,
+          observedAccount: null,
+          available: false,
+          errorCode: "native-profile-changed",
+        }),
+        importCurrentAccount: vi.fn(),
+        preflightAccount: vi.fn(),
+        preflightActiveAccountRemoval: vi.fn(),
+        preflightAutomaticRestore: vi.fn(),
+        activateAccountWhileStopped: vi.fn(),
+        removeActiveAccountWhileStopped: vi.fn(),
+        restoreAutomaticWhileStopped: vi.fn(),
+        interfaceAccountId: vi.fn(),
+        selectInterfaceAccount: vi.fn(),
+        activateInterfaceAccountWhileStopped,
+        restoreAutomaticBaselineWhileStopped: vi.fn(),
+      },
+    });
+    await expect(actions.restartCodex(false)).resolves.toMatchObject({
+      errorCode: "native-profile-changed",
+      failurePhase: "preflight",
+    });
+    expect(desktopRestarter.restartWithCodexStopped).not.toHaveBeenCalled();
+    await expect(actions.repair("open-without-switcher")).resolves.toMatchObject({
+      changed: true,
+      desktopOutcome: "restarted",
+      errorCode: null,
+    });
+    expect(desktopRestarter.restartWithCodexStopped).toHaveBeenCalledOnce();
+    expect(detachUnverifiedProfile).toHaveBeenCalledOnce();
+    expect(activateInterfaceAccountWhileStopped).not.toHaveBeenCalled();
+    expect(service.connect).not.toHaveBeenCalled();
+    expect(retag.apply).not.toHaveBeenCalled();
+    expect(retag.reverse).not.toHaveBeenCalled();
+  });
+
   it("disconnects without scanning or restoring history unless separately requested", async () => {
     const retag = sessionRetag();
     retag.status.mockRejectedValue(new Error("history scan must not gate disconnect"));

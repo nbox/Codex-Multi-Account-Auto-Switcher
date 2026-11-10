@@ -358,6 +358,36 @@ describe("read-only native interface bearer admission", () => {
 });
 
 describe("NativeAuthModeManager", () => {
+  it("adopts a device-only profile change without rewriting auth or config", async () => {
+    const f = await interfaceRaceFixture({ reconcileAccount: vi.fn() });
+    await f.manager.activateInterfaceAccountWhileStopped(ACCOUNT_A);
+    await f.manager.close();
+    const statePath = path.join(f.dataDirectory, "native-auth-mode.json");
+    const state = JSON.parse(await fs.readFile(statePath, "utf8")) as {
+      profileIdentity: { device: string };
+    };
+    state.profileIdentity.device = String(BigInt(state.profileIdentity.device) + 1n);
+    await fs.writeFile(statePath, JSON.stringify(state));
+    const authBefore = await fs.readFile(path.join(f.codexHome, "auth.json"), "utf8");
+    const manager = await f.open();
+
+    await expect(manager.status()).resolves.toMatchObject({
+      available: false,
+      errorCode: "native-profile-changed",
+      profileAdoptionAvailable: true,
+    });
+    await manager.adoptCurrentNativeProfile();
+    await expect(manager.status()).resolves.toMatchObject({
+      mode: "native-manual",
+      activeAccountId: ACCOUNT_A,
+      available: true,
+      errorCode: null,
+    });
+    expect(await fs.readFile(path.join(f.codexHome, "auth.json"), "utf8")).toBe(authBefore);
+    await expect(manager.activateAccountWhileStopped(ACCOUNT_B)).resolves.toBeUndefined();
+    await manager.close();
+  });
+
   it.each(["a", "new-sign-in", "other-account"])(
     "does not inherit trust or baseline after replacing the profile (%s)",
     async (suffix) => {

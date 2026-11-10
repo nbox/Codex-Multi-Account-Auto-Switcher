@@ -486,6 +486,15 @@
     "desktopRunning": "Codexのプロセスは実行中です。サインインの確認ではありません。",
     "desktopUnknown": "Codexのプロセスを確認できませんでした。",
     "mode": {
+      "profileBlockedTitle": "アカウントの切り替えを一時停止しました",
+      "profileAdoptionTitle": "Codex は直接開いています",
+      "profileAdoptionDescription": "システムボリュームの変更後も同じ Codex プロファイルが見つかりました。サインインやチャットを変更せず、ネイティブなアカウント切り替えを有効にします。",
+      "profileAdoptionAction": "プロファイルを確認して切り替えを有効化",
+      "profileAdoptionSucceeded": "プロファイルを確認しました。ネイティブな切り替えを利用できます。",
+      "profileBlockedDescription": "Switcher はこの Codex プロファイルとの接続を確認できませんでした。Codex を直接開ける場合は、そのまま作業を続けられます。ファイルの名前を変更したり、置き換えたりしないでください。",
+      "profileDetachDescription": "Switcher のローカル接続だけを解除し、現在のサインインで Codex を開き直せます。チャット、プロジェクト、保存済みアカウントは変更されません。実行中のタスクが中断される場合があります。",
+      "profileDetachAction": "Switcher を使わずに Codex を開く",
+      "profileDetachSucceeded": "Switcher を使わずに Codex を開きました。求められた場合は、Codex で直接サインインしてください。",
       "kicker": "連携モード",
       "title": "Codex でのアカウント利用方法",
       "description": {

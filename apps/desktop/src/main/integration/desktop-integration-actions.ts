@@ -12,6 +12,7 @@ import {
 import {
   IPC_API_VERSION,
   type IntegrationMutationResponse,
+  type IntegrationRepairStrategy,
   type IntegrationModeMutationResponse,
   type IntegrationModeStatusResponse,
   type NativeSwitchGuardStatusResponse,
@@ -39,7 +40,8 @@ export interface DesktopIntegrationActionsOptions {
   readonly service: Pick<
     CodexIntegrationService,
     "inspect" | "verify" | "connect" | "disconnect" | "repair"
-  >;
+  > &
+    Partial<Pick<CodexIntegrationService, "detachUnverifiedProfile" | "adoptUnverifiedProfile">>;
   readonly discover: () => CodexCliDiscoveryResult;
   readonly router: { connection(): CodexRouterConnection | null };
   readonly desktopRestarter: Pick<
@@ -75,7 +77,9 @@ export interface DesktopIntegrationActionsOptions {
     Partial<
       Pick<
         NativeAuthModeManager,
-        "adoptNativeCredentialConflict" | "restoreSavedNativeCredentialWhileStopped"
+        | "adoptNativeCredentialConflict"
+        | "restoreSavedNativeCredentialWhileStopped"
+        | "adoptCurrentNativeProfile"
       >
     >;
   readonly removeAccount?: (accountId: string) => Promise<RemoveAccountResponse>;
@@ -101,6 +105,7 @@ function statusDto(
     router: status.router,
     cli: cliStatus(discovery),
     restartRequired: status.restartRequired,
+    ...(status.emergencyDetachAvailable === true ? { emergencyDetachAvailable: true } : {}),
   };
 }
 
@@ -278,7 +283,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
     );
   }
 
-  public repair(strategy: "restore-native" | "reconnect"): Promise<IntegrationMutationResponse> {
+  public repair(strategy: IntegrationRepairStrategy): Promise<IntegrationMutationResponse> {
     return this.#runMutation(
       () => this.#repair(strategy),
       () => this.#busyIntegrationResult(),
@@ -907,7 +912,42 @@ export class DesktopIntegrationActions implements IntegrationActions {
     }
   }
 
-  async #repair(strategy: "restore-native" | "reconnect"): Promise<IntegrationMutationResponse> {
+  async #openWithoutSwitcher(): Promise<IntegrationMutationResponse> {
+    const status = await this.status();
+    if (
+      status.emergencyDetachAvailable !== true ||
+      this.options.service.detachUnverifiedProfile === undefined ||
+      (await this.modeStatus()).errorCode !== "native-profile-changed"
+    ) {
+      return {
+        apiVersion: IPC_API_VERSION,
+        changed: false,
+        status,
+        errorCode: "configuration-conflict",
+      };
+    }
+    let changed = false;
+    let failure: unknown;
+    const outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
+      try {
+        changed = (await this.options.service.detachUnverifiedProfile!()).changed;
+      } catch (error) {
+        failure = error;
+        throw error;
+      }
+    });
+    return {
+      apiVersion: IPC_API_VERSION,
+      changed,
+      status: { ...(await this.status()), restartRequired: changed && !restartSucceeded(outcome) },
+      errorCode: restartSucceeded(outcome) && changed ? null : errorCode(failure),
+      desktopOutcome: outcome,
+    };
+  }
+
+  async #repair(strategy: IntegrationRepairStrategy): Promise<IntegrationMutationResponse> {
+    if (strategy === "open-without-switcher") return this.#openWithoutSwitcher();
+    if (strategy === "adopt-native-profile") return this.#adoptNativeProfile();
     if (
       strategy === "reconnect" &&
       this.#modeTransitions !== null &&
@@ -939,6 +979,37 @@ export class DesktopIntegrationActions implements IntegrationActions {
         status: await this.status(),
         errorCode: errorCode(error),
         ...mutationFailure(error),
+      };
+    }
+  }
+
+  async #adoptNativeProfile(): Promise<IntegrationMutationResponse> {
+    const nativeAuthMode = this.options.nativeAuthMode;
+    if (nativeAuthMode?.adoptCurrentNativeProfile === undefined) {
+      return {
+        apiVersion: IPC_API_VERSION,
+        changed: false,
+        status: await this.status(),
+        errorCode: "operation-failed",
+      };
+    }
+    try {
+      if (this.options.service.adoptUnverifiedProfile !== undefined) {
+        await this.options.service.adoptUnverifiedProfile();
+      }
+      await nativeAuthMode.adoptCurrentNativeProfile({ allowManagedBinding: true });
+      return {
+        apiVersion: IPC_API_VERSION,
+        changed: true,
+        status: await this.status(),
+        errorCode: null,
+      };
+    } catch (error) {
+      return {
+        apiVersion: IPC_API_VERSION,
+        changed: false,
+        status: await this.status(),
+        errorCode: errorCode(error),
       };
     }
   }
@@ -1145,6 +1216,15 @@ export class DesktopIntegrationActions implements IntegrationActions {
     let failureCode: IntegrationModeMutationResponse["errorCode"] = null;
     try {
       const mode = await this.options.nativeAuthMode?.status({ readOnly: true });
+      if (mode?.errorCode === "native-profile-changed") {
+        return {
+          apiVersion: IPC_API_VERSION,
+          outcome: "stopped-action-failed",
+          historyOutcome,
+          errorCode: mode.errorCode,
+          failurePhase: "preflight",
+        };
+      }
       const automaticMode = mode?.mode === "automatic-router";
       if (!migrateChats && !automaticMode) {
         outcome = await this.options.desktopRestarter.restart();

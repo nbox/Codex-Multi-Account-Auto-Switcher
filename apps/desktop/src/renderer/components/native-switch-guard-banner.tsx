@@ -8,10 +8,15 @@ export type NativeSwitchGuardBannerState =
   | "refresh-draining"
   | "switching"
   | "ownership-unverified"
+  | "profile-unverified"
   | "interface-account-unset"
   | "status-unavailable";
 
-export function NativeSwitchGuardStatus() {
+export function NativeSwitchGuardStatus({
+  integrationPage = false,
+}: {
+  readonly integrationPage?: boolean;
+}) {
   const [state, setState] = useState<NativeSwitchGuardBannerState | null>(null);
   const [retrying, setRetrying] = useState(false);
   const readRevision = useRef(0);
@@ -51,6 +56,7 @@ export function NativeSwitchGuardStatus() {
     return () => window.clearInterval(interval);
   }, [refresh, state]);
 
+  if (integrationPage && state === "profile-unverified") return null;
   return (
     <NativeSwitchGuardBanner onRetry={() => void refresh(true)} retrying={retrying} state={state} />
   );
@@ -74,11 +80,13 @@ export function NativeSwitchGuardBanner({
       ? t("renderer:app.nativeSwitchGuard.refreshDraining")
       : state === "switching"
         ? t("renderer:app.nativeSwitchGuard.switching")
-        : state === "ownership-unverified"
-          ? t("renderer:app.nativeSwitchGuard.ownershipUnverified")
-          : state === "interface-account-unset"
-            ? t("renderer:app.nativeSwitchGuard.interfaceAccountUnset")
-            : t("renderer:app.nativeSwitchGuard.statusUnavailable");
+        : state === "profile-unverified"
+          ? t("renderer:integration.mode.profileAdoptionTitle")
+          : state === "ownership-unverified"
+            ? t("renderer:app.nativeSwitchGuard.ownershipUnverified")
+            : state === "interface-account-unset"
+              ? t("renderer:app.nativeSwitchGuard.interfaceAccountUnset")
+              : t("renderer:app.nativeSwitchGuard.statusUnavailable");
 
   return (
     <div
@@ -88,7 +96,11 @@ export function NativeSwitchGuardBanner({
     >
       {waiting ? <ActivityIndicator size="medium" /> : null}
       <span>{message}</span>
-      {waiting ? null : (
+      {state === "profile-unverified" ? (
+        <a className="button" href="#/integration">
+          {t("renderer:app.screen.integration.title")}
+        </a>
+      ) : waiting ? null : (
         <button
           aria-busy={retrying}
           className="button"

@@ -141,8 +141,10 @@ export interface LocalRouteRejectionEvent {
     | CodexUnaryRouteId
     | "unknown";
   readonly method: string;
-  readonly status: 404 | 405 | 426 | 501;
-  readonly reasonCode: "not_found" | "method_not_allowed" | "upgrade_required" | "unsupported";
+  readonly status: 401 | 404 | 405 | 426 | 501;
+  readonly reasonCode:
+    "invalid_client" | "not_found" | "method_not_allowed" | "upgrade_required" | "unsupported";
+  readonly requestId?: string;
   readonly durationMs: number;
 }
 
@@ -798,6 +800,14 @@ export class LoopbackProxyServer {
     );
     if (!authorized) {
       sendError(response, 401, "invalid_client", requestId);
+      this.#emitLocalRouteRejection({
+        route: streamingRoute ?? unaryRoute?.id ?? unsupportedRoute ?? "unknown",
+        method: request.method ?? "UNKNOWN",
+        status: 401,
+        reasonCode: "invalid_client",
+        requestId,
+        durationMs: performance.now() - startedAt,
+      });
       return;
     }
     if (pathname === "/v1/health" || pathname === `${CODEX_BACKEND_BASE_PATH}/health`) {

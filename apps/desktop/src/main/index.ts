@@ -672,6 +672,7 @@ async function startDesktopApplication(): Promise<void> {
         method: event.method,
         status: event.status,
         reasonCode: event.reasonCode,
+        ...(event.requestId === undefined ? {} : { requestId: event.requestId }),
         durationMs: event.durationMs,
       });
     },

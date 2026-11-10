@@ -644,23 +644,35 @@ export function IntegrationScreen() {
     if (actionInProgress.current) return null;
     const revision = ++summaryRevision.current;
     try {
-      const [nextStatus, nextMode, app, accountResponse, nextRouting] = await withTimeout(
-        Promise.all([
-          window.codexSwitcher.getIntegrationStatus(),
-          window.codexSwitcher.getIntegrationMode(),
-          window.codexSwitcher.getAppStatus().catch(() => null),
-          window.codexSwitcher.listAccounts(),
-          window.codexSwitcher.getRoutingStatus(),
-        ]),
+      const { nextStatus, nextMode, details } = await withTimeout(
+        (async () => {
+          const [nextStatus, nextMode] = await Promise.all([
+            window.codexSwitcher.getIntegrationStatus(),
+            window.codexSwitcher.getIntegrationMode(),
+          ]);
+          // The way out must not depend on account-list or routing reads.
+          const details =
+            nextMode.errorCode === "native-profile-changed"
+              ? null
+              : await Promise.all([
+                  window.codexSwitcher.getAppStatus().catch(() => null),
+                  window.codexSwitcher.listAccounts(),
+                  window.codexSwitcher.getRoutingStatus(),
+                ]);
+          return { nextStatus, nextMode, details };
+        })(),
         HISTORY_STATUS_TIMEOUT_MS,
       );
       if (!mounted.current || actionInProgress.current || revision !== summaryRevision.current)
         return null;
       setStatus(nextStatus);
       setMode(nextMode);
-      if (app !== null) setPlatform(app.platform);
-      setAccounts(accountResponse.accounts);
-      setRouting(nextRouting);
+      if (details !== null) {
+        const [app, accountResponse, nextRouting] = details;
+        if (app !== null) setPlatform(app.platform);
+        setAccounts(accountResponse.accounts);
+        setRouting(nextRouting);
+      }
       return { status: nextStatus, mode: nextMode };
     } catch {
       if (mounted.current && revision === summaryRevision.current) {
@@ -747,7 +759,11 @@ export function IntegrationScreen() {
             ? null
             : restartOutcomeMessage(result.desktopOutcome, t);
         const failureMessage =
-          desktopOutcome?.kind === "error" ? `${failure} ${desktopOutcome.message}` : failure;
+          key === "open-without-switcher" && result.changed && desktopOutcome?.kind === "error"
+            ? desktopOutcome.message
+            : desktopOutcome?.kind === "error"
+              ? `${failure} ${desktopOutcome.message}`
+              : failure;
         rememberRecoveryFailure(failureMessage, [
           result.errorCode,
           result.desktopOutcome,
@@ -759,7 +775,7 @@ export function IntegrationScreen() {
         clearRecoveryFailure();
         setMessage(successMessage);
       }
-      void refreshHistory();
+      if (key !== "open-without-switcher") void refreshHistory();
     } catch {
       rememberRecoveryFailure(t("renderer:integration.loadError"), ["renderer-ipc", key]);
     } finally {
@@ -1070,6 +1086,86 @@ export function IntegrationScreen() {
     }
   };
 
+  if (status !== null && mode?.errorCode === "native-profile-changed") {
+    const canDetach = status.emergencyDetachAvailable === true;
+    const canAdopt = mode.profileAdoptionAvailable === true;
+    return (
+      <section className="integration-panel">
+        <div className="notice notice--warning integration-native-recovery" role="alert">
+          <strong>
+            {t(
+              canAdopt
+                ? "renderer:integration.mode.profileAdoptionTitle"
+                : "renderer:integration.mode.profileBlockedTitle",
+            )}
+          </strong>
+          <span>
+            {t(
+              canAdopt
+                ? "renderer:integration.mode.profileAdoptionDescription"
+                : canDetach
+                  ? "renderer:integration.mode.profileDetachDescription"
+                  : "renderer:integration.mode.profileBlockedDescription",
+            )}
+          </span>
+          {canAdopt ? (
+            <button
+              aria-busy={pending === "adopt-native-profile"}
+              className="button button--primary"
+              disabled={pending !== null || status.operationInProgress === true}
+              onClick={() =>
+                void mutate(
+                  "adopt-native-profile",
+                  () => window.codexSwitcher.repairIntegration("adopt-native-profile"),
+                  t("renderer:integration.mode.profileAdoptionSucceeded"),
+                )
+              }
+              type="button"
+            >
+              {pending === "adopt-native-profile" ? <ActivityIndicator /> : null}
+              {t("renderer:integration.mode.profileAdoptionAction")}
+            </button>
+          ) : canDetach ? (
+            <button
+              aria-busy={pending === "open-without-switcher"}
+              className="button button--primary"
+              disabled={pending !== null || status.operationInProgress === true}
+              onClick={() =>
+                void mutate(
+                  "open-without-switcher",
+                  () => window.codexSwitcher.repairIntegration("open-without-switcher"),
+                  t("renderer:integration.mode.profileDetachSucceeded"),
+                )
+              }
+              type="button"
+            >
+              {pending === "open-without-switcher" ? <ActivityIndicator /> : null}
+              {t("renderer:integration.mode.profileDetachAction")}
+            </button>
+          ) : null}
+          {canAdopt ? null : (
+            <a href="#/diagnostics">{t("renderer:integration.recoveryDiagnostics")}</a>
+          )}
+        </div>
+        <ModeTransitionErrorNotice
+          failure={
+            recoveryFailure?.supportCode.includes("native-profile-changed") ? null : recoveryFailure
+          }
+          message={
+            recoveryFailure?.supportCode.includes("native-profile-changed")
+              ? null
+              : (recoveryFailure?.message ?? error)
+          }
+        />
+        {message === null ? null : (
+          <div className="notice notice--success" role="status">
+            {message}
+          </div>
+        )}
+      </section>
+    );
+  }
+
   if (status === null || mode === null || routing === null) {
     return (
       <section className="integration-panel integration-panel--loading">
@@ -1174,16 +1270,12 @@ export function IntegrationScreen() {
     </section>
   );
   const nativeStatusNotice =
-    mode.errorCode === "native-auth-drift" ||
-    mode.errorCode === "native-auth-missing" ||
-    mode.errorCode === "native-profile-changed" ? (
+    mode.errorCode === "native-auth-drift" || mode.errorCode === "native-auth-missing" ? (
       <div className="notice notice--warning" role="alert">
         {t(
-          mode.errorCode === "native-profile-changed"
-            ? "renderer:integration.mode.nativeProfileChanged"
-            : mode.errorCode === "native-auth-drift"
-              ? "renderer:integration.mode.nativeAuthDrift"
-              : "renderer:integration.mode.nativeAuthMissing",
+          mode.errorCode === "native-auth-drift"
+            ? "renderer:integration.mode.nativeAuthDrift"
+            : "renderer:integration.mode.nativeAuthMissing",
         )}
         <button
           className="button"

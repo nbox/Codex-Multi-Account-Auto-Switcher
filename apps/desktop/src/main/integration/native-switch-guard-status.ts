@@ -12,6 +12,9 @@ export async function nativeSwitchGuardStatus(input: {
   if (barrier === "frozen") return { apiVersion: IPC_API_VERSION, state: "switching" };
   try {
     const status = await input.nativeAuthMode.status({ readOnly: true });
+    if (status.errorCode === "native-profile-changed") {
+      return { apiVersion: IPC_API_VERSION, state: "profile-unverified" };
+    }
     if (
       status.mode === "automatic-router" &&
       status.available &&

@@ -492,6 +492,15 @@
     "desktopRunning": "The Codex process is running. This does not confirm sign-in.",
     "desktopUnknown": "Could not check the Codex process.",
     "mode": {
+      "profileBlockedTitle": "Account switching is paused",
+      "profileAdoptionTitle": "Codex is open directly",
+      "profileAdoptionDescription": "Switcher found the same Codex profile after a system volume change. Confirm it to enable native account switching without changing your sign-in or chats.",
+      "profileAdoptionAction": "Confirm profile and enable switching",
+      "profileAdoptionSucceeded": "Profile confirmed. Native account switching is available.",
+      "profileBlockedDescription": "Switcher could not verify the saved link to this Codex profile. If Codex opens normally, you can keep working there. Do not rename or replace its files.",
+      "profileDetachDescription": "Switcher can remove its local connection and reopen Codex with your current sign-in. This does not change chats, projects, or saved accounts. Running tasks may be interrupted.",
+      "profileDetachAction": "Open Codex without Switcher",
+      "profileDetachSucceeded": "Codex opened without Switcher. If asked, sign in directly in Codex.",
       "kicker": "Integration mode",
       "title": "Choose how Codex uses accounts",
       "description": {

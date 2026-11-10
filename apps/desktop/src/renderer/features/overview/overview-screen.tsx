@@ -268,9 +268,11 @@ export function OverviewScreen({
               ? t("renderer:app.nativeSwitchGuard.switching")
               : guard?.state === "ownership-unverified"
                 ? t("renderer:app.nativeSwitchGuard.ownershipUnverified")
-                : guard?.state === "interface-account-unset"
-                  ? t("renderer:app.nativeSwitchGuard.interfaceAccountUnset")
-                  : null;
+                : guard?.state === "profile-unverified"
+                  ? t("renderer:integration.mode.profileAdoptionDescription")
+                  : guard?.state === "interface-account-unset"
+                    ? t("renderer:app.nativeSwitchGuard.interfaceAccountUnset")
+                    : null;
         setNotice({ kind: "error", text: guardMessage ?? t("renderer:accounts.loadError") });
       } else {
         setNotice({ kind: "error", text: t("renderer:accounts.loadError") });
@@ -1099,7 +1101,11 @@ export function OverviewScreen({
                     <button
                       aria-busy={pending === "restart-automatic-codex"}
                       className="button button--primary"
-                      disabled={busy || appStatus?.router.state !== "running"}
+                      disabled={
+                        busy ||
+                        appStatus?.router.state !== "running" ||
+                        integrationMode?.errorCode === "native-profile-changed"
+                      }
                       onClick={restartAutomaticCodex}
                       type="button"
                     >

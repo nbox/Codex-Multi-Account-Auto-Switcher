@@ -47,6 +47,8 @@ export type IntegrationModeTransitionStep =
   | "restart-codex"
   | "binding-disconnect"
   | "binding-connect"
+  | "binding-profile-adopt"
+  | "native-profile-adopt"
   | "native-account-activate"
   | "native-account-remove"
   | "native-automatic-restore"
@@ -134,7 +136,8 @@ function subsystemRecoveryRequired(primary: TransitionFailureError): boolean {
 export class IntegrationModeTransitionCoordinator {
   public constructor(
     private readonly options: {
-      readonly service: Pick<CodexIntegrationService, "inspect" | "connect" | "disconnect">;
+      readonly service: Pick<CodexIntegrationService, "inspect" | "connect" | "disconnect"> &
+        Partial<Pick<CodexIntegrationService, "adoptUnverifiedProfile">>;
       readonly router: { connection(): CodexRouterConnection | null };
       readonly desktopRestarter: Pick<CodexDesktopRestarter, "restartWithCodexStopped">;
       readonly nativeAuthMode: Pick<
@@ -150,7 +153,8 @@ export class IntegrationModeTransitionCoordinator {
         | "interfaceAccountId"
         | "activateInterfaceAccountWhileStopped"
         | "restoreAutomaticBaselineWhileStopped"
-      >;
+      > &
+        Partial<Pick<NativeAuthModeManager, "adoptCurrentNativeProfile">>;
       readonly onFailure?: (failure: IntegrationModeTransitionFailureDiagnostic) => void;
       readonly onStep?: (event: IntegrationModeTransitionStepDiagnostic) => void;
     },
@@ -233,6 +237,29 @@ export class IntegrationModeTransitionCoordinator {
     }
   }
 
+  async #adoptProfileDriftIfNeeded(
+    transitionId: string,
+    operation: IntegrationModeTransitionFailureDiagnostic["operation"],
+  ): Promise<void> {
+    const native = await this.options.nativeAuthMode.status({ readOnly: true });
+    if (native.errorCode !== "native-profile-changed") return;
+    if (
+      this.options.service.adoptUnverifiedProfile === undefined ||
+      this.options.nativeAuthMode.adoptCurrentNativeProfile === undefined
+    ) {
+      throw new NativeAuthModeError(
+        "native-profile-changed",
+        "Codex profile binding requires explicit reconciliation",
+      );
+    }
+    await this.#step(transitionId, operation, "binding-profile-adopt", () =>
+      this.options.service.adoptUnverifiedProfile!(),
+    );
+    await this.#step(transitionId, operation, "native-profile-adopt", () =>
+      this.options.nativeAuthMode.adoptCurrentNativeProfile!({ allowManagedBinding: true }),
+    );
+  }
+
   public async removeActiveNativeAccount(
     accountId: string,
     replacementAccountId: string | null,
@@ -293,9 +320,10 @@ export class IntegrationModeTransitionCoordinator {
     const operation = "activate-native" as const;
     this.#trace({ transitionId, operation, step: "transition", state: "started" });
     try {
-      await this.#step(transitionId, operation, "native-preflight", () =>
-        this.options.nativeAuthMode.preflightAccount(accountId),
-      );
+      await this.#step(transitionId, operation, "native-preflight", async () => {
+        await this.#adoptProfileDriftIfNeeded(transitionId, operation);
+        await this.options.nativeAuthMode.preflightAccount(accountId);
+      });
     } catch (error) {
       const preflight = failure(error, "preflight", "operation-failed");
       this.#reportFailure(transitionId, operation, preflight);
@@ -329,7 +357,26 @@ export class IntegrationModeTransitionCoordinator {
     const outcome = await this.#step(transitionId, operation, "restart-codex", () =>
       this.options.desktopRestarter.restartWithCodexStopped(async () => {
         try {
-          if (integration.managed || integration.bound) {
+          if (integration.code === "repair-required") {
+            if (
+              this.options.service.adoptUnverifiedProfile === undefined ||
+              this.options.nativeAuthMode.adoptCurrentNativeProfile === undefined
+            ) {
+              throw new CodexIntegrationError(
+                "repair-required",
+                "Codex profile binding requires explicit reconciliation",
+              );
+            }
+            await this.#step(transitionId, operation, "binding-profile-adopt", () =>
+              this.options.service.adoptUnverifiedProfile!(),
+            );
+            await this.#step(transitionId, operation, "native-profile-adopt", () =>
+              this.options.nativeAuthMode.adoptCurrentNativeProfile!({
+                allowManagedBinding: true,
+              }),
+            );
+          }
+          if (integration.managed || integration.bound || integration.code === "repair-required") {
             try {
               await this.#step(transitionId, operation, "binding-disconnect", () =>
                 this.options.service.disconnect(),
@@ -409,14 +456,19 @@ export class IntegrationModeTransitionCoordinator {
     let selectedInterfaceAccount: Awaited<
       ReturnType<NativeAuthModeManager["selectInterfaceAccount"]>
     >;
+    let integration: Awaited<ReturnType<CodexIntegrationService["inspect"]>>;
     const previousInterfaceAccount = this.options.nativeAuthMode.interfaceAccountId();
     try {
       previousMode = await this.#step(transitionId, operation, "native-preflight", async () => {
+        await this.#adoptProfileDriftIfNeeded(transitionId, operation);
         const status = await this.options.nativeAuthMode.status();
         await this.options.nativeAuthMode.preflightAutomaticRestore({ transitionId, operation });
         return status;
       });
       selectedInterfaceAccount = await this.options.nativeAuthMode.selectInterfaceAccount();
+      integration = await this.#step(transitionId, operation, "integration-preflight", () =>
+        this.options.service.inspect(),
+      );
     } catch (error) {
       const preflight = failure(error, "preflight", "operation-failed");
       this.#reportFailure(transitionId, operation, preflight);
@@ -434,6 +486,25 @@ export class IntegrationModeTransitionCoordinator {
     const outcome = await this.#step(transitionId, operation, "restart-codex", () =>
       this.options.desktopRestarter.restartWithCodexStopped(async () => {
         try {
+          if (integration.code === "repair-required") {
+            if (
+              this.options.service.adoptUnverifiedProfile === undefined ||
+              this.options.nativeAuthMode.adoptCurrentNativeProfile === undefined
+            ) {
+              throw new CodexIntegrationError(
+                "repair-required",
+                "Codex profile binding requires explicit reconciliation",
+              );
+            }
+            await this.#step(transitionId, operation, "binding-profile-adopt", () =>
+              this.options.service.adoptUnverifiedProfile!(),
+            );
+            await this.#step(transitionId, operation, "native-profile-adopt", () =>
+              this.options.nativeAuthMode.adoptCurrentNativeProfile!({
+                allowManagedBinding: true,
+              }),
+            );
+          }
           try {
             await this.#step(transitionId, operation, "native-automatic-restore", () =>
               this.options.nativeAuthMode.restoreAutomaticWhileStopped({ transitionId, operation }),

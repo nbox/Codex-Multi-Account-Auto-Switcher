@@ -63,12 +63,21 @@ function harness(
     readonly onStep?: (event: IntegrationModeTransitionStepDiagnostic) => void;
     readonly reconnectError?: Error;
     readonly previousMode?: NativeAuthModeStatus;
+    readonly repairRequired?: boolean;
     readonly routerStopped?: boolean;
   } = {},
 ) {
   const order: string[] = [];
   const service = {
-    inspect: vi.fn().mockResolvedValue(integrationStatus),
+    inspect: vi.fn().mockResolvedValue(
+      options.repairRequired
+        ? { ...integrationStatus, code: "repair-required", managed: false }
+        : integrationStatus,
+    ),
+    adoptUnverifiedProfile: vi.fn(() => {
+      order.push("binding-profile-adopt");
+      return Promise.resolve();
+    }),
     connect: vi.fn(() => {
       order.push("connect");
       if (order.includes("disconnect") && options.reconnectError !== undefined) {
@@ -134,6 +143,10 @@ function harness(
       order.push("interface-rollback");
       return Promise.resolve();
     }),
+    adoptCurrentNativeProfile: vi.fn(() => {
+      order.push("native-profile-adopt");
+      return Promise.resolve();
+    }),
   } as unknown as Pick<
     NativeAuthModeManager,
     | "status"
@@ -147,6 +160,7 @@ function harness(
     | "selectInterfaceAccount"
     | "activateInterfaceAccountWhileStopped"
     | "restoreAutomaticBaselineWhileStopped"
+    | "adoptCurrentNativeProfile"
   >;
   const desktopRestarter = {
     restartWithCodexStopped: vi.fn(
@@ -240,6 +254,23 @@ describe("IntegrationModeTransitionCoordinator", () => {
     expect(state.sessionRetag.reverse).not.toHaveBeenCalled();
   });
 
+  it("reconciles a device-only binding drift before native account activation", async () => {
+    const state = harness({ repairRequired: true });
+
+    expectSuccess(await state.coordinator.activateNativeAccount(ACCOUNT));
+    expect(state.order).toEqual([
+      "codex-stopped",
+      "binding-profile-adopt",
+      "native-profile-adopt",
+      "disconnect",
+      "native-activate",
+      "codex-launched",
+    ]);
+    expect(state.nativeAuthMode.adoptCurrentNativeProfile).toHaveBeenCalledWith({
+      allowManagedBinding: true,
+    });
+  });
+
   it("compensates binding before relaunch when native activation fails safely", async () => {
     const state = harness({
       activationError: new NativeAuthModeError("operation-failed", "injected failure"),
@@ -286,6 +317,34 @@ describe("IntegrationModeTransitionCoordinator", () => {
     ]);
     expect(state.sessionRetag.status).not.toHaveBeenCalled();
     expect(state.sessionRetag.apply).not.toHaveBeenCalled();
+  });
+
+  it("reconciles a device-only binding drift before automatic reconnect", async () => {
+    const state = harness({
+      repairRequired: true,
+      previousMode: {
+        mode: "native-manual",
+        activeAccountId: ACCOUNT as NativeAuthModeStatus["activeAccountId"],
+        observedAccount: null,
+        available: true,
+        errorCode: null,
+      },
+    });
+
+    await expect(state.coordinator.activateAutomaticIntegration()).resolves.toEqual({
+      outcome: "restarted",
+      errorCode: null,
+      failurePhase: null,
+    });
+    expect(state.order).toEqual([
+      "codex-stopped",
+      "binding-profile-adopt",
+      "native-profile-adopt",
+      "native-restore",
+      "interface-install",
+      "connect",
+      "codex-launched",
+    ]);
   });
 
   it("leaves Codex stopped and reports compensation failure for an ambiguous state", async () => {

@@ -59,4 +59,12 @@ describe("nativeSwitchGuardStatus", () => {
       nativeSwitchGuardStatus({ barrierState: () => "idle", nativeAuthMode: mode }),
     ).resolves.toEqual({ apiVersion: 1, state: "ownership-unverified" });
   });
+
+  it("routes profile changes to the dedicated integration recovery state", async () => {
+    const mode = nativeAuthMode();
+    mode.status.mockResolvedValueOnce({ available: false, errorCode: "native-profile-changed" });
+    await expect(
+      nativeSwitchGuardStatus({ barrierState: () => "idle", nativeAuthMode: mode }),
+    ).resolves.toEqual({ apiVersion: 1, state: "profile-unverified" });
+  });
 });

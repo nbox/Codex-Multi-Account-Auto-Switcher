@@ -492,6 +492,15 @@
     "desktopRunning": "Der Codex-Prozess läuft. Dies bestätigt keine Anmeldung.",
     "desktopUnknown": "Der Codex-Prozess konnte nicht geprüft werden.",
     "mode": {
+      "profileBlockedTitle": "Kontowechsel pausiert",
+      "profileAdoptionTitle": "Codex ist direkt geöffnet",
+      "profileAdoptionDescription": "Switcher hat dasselbe Codex-Profil nach einer Änderung des System-Volumes gefunden. Bestätige es, um den nativen Kontowechsel ohne Änderung von Anmeldung oder Chats zu aktivieren.",
+      "profileAdoptionAction": "Profil bestätigen und Wechsel aktivieren",
+      "profileAdoptionSucceeded": "Profil bestätigt. Nativer Kontowechsel ist verfügbar.",
+      "profileBlockedDescription": "Switcher konnte die Verbindung mit diesem Codex-Profil nicht bestätigen. Wenn Codex direkt startet, kannst du dort weiterarbeiten. Benenne seine Dateien nicht um und ersetze sie nicht.",
+      "profileDetachDescription": "Switcher kann seine lokale Verbindung entfernen und Codex mit deiner aktuellen Anmeldung öffnen. Chats, Projekte und gespeicherte Konten bleiben unverändert. Laufende Aufgaben können unterbrochen werden.",
+      "profileDetachAction": "Codex ohne Switcher öffnen",
+      "profileDetachSucceeded": "Codex wurde ohne Switcher geöffnet. Melde dich bei Bedarf direkt in Codex an.",
       "kicker": "Integrationsmodus",
       "title": "Kontonutzung durch Codex wählen",
       "description": {

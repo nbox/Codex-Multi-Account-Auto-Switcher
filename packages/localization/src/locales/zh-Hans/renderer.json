@@ -486,6 +486,15 @@
     "desktopRunning": "Codex 进程正在运行。这不代表已确认登录。",
     "desktopUnknown": "无法检查 Codex 进程。",
     "mode": {
+      "profileBlockedTitle": "已暂停切换账号",
+      "profileAdoptionTitle": "Codex 已直接打开",
+      "profileAdoptionDescription": "系统卷发生变化后，Switcher 找到了同一个 Codex 配置。确认后即可启用原生账号切换，不会修改登录信息或聊天记录。",
+      "profileAdoptionAction": "确认配置并启用切换",
+      "profileAdoptionSucceeded": "配置已确认。原生账号切换现已可用。",
+      "profileBlockedDescription": "Switcher 无法验证与此 Codex 配置的连接。如果可以直接打开 Codex，可以在那里继续工作。请勿重命名或替换其文件。",
+      "profileDetachDescription": "Switcher 只会移除自己的本地连接，并使用当前登录状态重新打开 Codex。聊天、项目和已保存的账号不受影响。正在运行的任务可能中断。",
+      "profileDetachAction": "不通过 Switcher 打开 Codex",
+      "profileDetachSucceeded": "已不通过 Switcher 打开 Codex。如果需要登录，请直接在 Codex 中登录。",
       "kicker": "集成模式",
       "title": "选择 Codex 使用账户的方式",
       "description": {

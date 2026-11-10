@@ -8,6 +8,7 @@ import { WorkAdmissionController } from "../admission/admission-controller.js";
 import {
   createConstantTimeTokenVerifier,
   LoopbackProxyServer,
+  type LocalRouteRejectionEvent,
   type ProxyModelsRequest,
   type ResponsesProxyRequest,
   type UnaryProxyRequest,
@@ -92,12 +93,26 @@ describe("LoopbackProxyServer", () => {
     expect(await verifier.verify("other-token")).toBe(false);
     expect(() => createConstantTimeTokenVerifier("")).toThrow();
 
-    const { origin } = await start();
-    const response = await fetch(`${origin}/v1/models`, {
+    const onLocalRouteRejection = vi.fn<(event: LocalRouteRejectionEvent) => void>();
+    const responses = vi.fn();
+    const { origin } = await start({ onLocalRouteRejection, responses });
+    const response = await fetch(`${origin}/backend-api/codex/responses`, {
+      method: "POST",
       headers: { authorization: "Bearer wrong-token" },
+      body: "private request",
     });
     expect(response.status).toBe(401);
     expect(JSON.stringify(await response.json())).not.toContain(TOKEN);
+    expect(responses).not.toHaveBeenCalled();
+    expect(onLocalRouteRejection).toHaveBeenCalledOnce();
+    expect(onLocalRouteRejection.mock.calls[0]?.[0]).toMatchObject({
+      route: "responses",
+      method: "POST",
+      status: 401,
+      reasonCode: "invalid_client",
+      requestId: response.headers.get("x-request-id"),
+    });
+    expect(onLocalRouteRejection.mock.calls[0]?.[0].durationMs).toBeGreaterThanOrEqual(0);
   });
 
   it("keeps native Authorization separate from the dedicated local capability", async () => {

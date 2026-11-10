@@ -338,6 +338,45 @@ export function recoverCodexConfigWithoutBackup(
   return withOneTrailingLineEnding(restored, ending);
 }
 
+/**
+ * Remove only a binding we can reproduce byte-for-byte. This deliberately
+ * refuses ambiguous TOML rather than extending the line-based binding parser.
+ */
+export function planEmergencyCodexDetach(current: string, baseUrl: string): string | null {
+  if (current.includes('"""') || current.includes("'''")) return null;
+  for (const line of splitLines(current)) {
+    if (readTomlTableName(line) !== null) break;
+    if (/^\s*["']/u.test(line)) return null;
+  }
+  const provider = rootLine(current, "model_provider");
+  const url = rootLine(current, "openai_base_url");
+  const nativeProviderDiagnostic = provider === 'model_provider = "openai"';
+  if (
+    nativeProviderDiagnostic
+      ? url !== `openai_base_url = ${tomlStringLiteral(baseUrl)}`
+      : !isOwnedProviderAssignment(provider ?? "") || url !== null
+  )
+    return null;
+
+  const bearerToken = /^x-codex-switcher-client-token = "([A-Za-z0-9_-]{43})"\r?$/mu.exec(
+    current,
+  )?.[1];
+  if (bearerToken === undefined) return null;
+  const next = recoverCodexConfigWithoutBackup(current);
+  if (hasCodexSwitcherBinding(next) || rootLine(next, "openai_base_url") !== null) return null;
+  return [true, false].some(
+    (supportsWebSockets) =>
+      createBoundCodexConfig(next, {
+        baseUrl,
+        bearerToken,
+        nativeProviderDiagnostic,
+        supportsWebSockets,
+      }) === current,
+  )
+    ? next
+    : null;
+}
+
 export function hasCodexSwitcherBinding(rawConfig: string): boolean {
   const providerTable = ownedProviderTable();
   let inTopLevel = true;

@@ -498,6 +498,15 @@
     "desktopRunning": "O processo do Codex está em execução. Isso não confirma o login.",
     "desktopUnknown": "Não foi possível verificar o processo do Codex.",
     "mode": {
+      "profileBlockedTitle": "Troca de contas pausada",
+      "profileAdoptionTitle": "O Codex está aberto diretamente",
+      "profileAdoptionDescription": "O Switcher encontrou o mesmo perfil do Codex após uma alteração no volume do sistema. Confirme-o para ativar a troca nativa sem alterar seu login ou chats.",
+      "profileAdoptionAction": "Confirmar perfil e ativar troca",
+      "profileAdoptionSucceeded": "Perfil confirmado. A troca nativa de contas está disponível.",
+      "profileBlockedDescription": "O Switcher não conseguiu verificar o vínculo com este perfil do Codex. Se o Codex abrir diretamente, você pode continuar trabalhando nele. Não renomeie nem substitua os arquivos do perfil.",
+      "profileDetachDescription": "O Switcher pode remover sua conexão local e reabrir o Codex com sua sessão atual. Conversas, projetos e contas salvas não serão alterados. Tarefas em andamento podem ser interrompidas.",
+      "profileDetachAction": "Abrir o Codex sem o Switcher",
+      "profileDetachSucceeded": "O Codex foi aberto sem o Switcher. Se solicitado, entre diretamente no Codex.",
       "kicker": "Modo de integração",
       "title": "Escolha como o Codex usa as contas",
       "description": {

@@ -5,6 +5,7 @@ import path from "node:path";
 import { atomicWriteFile, withFileOperationRetry } from "@codex-switcher/platform-node";
 
 import { CodexBackupRotation, type CodexBackupRotationStore } from "./backup-rotation.js";
+import { assertNoPendingNativeProfileRepair } from "./native-profile-repair-guard.js";
 import type {
   ConfigurationMutationLeaseManager,
   ConfigurationMutationLease,
@@ -14,6 +15,7 @@ import {
   codexSwitcherBindingMaterial,
   createCodexConfigBindingPlan,
   hasCodexSwitcherBinding,
+  planEmergencyCodexDetach,
   recoverCodexConfigWithoutBackup,
   restoreCodexConfig,
   type CodexConfigBindingOptions,
@@ -83,6 +85,7 @@ export interface CodexIntegrationStatus {
   readonly bound: boolean;
   readonly router: CodexRouterHealth;
   readonly restartRequired: boolean;
+  readonly emergencyDetachAvailable?: true;
   readonly paths: CodexBindingPaths;
 }
 
@@ -627,6 +630,162 @@ export class CodexIntegrationService {
     return this.runWithLease("disconnect", signal, (lease) => this.disconnectLocked(lease, signal));
   }
 
+  /**
+   * Adopt a device-only Codex profile drift without touching config or auth.
+   *
+   * A reboot can change the filesystem device number while the profile path
+   * and inode remain the same. The binding metadata must follow that verified
+   * profile before connect/disconnect can safely run. This deliberately refuses
+   * path or inode changes and does not repair arbitrary/corrupt artifacts.
+   */
+  public async adoptUnverifiedProfile(): Promise<CodexIntegrationResult> {
+    const lease = await this.leaseManager.acquire({ operation: "repair" });
+    let operationFailure: unknown;
+    try {
+      await assertNoPendingNativeProfileRepair(path.dirname(this.paths.leasePath));
+      const before = await this.readArtifacts();
+      if (before.stateCorrupt || before.backupCorrupt) {
+        throw new CodexIntegrationError(
+          "invalid-artifact",
+          "Binding state or backup is invalid; automatic profile adoption is unavailable",
+        );
+      }
+      if (before.state === null && before.backup === null) {
+        return { changed: false, status: await this.inspect() };
+      }
+      if (before.state === null || before.backup === null) {
+        throw new CodexIntegrationError(
+          "repair-required",
+          "Complete binding state and backup are required for profile adoption",
+        );
+      }
+      this.assertArtifactPaths(before.state, before.backup);
+      const current = await readCodexProfileIdentity(path.dirname(this.paths.configPath));
+      const saved = before.state.profileIdentity;
+      if (
+        saved === undefined ||
+        before.backup.profileIdentity === undefined ||
+        !sameCodexProfile(saved, before.backup.profileIdentity) ||
+        saved.realPath !== current.realPath ||
+        saved.inode !== current.inode ||
+        saved.device === current.device
+      ) {
+        throw new CodexIntegrationError(
+          "repair-required",
+          "Only a device-id-only Codex profile change can be adopted",
+        );
+      }
+      if (before.config.exists && hasCodexSwitcherBinding(before.config.content)) {
+        if (!matchesManagedBinding(before.config.content, before.state)) {
+          throw new CodexIntegrationError(
+            "repair-required",
+            "The current Codex binding does not match the saved binding state",
+          );
+        }
+      }
+
+      const state: CodexBindingState = { ...before.state, profileIdentity: current };
+      const backup: CodexBindingBackup = { ...before.backup, profileIdentity: current };
+      const mutated: Array<keyof Pick<ArtifactSet, "stateFile" | "backupFile">> = [];
+      try {
+        await lease.assertOwned();
+        if (!sameCodexProfile(current, await readCodexProfileIdentity(path.dirname(this.paths.configPath)))) {
+          throw new CodexIntegrationError("configuration-conflict", "Codex profile changed during adoption");
+        }
+        mutated.push("stateFile");
+        await this.fileSystem.writeFile(this.paths.statePath, serializeArtifact(state));
+        mutated.push("backupFile");
+        await lease.assertOwned();
+        await this.fileSystem.writeFile(this.paths.backupPath, serializeArtifact(backup));
+        await lease.assertOwned();
+        const after = await this.readArtifacts();
+        if (
+          after.state === null ||
+          after.backup === null ||
+          after.state.profileIdentity === undefined ||
+          after.backup.profileIdentity === undefined ||
+          !sameCodexProfile(after.state.profileIdentity, current) ||
+          !sameCodexProfile(after.backup.profileIdentity, current) ||
+          after.config.content !== before.config.content
+        ) {
+          throw new Error("Binding profile adoption did not verify");
+        }
+      } catch (error) {
+        await this.rollbackOrThrow(lease, before, mutated, error);
+        throw error;
+      }
+      return { changed: true, status: await this.inspect() };
+    } catch (error) {
+      operationFailure = error;
+      throw error;
+    } finally {
+      try {
+        await lease.release();
+      } catch (releaseError) {
+        if (operationFailure === undefined) throw releaseError;
+      }
+    }
+  }
+
+  /** Config only: never adopt a profile, copy a backup, or read or write sign-in data. */
+  public async detachUnverifiedProfile(): Promise<CodexIntegrationResult> {
+    const lease = await this.leaseManager.acquire({ operation: "repair" });
+    let operationFailure: unknown;
+    try {
+      const directory = path.dirname(this.paths.configPath);
+      const beforeFile = await fs.lstat(this.paths.configPath, { bigint: true });
+      if (!beforeFile.isFile()) {
+        throw new CodexIntegrationError("configuration-conflict", "Not a regular Codex config");
+      }
+      const before = await this.readArtifacts();
+      const profile = await readCodexProfileIdentity(directory);
+      const next = this.emergencyDetachPlan(before, profile);
+      if (next === null) {
+        throw new CodexIntegrationError(
+          "configuration-conflict",
+          "Codex binding no longer matches",
+        );
+      }
+      await atomicWriteFile(this.paths.configPath, next, {
+        fileSystem: {
+          // The existing profile directory must not be created or modified here.
+          mkdir: () => Promise.resolve(undefined),
+          chmod: () => Promise.resolve(),
+          rename: async (source, destination) => {
+            await lease.assertOwned();
+            await assertNoPendingNativeProfileRepair(path.dirname(this.paths.leasePath));
+            if (!sameCodexProfile(profile, await readCodexProfileIdentity(directory))) {
+              throw new CodexIntegrationError("configuration-conflict", "Codex profile moved");
+            }
+            const currentFile = await fs.lstat(destination, { bigint: true });
+            if (
+              !currentFile.isFile() ||
+              currentFile.ino !== beforeFile.ino ||
+              currentFile.dev !== beforeFile.dev
+            ) {
+              throw new CodexIntegrationError(
+                "configuration-conflict",
+                "Codex config was replaced",
+              );
+            }
+            await this.assertConfigUnchanged(before.config);
+            await fs.rename(source, destination);
+          },
+        },
+      });
+      return { changed: true, status: await this.inspect() };
+    } catch (error) {
+      operationFailure = error;
+      throw error;
+    } finally {
+      try {
+        await lease.release();
+      } catch (releaseError) {
+        if (operationFailure === undefined) throw releaseError;
+      }
+    }
+  }
+
   public async repair(options: RepairCodexOptions = {}): Promise<CodexIntegrationResult> {
     const strategy = options.strategy ?? "restore-native";
     return this.runWithLease("repair", options.signal, async (lease) => {
@@ -904,8 +1063,46 @@ export class CodexIntegrationService {
       await this.assertProfileArtifacts(artifacts);
       return status;
     } catch {
-      return { ...status, code: "repair-required", router: "not-checked" };
+      let emergencyDetachAvailable = false;
+      try {
+        await assertNoPendingNativeProfileRepair(path.dirname(this.paths.leasePath));
+        const profile = await readCodexProfileIdentity(path.dirname(this.paths.configPath));
+        emergencyDetachAvailable =
+          this.emergencyDetachPlan(artifacts, profile) !== null &&
+          (await fs.lstat(this.paths.configPath)).isFile();
+      } catch {
+        // Unsafe or unreadable configuration is not eligible for an emergency write.
+      }
+      return {
+        ...status,
+        code: "repair-required",
+        router: "not-checked",
+        ...(emergencyDetachAvailable ? { emergencyDetachAvailable: true } : {}),
+      };
     }
+  }
+
+  private emergencyDetachPlan(
+    { config, state, backup }: ArtifactSet,
+    profile: CodexProfileIdentity,
+  ): string | null {
+    const saved = state?.profileIdentity;
+    if (
+      !config.exists ||
+      state === null ||
+      backup === null ||
+      saved === undefined ||
+      backup.profileIdentity === undefined ||
+      !sameCodexProfile(saved, backup.profileIdentity) ||
+      saved.realPath !== profile.realPath ||
+      saved.inode !== profile.inode ||
+      saved.device === profile.device
+    )
+      return null;
+    this.assertArtifactPaths(state, backup);
+    return managedBindingHash(config.content) === state.boundConfigHash
+      ? planEmergencyCodexDetach(config.content, state.baseUrl)
+      : null;
   }
 
   private async assertProfileArtifacts(artifacts: ArtifactSet): Promise<CodexProfileIdentity> {

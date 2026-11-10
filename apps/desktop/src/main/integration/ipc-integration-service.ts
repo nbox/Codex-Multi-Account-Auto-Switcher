@@ -25,6 +25,7 @@ import {
   sessionHistoryStatusRequestSchema,
   sessionHistoryStatusResponseSchema,
   type IntegrationMutationResponse,
+  type IntegrationRepairStrategy,
   type IntegrationModeMutationResponse,
   type IntegrationModeStatusResponse,
   type NativeSwitchGuardStatusResponse,
@@ -41,7 +42,7 @@ export interface IntegrationActions {
   status(): Promise<IntegrationStatusResponse>;
   connect(): Promise<IntegrationMutationResponse>;
   disconnect(restoreChats: boolean): Promise<IntegrationMutationResponse>;
-  repair(strategy: "restore-native" | "reconnect"): Promise<IntegrationMutationResponse>;
+  repair(strategy: IntegrationRepairStrategy): Promise<IntegrationMutationResponse>;
   historyStatus(): Promise<SessionHistoryStatusResponse>;
   adoptSessionHistory(): Promise<RestartCodexResponse>;
   restoreSessionHistory(): Promise<RestartCodexResponse>;

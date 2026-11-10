@@ -504,6 +504,15 @@
     "desktopRunning": "Процесс Codex запущен. Это не подтверждает вход в аккаунт.",
     "desktopUnknown": "Не удалось проверить процесс Codex.",
     "mode": {
+      "profileBlockedTitle": "Смена аккаунтов приостановлена",
+      "profileAdoptionTitle": "Codex работает напрямую",
+      "profileAdoptionDescription": "Switcher обнаружил тот же профиль Codex после изменения системного тома. Подтвердите профиль, чтобы включить ручную смену аккаунтов без изменения входа и чатов.",
+      "profileAdoptionAction": "Подтвердить профиль и включить смену",
+      "profileAdoptionSucceeded": "Профиль подтверждён. Ручная смена аккаунтов доступна.",
+      "profileBlockedDescription": "Switcher не смог подтвердить связь с этим профилем Codex. Если Codex открывается напрямую, продолжайте работать в нём. Не переименовывайте и не заменяйте его файлы.",
+      "profileDetachDescription": "Switcher отключит только своё локальное подключение и откроет Codex с текущим входом. Чаты, проекты и сохранённые аккаунты не изменятся. Активные задачи могут прерваться.",
+      "profileDetachAction": "Открыть Codex без Switcher",
+      "profileDetachSucceeded": "Codex открыт без Switcher. Если он попросит войти, войдите в самом Codex.",
       "kicker": "Режим интеграции",
       "title": "Как Codex использует аккаунты",
       "description": {

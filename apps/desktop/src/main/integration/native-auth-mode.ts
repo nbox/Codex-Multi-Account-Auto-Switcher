@@ -2,6 +2,7 @@ import {
   readCodexProfileIdentity,
   sameCodexProfile,
   isCodexProfileIdentity,
+  hasCodexSwitcherBinding,
   type CodexProfileIdentity,
   assertNoPendingNativeProfileRepair,
 } from "@codex-switcher/codex-integration";
@@ -71,6 +72,7 @@ export interface NativeAuthModeStatus {
   readonly credentialConflict?: NativeCredentialConflict | null;
   readonly available: boolean;
   readonly errorCode: NativeAuthModeErrorCode | null;
+  readonly profileAdoptionAvailable?: true;
 }
 
 export interface NativeCredentialConflict {
@@ -380,7 +382,7 @@ export class NativeAuthModeManager {
     private readonly options: {
       readonly statePath: string;
       readonly codexHome: string;
-      readonly openedProfile: CodexProfileIdentity | null;
+      readonly getOpenedProfile: () => CodexProfileIdentity | null;
       readonly authPath: string;
       readonly configPath: string;
       readonly accounts: AccountRepository;
@@ -398,6 +400,8 @@ export class NativeAuthModeManager {
       readonly now: () => Date;
       readonly writeFile: typeof atomicWriteFile;
       readonly removeFile: (target: string) => Promise<void>;
+      readonly setProfileIdentity: (profile: CodexProfileIdentity) => void;
+      readonly setOpenedProfile: (profile: CodexProfileIdentity) => void;
       readonly onDiagnosticStep?: (event: NativeAuthModeStepDiagnostic) => void;
     },
     state: NativeAuthModeState,
@@ -451,12 +455,13 @@ export class NativeAuthModeManager {
     if (state.profileIdentity == null && !hasProfileOwnership(state) && openedProfile !== null) {
       state = { ...state, profileIdentity: openedProfile };
     }
+    const ownership = { current: state };
     const assertProfile = async () => {
       await assertNoPendingNativeProfileRepair(path.join(options.dataDirectory, "integration"));
       if (
-        state.profileIdentity == null ||
+        ownership.current.profileIdentity == null ||
         openedProfile === null ||
-        !sameCodexProfile(state.profileIdentity, openedProfile) ||
+        !sameCodexProfile(ownership.current.profileIdentity, openedProfile) ||
         !sameCodexProfile(openedProfile, await readCodexProfileIdentity(options.codexHome))
       ) {
         throw new NativeAuthModeError(
@@ -469,7 +474,7 @@ export class NativeAuthModeManager {
       {
         statePath,
         codexHome: options.codexHome,
-        openedProfile,
+        getOpenedProfile: () => openedProfile,
         authPath: path.join(options.codexHome, "auth.json"),
         configPath: path.join(options.codexHome, "config.toml"),
         accounts: options.accounts,
@@ -501,6 +506,12 @@ export class NativeAuthModeManager {
           await (options.removeFile ?? fs.unlink)(target);
           await assertProfile();
         },
+        setProfileIdentity: (profile) => {
+          ownership.current = { ...ownership.current, profileIdentity: profile };
+        },
+        setOpenedProfile: (profile) => {
+          openedProfile = profile;
+        },
         ...(options.onDiagnosticStep === undefined
           ? {}
           : { onDiagnosticStep: options.onDiagnosticStep }),
@@ -517,8 +528,8 @@ export class NativeAuthModeManager {
       const expected = this.#state.profileIdentity;
       if (
         expected == null ||
-        this.options.openedProfile === null ||
-        !sameCodexProfile(expected, this.options.openedProfile) ||
+        this.options.getOpenedProfile() === null ||
+        !sameCodexProfile(expected, this.options.getOpenedProfile()!) ||
         !sameCodexProfile(expected, await readCodexProfileIdentity(this.options.codexHome))
       ) {
         throw new Error("Profile identity mismatch");
@@ -534,8 +545,8 @@ export class NativeAuthModeManager {
   public isNativeManual(): boolean {
     if (
       this.#state.profileIdentity == null ||
-      this.options.openedProfile === null ||
-      !sameCodexProfile(this.#state.profileIdentity, this.options.openedProfile)
+      this.options.getOpenedProfile() === null ||
+      !sameCodexProfile(this.#state.profileIdentity, this.options.getOpenedProfile()!)
     )
       return true;
     return this.#state.mode === "native-manual" || this.#state.operation !== null;
@@ -875,6 +886,92 @@ export class NativeAuthModeManager {
     return read;
   }
 
+  /**
+   * Explicitly adopts the current Codex profile after a device-id-only drift.
+   * This records ownership in Switcher state only; it never rewrites auth,
+   * config, chat history, or backups.
+   */
+  public async adoptCurrentNativeProfile(
+    options: { readonly allowManagedBinding?: true } = {},
+  ): Promise<void> {
+    await this.#credentialMutex.runExclusive(async () => {
+      await assertNoPendingNativeProfileRepair(
+        path.join(path.dirname(this.options.statePath), "integration"),
+      );
+      if (
+        this.#state.operation !== null ||
+        this.options.getOpenedProfile() === null ||
+        this.#state.profileIdentity === null ||
+        this.#state.profileIdentity === undefined
+      ) {
+        throw new NativeAuthModeError(
+          "recovery-required",
+          "Native profile adoption is unavailable",
+        );
+      }
+      const currentProfile = await readCodexProfileIdentity(this.options.codexHome);
+      if (
+        currentProfile.realPath !== this.#state.profileIdentity.realPath ||
+        currentProfile.inode !== this.#state.profileIdentity.inode ||
+        currentProfile.device === this.#state.profileIdentity.device
+      ) {
+        throw new NativeAuthModeError(
+          "native-profile-changed",
+          "Only a device-id-only profile change can be adopted",
+        );
+      }
+      const config = await fs.readFile(this.options.configPath, "utf8").catch((error) => {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
+        throw error;
+      });
+      if (hasCodexSwitcherBinding(config) && options.allowManagedBinding !== true) {
+        throw new NativeAuthModeError(
+          "native-auth-drift",
+          "Remove the managed Codex binding before adopting this profile",
+        );
+      }
+      const observed = await this.#observeCurrentCredentialUnchecked();
+      if (observed.accountId === null) {
+        throw new NativeAuthModeError(
+          "native-auth-drift",
+          "Current Codex sign-in does not match exactly one saved account",
+        );
+      }
+      const stored = await this.options.vault.get(observed.accountId);
+      if (stored === null || stored.accountId !== observed.credential.providerAccountId) {
+        throw new NativeAuthModeError("native-auth-drift", "Saved account identity does not match");
+      }
+      if (
+        !sameCodexProfile(currentProfile, await readCodexProfileIdentity(this.options.codexHome))
+      ) {
+        throw new NativeAuthModeError(
+          "native-profile-changed",
+          "Codex profile changed during adoption",
+        );
+      }
+      if ((await this.#readAuthFileUnchecked()) !== observed.raw) {
+        throw new NativeAuthModeError("native-auth-drift", "Codex sign-in changed during adoption");
+      }
+      const nextState: NativeAuthModeState = {
+        ...this.#state,
+        profileIdentity: currentProfile,
+        mode: "native-manual",
+        activeAccountId: observed.accountId,
+        interfaceAccountId: null,
+        originalAuthCiphertext: null,
+        installedAuthSha256: observed.digest,
+        trustedVaultCredentialDigest: vaultCredentialDigest(stored),
+        operation: null,
+        updatedAt: this.options.now().toISOString(),
+      };
+      await atomicWriteFile(this.options.statePath, `${JSON.stringify(nextState, null, 2)}\n`, {
+        platform: this.options.platform,
+      });
+      this.options.setProfileIdentity(currentProfile);
+      this.#state = nextState;
+    });
+  }
+
   async #readStatus(readOnly = false): Promise<NativeAuthModeStatus> {
     await assertNoPendingNativeProfileRepair(
       path.join(path.dirname(this.options.statePath), "integration"),
@@ -892,13 +989,15 @@ export class NativeAuthModeManager {
     try {
       await this.assertProfileOwnership();
     } catch {
-      return {
-        mode: this.#state.mode,
-        activeAccountId: null,
-        observedAccount: null,
-        available: false,
-        errorCode: "native-profile-changed",
-      };
+      if (await this.#refreshOpenedProfileIfStateMatches()) {
+        try {
+          await this.assertProfileOwnership();
+        } catch {
+          return this.#profileChangedStatus();
+        }
+      } else {
+        return this.#profileChangedStatus();
+      }
     }
     const secureStorageAvailable = this.options.secureStorage.isEncryptionAvailable();
     const storeConfigured = await this.#configuredFileCredentialStoreSupported();
@@ -2370,6 +2469,82 @@ export class NativeAuthModeManager {
     };
   }
 
+  async #observeCurrentCredentialUnchecked(): Promise<ObservedNativeCredential> {
+    const raw = await this.#readAuthFileUnchecked();
+    const credential = parseNativeCredential(raw);
+    const identity = nativeIdentity(credential);
+    return {
+      raw,
+      digest: sha256(raw),
+      credential,
+      identity,
+      accountId: await this.#matchStoredAccount(credential, identity, raw, false),
+    };
+  }
+
+  async #readAuthFileUnchecked(): Promise<string> {
+    let stat;
+    try {
+      stat = await fs.lstat(this.options.authPath);
+    } catch {
+      throw new NativeAuthModeError("native-auth-missing", "Native auth file is missing");
+    }
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size <= 0 || stat.size > MAX_AUTH_BYTES) {
+      throw new NativeAuthModeError("native-auth-drift", "Native auth path is unsafe");
+    }
+    return fs.readFile(this.options.authPath, "utf8");
+  }
+
+  async #canAdoptCurrentProfile(): Promise<boolean> {
+    try {
+      if (
+        this.#state.operation !== null ||
+        this.options.getOpenedProfile() === null ||
+        this.#state.profileIdentity === null ||
+        this.#state.profileIdentity === undefined
+      )
+        return false;
+      const current = await readCodexProfileIdentity(this.options.codexHome);
+      if (
+        current.realPath !== this.#state.profileIdentity.realPath ||
+        current.inode !== this.#state.profileIdentity.inode ||
+        current.device === this.#state.profileIdentity.device
+      )
+        return false;
+      const observed = await this.#observeCurrentCredentialUnchecked();
+      if (observed.accountId === null) return false;
+      const stored = await this.options.vault.get(observed.accountId);
+      return stored?.accountId === observed.credential.providerAccountId;
+    } catch {
+      return false;
+    }
+  }
+
+  async #refreshOpenedProfileIfStateMatches(): Promise<boolean> {
+    try {
+      const expected = this.#state.profileIdentity;
+      if (expected === null || expected === undefined) return false;
+      const current = await readCodexProfileIdentity(this.options.codexHome);
+      if (!sameCodexProfile(expected, current)) return false;
+      this.options.setOpenedProfile(current);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async #profileChangedStatus(): Promise<NativeAuthModeStatus> {
+    const profileAdoptionAvailable = await this.#canAdoptCurrentProfile();
+    return {
+      mode: this.#state.mode,
+      activeAccountId: null,
+      observedAccount: null,
+      available: false,
+      errorCode: "native-profile-changed",
+      ...(profileAdoptionAvailable ? { profileAdoptionAvailable: true } : {}),
+    };
+  }
+
   async #matchStoredAccount(
     credential: ReturnType<typeof parseNativeCredential>,
     identity: OAuthIdentity,
@@ -2665,7 +2840,7 @@ export class NativeAuthModeManager {
     await assertNoPendingNativeProfileRepair(
       path.join(path.dirname(this.options.statePath), "integration"),
     );
-    state = { ...state, profileIdentity: this.options.openedProfile };
+    state = { ...state, profileIdentity: this.options.getOpenedProfile() };
     await this.options.writeFile(this.options.statePath, `${JSON.stringify(state, null, 2)}\n`, {
       platform: this.options.platform,
     });

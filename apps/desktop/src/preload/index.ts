@@ -337,11 +337,11 @@ const rendererApi: RendererApi = Object.freeze({
     const response: unknown = await ipcRenderer.invoke(ipcChannels.disconnectIntegration, request);
     return integrationMutationResponseSchema.parse(response);
   },
-  async repairIntegration(strategy: "restore-native" | "reconnect") {
+  async repairIntegration(strategy: Parameters<RendererApi["repairIntegration"]>[0]) {
     const request = repairIntegrationRequestSchema.parse({
       apiVersion: IPC_API_VERSION,
       strategy,
-      ...(strategy === "reconnect" ? { consent: true } : {}),
+      ...(strategy === "restore-native" ? {} : { consent: true }),
     });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.repairIntegration, request);
     return integrationMutationResponseSchema.parse(response);

@@ -1,5 +1,23 @@
 {
   "app": {
+    "recovery": {
+      "awaitingEvent": "Response started · waiting for the first event",
+      "title": "Restoring connection automatically",
+      "request": "Request {{id}} · attempt {{attempt}}",
+      "elapsed": "Elapsed: {{minutes}} min",
+      "requesting": "Sending request / waiting for response",
+      "next": "Next attempt in {{seconds}} s",
+      "remaining": "Budget remaining: {{minutes}} min",
+      "stop": "To stop recovery, cancel the task in Codex.",
+      "reason": {
+        "server": "Temporary server error",
+        "capacity": "Model temporarily at capacity",
+        "rate-limit": "Request rate limit",
+        "transport": "Connection interrupted",
+        "unavailable": "Waiting for an available account",
+        "unknown": "Temporary upstream failure"
+      }
+    },
     "skipToContent": "Skip to main content",
     "localService": "Local service",
     "loadingSummary": "Loading status…",
@@ -23,39 +41,32 @@
     },
     "screen": {
       "dashboard": {
-        "title": "Dashboard",
-        "description": "Account capacity, router health, and Codex connection status at a glance."
+        "title": "Dashboard"
       },
       "usage": {
-        "title": "Usage",
-        "description": "Understand local request outcomes and account activity without exposing payloads."
+        "title": "Usage"
       },
       "storage": {
-        "title": "Storage",
-        "description": "Inspect Codex chat storage, remove disposable history safely, and manage recovery snapshots."
+        "title": "Storage"
       },
       "versions": {
-        "title": "Codex versions",
-        "description": "Review current and previous official Codex releases."
+        "title": "Codex versions"
       },
       "integration": {
-        "title": "Codex integration",
-        "description": "Connect Codex through a reversible local configuration and verify its health."
+        "title": "Codex integration"
       },
       "diagnostics": {
-        "title": "Diagnostics",
-        "description": "Inspect local health and create a secret-redacted diagnostic report."
+        "title": "Diagnostics"
       },
       "settings": {
-        "title": "Settings",
-        "description": "Control startup, tray, notification, compatibility, language, and update preferences."
+        "title": "Settings"
       }
     }
   },
   "codexVersions": {
     "kicker": "Official releases",
     "title": "Codex versions",
-    "description": "Open the current or a previous Codex build from the official release channel.",
+    "description": "Browse official Codex downloads.",
     "refresh": "Check for versions",
     "loading": "Checking official Codex releases…",
     "loadError": "Official Codex releases could not be loaded.",
@@ -278,7 +289,7 @@
       "disabled": "Disabled",
       "error": "Needs attention"
     },
-    "resetQuotaConfirm": "Use one available reset credit for {{email}}? This is a limited account action.",
+    "resetQuotaConfirm": "Use one reset credit for {{email}}?",
     "quotaResetApplied": "Quota reset applied.",
     "quotaResetUnavailable": "No quota reset could be applied.",
     "priority": {
@@ -410,7 +421,7 @@
     "title": "Request usage",
     "privacy": "Counts only user requests routed through automatic integration. Service prewarm and compaction are excluded; prompts, responses, credentials, and upstream payloads are never shown.",
     "collectionPausedTitle": "Detailed local collection is paused in native manual mode",
-    "collectionPausedDescription": "Account-wide token activity above remains available. Detailed requests and token categories below are collected only through automatic integration.",
+    "collectionPausedDescription": "Account-wide token activity is still available above.",
     "accountTokensKicker": "Account activity",
     "accountTokensTitle": "All-account token activity",
     "accountTokensDescription": "Summary activity reported by Codex for saved accounts in both integration modes. Figures can arrive late and do not include token-type breakdowns.",
@@ -489,11 +500,11 @@
   "integration": {
     "refreshStatus": "Refresh status",
     "desktopStopped": "Codex is not running.",
-    "desktopRunning": "The Codex process is running. This does not confirm sign-in.",
-    "desktopUnknown": "Could not check the Codex process.",
+    "desktopRunning": "Codex is running.",
+    "desktopUnknown": "Could not check if Codex is running.",
     "mode": {
       "profileBlockedTitle": "Account switching is paused",
-      "profileAdoptionTitle": "Codex is open directly",
+      "profileAdoptionTitle": "Confirm the Codex profile",
       "profileAdoptionDescription": "Switcher found the same Codex profile after a system volume change. Confirm it to enable native account switching without changing your sign-in or chats.",
       "profileAdoptionAction": "Confirm profile and enable switching",
       "profileAdoptionSucceeded": "Profile confirmed. Native account switching is available.",
@@ -513,7 +524,7 @@
       "windowsFileCredentialStoreRequired": "Windows native manual mode requires Codex to store credentials in auth.json. Add cli_auth_credentials_store = \"file\" to config.toml, then restart Codex and try again.",
       "changed": "Integration mode updated.",
       "chooseAccount": "Choose the native Codex account",
-      "nativeWarning": "Codex will close gracefully, credentials will be replaced atomically, and Codex will reopen. Token statistics are unavailable in this mode.",
+      "nativeWarning": "Switching accounts restarts Codex. Token statistics are unavailable in this mode.",
       "current": "Current mode: {{mode}}",
       "nativeSelectionPending": "The mode has not changed yet. Choose an account below to switch to native manual mode.",
       "nativeProfileNote": "Codex’s profile menu shows its native sign-in, not the account used for each routed request. The actual account and current quota are shown in Switcher.",
@@ -521,7 +532,7 @@
       "switching": "Switching…",
       "useAndRestart": "Use and restart Codex",
       "automaticConfirmTitle": "Enable automatic switching?",
-      "automaticConfirmDescription": "Nothing changes until you confirm. Codex will restart once, then Switcher will route new requests between available accounts.",
+      "automaticConfirmDescription": "Codex will restart. Switcher will then route new requests through available accounts.",
       "chatVisibilityPreserved": "Switching modes does not change chat history.",
       "chatVisibilityPreservedHelp": "Changing chat visibility is a separate action and creates a recovery snapshot.",
       "applyAutomatic": "Enable automatic switching and restart Codex",
@@ -585,7 +596,7 @@
       "recoveryTimeout": "Recovery time limit",
       "retryInterval": "Delay between retries",
       "noSilentModelFallback": "Switcher never changes the requested model silently.",
-      "recoverySafetyNote": "Retries run only before visible output and stop at the selected deadline. Long recovery is opt-in; cancellation, disconnect or restart ends it. Provider Retry-After can extend a wait. Output or tool effects are never replayed automatically.",
+      "recoverySafetyNote": "Retries run only before visible output and stop at the configured time or attempt limit. Cancellation, disconnect or restart ends recovery. Provider Retry-After can extend a wait. Output or tool effects are never replayed automatically.",
       "managePin": "Manage in Dashboard",
       "saving": "Saving selection behavior…",
       "strategyChanged": "Automatic selection behavior saved.",
@@ -605,7 +616,6 @@
     "loading": "Loading Codex integration…",
     "bindingStatus": "Binding status",
     "cli": "Codex CLI",
-    "candidateAvailable": "A deterministic candidate is available.",
     "cliState": {
       "ambiguous": "Multiple Codex CLI candidates were found.",
       "invalid-override": "The configured Codex CLI path is invalid.",
@@ -613,11 +623,9 @@
       "not-checked": "Codex CLI discovery has not run yet."
     },
     "router": "Router",
-    "loopbackPassed": "Loopback verification passed.",
-    "noRemote": "No remote endpoint is used.",
     "reversible": "Reversible configuration",
     "title": "Connect Codex locally",
-    "description": "Connection changes are explicit and reversible. Unrelated TOML settings remain intact, and credentials never enter this view.",
+    "description": "Connect Codex to Switcher’s local router. Other settings stay unchanged.",
     "connectedTitle": "Codex is connected",
     "connectedDescription": "Codex is routed through the local connection. You can restore its previous configuration at any time.",
     "nativeAccountTitle": "Native Codex sign-in stays separate",
@@ -628,8 +636,8 @@
     "restartWarning": "If Codex runs inside ChatGPT, restarting it closes the entire ChatGPT desktop app. Active tasks may be interrupted.",
     "restartCodex": "Restart Codex",
     "restartingCodex": "Restarting Codex…",
-    "restartSucceeded": "Codex restarted successfully.",
-    "startSucceeded": "Codex was not running and has now been opened.",
+    "restartSucceeded": "Codex restarted.",
+    "startSucceeded": "Codex opened.",
     "restartDependent": "Codex was not restarted because this development instance of Switcher was launched by Codex and would close with it. Start Switcher with “corepack pnpm dev”, then try again.",
     "restartNotFound": "Switcher could not identify a ChatGPT/Codex app for automatic restart. Restart it manually; no app was closed.",
     "restartAmbiguous": "Switcher found multiple possible restart targets. Restart ChatGPT/Codex manually; no app was closed.",
@@ -670,9 +678,7 @@
     "restoreChats": "Restore native chats",
     "repairing": "Repairing…",
     "repair": "Repair binding",
-    "safetyTitle": "Safety boundary",
-    "safetyDescription": "The official Codex executable, system shortcuts, and launchers are never modified. A one-run account pin is scoped to one child process and does not become a persistent setting.",
-    "historyVisibility": "Changing the model provider can temporarily hide threads created with the native provider in current Codex Desktop builds. The files are not deleted; restore the native connection and reopen Codex to show them again.",
+    "historyVisibility": "Connecting can hide chats created in native Codex without deleting them. To see them again, restore the previous configuration and reopen Codex.",
     "connected": "Codex connected.",
     "restored": "Native Codex configuration and chat visibility restored. Codex now uses its separate native sign-in; sign in there again if needed.",
     "repaired": "Binding repaired.",
@@ -714,7 +720,7 @@
     "saveError": "Diagnostic bundle could not be saved.",
     "support": "Local support",
     "title": "Safe health checks",
-    "description": "This view reports process and integration state without reading or displaying account credentials, prompts, or response content.",
+    "description": "Check the local router, Codex connection, and application logs.",
     "redacted": "Secret-redacted",
     "localRouter": "Local router",
     "noListener": "No loopback listener is active.",
@@ -740,7 +746,7 @@
     "previewSummary": "Secret-redacted diagnostic preview ({{bytes}} bytes)",
     "events": "Redacted events",
     "logsTitle": "Application logs",
-    "logDetails": "Safe event details",
+    "logDetails": "Event details",
     "search": "Search logs",
     "searchPlaceholder": "Event code or message",
     "noEvents": "No matching events in this application session."
@@ -769,7 +775,7 @@
     "snapshotDescription": "Recommended. Copies every selected chat before permanent deletion.",
     "chooseLocation": "Choose another location",
     "noBackupTitle": "Delete without a snapshot",
-    "noBackupDescription": "Expert mode. Deleted chats cannot be recovered by Codex Switcher.",
+    "noBackupDescription": "Switcher can’t recover chats deleted without a snapshot.",
     "noBackupConfirmation": "I understand that the selected chats will be permanently deleted without a recovery snapshot.",
     "review": "Review cleanup",
     "previewError": "The cleanup preview could not be prepared.",
@@ -780,9 +786,11 @@
     "previewImmediate": "Immediate disk space gain · {{size}}",
     "execute": "Clean and restart Codex",
     "cleaning": "Cleaning…",
-    "operationError": "Cleanup did not finish safely. No unverified result is being reported.",
-    "partialSuccess_one": "{{count}} chat was deleted, but some items could not be removed. The recovery snapshot was kept.",
-    "partialSuccess_other": "{{count}} chats were deleted, but some items could not be removed. The recovery snapshot was kept.",
+    "operationError": "Could not confirm cleanup. Select “Analyze again” to check what remains before retrying.",
+    "partialSnapshotKept": "The recovery snapshot was kept.",
+    "reopenUnconfirmed": "Could not confirm that Codex reopened. Open it manually if it is closed.",
+    "partialSuccess_one": "{{count}} chat was deleted, but some items could not be removed.",
+    "partialSuccess_other": "{{count}} chats were deleted, but some items could not be removed.",
     "success_one": "{{count}} chat deleted. {{size}} can be reclaimed after any retained snapshot is removed.",
     "success_other": "{{count}} chats deleted. {{size}} can be reclaimed after any retained snapshot is removed.",
     "directoryError": "The recovery snapshot folder could not be selected.",
@@ -820,8 +828,8 @@
     "deleteBackup": "Delete snapshot",
     "managedElsewhere": "Managed in Integration",
     "restoreConfirm": "Close Codex and restore the chats from this snapshot?",
-    "restoreSuccess_one": "{{count}} chat was restored and Codex was restarted.",
-    "restoreSuccess_other": "{{count}} chats were restored and Codex was restarted.",
+    "restoreSuccess_one": "{{count}} chat was restored.",
+    "restoreSuccess_other": "{{count}} chats were restored.",
     "restoreError": "The snapshot could not be restored safely.",
     "deleteBackupConfirm": "Permanently delete this recovery snapshot?",
     "backupDeleted": "The recovery snapshot was deleted.",
@@ -853,7 +861,6 @@
     "openUpgradeError": "The release page could not be opened.",
     "kicker": "Preferences",
     "title": "Local defaults",
-    "description": "Product preferences are intentionally conservative. Changes that affect routing or configuration remain explicit.",
     "launchTitle": "Launch at login",
     "launchDescription": "Start the packaged application with your macOS or Windows session.",
     "usageHistoryTitle": "Usage history storage",
@@ -863,11 +870,11 @@
     "usageHistoryCurrent": "{{used}} of {{limit}} MiB",
     "packagedOnly": "Packaged builds only",
     "protocolTitle": "Protocol compatibility",
-    "protocolDescription": "Standard enables WebSocket Responses and background quota checks. Compatibility uses HTTP only and disables background quota checks when a Codex update changes protocol behavior.",
+    "protocolDescription": "Standard uses HTTP with background quota checks. Compatibility also uses HTTP, without background quota checks.",
     "restartRequired": "Restart required. Active: {{active}}; next start: {{selected}}.",
     "mode": "Mode",
     "modeLabel": "Protocol compatibility mode",
-    "httpWebSocket": "HTTP + WebSocket",
+    "httpWebSocket": "HTTP + background quota checks",
     "httpOnly": "HTTP only",
     "quotaPoolOverlayTitle": "Show pool limits inside ChatGPT",
     "quotaPoolOverlayDescription": "In automatic mode, show pooled limits inside ChatGPT using a local DevTools port without separate authentication. Other local processes may access the ChatGPT interface. Routing and dictation are independent of this setting.",
@@ -889,7 +896,6 @@
     "notificationsDescription": "Suppress local quota-reset and account-switch notifications while quiet mode is on.",
     "updatesTitle": "Updates",
     "updateAvailable": "Version {{version}} is available. Download it manually from the release page.",
-    "updateManual": "Releases are checked and downloaded manually; the application never self-updates.",
-    "privacy": "Account credentials and router identity remain local and are never editable from this view."
+    "updateManual": "Releases are checked and downloaded manually; the application never self-updates."
   }
 }

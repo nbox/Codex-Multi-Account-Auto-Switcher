@@ -62,6 +62,17 @@ describe("NativeSwitchGuardBanner", () => {
     expect(message).toContain("switching accounts remains available");
   });
 
+  it("shows the switching restriction without assuming Codex is open", () => {
+    render(
+      <NativeSwitchGuardBanner onRetry={vi.fn()} retrying={false} state="profile-unverified" />,
+    );
+
+    expect(screen.getByRole("alert").textContent).toContain("Account switching is paused");
+    expect(screen.getByRole("link", { name: "Codex integration" }).getAttribute("href")).toBe(
+      "#/integration",
+    );
+  });
+
   it("shows a read failure with a disabled retry button while rechecking", () => {
     render(<NativeSwitchGuardBanner onRetry={vi.fn()} retrying state="status-unavailable" />);
 

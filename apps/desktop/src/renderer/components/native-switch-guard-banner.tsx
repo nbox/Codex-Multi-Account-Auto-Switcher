@@ -81,7 +81,7 @@ export function NativeSwitchGuardBanner({
       : state === "switching"
         ? t("renderer:app.nativeSwitchGuard.switching")
         : state === "profile-unverified"
-          ? t("renderer:integration.mode.profileAdoptionTitle")
+          ? t("renderer:integration.mode.profileBlockedTitle")
           : state === "ownership-unverified"
             ? t("renderer:app.nativeSwitchGuard.ownershipUnverified")
             : state === "interface-account-unset"

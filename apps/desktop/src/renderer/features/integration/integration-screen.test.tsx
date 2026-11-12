@@ -68,8 +68,7 @@ describe("IntegrationPanel", () => {
     );
     expect(markup).toContain("Connected and healthy");
     expect(markup).toContain("Detected");
-    expect(markup).toContain("one-run account pin");
-    expect(markup).toContain("official Codex executable");
+    expect(markup).toContain("can hide chats created in native Codex");
     expect(markup).toContain("Codex is connected");
     expect(markup).toContain("Native Codex sign-in stays separate");
     expect(markup).toContain("voice transcription");
@@ -156,7 +155,7 @@ describe("IntegrationPanel", () => {
     expect(markup).toContain("Repair required");
     expect(markup).toContain("Repair binding");
     expect(markup).toContain('type="checkbox"');
-    expect(markup).toContain("No remote endpoint");
+    expect(markup).toContain("Unavailable");
     expect(markup).not.toContain("experimental_bearer_token");
     expect(markup).not.toContain("Application Support");
   });

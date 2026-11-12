@@ -1,5 +1,23 @@
 {
   "app": {
+    "recovery": {
+      "awaitingEvent": "服务器已响应 · 正在等待首个事件",
+      "title": "正在自动恢复",
+      "request": "请求 {{id}} · 第 {{attempt}} 次尝试",
+      "elapsed": "已等待：{{minutes}} 分钟",
+      "requesting": "正在发送请求 / 等待响应",
+      "next": "{{seconds}} 秒后重试",
+      "remaining": "剩余时间：{{minutes}} 分钟",
+      "stop": "如需停止恢复，请在 Codex 中取消任务。",
+      "reason": {
+        "server": "服务器暂时出错",
+        "capacity": "模型暂时繁忙",
+        "rate-limit": "请求频率限制",
+        "transport": "连接中断",
+        "unavailable": "等待可用账户",
+        "unknown": "服务暂时故障"
+      }
+    },
     "skipToContent": "跳到主要内容",
     "localService": "本地服务",
     "loadingSummary": "正在加载状态…",
@@ -22,39 +40,32 @@
     },
     "screen": {
       "dashboard": {
-        "title": "仪表板",
-        "description": "集中查看账户额度、路由器运行状态和 Codex 连接状态。"
+        "title": "仪表板"
       },
       "usage": {
-        "title": "使用情况",
-        "description": "在不泄露请求内容的情况下查看本地请求结果和账户活动。"
+        "title": "使用情况"
       },
       "storage": {
-        "title": "存储",
-        "description": "分析 Codex 聊天存储，安全清理不再需要的历史，并管理恢复快照。"
+        "title": "存储"
       },
       "versions": {
-        "title": "Codex 版本",
-        "description": "查看当前和以前的 Codex 官方版本。"
+        "title": "Codex 版本"
       },
       "integration": {
-        "title": "Codex 集成",
-        "description": "通过可还原的本地配置连接 Codex 并检查其状态。"
+        "title": "Codex 集成"
       },
       "diagnostics": {
-        "title": "诊断",
-        "description": "检查本地运行状态并创建已移除敏感信息的诊断报告。"
+        "title": "诊断"
       },
       "settings": {
-        "title": "设置",
-        "description": "管理开机启动、托盘、通知、兼容性、语言和更新。"
+        "title": "设置"
       }
     }
   },
   "codexVersions": {
     "kicker": "官方版本",
     "title": "Codex 版本",
-    "description": "从官方发布渠道打开当前或以前的 Codex 构建版本。",
+    "description": "浏览 Codex 官方下载。",
     "refresh": "检查版本",
     "loading": "正在检查 Codex 官方版本…",
     "loadError": "无法加载 Codex 官方版本。",
@@ -276,7 +287,7 @@
       "disabled": "已禁用",
       "error": "需要处理"
     },
-    "resetQuotaConfirm": "要为 {{email}} 使用一个可用的限额重置吗？这是账户的有限操作。",
+    "resetQuotaConfirm": "要为 {{email}} 使用一次额度重置机会吗？",
     "quotaResetApplied": "限额已重置。",
     "quotaResetUnavailable": "无法应用限额重置。",
     "priority": {
@@ -407,7 +418,7 @@
     "title": "请求使用情况",
     "privacy": "仅统计通过自动集成路由的用户请求。服务预热和上下文压缩请求不计入；提示词、响应、凭据和上游内容均不会显示。",
     "collectionPausedTitle": "原生手动模式下已暂停详细的本地收集",
-    "collectionPausedDescription": "上方的所有账户令牌活动仍然可用。下方的详细请求和令牌类别仅通过自动集成收集。",
+    "collectionPausedDescription": "上方仍可查看所有账户的令牌使用情况。",
     "accountTokensKicker": "账户活动",
     "accountTokensTitle": "所有账户的令牌活动",
     "accountTokensDescription": "Codex 针对两种集成模式下已保存账户报告的汇总活动。数据可能延迟到达，且不包含令牌类型明细。",
@@ -483,11 +494,11 @@
   "integration": {
     "refreshStatus": "刷新状态",
     "desktopStopped": "Codex 未运行。",
-    "desktopRunning": "Codex 进程正在运行。这不代表已确认登录。",
-    "desktopUnknown": "无法检查 Codex 进程。",
+    "desktopRunning": "Codex 正在运行。",
+    "desktopUnknown": "无法确认 Codex 是否正在运行。",
     "mode": {
       "profileBlockedTitle": "已暂停切换账号",
-      "profileAdoptionTitle": "Codex 已直接打开",
+      "profileAdoptionTitle": "确认 Codex 配置文件",
       "profileAdoptionDescription": "系统卷发生变化后，Switcher 找到了同一个 Codex 配置。确认后即可启用原生账号切换，不会修改登录信息或聊天记录。",
       "profileAdoptionAction": "确认配置并启用切换",
       "profileAdoptionSucceeded": "配置已确认。原生账号切换现已可用。",
@@ -507,7 +518,7 @@
       "windowsFileCredentialStoreRequired": "Windows 原生手动模式要求 Codex 将凭据存储在 auth.json 中。请在 config.toml 添加 cli_auth_credentials_store = \"file\"，重启 Codex 后重试。",
       "changed": "集成模式已更新。",
       "chooseAccount": "选择原生 Codex 账户",
-      "nativeWarning": "Codex 将正常退出，认证信息会以原子方式替换，然后重新打开。此模式无法提供令牌统计。",
+      "nativeWarning": "切换账户时，Codex 会重启。此模式不提供令牌统计。",
       "current": "当前模式：{{mode}}",
       "nativeSelectionPending": "模式尚未更改。请在下方选择账户以切换到原生手动模式。",
       "nativeProfileNote": "Codex 的个人资料菜单显示原生登录账户，并不代表每次请求实际使用的路由账户。实际使用的账户及其当前配额会显示在 Switcher 中。",
@@ -515,7 +526,7 @@
       "switching": "正在切换…",
       "useAndRestart": "使用并重启 Codex",
       "automaticConfirmTitle": "启用自动切换？",
-      "automaticConfirmDescription": "确认前不会进行任何更改。Codex 将重启一次，之后 Switcher 会将新请求路由到可用账户。",
+      "automaticConfirmDescription": "Codex 将重启。之后，Switcher 会将新请求转发给可用的账户。",
       "chatVisibilityPreserved": "切换模式不会更改聊天历史。",
       "chatVisibilityPreservedHelp": "聊天可见性通过单独的操作更改，并创建恢复快照。",
       "applyAutomatic": "启用自动切换并重启 Codex",
@@ -579,7 +590,7 @@
       "recoveryTimeout": "恢复时间上限",
       "retryInterval": "重试间隔",
       "noSilentModelFallback": "Switcher 不会在未经确认的情况下更改所请求的模型。",
-      "recoverySafetyNote": "仅在可见输出前重试，并在所选截止时间停止。长时间恢复需明确选择；取消、断开或重启即结束。提供方指定的延迟可延长等待。不会自动重放输出或工具效果。",
+      "recoverySafetyNote": "仅在可见输出前重试，并在所选截止时间停止。取消、断开或重启即结束。提供方指定的延迟可延长等待。不会自动重放输出或工具效果。",
       "managePin": "在“仪表板”中管理",
       "saving": "正在保存选择方式…",
       "strategyChanged": "已保存自动选择方式。",
@@ -599,7 +610,6 @@
     "loading": "正在加载 Codex 集成…",
     "bindingStatus": "绑定状态",
     "cli": "Codex CLI",
-    "candidateAvailable": "已找到唯一可用的程序。",
     "cliState": {
       "ambiguous": "找到了多个 Codex CLI。",
       "invalid-override": "配置的 Codex CLI 路径无效。",
@@ -607,11 +617,9 @@
       "not-checked": "尚未检测 Codex CLI。"
     },
     "router": "路由器",
-    "loopbackPassed": "本地连接验证通过。",
-    "noRemote": "未使用远程端点。",
     "reversible": "可还原配置",
     "title": "在本地连接 Codex",
-    "description": "连接更改需要明确确认且可以还原。其他 TOML 设置保持不变，凭据也不会传入此页面。",
+    "description": "将 Codex 连接到 Switcher 的本地路由器。其他设置保持不变。",
     "connectedTitle": "Codex 已连接",
     "connectedDescription": "Codex 正通过本地连接进行路由。您可以随时恢复之前的配置。",
     "nativeAccountTitle": "Codex 原生登录保持独立",
@@ -622,8 +630,8 @@
     "restartWarning": "如果 Codex 在 ChatGPT 中运行，重启时会关闭整个 ChatGPT 桌面应用。正在进行的任务可能中断。",
     "restartCodex": "重新启动 Codex",
     "restartingCodex": "正在重新启动 Codex…",
-    "restartSucceeded": "Codex 已成功重新启动。",
-    "startSucceeded": "Codex 原本未运行，现在已打开。",
+    "restartSucceeded": "已重启 Codex。",
+    "startSucceeded": "已打开 Codex。",
     "restartDependent": "未重新启动 Codex：此开发版 Switcher 由 Codex 启动，会随 Codex 一同退出。请使用“corepack pnpm dev”启动 Switcher，然后重试。",
     "restartNotFound": "Switcher 无法确定要自动重启的 ChatGPT/Codex 应用。请手动重启；未关闭任何应用。",
     "restartAmbiguous": "Switcher 发现多个可能的重启目标。请手动重启 ChatGPT/Codex；未关闭任何应用。",
@@ -664,9 +672,7 @@
     "restoreChats": "恢复原生聊天",
     "repairing": "正在修复…",
     "repair": "修复绑定",
-    "safetyTitle": "安全边界",
-    "safetyDescription": "不会修改官方 Codex 程序、系统快捷方式或启动器。单次运行固定只作用于一个子进程。",
-    "historyVisibility": "在当前 Codex Desktop 版本中，更改模型提供方可能会暂时隐藏使用原生提供方创建的聊天。文件不会被删除；请选择“断开连接 / 恢复原生配置”，然后重新打开 Codex 即可再次显示。",
+    "historyVisibility": "连接后，未通过 Switcher 在 Codex 中创建的聊天可能会隐藏，但不会被删除。要再次查看，请恢复之前的配置并重新打开 Codex。",
     "connected": "Codex 已连接。",
     "restored": "Codex 原生配置和聊天可见性已恢复。Codex 现在使用独立的原生登录；如有需要，请在其中重新登录。",
     "repaired": "绑定已修复。",
@@ -708,7 +714,7 @@
     "saveError": "无法保存诊断包。",
     "support": "本地支持",
     "title": "安全状态检查",
-    "description": "此页面不会读取或显示账户凭据、提示词或响应内容。",
+    "description": "检查本地路由器、Codex 连接和应用日志。",
     "redacted": "已移除敏感信息",
     "localRouter": "本地路由器",
     "noListener": "没有活动的本地监听端口。",
@@ -734,7 +740,7 @@
     "previewSummary": "脱敏诊断预览（{{bytes}} 字节）",
     "events": "脱敏事件",
     "logsTitle": "应用日志",
-    "logDetails": "安全事件详情",
+    "logDetails": "事件详情",
     "search": "搜索日志",
     "searchPlaceholder": "事件代码或消息",
     "noEvents": "本次应用会话中没有匹配的事件。"
@@ -763,7 +769,7 @@
     "snapshotDescription": "推荐。永久删除前复制每个选中的聊天。",
     "chooseLocation": "选择其他位置",
     "noBackupTitle": "不创建快照直接删除",
-    "noBackupDescription": "专家模式。Codex Switcher 将无法恢复已删除的聊天。",
+    "noBackupDescription": "未创建快照就删除的聊天无法通过 Switcher 恢复。",
     "noBackupConfirmation": "我了解所选聊天将在没有恢复快照的情况下被永久删除。",
     "review": "检查清理内容",
     "previewError": "无法生成清理预览。",
@@ -773,8 +779,10 @@
     "previewImmediate": "立即释放空间 · {{size}}",
     "execute": "清理并重启 Codex",
     "cleaning": "正在清理…",
-    "operationError": "清理未能安全完成。未经验证的结果不会显示为成功。",
-    "partialSuccess_other": "已删除 {{count}} 个聊天，但部分项目无法删除。恢复快照已保留。",
+    "operationError": "无法确认清理结果。重试前，请选择“重新分析”以查看剩余项目。",
+    "partialSnapshotKept": "恢复快照已保留。",
+    "reopenUnconfirmed": "无法确认 Codex 是否已重新打开。如果它已关闭，请手动打开。",
+    "partialSuccess_other": "已删除 {{count}} 个聊天，但部分项目无法删除。",
     "success_other": "已删除 {{count}} 个聊天。删除保留的快照后可释放 {{size}}。",
     "directoryError": "无法选择恢复快照文件夹。",
     "historyKicker": "清单",
@@ -809,7 +817,7 @@
     "deleteBackup": "删除快照",
     "managedElsewhere": "在“集成”中管理",
     "restoreConfirm": "关闭 Codex 并从此快照恢复聊天？",
-    "restoreSuccess_other": "已恢复 {{count}} 个聊天并重启 Codex。",
+    "restoreSuccess_other": "已恢复 {{count}} 个聊天。",
     "restoreError": "无法安全恢复快照。",
     "deleteBackupConfirm": "永久删除此恢复快照？",
     "backupDeleted": "恢复快照已删除。",
@@ -840,7 +848,6 @@
     "openUpgradeError": "无法打开发布页面。",
     "kicker": "偏好设置",
     "title": "本地默认设置",
-    "description": "默认设置以稳妥为原则。影响路由或配置的更改都需要明确操作。",
     "launchTitle": "登录时启动",
     "launchDescription": "登录 macOS 或 Windows 时启动已安装的应用。",
     "usageHistoryTitle": "使用历史存储",
@@ -850,11 +857,11 @@
     "usageHistoryCurrent": "已使用 {{used}} MiB，共 {{limit}} MiB",
     "packagedOnly": "仅限已安装版本",
     "protocolTitle": "协议兼容性",
-    "protocolDescription": "标准模式启用 WebSocket Responses 和后台额度检查。若 Codex 更新改变协议行为，可使用仅启用 HTTP 的兼容模式。",
+    "protocolDescription": "标准模式使用 HTTP 并进行后台额度检查。兼容模式同样使用 HTTP，但不进行后台额度检查。",
     "restartRequired": "需要重启。当前：{{active}}；下次启动：{{selected}}。",
     "mode": "模式",
     "modeLabel": "协议兼容模式",
-    "httpWebSocket": "HTTP + WebSocket",
+    "httpWebSocket": "HTTP + 后台检查",
     "httpOnly": "仅 HTTP",
     "quotaPoolOverlayTitle": "在 ChatGPT 中显示账户池额度",
     "quotaPoolOverlayDescription": "在自动模式下，通过无需单独身份验证的本地开发者工具端口，在 ChatGPT 中显示账户池额度。其他本地进程可能访问 ChatGPT 界面。请求路由和听写不受此设置影响。",
@@ -876,7 +883,6 @@
     "notificationsDescription": "启用免打扰后，不显示额度重置和账户切换通知。",
     "updatesTitle": "更新",
     "updateAvailable": "版本 {{version}} 可用。请从发布页面手动下载。",
-    "updateManual": "应用只手动检查和下载版本，不会自动更新。",
-    "privacy": "账户凭据和路由器标识只保存在本地，不能在此页面编辑。"
+    "updateManual": "应用只手动检查和下载版本，不会自动更新。"
   }
 }

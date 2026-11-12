@@ -1,5 +1,23 @@
 {
   "app": {
+    "recovery": {
+      "awaitingEvent": "Antwort begonnen · erstes Ereignis ausstehend",
+      "title": "Automatische Wiederherstellung",
+      "request": "Anfrage {{id}} · Versuch {{attempt}}",
+      "elapsed": "Vergangen: {{minutes}} Min.",
+      "requesting": "Anfrage wird gesendet / Antwort wird erwartet",
+      "next": "Nächster Versuch in {{seconds}} s",
+      "remaining": "Verbleibende Zeit: {{minutes}} Min.",
+      "stop": "Zum Beenden die Aufgabe in Codex abbrechen.",
+      "reason": {
+        "server": "Vorübergehender Serverfehler",
+        "capacity": "Modell vorübergehend ausgelastet",
+        "rate-limit": "Anfragelimit erreicht",
+        "transport": "Verbindung unterbrochen",
+        "unavailable": "Warten auf ein verfügbares Konto",
+        "unknown": "Vorübergehender Dienstfehler"
+      }
+    },
     "skipToContent": "Zum Hauptinhalt springen",
     "localService": "Lokaler Dienst",
     "loadingSummary": "Status wird geladen…",
@@ -23,39 +41,32 @@
     },
     "screen": {
       "dashboard": {
-        "title": "Dashboard",
-        "description": "Kontokapazität, Routerzustand und Codex-Verbindung auf einen Blick."
+        "title": "Dashboard"
       },
       "usage": {
-        "title": "Nutzung",
-        "description": "Lokale Anfrageergebnisse und Kontoaktivität ohne Offenlegung von Inhalten."
+        "title": "Nutzung"
       },
       "storage": {
-        "title": "Speicher",
-        "description": "Codex-Chatdaten prüfen, entbehrliche Verläufe sicher entfernen und Wiederherstellungssnapshots verwalten."
+        "title": "Speicher"
       },
       "versions": {
-        "title": "Codex-Versionen",
-        "description": "Aktuelle und frühere offizielle Codex-Versionen anzeigen."
+        "title": "Codex-Versionen"
       },
       "integration": {
-        "title": "Codex-Integration",
-        "description": "Codex über eine umkehrbare lokale Konfiguration verbinden und prüfen."
+        "title": "Codex-Integration"
       },
       "diagnostics": {
-        "title": "Diagnose",
-        "description": "Lokalen Zustand prüfen und einen bereinigten Diagnosebericht erstellen."
+        "title": "Diagnose"
       },
       "settings": {
-        "title": "Einstellungen",
-        "description": "Start, Taskleiste, Meldungen, Kompatibilität, Sprache und Updates festlegen."
+        "title": "Einstellungen"
       }
     }
   },
   "codexVersions": {
     "kicker": "Offizielle Releases",
     "title": "Codex-Versionen",
-    "description": "Öffnen Sie die aktuelle oder eine frühere Codex-Version aus dem offiziellen Release-Kanal.",
+    "description": "Offizielle Codex-Downloads ansehen.",
     "refresh": "Versionen prüfen",
     "loading": "Offizielle Codex-Versionen werden geprüft…",
     "loadError": "Offizielle Codex-Versionen konnten nicht geladen werden.",
@@ -278,7 +289,7 @@
       "disabled": "Deaktiviert",
       "error": "Prüfung erforderlich"
     },
-    "resetQuotaConfirm": "Eine verfügbare Zurücksetzung für {{email}} verwenden? Diese Kontoaktion ist begrenzt.",
+    "resetQuotaConfirm": "Ein Kontingent-Reset-Guthaben für {{email}} verwenden?",
     "quotaResetApplied": "Limits wurden zurückgesetzt.",
     "quotaResetUnavailable": "Limits konnten nicht zurückgesetzt werden.",
     "priority": {
@@ -410,7 +421,7 @@
     "title": "Anfragenutzung",
     "privacy": "Erfasst werden nur Benutzeranfragen, die automatisch weitergeleitet wurden. Dienstinterne Vorwärm- und Komprimierungsanfragen sind ausgeschlossen; Prompts, Antworten, Anmeldedaten und Upstream-Inhalte werden nicht angezeigt.",
     "collectionPausedTitle": "Die detaillierte lokale Erfassung ist im nativen manuellen Modus pausiert",
-    "collectionPausedDescription": "Die kontoweite Token-Aktivität oben bleibt verfügbar. Detaillierte Anfragen und Token-Kategorien unten werden nur über die automatische Integration erfasst.",
+    "collectionPausedDescription": "Die Token-Aktivität aller Konten ist oben weiterhin verfügbar.",
     "accountTokensKicker": "Kontoaktivität",
     "accountTokensTitle": "Token-Aktivität aller Konten",
     "accountTokensDescription": "Von Codex gemeldete Zusammenfassung für gespeicherte Konten in beiden Integrationsmodi. Werte können verzögert eintreffen und enthalten keine Aufschlüsselung nach Token-Typ.",
@@ -489,11 +500,11 @@
   "integration": {
     "refreshStatus": "Status aktualisieren",
     "desktopStopped": "Codex läuft nicht.",
-    "desktopRunning": "Der Codex-Prozess läuft. Dies bestätigt keine Anmeldung.",
-    "desktopUnknown": "Der Codex-Prozess konnte nicht geprüft werden.",
+    "desktopRunning": "Codex läuft.",
+    "desktopUnknown": "Es konnte nicht geprüft werden, ob Codex läuft.",
     "mode": {
       "profileBlockedTitle": "Kontowechsel pausiert",
-      "profileAdoptionTitle": "Codex ist direkt geöffnet",
+      "profileAdoptionTitle": "Codex-Profil bestätigen",
       "profileAdoptionDescription": "Switcher hat dasselbe Codex-Profil nach einer Änderung des System-Volumes gefunden. Bestätige es, um den nativen Kontowechsel ohne Änderung von Anmeldung oder Chats zu aktivieren.",
       "profileAdoptionAction": "Profil bestätigen und Wechsel aktivieren",
       "profileAdoptionSucceeded": "Profil bestätigt. Nativer Kontowechsel ist verfügbar.",
@@ -513,7 +524,7 @@
       "windowsFileCredentialStoreRequired": "Der native manuelle Modus unter Windows benötigt auth.json. Fügen Sie cli_auth_credentials_store = \"file\" in config.toml ein, starten Sie Codex neu und versuchen Sie es erneut.",
       "changed": "Integrationsmodus aktualisiert.",
       "chooseAccount": "Natives Codex-Konto wählen",
-      "nativeWarning": "Codex wird ordnungsgemäß beendet, die Anmeldedaten werden atomar ersetzt und Codex wird neu geöffnet. Tokenstatistiken sind in diesem Modus nicht verfügbar.",
+      "nativeWarning": "Beim Kontowechsel startet Codex neu. In diesem Modus sind keine Tokenstatistiken verfügbar.",
       "current": "Aktueller Modus: {{mode}}",
       "nativeSelectionPending": "Der Modus wurde noch nicht geändert. Wählen Sie unten ein Konto für den nativen manuellen Modus aus.",
       "nativeProfileNote": "Das Profilmenü von Codex zeigt die native Anmeldung, nicht das Konto der jeweiligen weitergeleiteten Anfrage. Das tatsächlich verwendete Konto und sein aktuelles Kontingent werden in Switcher angezeigt.",
@@ -521,7 +532,7 @@
       "switching": "Wechsel…",
       "useAndRestart": "Verwenden und Codex neu starten",
       "automaticConfirmTitle": "Automatisches Umschalten aktivieren?",
-      "automaticConfirmDescription": "Bis zur Bestätigung ändert sich nichts. Codex wird einmal neu gestartet; danach leitet Switcher neue Anfragen über verfügbare Konten.",
+      "automaticConfirmDescription": "Codex wird neu gestartet. Danach leitet Switcher neue Anfragen über verfügbare Konten weiter.",
       "chatVisibilityPreserved": "Ein Moduswechsel ändert den Chatverlauf nicht.",
       "chatVisibilityPreservedHelp": "Die Chatsichtbarkeit wird separat geändert und erstellt einen Wiederherstellungspunkt.",
       "applyAutomatic": "Automatisches Umschalten aktivieren und Codex neu starten",
@@ -585,7 +596,7 @@
       "recoveryTimeout": "Zeitlimit für Wiederherstellung",
       "retryInterval": "Wartezeit zwischen Versuchen",
       "noSilentModelFallback": "Switcher ändert das angeforderte Modell niemals ohne Bestätigung.",
-      "recoverySafetyNote": "Wiederholungen erfolgen nur vor sichtbarer Ausgabe und enden zur gewählten Frist. Lange Wiederherstellung wird ausdrücklich gewählt; Abbruch, Trennung oder Neustart beendet sie. Retry-After des Anbieters kann eine Pause verlängern. Ausgabe und Tool-Effekte werden nie automatisch wiederholt.",
+      "recoverySafetyNote": "Wiederholungen erfolgen nur vor sichtbarer Ausgabe und enden zur gewählten Frist. Abbruch, Trennung oder Neustart beendet sie. Retry-After des Anbieters kann eine Pause verlängern. Ausgabe und Tool-Effekte werden nie automatisch wiederholt.",
       "managePin": "In der Übersicht verwalten",
       "saving": "Auswahl wird gespeichert…",
       "strategyChanged": "Automatische Auswahl wurde gespeichert.",
@@ -605,7 +616,6 @@
     "loading": "Codex-Integration wird geladen…",
     "bindingStatus": "Bindungsstatus",
     "cli": "Codex CLI",
-    "candidateAvailable": "Ein eindeutiger Kandidat ist verfügbar.",
     "cliState": {
       "ambiguous": "Mehrere Codex-CLI-Kandidaten wurden gefunden.",
       "invalid-override": "Der konfigurierte Codex-CLI-Pfad ist ungültig.",
@@ -613,11 +623,9 @@
       "not-checked": "Codex CLI wurde noch nicht gesucht."
     },
     "router": "Router",
-    "loopbackPassed": "Lokale Prüfung bestanden.",
-    "noRemote": "Es wird kein entferntes Ziel verwendet.",
     "reversible": "Umkehrbare Konfiguration",
     "title": "Codex lokal verbinden",
-    "description": "Änderungen sind ausdrücklich und umkehrbar. Andere TOML-Einstellungen bleiben erhalten, und Anmeldedaten gelangen nicht in diese Ansicht.",
+    "description": "Verbinden Sie Codex mit dem lokalen Router von Switcher. Andere Einstellungen bleiben unverändert.",
     "connectedTitle": "Codex ist verbunden",
     "connectedDescription": "Codex wird über die lokale Verbindung geleitet. Die vorherige Konfiguration kann jederzeit wiederhergestellt werden.",
     "nativeAccountTitle": "Die native Codex-Anmeldung bleibt getrennt",
@@ -628,8 +636,8 @@
     "restartWarning": "Wenn Codex in ChatGPT läuft, wird beim Neustart die gesamte ChatGPT-Desktop-App geschlossen. Aktive Aufgaben können unterbrochen werden.",
     "restartCodex": "Codex neu starten",
     "restartingCodex": "Codex wird neu gestartet…",
-    "restartSucceeded": "Codex wurde erfolgreich neu gestartet.",
-    "startSucceeded": "Codex war nicht geöffnet und wurde jetzt gestartet.",
+    "restartSucceeded": "Codex wurde neu gestartet.",
+    "startSucceeded": "Codex wurde geöffnet.",
     "restartDependent": "Codex wurde nicht neu gestartet, weil diese Entwicklungsversion von Switcher durch Codex gestartet wurde und zusammen mit Codex beendet würde. Starten Sie Switcher mit „corepack pnpm dev“ und versuchen Sie es erneut.",
     "restartNotFound": "Switcher konnte keine ChatGPT/Codex-App für einen automatischen Neustart bestimmen. Starten Sie sie manuell neu; keine App wurde geschlossen.",
     "restartAmbiguous": "Switcher hat mehrere mögliche Neustartziele gefunden. Starten Sie ChatGPT/Codex manuell neu; keine App wurde geschlossen.",
@@ -670,9 +678,7 @@
     "restoreChats": "Ursprüngliche Chats wiederherstellen",
     "repairing": "Reparatur…",
     "repair": "Bindung reparieren",
-    "safetyTitle": "Sicherheitsgrenze",
-    "safetyDescription": "Das offizielle Codex-Programm, Systemverknüpfungen und Starter werden nie geändert. Eine einmalige Auswahl gilt nur für einen Unterprozess.",
-    "historyVisibility": "In aktuellen Codex-Desktop-Versionen kann ein Wechsel des Modellanbieters Unterhaltungen des ursprünglichen Anbieters vorübergehend ausblenden. Die Dateien werden nicht gelöscht; wählen Sie „Trennen / ursprüngliche Konfiguration wiederherstellen“ und öffnen Sie Codex erneut, um sie wieder anzuzeigen.",
+    "historyVisibility": "Beim Verbinden können Chats aus dem nativen Codex ausgeblendet werden. Sie werden nicht gelöscht. Stellen Sie die vorherige Konfiguration wieder her und öffnen Sie Codex erneut, um sie wieder anzuzeigen.",
     "connected": "Codex verbunden.",
     "restored": "Native Codex-Konfiguration und Chat-Sichtbarkeit wurden wiederhergestellt. Codex verwendet nun die separate native Anmeldung; melden Sie sich dort bei Bedarf erneut an.",
     "repaired": "Bindung repariert.",
@@ -714,7 +720,7 @@
     "saveError": "Das Diagnosepaket konnte nicht gespeichert werden.",
     "support": "Lokaler Support",
     "title": "Sichere Zustandsprüfung",
-    "description": "Zeigt Prozess- und Integrationszustand ohne Anmeldedaten, Prompts oder Antworten.",
+    "description": "Prüfen Sie den lokalen Router, die Codex-Verbindung und die Anwendungsprotokolle.",
     "redacted": "Von Geheimnissen bereinigt",
     "localRouter": "Lokaler Router",
     "noListener": "Kein lokaler Port ist aktiv.",
@@ -740,7 +746,7 @@
     "previewSummary": "Bereinigte Diagnosevorschau ({{bytes}} Byte)",
     "events": "Bereinigte Ereignisse",
     "logsTitle": "Anwendungsprotokolle",
-    "logDetails": "Sichere Ereignisdetails",
+    "logDetails": "Ereignisdetails",
     "search": "Protokolle durchsuchen",
     "searchPlaceholder": "Ereigniscode oder Nachricht",
     "noEvents": "Keine passenden Ereignisse in dieser Sitzung."
@@ -769,7 +775,7 @@
     "snapshotDescription": "Empfohlen. Kopiert jeden ausgewählten Chat vor dem endgültigen Löschen.",
     "chooseLocation": "Anderen Speicherort wählen",
     "noBackupTitle": "Ohne Snapshot löschen",
-    "noBackupDescription": "Expertenmodus. Codex Switcher kann gelöschte Chats nicht wiederherstellen.",
+    "noBackupDescription": "Switcher kann Chats, die ohne Snapshot gelöscht wurden, nicht wiederherstellen.",
     "noBackupConfirmation": "Ich verstehe, dass die ausgewählten Chats ohne Wiederherstellungssnapshot endgültig gelöscht werden.",
     "review": "Bereinigung prüfen",
     "previewError": "Die Bereinigungsvorschau konnte nicht erstellt werden.",
@@ -780,9 +786,11 @@
     "previewImmediate": "Sofort freier Speicher · {{size}}",
     "execute": "Bereinigen und Codex neu starten",
     "cleaning": "Bereinigung läuft…",
-    "operationError": "Die Bereinigung wurde nicht sicher abgeschlossen. Ein ungeprüftes Ergebnis wird nicht als Erfolg gemeldet.",
-    "partialSuccess_one": "{{count}} Chat wurde gelöscht, einige Elemente jedoch nicht. Der Wiederherstellungssnapshot wurde behalten.",
-    "partialSuccess_other": "{{count}} Chats wurden gelöscht, einige Elemente jedoch nicht. Der Wiederherstellungssnapshot wurde behalten.",
+    "operationError": "Das Ergebnis der Bereinigung konnte nicht bestätigt werden. Wählen Sie vor einem erneuten Versuch „Erneut analysieren“, um die verbleibenden Elemente zu prüfen.",
+    "partialSnapshotKept": "Der Wiederherstellungssnapshot wurde behalten.",
+    "reopenUnconfirmed": "Es konnte nicht bestätigt werden, dass Codex wieder geöffnet wurde. Falls es geschlossen ist, öffnen Sie es manuell.",
+    "partialSuccess_one": "{{count}} Chat wurde gelöscht, einige Elemente jedoch nicht.",
+    "partialSuccess_other": "{{count}} Chats wurden gelöscht, einige Elemente jedoch nicht.",
     "success_one": "{{count}} Chat gelöscht. Nach dem Entfernen des aufbewahrten Snapshots können {{size}} freigegeben werden.",
     "success_other": "{{count}} Chats gelöscht. Nach dem Entfernen des aufbewahrten Snapshots können {{size}} freigegeben werden.",
     "directoryError": "Der Snapshot-Ordner konnte nicht ausgewählt werden.",
@@ -820,8 +828,8 @@
     "deleteBackup": "Snapshot löschen",
     "managedElsewhere": "Unter Integration verwaltet",
     "restoreConfirm": "Codex schließen und die Chats aus diesem Snapshot wiederherstellen?",
-    "restoreSuccess_one": "{{count}} Chat wurde wiederhergestellt und Codex wurde neu gestartet.",
-    "restoreSuccess_other": "{{count}} Chats wurden wiederhergestellt und Codex wurde neu gestartet.",
+    "restoreSuccess_one": "{{count}} Chat wurde wiederhergestellt.",
+    "restoreSuccess_other": "{{count}} Chats wurden wiederhergestellt.",
     "restoreError": "Der Snapshot konnte nicht sicher wiederhergestellt werden.",
     "deleteBackupConfirm": "Diesen Wiederherstellungssnapshot endgültig löschen?",
     "backupDeleted": "Der Wiederherstellungssnapshot wurde gelöscht.",
@@ -853,7 +861,6 @@
     "openUpgradeError": "Die Release-Seite konnte nicht geöffnet werden.",
     "kicker": "Einstellungen",
     "title": "Lokale Standardwerte",
-    "description": "Die Standardwerte sind vorsichtig gewählt. Routing- und Konfigurationsänderungen bleiben ausdrücklich.",
     "launchTitle": "Beim Anmelden starten",
     "launchDescription": "Installierte Anwendung mit der macOS- oder Windows-Sitzung starten.",
     "usageHistoryTitle": "Speicher für den Nutzungsverlauf",
@@ -863,11 +870,11 @@
     "usageHistoryCurrent": "{{used}} von {{limit}} MiB",
     "packagedOnly": "Nur installierte Version",
     "protocolTitle": "Protokollkompatibilität",
-    "protocolDescription": "Standard aktiviert WebSocket Responses und Kontingentprüfungen. Der Kompatibilitätsmodus verwendet bei Protokolländerungen nur HTTP.",
+    "protocolDescription": "Der Standardmodus nutzt HTTP und prüft Kontingente im Hintergrund. Der Kompatibilitätsmodus nutzt ebenfalls HTTP, aber ohne Hintergrundprüfungen.",
     "restartRequired": "Neustart erforderlich. Aktiv: {{active}}; nächster Start: {{selected}}.",
     "mode": "Modus",
     "modeLabel": "Protokollkompatibilitätsmodus",
-    "httpWebSocket": "HTTP + WebSocket",
+    "httpWebSocket": "HTTP + Hintergrundprüfungen",
     "httpOnly": "Nur HTTP",
     "quotaPoolOverlayTitle": "Pool-Limits in ChatGPT anzeigen",
     "quotaPoolOverlayDescription": "Zeigt im automatischen Modus die Pool-Limits in ChatGPT über einen lokalen DevTools-Port ohne separate Authentifizierung an. Andere lokale Prozesse können auf die ChatGPT-Oberfläche zugreifen. Routing und Diktieren sind von dieser Einstellung unabhängig.",
@@ -889,7 +896,6 @@
     "notificationsDescription": "Kontingent- und Kontowechselmeldungen im stillen Modus unterdrücken.",
     "updatesTitle": "Updates",
     "updateAvailable": "Version {{version}} ist verfügbar. Manuell von der Release-Seite herunterladen.",
-    "updateManual": "Releases werden manuell geprüft und geladen; die Anwendung aktualisiert sich nicht selbst.",
-    "privacy": "Anmeldedaten und Routeridentität bleiben lokal und können hier nicht bearbeitet werden."
+    "updateManual": "Releases werden manuell geprüft und geladen; die Anwendung aktualisiert sich nicht selbst."
   }
 }

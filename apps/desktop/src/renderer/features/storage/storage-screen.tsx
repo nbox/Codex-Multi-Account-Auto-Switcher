@@ -198,10 +198,13 @@ export function StorageScreen() {
         return;
       }
       if (response.result.failedThreadIds.length > 0) {
+        const partial = t("renderer:storage.partialSuccess", {
+          count: response.result.deletedCount,
+        });
         setNotice(
-          t("renderer:storage.partialSuccess", {
-            count: response.result.deletedCount,
-          }),
+          response.result.backupId === null
+            ? partial
+            : `${partial} ${t("renderer:storage.partialSnapshotKept")}`,
         );
       } else {
         setNotice(
@@ -216,6 +219,9 @@ export function StorageScreen() {
       setBackupDirectoryToken(null);
       setBackupDirectoryPath(null);
       await refresh();
+      if (response.outcome === "launch-failed" || response.outcome === "launch-timeout") {
+        setError(t("renderer:storage.reopenUnconfirmed"));
+      }
     } catch {
       setError(t("renderer:storage.operationError"));
     } finally {
@@ -239,6 +245,9 @@ export function StorageScreen() {
         }),
       );
       await refresh();
+      if (response.outcome === "launch-failed" || response.outcome === "launch-timeout") {
+        setError(t("renderer:storage.reopenUnconfirmed"));
+      }
     } catch {
       setError(t("renderer:storage.restoreError"));
     } finally {

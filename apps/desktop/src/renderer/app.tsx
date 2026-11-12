@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { effectiveQuotaRemainingPercent } from "@codex-switcher/core";
 
 import { ActivityIndicator } from "./components/activity-indicator.js";
+import { RecoveryStatus } from "./components/recovery-status.js";
 import { NativeSwitchGuardStatus } from "./components/native-switch-guard-banner.js";
 import { navigationItems, readRouteFromHash, routeToHash, type AppRoute } from "./navigation.js";
 import { OverviewScreen } from "./features/overview/overview-screen.js";
@@ -91,20 +92,6 @@ export function PrimaryNavigation({
         ))}
       </ul>
     </nav>
-  );
-}
-
-function EmptyScreen({ route }: { route: Exclude<AppRoute, "dashboard"> }) {
-  const { t } = useAppLocalization();
-
-  return (
-    <section className="empty-panel" aria-labelledby={`${route}-empty-title`}>
-      <span className="empty-panel__mark" aria-hidden="true">
-        <NavigationIcon route={route} />
-      </span>
-      <h2 id={`${route}-empty-title`}>{t(`renderer:app.screen.${route}.title`)}</h2>
-      <p>{t(`renderer:app.screen.${route}.description`)}</p>
-    </section>
   );
 }
 
@@ -314,6 +301,7 @@ export function App() {
         </h1>
 
         <NativeSwitchGuardStatus integrationPage={activeRoute === "integration"} />
+        <RecoveryStatus />
 
         {activeRoute === "dashboard" ? (
           <OverviewScreen
@@ -331,10 +319,8 @@ export function App() {
           <CodexVersionsScreen />
         ) : activeRoute === "diagnostics" ? (
           <DiagnosticsScreen />
-        ) : activeRoute === "settings" ? (
-          <SettingsScreen />
         ) : (
-          <EmptyScreen route={activeRoute} />
+          <SettingsScreen />
         )}
       </main>
     </div>

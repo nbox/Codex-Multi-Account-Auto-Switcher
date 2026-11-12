@@ -503,12 +503,12 @@ describe("OverviewScreen interactions", () => {
 
       await waitFor(() => expect(restartCodex).toHaveBeenCalledWith(false));
       if (errorCode === null) {
-        expect(await screen.findByText("Codex restarted successfully.")).toBeTruthy();
+        expect(await screen.findByText("Codex restarted.")).toBeTruthy();
       } else {
         expect(
           await screen.findByText(/Switcher could not verify a complete native sign-in/u),
         ).toBeTruthy();
-        expect(screen.queryByText("Codex restarted successfully.")).toBeNull();
+        expect(screen.queryByText("Codex restarted.")).toBeNull();
       }
     },
   );

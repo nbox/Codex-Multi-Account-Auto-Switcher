@@ -9,7 +9,7 @@ export interface ProtocolFeatureFlags {
 
 export const DEFAULT_PROTOCOL_FEATURE_FLAGS: ProtocolFeatureFlags = Object.freeze({
   quotaProbes: true,
-  webSocketResponses: true,
+  webSocketResponses: false,
 });
 
 export const COMPATIBILITY_PROTOCOL_FEATURE_FLAGS: ProtocolFeatureFlags = Object.freeze({

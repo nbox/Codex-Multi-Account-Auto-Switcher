@@ -159,7 +159,7 @@ describe("UsagePanel", () => {
     );
 
     expect(markup).toContain("Detailed local collection is paused in native manual mode");
-    expect(markup).toContain("Account-wide token activity above remains available");
+    expect(markup).toContain("Account-wide token activity is still available above.");
   });
 
   it("renders partial upstream token activity without replacing unavailable values with zero", () => {

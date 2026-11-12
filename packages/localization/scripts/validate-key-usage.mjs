@@ -47,16 +47,6 @@ function calledFunctionName(expression) {
   return null;
 }
 
-function appScreenKeys(routes) {
-  const keys = new Set();
-  for (const route of routes) {
-    for (const field of ["title", "description"]) {
-      keys.add(`renderer:app.screen.${route}.${field}`);
-    }
-  }
-  return keys;
-}
-
 const routes = [
   "dashboard",
   "integration",
@@ -66,7 +56,6 @@ const routes = [
   "diagnostics",
   "settings",
 ];
-const appScreens = appScreenKeys(routes);
 
 const dynamicKeyGroups = new Map();
 function dynamic(signature, keys) {
@@ -99,16 +88,8 @@ dynamic(
   ),
 );
 dynamic(
-  "renderer:app.screen.${}.title",
-  routes.map((route) => `renderer:app.screen.${route}.title`),
-);
-dynamic(
-  "renderer:app.screen.${}.description",
-  routes.map((route) => `renderer:app.screen.${route}.description`),
-);
-dynamic(
   "${}.title",
-  [...appScreens].filter((key) => key.endsWith(".title")),
+  routes.map((route) => `renderer:app.screen.${route}.title`),
 );
 dynamic(
   "renderer:accounts.status.${}",

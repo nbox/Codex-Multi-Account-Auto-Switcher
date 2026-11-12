@@ -398,11 +398,9 @@ export function IntegrationPanel({
           <strong>
             {status.cli === "found" ? t("common:status.detected") : t("common:status.needsReview")}
           </strong>
-          <small>
-            {status.cli === "found"
-              ? t("renderer:integration.candidateAvailable")
-              : t(`renderer:integration.cliState.${status.cli}`)}
-          </small>
+          {status.cli === "found" ? null : (
+            <small>{t(`renderer:integration.cliState.${status.cli}`)}</small>
+          )}
         </article>
         <article className="integration-summary-card">
           <span>{t("renderer:integration.router")}</span>
@@ -411,11 +409,6 @@ export function IntegrationPanel({
               ? t("common:status.healthy")
               : t("common:status.unavailable")}
           </strong>
-          <small>
-            {status.router === "healthy"
-              ? t("renderer:integration.loopbackPassed")
-              : t("renderer:integration.noRemote")}
-          </small>
         </article>
       </div>
 
@@ -585,8 +578,6 @@ export function IntegrationPanel({
       </div>
 
       <div className="integration-safety" role="note">
-        <strong>{t("renderer:integration.safetyTitle")}</strong>
-        <span>{t("renderer:integration.safetyDescription")}</span>
         <span>{t("renderer:integration.historyVisibility")}</span>
       </div>
     </section>

@@ -224,6 +224,22 @@ describe("IntegrationPanel interactions", () => {
     expect(document.querySelector(".automatic-routing-state--active")).toBeNull();
   });
 
+  it("shows a plain running status without a sign-in disclaimer", async () => {
+    installRendererApi({
+      getIntegrationStatus: vi
+        .fn()
+        .mockResolvedValue({ ...NOT_CONNECTED, desktopState: "running" }),
+      getIntegrationMode: vi.fn().mockResolvedValue(modeStatus("native-manual", FIRST_ACCOUNT_ID)),
+      getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+      getSessionHistoryStatus: vi.fn().mockResolvedValue(HISTORY),
+      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: ACCOUNTS }),
+    });
+    render(<IntegrationScreen />);
+
+    const status = await screen.findByText("Codex is running.");
+    expect(status.closest('[role="note"]')?.textContent).toBe("Codex is running.");
+  });
+
   it("times out history, retries it, and ignores the expired response", async () => {
     let finishExpired!: (value: SessionHistoryStatusResponse) => void;
     const expired = new Promise<SessionHistoryStatusResponse>((resolve) => {

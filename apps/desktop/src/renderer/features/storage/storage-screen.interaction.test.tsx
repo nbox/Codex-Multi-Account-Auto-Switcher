@@ -123,6 +123,79 @@ describe("StorageScreen interactions", () => {
     expect(getStorageInventory).toHaveBeenCalledTimes(2);
   });
 
+  it.each([null, "backup-1"])("reports partial cleanup with snapshot ID %s", async (backupId) => {
+    installRendererApi({
+      getStorageInventory: vi.fn().mockResolvedValue(INVENTORY),
+      previewStorageCleanup: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        backupBytes: backupId === null ? 0 : 2_048,
+        bytes: 2_048,
+        deleteRootIds: ["subagent-thread"],
+        immediateReclaimBytes: 0,
+        itemCount: 1,
+        selectedThreadIds: ["subagent-thread"],
+        unknownExcludedCount: 0,
+      }),
+      executeStorageCleanup: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        outcome: "restarted",
+        result: {
+          backupId,
+          deletedBytes: 0,
+          deletedCount: 0,
+          failedThreadIds: ["subagent-thread"],
+        },
+      }),
+    });
+    const user = userEvent.setup();
+    render(<StorageScreen />);
+    await user.click(await screen.findByRole("button", { name: "Select subagents" }));
+    if (backupId === null) {
+      await user.click(screen.getByRole("radio", { name: /Delete without a snapshot/u }));
+      await user.click(screen.getByRole("checkbox", { name: /permanently deleted/u }));
+    }
+    await user.click(screen.getByRole("button", { name: "Review cleanup" }));
+    await user.click(await screen.findByRole("button", { name: "Clean and restart Codex" }));
+
+    const status = await screen.findByRole("status");
+    expect(status.textContent).toContain("some items could not be removed");
+    expect(status.textContent?.includes("The recovery snapshot was kept.")).toBe(backupId !== null);
+  });
+
+  it("reports restored chats separately from a failed Codex launch", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    installRendererApi({
+      getStorageInventory: vi.fn().mockResolvedValue({
+        ...INVENTORY,
+        backups: [
+          {
+            available: true,
+            bytes: 4_096,
+            createdAt: "2026-07-27T00:00:00.000Z",
+            deletable: true,
+            id: "backup-1",
+            itemCount: 1,
+            kind: "cleanup-recovery",
+            locationPath: "/fixture/backups/backup-1",
+            restorable: true,
+          },
+        ],
+      }),
+      restoreStorageBackup: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        outcome: "launch-failed",
+        result: { backupId: "backup-1", restoredCount: 1, alreadyPresentCount: 0 },
+      }),
+    });
+    const user = userEvent.setup();
+    render(<StorageScreen />);
+    await user.click(await screen.findByRole("button", { name: /All snapshots/i }));
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+
+    expect((await screen.findByRole("status")).textContent).toBe("1 chat was restored.");
+    expect((await screen.findByRole("alert")).textContent).toContain("Open it manually");
+  });
+
   it("keeps snapshot details collapsed and deletes all removable snapshots explicitly", async () => {
     const backupInventory: StorageInventoryResponse = {
       ...INVENTORY,

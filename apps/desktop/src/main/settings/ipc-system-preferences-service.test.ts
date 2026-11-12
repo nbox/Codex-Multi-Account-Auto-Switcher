@@ -27,7 +27,7 @@ describe("IpcSystemPreferencesService", () => {
       activeMode: "standard" as const,
       selectedMode: "standard" as const,
       restartRequired: false,
-      activeFeatures: { quotaProbes: true, webSocketResponses: true },
+      activeFeatures: { quotaProbes: true, webSocketResponses: false },
     };
     const englishLocale = {
       preference: "system" as const,

@@ -14,7 +14,7 @@ describe("protocol feature flags", () => {
     expect(PROTOCOL_FEATURE_PROFILE_VERSION).toBe("1");
     expect(createProtocolFeatureFlags()).toEqual({
       quotaProbes: true,
-      webSocketResponses: true,
+      webSocketResponses: false,
     });
     expect(Object.isFrozen(DEFAULT_PROTOCOL_FEATURE_FLAGS)).toBe(true);
     expect(Object.isFrozen(createProtocolFeatureFlags())).toBe(true);
@@ -23,7 +23,7 @@ describe("protocol feature flags", () => {
   it("allows each fragile boundary to be disabled independently", () => {
     expect(createProtocolFeatureFlags({ quotaProbes: false })).toEqual({
       quotaProbes: false,
-      webSocketResponses: true,
+      webSocketResponses: false,
     });
     expect(createProtocolFeatureFlags({ webSocketResponses: false })).toEqual({
       quotaProbes: true,

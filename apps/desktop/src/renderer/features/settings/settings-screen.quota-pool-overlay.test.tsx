@@ -17,7 +17,7 @@ function preferences(enabled: boolean, restartRequired = false): SystemPreferenc
       activeMode: "standard",
       selectedMode: "standard",
       restartRequired: false,
-      activeFeatures: { quotaProbes: true, webSocketResponses: true },
+      activeFeatures: { quotaProbes: true, webSocketResponses: false },
     },
     detailedLogging: { enabled: false, expiresAt: null },
     quotaPoolOverlay: { enabled, restartRequired },

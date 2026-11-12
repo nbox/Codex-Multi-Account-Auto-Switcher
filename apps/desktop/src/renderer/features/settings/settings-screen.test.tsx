@@ -20,7 +20,7 @@ describe("SettingsPanel", () => {
           activeMode: "standard",
           selectedMode: "compatibility",
           restartRequired: true,
-          activeFeatures: { quotaProbes: true, webSocketResponses: true },
+          activeFeatures: { quotaProbes: true, webSocketResponses: false },
         }}
         manualUpgrade={{
           apiVersion: 1,
@@ -41,7 +41,7 @@ describe("SettingsPanel", () => {
     expect(markup).toContain("Protocol compatibility");
     expect(markup).toContain("Diagnostics section");
     expect(markup).toContain("Restart required");
-    expect(markup).toContain("HTTP + WebSocket");
+    expect(markup).toContain("HTTP + background quota checks");
     expect(markup).toContain("Version 0.2.0 is available");
     expect(markup).not.toContain("accessToken");
     expect(markup).not.toContain("Bearer");

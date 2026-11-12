@@ -95,7 +95,7 @@ describe("DesktopSystemPreferencesActions", () => {
       activeMode: "standard",
       selectedMode: "standard",
       restartRequired: false,
-      activeFeatures: { quotaProbes: true, webSocketResponses: true },
+      activeFeatures: { quotaProbes: true, webSocketResponses: false },
     });
 
     await expect(actions.setCompatibilityMode("compatibility")).resolves.toMatchObject({
@@ -103,7 +103,7 @@ describe("DesktopSystemPreferencesActions", () => {
         activeMode: "standard",
         selectedMode: "compatibility",
         restartRequired: true,
-        activeFeatures: { quotaProbes: true, webSocketResponses: true },
+        activeFeatures: { quotaProbes: true, webSocketResponses: false },
       },
     });
     expect(writeMode).toHaveBeenCalledWith("compatibility");

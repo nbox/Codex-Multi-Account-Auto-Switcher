@@ -23,7 +23,7 @@ describe("SettingsPanel interactions", () => {
     render(
       <SettingsPanel
         compatibility={{
-          activeFeatures: { quotaProbes: true, webSocketResponses: true },
+          activeFeatures: { quotaProbes: true, webSocketResponses: false },
           activeMode: "standard",
           restartRequired: false,
           selectedMode: "standard",

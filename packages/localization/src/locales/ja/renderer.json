@@ -1,5 +1,23 @@
 {
   "app": {
+    "recovery": {
+      "awaitingEvent": "応答開始 · 最初のイベントを待機中",
+      "title": "自動復旧中",
+      "request": "リクエスト {{id}} · 試行 {{attempt}}",
+      "elapsed": "経過時間: {{minutes}} 分",
+      "requesting": "リクエスト送信中 / 応答待ち",
+      "next": "{{seconds}} 秒後に再試行",
+      "remaining": "残り時間: {{minutes}} 分",
+      "stop": "復旧を停止するには、Codex でタスクをキャンセルしてください。",
+      "reason": {
+        "server": "一時的なサーバーエラー",
+        "capacity": "モデルが一時的に混雑しています",
+        "rate-limit": "リクエスト頻度の制限",
+        "transport": "接続が切断されました",
+        "unavailable": "利用可能なアカウントを待機中",
+        "unknown": "サービスの一時的な障害"
+      }
+    },
     "skipToContent": "メインコンテンツへ移動",
     "localService": "ローカルサービス",
     "loadingSummary": "状態を読み込み中…",
@@ -22,39 +40,32 @@
     },
     "screen": {
       "dashboard": {
-        "title": "ダッシュボード",
-        "description": "アカウントの容量、ルーターの状態、Codex の接続状況をまとめて確認できます。"
+        "title": "ダッシュボード"
       },
       "usage": {
-        "title": "使用状況",
-        "description": "内容を公開せずに、ローカルリクエストの結果とアカウントの利用状況を確認します。"
+        "title": "使用状況"
       },
       "storage": {
-        "title": "ストレージ",
-        "description": "Codex のチャット保存領域を確認し、不要な履歴を安全に削除して復元スナップショットを管理します。"
+        "title": "ストレージ"
       },
       "versions": {
-        "title": "Codex のバージョン",
-        "description": "現在および過去の公式 Codex リリースを確認します。"
+        "title": "Codex のバージョン"
       },
       "integration": {
-        "title": "Codex 連携",
-        "description": "元に戻せるローカル設定で Codex を接続し、状態を確認します。"
+        "title": "Codex 連携"
       },
       "diagnostics": {
-        "title": "診断",
-        "description": "ローカルの状態を確認し、機密情報を除いた診断レポートを作成します。"
+        "title": "診断"
       },
       "settings": {
-        "title": "設定",
-        "description": "起動、トレイ、通知、互換性、言語、更新の設定を管理します。"
+        "title": "設定"
       }
     }
   },
   "codexVersions": {
     "kicker": "公式リリース",
     "title": "Codex のバージョン",
-    "description": "公式リリースチャンネルから現在または過去の Codex ビルドを開きます。",
+    "description": "Codex の公式ダウンロードを確認できます。",
     "refresh": "バージョンを確認",
     "loading": "Codex の公式リリースを確認しています…",
     "loadError": "Codex の公式リリースを読み込めませんでした。",
@@ -276,7 +287,7 @@
       "disabled": "無効",
       "error": "確認が必要です"
     },
-    "resetQuotaConfirm": "{{email}} で利用可能なリセットを1つ使いますか？アカウントの限られた操作です。",
+    "resetQuotaConfirm": "{{email}} の利用枠リセットを 1 回分使用しますか？",
     "quotaResetApplied": "制限をリセットしました。",
     "quotaResetUnavailable": "制限をリセットできませんでした。",
     "priority": {
@@ -407,7 +418,7 @@
     "title": "リクエスト使用状況",
     "privacy": "自動連携でルーティングされたユーザーリクエストだけを集計します。サービスの事前接続とコンパクションは除外され、プロンプト、回答、認証情報、送信内容は表示されません。",
     "collectionPausedTitle": "ネイティブ手動モードでは詳細なローカル収集を一時停止しています",
-    "collectionPausedDescription": "上の全アカウントのトークン利用状況は引き続き確認できます。下の詳細なリクエストとトークン分類は自動統合でのみ収集されます。",
+    "collectionPausedDescription": "全アカウントのトークン使用状況は上に表示されます。",
     "accountTokensKicker": "アカウントのアクティビティ",
     "accountTokensTitle": "全アカウントのトークン利用状況",
     "accountTokensDescription": "両方の統合モードで保存済みアカウントについて Codex が報告する概要です。数値は遅れて届く場合があり、トークン種別の内訳は含まれません。",
@@ -483,11 +494,11 @@
   "integration": {
     "refreshStatus": "状態を更新",
     "desktopStopped": "Codexは起動していません。",
-    "desktopRunning": "Codexのプロセスは実行中です。サインインの確認ではありません。",
-    "desktopUnknown": "Codexのプロセスを確認できませんでした。",
+    "desktopRunning": "Codex は起動しています。",
+    "desktopUnknown": "Codex が起動しているか確認できませんでした。",
     "mode": {
       "profileBlockedTitle": "アカウントの切り替えを一時停止しました",
-      "profileAdoptionTitle": "Codex は直接開いています",
+      "profileAdoptionTitle": "Codex プロファイルを確認",
       "profileAdoptionDescription": "システムボリュームの変更後も同じ Codex プロファイルが見つかりました。サインインやチャットを変更せず、ネイティブなアカウント切り替えを有効にします。",
       "profileAdoptionAction": "プロファイルを確認して切り替えを有効化",
       "profileAdoptionSucceeded": "プロファイルを確認しました。ネイティブな切り替えを利用できます。",
@@ -507,7 +518,7 @@
       "windowsFileCredentialStoreRequired": "Windows のネイティブ手動モードでは、Codex が auth.json に認証情報を保存する必要があります。config.toml に cli_auth_credentials_store = \"file\" を追加し、Codex を再起動してから再試行してください。",
       "changed": "連携モードを更新しました。",
       "chooseAccount": "ネイティブ Codex アカウントを選択",
-      "nativeWarning": "Codex を正常終了し、認証情報をアトミックに置き換えてから再度開きます。このモードではトークン統計を取得できません。",
+      "nativeWarning": "アカウントを切り替えると Codex が再起動します。このモードではトークン統計を確認できません。",
       "current": "現在のモード：{{mode}}",
       "nativeSelectionPending": "モードはまだ変更されていません。下のアカウントを選ぶとネイティブ手動モードに切り替わります。",
       "nativeProfileNote": "Codex のプロフィールメニューにはネイティブ認証のアカウントが表示され、各リクエストの実際のルーティング先とは限りません。実際に使用したアカウントと現在のクォータは Switcher に表示されます。",
@@ -515,7 +526,7 @@
       "switching": "切り替え中…",
       "useAndRestart": "使用して Codex を再起動",
       "automaticConfirmTitle": "自動切り替えを有効にしますか？",
-      "automaticConfirmDescription": "確認するまでは何も変更されません。Codex が一度再起動し、その後は Switcher が新しいリクエストを利用可能なアカウントへ振り分けます。",
+      "automaticConfirmDescription": "Codex が再起動します。その後、Switcher が新しいリクエストを利用可能なアカウントに振り分けます。",
       "chatVisibilityPreserved": "モードを切り替えてもチャット履歴は変更されません。",
       "chatVisibilityPreservedHelp": "チャットの表示は別の操作で変更し、復元用スナップショットを作成します。",
       "applyAutomatic": "自動切り替えを有効にして Codex を再起動",
@@ -579,7 +590,7 @@
       "recoveryTimeout": "復旧の時間制限",
       "retryInterval": "再試行間隔",
       "noSilentModelFallback": "Switcher は確認なしに要求モデルを変更しません。",
-      "recoverySafetyNote": "再試行は出力の表示前だけ行い、選択した期限で終了します。長時間の復旧は明示的に選びます。キャンセル、切断、再起動で終了します。プロバイダーが指定した間隔で待機が延びる場合があります。出力やツールの効果を自動で再実行しません。",
+      "recoverySafetyNote": "再試行は出力の表示前だけ行い、選択した期限で終了します。キャンセル、切断、再起動で終了します。プロバイダーが指定した間隔で待機が延びる場合があります。出力やツールの効果を自動で再実行しません。",
       "managePin": "ダッシュボードで管理",
       "saving": "選択方法を保存中…",
       "strategyChanged": "自動選択の方法を保存しました。",
@@ -599,7 +610,6 @@
     "loading": "Codex 連携を読み込み中…",
     "bindingStatus": "バインド状態",
     "cli": "Codex CLI",
-    "candidateAvailable": "一意に決定できる候補があります。",
     "cliState": {
       "ambiguous": "Codex CLI の候補が複数見つかりました。",
       "invalid-override": "設定された Codex CLI のパスは無効です。",
@@ -607,11 +617,9 @@
       "not-checked": "Codex CLI の検出はまだ実行されていません。"
     },
     "router": "ルーター",
-    "loopbackPassed": "ループバックの確認に成功しました。",
-    "noRemote": "リモートエンドポイントは使用しません。",
     "reversible": "元に戻せる設定",
     "title": "Codex をローカル接続",
-    "description": "接続の変更は明示的で、元に戻せます。関係のない TOML 設定は維持され、認証情報はこの画面に送られません。",
+    "description": "Codex を Switcher のローカルルーターに接続します。他の設定は変わりません。",
     "connectedTitle": "Codex は接続済みです",
     "connectedDescription": "Codex はローカル接続経由でルーティングされています。以前の設定はいつでも復元できます。",
     "nativeAccountTitle": "Codex のネイティブサインインは別に保持されます",
@@ -623,7 +631,7 @@
     "restartCodex": "Codex を再起動",
     "restartingCodex": "Codex を再起動中…",
     "restartSucceeded": "Codex を再起動しました。",
-    "startSucceeded": "Codex は起動していなかったため、新しく開きました。",
+    "startSucceeded": "Codex を開きました。",
     "restartDependent": "この開発版 Switcher は Codex から起動されており、Codex と一緒に終了するため、Codex を再起動しませんでした。「corepack pnpm dev」で Switcher を起動してから、もう一度お試しください。",
     "restartNotFound": "Switcher は自動再起動する ChatGPT/Codex アプリを特定できませんでした。手動で再起動してください。アプリは終了していません。",
     "restartAmbiguous": "Switcher は再起動先の候補を複数検出しました。ChatGPT/Codex を手動で再起動してください。アプリは終了していません。",
@@ -664,9 +672,7 @@
     "restoreChats": "標準チャットを復元",
     "repairing": "修復中…",
     "repair": "バインドを修復",
-    "safetyTitle": "安全上の境界",
-    "safetyDescription": "公式の Codex 実行ファイル、システムショートカット、ランチャーは変更しません。1 回限りのアカウント固定は 1 つの子プロセスだけに適用され、永続的な設定にはなりません。",
-    "historyVisibility": "現在の Codex Desktop では、モデルプロバイダーを変更すると、標準プロバイダーで作成したチャットが一時的に非表示になることがあります。ファイルは削除されません。「切断 / 標準設定に復元」を選び、Codex を開き直すと再表示されます。",
+    "historyVisibility": "接続すると、Switcher を使わずに Codex で作成したチャットが非表示になることがありますが、削除はされません。再表示するには、以前の設定を復元して Codex を開き直してください。",
     "connected": "Codex を接続しました。",
     "restored": "Codex の標準設定とチャットの表示が復元されました。Codex は別のネイティブサインインを使用するため、必要に応じて再度サインインしてください。",
     "repaired": "バインドを修復しました。",
@@ -708,7 +714,7 @@
     "saveError": "診断パッケージを保存できませんでした。",
     "support": "ローカルサポート",
     "title": "安全な状態確認",
-    "description": "この画面では、アカウントの認証情報、プロンプト、回答内容を読み取ったり表示したりせずに、プロセスと連携の状態を確認できます。",
+    "description": "ローカルルーター、Codex の接続、アプリのログを確認できます。",
     "redacted": "機密情報を除外",
     "localRouter": "ローカルルーター",
     "noListener": "有効なループバックサービスはありません。",
@@ -734,7 +740,7 @@
     "previewSummary": "機密情報を除いた診断プレビュー（{{bytes}} バイト）",
     "events": "機密情報を除いたイベント",
     "logsTitle": "アプリケーションログ",
-    "logDetails": "安全なイベント詳細",
+    "logDetails": "イベントの詳細",
     "search": "ログを検索",
     "searchPlaceholder": "イベントコードまたはメッセージ",
     "noEvents": "このアプリケーションセッションには一致するイベントがありません。"
@@ -763,7 +769,7 @@
     "snapshotDescription": "推奨。完全に削除する前に選択した各チャットをコピーします。",
     "chooseLocation": "別の保存先を選択",
     "noBackupTitle": "スナップショットなしで削除",
-    "noBackupDescription": "上級者向け。削除したチャットを Codex Switcher で復元できません。",
+    "noBackupDescription": "スナップショットを作成せずに削除したチャットは Switcher で復元できません。",
     "noBackupConfirmation": "復元スナップショットなしで選択したチャットが完全に削除されることを理解しました。",
     "review": "クリーンアップを確認",
     "previewError": "クリーンアップのプレビューを準備できませんでした。",
@@ -773,8 +779,10 @@
     "previewImmediate": "すぐに空く容量 · {{size}}",
     "execute": "クリーンアップして Codex を再起動",
     "cleaning": "クリーンアップ中…",
-    "operationError": "クリーンアップは安全に完了しませんでした。未検証の結果は成功として表示しません。",
-    "partialSuccess_other": "{{count}} 件のチャットを削除しましたが、一部は削除できませんでした。復元スナップショットは保持されています。",
+    "operationError": "クリーンアップの結果を確認できませんでした。再試行する前に「再分析」を選び、残っている項目を確認してください。",
+    "partialSnapshotKept": "復元スナップショットは保持されています。",
+    "reopenUnconfirmed": "Codex が再び開いたか確認できませんでした。閉じている場合は手動で開いてください。",
+    "partialSuccess_other": "{{count}} 件のチャットを削除しましたが、一部は削除できませんでした。",
     "success_other": "{{count}} 件のチャットを削除しました。保持中のスナップショットを削除すると {{size}} を解放できます。",
     "directoryError": "復元スナップショットのフォルダを選択できませんでした。",
     "historyKicker": "一覧",
@@ -809,7 +817,7 @@
     "deleteBackup": "スナップショットを削除",
     "managedElsewhere": "連携画面で管理",
     "restoreConfirm": "Codex を終了して、このスナップショットからチャットを復元しますか？",
-    "restoreSuccess_other": "{{count}} 件のチャットを復元し、Codex を再起動しました。",
+    "restoreSuccess_other": "{{count}} 件のチャットを復元しました。",
     "restoreError": "スナップショットを安全に復元できませんでした。",
     "deleteBackupConfirm": "この復元スナップショットを完全に削除しますか？",
     "backupDeleted": "復元スナップショットを削除しました。",
@@ -840,7 +848,6 @@
     "openUpgradeError": "リリースページを開けませんでした。",
     "kicker": "環境設定",
     "title": "ローカルの既定値",
-    "description": "製品の初期設定は安全を重視しています。ルーティングや構成に影響する変更は、必ず明示的に行われます。",
     "launchTitle": "ログイン時に起動",
     "launchDescription": "macOS または Windows へのログイン時に、インストール済みのアプリを起動します。",
     "usageHistoryTitle": "使用履歴の保存容量",
@@ -850,11 +857,11 @@
     "usageHistoryCurrent": "{{limit}} MiB 中 {{used}} MiB",
     "packagedOnly": "インストール済みビルドのみ",
     "protocolTitle": "プロトコル互換性",
-    "protocolDescription": "標準モードでは WebSocket Responses とバックグラウンドのクォータ確認を有効にします。Codex の更新でプロトコルの動作が変わった場合、互換モードでは HTTP のみを使用し、バックグラウンドの確認を無効にします。",
+    "protocolDescription": "標準モードは HTTP とバックグラウンドでの利用枠確認を使用します。互換モードも HTTP を使用しますが、バックグラウンドで利用枠を確認しません。",
     "restartRequired": "再起動が必要です。現在：{{active}}、次回起動時：{{selected}}。",
     "mode": "モード",
     "modeLabel": "プロトコル互換モード",
-    "httpWebSocket": "HTTP + WebSocket",
+    "httpWebSocket": "HTTP + バックグラウンド確認",
     "httpOnly": "HTTP のみ",
     "quotaPoolOverlayTitle": "ChatGPT 内にアカウントプールの上限を表示",
     "quotaPoolOverlayDescription": "自動モードでは、個別の認証を必要としないローカルの開発者ツール用ポートを使って、ChatGPT 内にプールの上限を表示します。他のローカルプロセスが ChatGPT の画面にアクセスできる場合があります。リクエストのルーティングと音声入力は、この設定に依存しません。",
@@ -876,7 +883,6 @@
     "notificationsDescription": "通知オフの間は、ローカルのクォータリセット通知とアカウント切り替え通知を表示しません。",
     "updatesTitle": "更新",
     "updateAvailable": "バージョン {{version}} を利用できます。リリースページから手動でダウンロードしてください。",
-    "updateManual": "リリースの確認とダウンロードは手動で行います。アプリが自動更新することはありません。",
-    "privacy": "アカウントの認証情報とルーターIDはローカルに保持され、この画面から編集することはできません。"
+    "updateManual": "リリースの確認とダウンロードは手動で行います。アプリが自動更新することはありません。"
   }
 }

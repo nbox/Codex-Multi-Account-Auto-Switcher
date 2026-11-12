@@ -64,7 +64,7 @@ export function SettingsPanel({
     activeMode: "standard",
     selectedMode: "standard",
     restartRequired: false,
-    activeFeatures: { quotaProbes: true, webSocketResponses: true },
+    activeFeatures: { quotaProbes: true, webSocketResponses: false },
   },
   quotaPoolOverlay = { enabled: true, restartRequired: false },
   manualUpgrade = null,
@@ -97,7 +97,6 @@ export function SettingsPanel({
       <div className="settings-intro">
         <p className="section-kicker">{t("renderer:settings.kicker")}</p>
         <h2 id="settings-title">{t("renderer:settings.title")}</h2>
-        <p>{t("renderer:settings.description")}</p>
       </div>
       <div className="settings-list">
         <article className="settings-row">
@@ -235,7 +234,7 @@ export function SettingsPanel({
               {pendingAction === "compatibility" ? <ActivityIndicator /> : null}
               {pendingAction === "compatibility"
                 ? t("renderer:settings.saving")
-                : compatibility.activeFeatures.webSocketResponses
+                : compatibility.activeFeatures.quotaProbes
                   ? t("renderer:settings.httpWebSocket")
                   : t("renderer:settings.httpOnly")}
             </span>
@@ -404,9 +403,6 @@ export function SettingsPanel({
           {error}
         </div>
       )}
-      <div className="settings-note" role="note">
-        {t("renderer:settings.privacy")}
-      </div>
     </section>
   );
 }
@@ -424,7 +420,7 @@ export function SettingsScreen() {
     activeMode: "standard",
     selectedMode: "standard",
     restartRequired: false,
-    activeFeatures: { quotaProbes: true, webSocketResponses: true },
+    activeFeatures: { quotaProbes: true, webSocketResponses: false },
   });
   const [detailedLogging, setDetailedLogging] = useState<
     SystemPreferencesResponse["detailedLogging"]

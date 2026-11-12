@@ -269,7 +269,7 @@ export function OverviewScreen({
               : guard?.state === "ownership-unverified"
                 ? t("renderer:app.nativeSwitchGuard.ownershipUnverified")
                 : guard?.state === "profile-unverified"
-                  ? t("renderer:integration.mode.profileAdoptionDescription")
+                  ? t("renderer:integration.mode.nativeProfileChanged")
                   : guard?.state === "interface-account-unset"
                     ? t("renderer:app.nativeSwitchGuard.interfaceAccountUnset")
                     : null;

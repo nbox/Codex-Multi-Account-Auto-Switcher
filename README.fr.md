@@ -60,7 +60,8 @@ de réponse appartenant à un compte nécessitent son propriétaire vérifié.
   et suppression des sessions subagent ou archivées sélectionnées.
 - **Diagnostic :** logs détaillés facultatifs, exports nettoyés, santé du routeur, menu de barre,
   notifications locales, lancement à la connexion, vérification manuelle et `codex-routerctl`.
-- **Mode compatibilité :** fallback HTTP-only pour les builds Codex qui rencontrent des problèmes avec WebSocket Responses ou les sondes de quota en arrière-plan.
+- **Routage HTTP par défaut :** le mode standard utilise HTTP Responses et les vérifications de quota en arrière-plan ;
+  le mode compatibilité conserve HTTP mais désactive les vérifications en arrière-plan.
 - **Langues :** English, русский, 简体中文, español, Deutsch, français, português (Brasil), हिन्दी, 日本語 et 한국어.
 
 ## Téléchargement et installation
@@ -142,9 +143,9 @@ le sélecteur utilise le cache local de Codex, puis une liste de secours intégr
 Ces entrées ne prouvent pas l’accès du compte et ne remplacent pas le modèle configuré. Le secours
 GPT-6.1 Sol utilise les métadonnées du client Codex CLI 0.159.2, pas les limites de contexte de l’API publique.
 
-La reprise est bornée : par défaut, 100 tentatives par requête, 5 par compte, 10 minutes et un
+La reprise est bornée : par défaut, 100 tentatives par requête, 5 par compte, 8 heures et un
 intervalle de base de 5 secondes ; les réglages vont jusqu’à 5 000 tentatives, 10 consécutives par compte,
-une fenêtre de 8 heures choisie explicitement et un intervalle de base de 1 à 15 secondes. Certaines voies de reprise font légèrement
+une fenêtre de reprise plus courte et un intervalle de base de 1 à 15 secondes. Certaines voies de reprise font légèrement
 varier l’attente. Un `Retry-After` fournisseur borné peut l’allonger, mais pas dépasser l’échéance
 globale. Les erreurs réseau, timeout, 5xx et capacity sont retentées. Des identifiants confirmés
 invalides, un quota épuisé ou un modèle non pris en charge excluent le compte. Dans les voies

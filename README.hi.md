@@ -48,7 +48,8 @@ local vault में रखता है और reversible integration layer �
 - **Codex versions:** platform पर उपलब्ध वर्तमान और पुराने official releases, installed version और download links।
 - **Storage cleanup:** local history की जाँच, active chats की सुरक्षा, verified recovery snapshots और चुने हुए subagent/archive sessions को हटाना।
 - **Diagnostics:** opt-in detailed logs, redacted exports, router health, tray menu, local notifications, launch at login, manual updates और `codex-routerctl`।
-- **Compatibility mode:** WebSocket Responses या background quota probes में समस्या वाली Codex builds के लिए HTTP-only fallback।
+- **डिफ़ॉल्ट HTTP रूटिंग:** मानक मोड HTTP Responses और बैकग्राउंड कोटा जाँच का इस्तेमाल करता है;
+  संगतता मोड HTTP रखता है और बैकग्राउंड कोटा जाँच बंद करता है।
 - **भाषाएँ:** English, русский, 简体中文, español, Deutsch, français, português (Brasil), हिन्दी, 日本語 और 한국어।
 
 ## डाउनलोड और इंस्टॉल
@@ -123,8 +124,8 @@ ChatGPT में हो तो पूरा ChatGPT ऐप बंद हो स
 अकाउंट की अनुमति का प्रमाण नहीं है और चुना मॉडल नहीं बदलती। GPT-6.1 Sol की वैकल्पिक जानकारी
 Codex CLI 0.159.2 का क्लाइंट मेटाडेटा है, सार्वजनिक API की context सीमा नहीं।
 
-Recovery सीमित है: default 100 attempts/request, 5/account, 10 minutes और 5-second base interval है;
-settings में अधिकतम 5,000 attempts, 10 लगातार/account, वैकल्पिक 8-hour window और 1–15-second interval चुना जा सकता है।
+Recovery सीमित है: default 100 attempts/request, 5/account, 8 hours और 5-second base interval है;
+settings में अधिकतम 5,000 attempts, 10 लगातार/account, छोटी recovery window और 1–15-second interval चुना जा सकता है।
 कुछ recovery रास्तों में थोड़ा समय बदलाव होता है; provider का bounded `Retry-After` किसी एक wait
 को बढ़ा सकता है, पूरी समय सीमा को नहीं। Network, timeout, 5xx और capacity पर retry होता है। पुष्टि
 की गई quota समाप्ति, unsupported model या अब भी अमान्य credential वाले account को छोड़ा जाता है।

@@ -127,7 +127,7 @@ blocage natif de Codex à 0%. La politique de réserve ne garantit ni l’accès
 ininterrompu, et Switcher ne remplace pas la connexion native à la volée.
 
 La reprise est limitée : par défaut, 100 tentatives par requête, 5 par compte, une fenêtre de
-10 minutes et un intervalle de base de cinq secondes. Les réglages peuvent modifier ces bornes.
+8 heures et un intervalle de base de cinq secondes. Les réglages peuvent modifier ces bornes.
 Certaines voies de reprise font légèrement varier l’attente ; un `Retry-After` fournisseur borné
 peut l’allonger, mais pas dépasser l’échéance globale. Des identifiants confirmés invalides excluent
 le compte. Dans les voies compatibles, un 401 peut entraîner un seul renouvellement et une nouvelle
@@ -139,7 +139,7 @@ propriété ou la récupération est incertaine, le rejeu sur un autre compte es
 nouveau chat plutôt que de forcer une continuation sur un autre compte. Consultez la
 [référence de routage en anglais](../getting-started.md).
 
-Pour une panne prolongée, choisissez explicitement **8h** et assez de tentatives (par exemple
+Pour une panne prolongée, gardez **8h** et choisissez assez de tentatives (par exemple
 **3 000** avec **10s**) ; les réglages permettent jusqu’à **5 000**. Les attentes du fournisseur et
 les délais de refroidissement peuvent allonger l’intervalle. Cela concerne uniquement la requête
 avec sa connexion initiale : annulation, déconnexion ou redémarrage met fin à la reprise, sans

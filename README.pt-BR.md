@@ -55,7 +55,8 @@ conta exigem seu proprietário verificado.
 - **Versões do Codex:** versões oficiais atuais e anteriores disponíveis na plataforma, versão instalada e links de download.
 - **Limpeza:** inspeção do histórico local, proteção de chats ativos, snapshots verificados e remoção de sessões subagent ou arquivadas selecionadas.
 - **Diagnóstico:** logs detalhados opcionais, exportações com dados sensíveis ocultados, saúde do roteador, menu da bandeja, notificações, inicialização com o sistema, atualizações manuais e `codex-routerctl`.
-- **Modo de compatibilidade:** fallback HTTP-only para builds do Codex com problemas em WebSocket Responses ou sondagens de limite em segundo plano.
+- **Roteamento HTTP por padrão:** o modo padrão usa HTTP Responses e verificações de cota em segundo plano;
+  o modo de compatibilidade mantém HTTP e desativa as verificações em segundo plano.
 - **Idiomas:** English, русский, 简体中文, español, Deutsch, français, português (Brasil), हिन्दी, 日本語 e 한국어.
 
 ## Download e instalação
@@ -136,8 +137,8 @@ contém GPT-6.1 Sol. Essas entradas não comprovam acesso da conta nem substitue
 configurado. O fallback de GPT-6.1 Sol usa metadados do cliente Codex CLI 0.159.2, não os limites
 de contexto da API pública.
 
-A recuperação é limitada: por padrão, 100 tentativas por solicitação, 5 por conta, 10 minutos e
-intervalo-base de 5 segundos; é possível configurar até 5.000 tentativas, 10 consecutivas por conta, uma janela opcional de 8 horas e
+A recuperação é limitada: por padrão, 100 tentativas por solicitação, 5 por conta, 8 horas e
+intervalo-base de 5 segundos; é possível configurar até 5.000 tentativas, 10 consecutivas por conta, uma janela de recuperação mais curta e
 intervalo-base de 1–15 segundos. Algumas vias de repetição variam ligeiramente a espera.
 Um `Retry-After` limitado do provedor pode aumentá-la, mas não ultrapassar o prazo total. Erros de
 rede, timeout, 5xx e capacity são repetidos. Credenciais comprovadamente inválidas, limite esgotado

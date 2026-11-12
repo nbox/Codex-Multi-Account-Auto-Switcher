@@ -108,8 +108,8 @@ the setting supports 1–15 seconds. Some paths add small jitter, and a bounded 
 can extend one wait. After a 401, a supported Switcher-owned session can refresh once and retry
 safely if its access token changes; Switcher does not independently refresh a Codex-owned native
 token. Unresolved authentication, confirmed quota, and unsupported-model failures can select
-another eligible account only when replay is safe. Recovery stops after 10 minutes by default
-(configurable from 30 seconds to 8 hours), even when either numeric budget remains. A
+another eligible account only when replay is safe. The default recovery budget is eight hours
+(configurable from 30 seconds to 8 hours). Recovery stops at the time or attempt limit. A
 continuation carrying an account-owned `previous_response_id` is not moved: the other account does
 not own that server context. The response-to-account owner is retained as secret-free local
 metadata across Switcher restarts; if the owner cannot be proven, the continuation fails before
@@ -117,7 +117,7 @@ any upstream request. Changing the global mode also does not move an active resp
 is visible, a tool may have had a side effect, or recovery is ambiguous, the request is not replayed
 elsewhere; start a new session to let Automatic choose a replacement safely.
 
-Long recovery is opt-in: select **8h**, a sufficient request budget (for example **3,000** at a
+To let recovery run for hours, keep **8h** and set a sufficient attempt budget (for example **3,000** at a
 **10s** base interval), and the desired per-account budget. These are upper bounds, not a promise
 to send every ten seconds: provider `Retry-After`, account cooldowns and admission capacity can
 lengthen a wait. Windows longer than 30 minutes honor provider waits up to the parser's 24-hour
@@ -125,6 +125,8 @@ safety bound, always capped by the selected request deadline. A waiting request 
 work slot; parked requests and replay bodies remain bounded. Recovery stops on cancellation,
 disconnect, restart or capacity exhaustion. It does not restart a finished client turn or keep a
 job alive after the original connection is lost.
+While a request recovers, Switcher shows the attempt, elapsed time and next retry when known.
+Use Stop in Codex to cancel the request and its pending retries.
 
 For a stale router-injected response anchor, the router can make one fresh replay only when it
 still has the complete request body and an exact bounded continuity proof, no output or tool
@@ -236,18 +238,17 @@ Switcher** opens the application window. Choose **Quit** from the tray when you 
 - **Settings** controls launch at login, notifications, compatibility mode, the usage-history disk
   budget, and manual update checks.
 
-## Compatibility mode
+## Protocol compatibility
 
-Use **Settings → Protocol compatibility → Compatibility** when a newer Codex release has problems
-with WebSocket Responses or background quota checks. Restart the application after changing the
-mode. Compatibility mode keeps authenticated HTTP routing enabled.
+Standard mode uses HTTP Responses with background quota checks. Use **Settings → Protocol
+compatibility → Compatibility** only when you need to disable background quota checks. Restart the
+application after changing the mode; both modes keep authenticated HTTP routing enabled.
 
-For a temporary diagnostic build that keeps quota probes enabled while disabling only the local
-WebSocket bridge, start the development app with `CODEX_SWITCHER_HTTP_ONLY=1`. The loopback
+For a temporary diagnostic override, start the development app with `CODEX_SWITCHER_HTTP_ONLY=1`.
+The loopback
 Responses route answers a native WebSocket handshake with `426 Upgrade Required`, so Codex can
-fall back to HTTP instead of retrying a misleading `405 Method Not Allowed`. This is an
-experimental comparison switch, not a separate production mode; remove it after the HTTP-only
-continuation test.
+fall back to HTTP instead of retrying a misleading `405 Method Not Allowed`. The override is
+backward-compatible and is no longer required for normal development or packaged builds.
 
 ## Stop using the router
 

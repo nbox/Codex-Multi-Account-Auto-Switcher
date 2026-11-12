@@ -94,8 +94,8 @@ own in an encrypted local vault and adds a reversible integration layer around C
 - **Diagnostics:** opt-in detailed transition logging, redacted diagnostic exports, router health,
   a tray menu, local notifications, launch-at-login, manual update checks, and a bundled
   `codex-routerctl` recovery command.
-- **Compatibility mode:** an HTTP-only fallback for Codex builds that have trouble with WebSocket
-  Responses or background quota probes.
+- **HTTP routing by default:** standard mode uses HTTP Responses with background quota probes;
+  Compatibility mode keeps HTTP routing but disables background quota probes.
 - **Languages:** English, Russian, Simplified Chinese, Spanish, German, French, Brazilian
   Portuguese, Hindi, Japanese, and Korean.
 
@@ -180,8 +180,8 @@ GPT-6.1 Sol. Fallback entries do not prove account access or replace the configu
 GPT-6.1 Sol fallback uses Codex CLI 0.159.2 client metadata, not public API context limits.
 
 Automatic recovery is finite. The defaults are 100 attempts per request, 5 attempts per account,
-a 10-minute recovery window, and a 5-second base retry interval; settings allow up to 5,000 attempts,
-10 consecutive attempts per account, an opt-in 8-hour window, and a 1–15 second interval. A bounded provider `Retry-After` may extend
+an eight-hour recovery window, and a 5-second base retry interval; settings allow up to 5,000 attempts,
+10 consecutive attempts per account, a shorter recovery window, and a 1–15 second interval. A bounded provider `Retry-After` may extend
 an individual wait; some recovery paths add small jitter. Network, timeout, 5xx, and capacity
 errors are retried. Confirmed quota exhaustion, unsupported models, and credentials that remain
 invalid skip the account. After a 401, a supported Switcher-owned session may first refresh once

@@ -58,7 +58,8 @@ de respuesta propia de una cuenta requieren su propietario verificado.
   verificados y eliminación de sesiones subagent o archivadas seleccionadas.
 - **Diagnóstico:** logs detallados opcionales, exportaciones redactadas, salud del router, menú de
   bandeja, notificaciones locales, inicio automático al iniciar sesión, comprobación manual de actualizaciones y `codex-routerctl`.
-- **Modo de compatibilidad:** fallback HTTP-only para builds de Codex con problemas en WebSocket Responses o comprobaciones de cuota en segundo plano.
+- **Enrutamiento HTTP predeterminado:** el modo estándar usa HTTP Responses y comprobaciones de cuota en segundo plano;
+  el modo de compatibilidad mantiene HTTP y desactiva las comprobaciones en segundo plano.
 - **Idiomas:** English, русский, 简体中文, español, Deutsch, français, português (Brasil), हिन्दी, 日本語 y 한국어.
 
 ## Descarga e instalación
@@ -139,8 +140,8 @@ GPT-6.1 Sol. Estas entradas no prueban acceso de la cuenta ni sustituyen el mode
 El respaldo de GPT-6.1 Sol utiliza metadatos del cliente de Codex CLI 0.159.2, no los límites de
 contexto de la API pública.
 
-La recuperación tiene límites: 100 intentos por solicitud, 5 por cuenta, 10 minutos y un intervalo
-base de 5 segundos por defecto; se puede configurar hasta 5.000 intentos, 10 consecutivos por cuenta, una ventana opcional de 8 horas y
+La recuperación tiene límites: 100 intentos por solicitud, 5 por cuenta, 8 horas y un intervalo
+base de 5 segundos por defecto; se puede configurar hasta 5.000 intentos, 10 consecutivos por cuenta, una ventana de recuperación más corta y
 un intervalo base de 1–15 segundos. Algunas vías de reintento varían ligeramente la espera.
 Un `Retry-After` acotado del proveedor puede alargar una espera, pero no superar el plazo total.
 Se reintentan errores de red, timeout, 5xx y capacity. Las credenciales confirmadas como inválidas,

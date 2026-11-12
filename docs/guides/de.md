@@ -125,7 +125,7 @@ aber weiterhin die native 0%-Sperre von Codex auslösen. Der Puffer garantiert w
 noch unterbrechungsfreies Arbeiten. Switcher ersetzt die native Anmeldung nicht während des Betriebs.
 
 Wiederherstellung ist begrenzt: Standardwerte sind 100 Versuche je Anfrage, 5 je Konto, ein Fenster
-von 10 Minuten und ein Basisintervall von 5 Sekunden. Einstellungen können diese Grenzen ändern.
+von 8 Stunden und ein Basisintervall von 5 Sekunden. Einstellungen können diese Grenzen ändern.
 Einige Wiederholungswege variieren die Pause leicht; ein begrenztes `Retry-After` des Anbieters kann
 sie verlängern, aber nicht die Gesamtfrist aufheben. Bestätigt ungültige Credentials schließen das
 Konto aus. Unterstützte 401-Pfade können einmalig den Token erneuern und sicher mit einem neuen
@@ -136,7 +136,7 @@ einem möglichen Tool-Nebeneffekt oder bei unsicherer Zuordnung beziehungsweise 
 wird kontoübergreifendes Wiederholen abgelehnt. Beginne lieber einen neuen Chat, statt die Fortsetzung
 auf ein anderes Konto zu erzwingen. Siehe die [englische Routingreferenz](../getting-started.md).
 
-Wähle für lange Störungen ausdrücklich **8h** und genügend Versuche (etwa **3.000** bei **10s**);
+Lass für lange Störungen **8h** eingestellt und wähle genügend Versuche (etwa **3.000** bei **10s**);
 die Einstellungen erlauben bis zu **5.000**. Anbieterwartezeiten und Abkühlphasen können das
 Intervall verlängern. Dies gilt nur für die ursprüngliche verbundene Anfrage: Abbruch, Trennung
 oder Neustart beendet die Wiederherstellung; abgeschlossene Schritte werden nicht fortgesetzt.

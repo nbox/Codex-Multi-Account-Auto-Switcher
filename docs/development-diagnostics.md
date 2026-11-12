@@ -19,13 +19,17 @@ end-of-body; `incomplete` means the request was cancelled, the consumer stopped,
 Existing body inspection/time limits and log rotation remain unchanged; this capture does not
 drain an unlimited response after cancellation. Preserve the current log and `.previous` promptly.
 
-This exception captures HTTP statuses 400–599, not successful responses or SSE error events inside
-HTTP 200. It does not separately capture request bodies, authentication headers, or response
+The same event code records the original `data` payload of an inspected pre-visible SSE failure
+inside HTTP 200, marked `format: sse-event-data`. It preserves unexpected fields without recording
+successful response text. Neither capture separately records request bodies, authentication headers, or response
 headers, but the provider may itself include private text, tokens, or identifiers in its error
 body. Those values will be recorded verbatim. Treat both log files as confidential and do not
 publish them or attach them to public issues. Raw capture records are excluded from the normal
 shareable JSON diagnostics export; it is not a substitute for the raw local log files. Files
 retain owner-only permissions.
+
+`ROUTER_RECOVERY_ATTEMPT` records retry decisions with the request ID, attempt, status when available,
+bounded error code or category, attempt duration, delay and remaining time. It does not include raw payloads.
 
 ### Unknown local WebSocket messages
 

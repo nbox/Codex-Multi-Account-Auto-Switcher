@@ -56,7 +56,8 @@ angewiesen sind, benötigen das verifizierte zugehörige Konto.
   erstellen und ausgewählte Subagent- oder Archiv-Sitzungen entfernen.
 - **Diagnose:** optionale detaillierte Logs, bereinigte Exporte, Routerstatus, Tray-Menü, lokale
   Benachrichtigungen, Autostart, manuelle Update-Prüfung und `codex-routerctl`.
-- **Kompatibilitätsmodus:** HTTP-only-Fallback für Codex-Builds mit Problemen bei WebSocket Responses oder Hintergrund-Quotenprüfungen.
+- **HTTP-Routing als Standard:** Der Standardmodus nutzt HTTP Responses und Hintergrund-Quotenprüfungen;
+  der Kompatibilitätsmodus nutzt weiterhin HTTP, aber ohne Hintergrundprüfungen.
 - **Sprachen:** English, русский, 简体中文, español, Deutsch, français, português (Brasil), हिन्दी, 日本語 und 한국어.
 
 ## Download und Installation
@@ -137,8 +138,8 @@ GPT-6.1 Sol zurück. Ersatzeinträge beweisen keinen Kontozugriff und ersetzen n
 Modell. Der GPT-6.1-Sol-Ersatz nutzt Clientmetadaten der Codex CLI 0.159.2, nicht Kontextlimits der
 öffentlichen API.
 
-Die Wiederherstellung ist begrenzt: standardmäßig 100 Versuche pro Anfrage, 5 pro Konto, 10 Minuten
-und ein Basisintervall von 5 Sekunden; einstellbar bis 5.000 Versuche, 10 in Folge pro Konto, ein ausdrücklich gewähltes 8-Stunden-Fenster und
+Die Wiederherstellung ist begrenzt: standardmäßig 100 Versuche pro Anfrage, 5 pro Konto, 8 Stunden
+und ein Basisintervall von 5 Sekunden; einstellbar bis 5.000 Versuche, 10 in Folge pro Konto, ein kürzeres Wiederherstellungsfenster und
 1–15 Sekunden Basisintervall. Einige Wiederholungswege variieren die Pause leicht. Ein begrenztes
 `Retry-After` des Anbieters kann eine einzelne Pause verlängern, aber nicht die Gesamtfrist aufheben.
 Netzwerkfehler, Timeout, 5xx und Capacity werden wiederholt. Bestätigt ungültige Credentials,

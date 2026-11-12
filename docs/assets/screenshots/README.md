@@ -1,14 +1,26 @@
 # README screenshots
 
-Place public screenshots for the repository README in this directory.
+These English-language screenshots show the actual application renderer with illustrative accounts
+and quota values. All names are fictional and all email addresses use the reserved `example.com`
+domain. No real credentials, conversations, or user data are loaded.
 
-Recommended files:
+Available images:
 
-- `dashboard.png` — account list, plan labels, quota windows, reset credits, and pool totals;
-- `automatic-routing.png` — integration mode, account pool, model compatibility, retry settings,
-  and router health;
-- `usage.png` — all-account activity and local token categories;
-- `storage.png` — the cleanup preview and recovery snapshot controls.
+- `dashboard.png` — eight accounts (four Plus, Pro, K12, and two Free), quotas, resets, and priorities;
+- `automatic-routing.png` — automatic selection, account pools, model access, and recovery settings;
+- `settings.png` — language, HTTP compatibility, storage, and application preferences.
 
-Before committing an image, remove account names, email addresses, tokens, prompts, workspace paths,
-chat titles, and other personal data. Prefer a cropped 2× display-density image in PNG or WebP format.
+## Regenerate
+
+From the repository root, after installing workspace dependencies:
+
+```sh
+node scripts/readme-screenshots.mjs
+```
+
+The script starts a loopback-only Vite server and an isolated, hidden Electron window at 2× display
+density. It uses the current React components and styles, not a separately recreated interface.
+The production main process, credential vault, router, and Codex profile are never started.
+Non-local renderer network requests are blocked. The temporary Electron profile is removed when
+the script finishes; the three PNGs remain here. Sandboxed environments must permit local listening
+and launching a GUI subprocess for this command.

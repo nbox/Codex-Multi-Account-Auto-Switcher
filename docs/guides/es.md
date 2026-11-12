@@ -125,7 +125,7 @@ nativo de Codex al 0%. La política de reserva no garantiza acceso al audio ni t
 interrupciones, y Switcher no reemplaza el inicio de sesión nativo sobre la marcha.
 
 La recuperación tiene límites: por defecto, 100 intentos por solicitud, 5 por cuenta, una ventana
-de 10 minutos y un intervalo base de cinco segundos. Los ajustes pueden cambiar esos límites.
+de 8 horas y un intervalo base de cinco segundos. Los ajustes pueden cambiar esos límites.
 Algunas vías de reintento varían ligeramente la espera; un `Retry-After` acotado del proveedor puede
 alargarla, pero no superar el plazo total. Las credenciales confirmadas como inválidas excluyen
 la cuenta. En las vías compatibles, un 401 puede provocar una sola renovación y un reintento seguro
@@ -136,7 +136,7 @@ hay salida visible, una herramienta puede haber tenido efectos secundarios o hay
 propiedad o la recuperación, se rechaza la repetición en otra cuenta. Inicia un chat nuevo en lugar
 de forzar la continuación en otra cuenta. Consulta la [referencia de enrutamiento en inglés](../getting-started.md).
 
-Para fallos prolongados, elige explícitamente **8h** y suficientes intentos (por ejemplo **3.000**
+Para fallos prolongados, mantén **8h** y elige suficientes intentos (por ejemplo **3.000**
 con **10s**); los ajustes permiten hasta **5.000**. Las esperas del proveedor y los periodos de
 enfriamiento pueden alargar el intervalo. Solo se aplica a la solicitud con su conexión original:
 cancelar, desconectar o reiniciar termina la recuperación, sin reanudar turnos terminados.

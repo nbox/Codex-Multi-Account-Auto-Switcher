@@ -113,7 +113,7 @@ to preserve interface capacity. One account can be used normally, but exhausting
 trigger Codex's native 0% block. Reserve policy does not guarantee voice access or uninterrupted
 work, and Switcher does not replace the native sign-in on the fly.
 
-Recovery is finite: defaults are 100 attempts per request, 5 per account, a 10-minute window, and
+Recovery is finite: defaults are 100 attempts per request, 5 per account, an eight-hour window, and
 a five-second base interval. Some recovery paths add small jitter; a bounded provider `Retry-After`
 can extend an individual wait, never the deadline. Settings can change the bounds. After a 401,
 a supported Switcher-owned session may refresh once and retry safely with a new token; Switcher
@@ -122,7 +122,7 @@ account. Once output is visible, a tool may have had a side effect, or ownership
 uncertain, cross-account replay is refused. Start a new chat rather than forcing a continuation
 onto another account. See the [English routing reference](../getting-started.md).
 
-For prolonged outages, explicitly select **8h** and a sufficient attempt budget (for example
+For prolonged outages, keep **8h** and set a sufficient attempt budget (for example
 **3,000** at **10s**); settings permit up to **5,000** attempts. Provider waits and cooldowns may
 lengthen the interval. This applies only to the original connected request: cancellation,
 disconnect or restart ends recovery, and finished turns are not resumed.

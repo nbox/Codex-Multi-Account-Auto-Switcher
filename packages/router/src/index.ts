@@ -83,6 +83,7 @@ export {
   type SelectedAccount,
 } from "./upstream/account-aware-responses.js";
 export { isSafeUpstreamResponseHeader } from "./upstream/response-headers.js";
+export type { UpstreamSseFailureDiagnostic } from "./diagnostics/protocol-trace.js";
 export { isSafeUpstreamRequestHeader } from "./upstream/request-headers.js";
 export {
   createAccountAwareUnaryHandler,

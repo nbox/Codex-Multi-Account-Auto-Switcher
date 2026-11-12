@@ -38,7 +38,7 @@ describe("routing policy and token usage repositories", () => {
       requireModelCompatibility: true,
       maxRetryAttempts: 100,
       maxRetryAttemptsPerAccount: 5,
-      recoveryTimeoutMs: 600_000,
+      recoveryTimeoutMs: 28_800_000,
       retryIntervalMs: 5_000,
     });
     await repository.save({

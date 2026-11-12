@@ -44,8 +44,7 @@ describe("AutomaticRoutingSettings", () => {
     expect(markup).toContain('value="5000"');
     expect(markup).toContain('value="28800000"');
     expect(markup).toContain('value="600000"');
-    expect(markup).toContain("Long recovery is opt-in");
-    expect(markup).toContain("cancellation, disconnect or restart ends it");
+    expect(markup).toContain("Cancellation, disconnect or restart ends recovery");
     expect(markup).toContain('value="15000"');
     expect(markup).toMatch(/<fieldset[^>]*disabled=""/u);
   });

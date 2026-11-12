@@ -85,6 +85,55 @@ function stalledFailureBody() {
 
 describe("account-aware response handler", () => {
   it.each(["buffered", "streamed"] as const)(
+    "records typed HTTP 200 SSE failures before retry (%s)",
+    async (kind) => {
+      const state = ports();
+      const traces: RouterProtocolTraceEvent[] = [];
+      const raw = vi.fn();
+      const payload = `data: ${JSON.stringify({ type: "error", error: { code: "server_error", message: "temporary", unexpected: { nested: [1, { future: true }] } } })}\n\n`;
+      state.upstreamMock.mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body:
+          kind === "buffered"
+            ? payload
+            : (async function* () {
+                await Promise.resolve();
+                yield payload;
+              })(),
+      });
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        protocolTrace: (event) => traces.push(event),
+        onSensitiveSseFailure: raw,
+        retryDelay: () => Promise.resolve(),
+        retryJitter: () => 0,
+      });
+      await expect(handler(request())).resolves.toMatchObject({ status: 200 });
+      expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+      expect(traces).toContainEqual(
+        expect.objectContaining({
+          phase: "upstream-response",
+          upstreamStatus: 200,
+          upstreamErrorCode: "server_error",
+          eventType: "failure:sse-error",
+        }),
+      );
+      const retry = traces.find((event) => event.phase === "replay");
+      expect(retry).toMatchObject({ attempt: 1, upstreamErrorCode: "server_error" });
+      expect(retry?.attemptDurationMs).toBeGreaterThanOrEqual(0);
+      expect(retry?.recoveryRemainingMs).toBeGreaterThan(0);
+      expect(retry?.retryDelayMs).toBeGreaterThan(0);
+      expect(raw).toHaveBeenCalledWith({
+        requestId: REQUEST_ID,
+        attempt: 1,
+        upstreamStatus: 200,
+        eventData: payload.slice(6).trim(),
+      });
+    },
+  );
+
+  it.each(["buffered", "streamed"] as const)(
     "does not record incomplete output as success (%s)",
     async (kind) => {
       const state = ports();
@@ -1246,7 +1295,7 @@ describe("account-aware response handler", () => {
     expect(recoveryAdmission.resume).toHaveBeenCalledOnce();
   });
 
-  it("keeps the normal profile's provider wait cap", async () => {
+  it("keeps an explicitly selected short profile's provider wait cap", async () => {
     const state = ports();
     state.upstreamMock
       .mockResolvedValueOnce({
@@ -1274,7 +1323,12 @@ describe("account-aware response handler", () => {
     const handler = createAccountAwareResponsesHandler({
       ...state,
       retryPolicy: () =>
-        Promise.resolve({ retryTransientErrors: true, retryCapacityErrors: true, maxAttempts: 2 }),
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 2,
+          recoveryTimeoutMs: 600_000,
+        }),
       retryDelay,
     });
 

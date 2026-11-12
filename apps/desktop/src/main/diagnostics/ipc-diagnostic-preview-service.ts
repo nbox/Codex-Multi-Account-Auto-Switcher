@@ -245,13 +245,8 @@ export class DesktopDiagnosticPreviewActions implements DiagnosticPreviewActions
         providerIds: integration.bound ? ["codex-switcher"] : [],
       },
       recentErrors: this.options.logs
-        .search({ query: "", limit: 50 })
         // Raw capture stays intact in local JSONL, never in the shareable summary.
-        .filter(
-          ({ eventCode }) =>
-            eventCode !== "ROUTER_UPSTREAM_ERROR_BODY_SENSITIVE" &&
-            eventCode !== "ROUTER_LOCAL_MESSAGE_SENSITIVE",
-        )
+        .search({ query: "", limit: 50, excludeSensitive: true })
         .filter(
           ({ level, eventCode }) =>
             level === "warn" ||

@@ -18,6 +18,7 @@ export interface LogSearchInput {
   readonly query: string;
   readonly levels?: readonly LogLevel[];
   readonly limit: number;
+  readonly excludeSensitive?: boolean;
 }
 
 function boundedCapacity(capacity: number | undefined): number {
@@ -59,6 +60,12 @@ export class BoundedLogStore implements LogSink {
     const query = input.query.trim().toLocaleLowerCase();
     const levels = input.levels === undefined ? null : new Set(input.levels);
     return this.#entries
+      .filter(
+        ({ eventCode }) =>
+          !input.excludeSensitive ||
+          (eventCode !== "ROUTER_UPSTREAM_ERROR_BODY_SENSITIVE" &&
+            eventCode !== "ROUTER_LOCAL_MESSAGE_SENSITIVE"),
+      )
       .filter((entry) => levels === null || levels.has(entry.level))
       .filter((entry) => {
         if (query.length === 0) return true;

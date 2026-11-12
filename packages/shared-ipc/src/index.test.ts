@@ -889,7 +889,7 @@ describe("shared IPC contract", () => {
       activeMode: "standard" as const,
       selectedMode: "compatibility" as const,
       restartRequired: true,
-      activeFeatures: { quotaProbes: true, webSocketResponses: true },
+      activeFeatures: { quotaProbes: true, webSocketResponses: false },
     };
     const locale = {
       preference: "system" as const,
@@ -985,7 +985,7 @@ describe("shared IPC contract", () => {
         activeMode: "standard",
         selectedMode: "standard",
         restartRequired: false,
-        activeFeatures: { quotaProbes: true, webSocketResponses: true },
+        activeFeatures: { quotaProbes: true, webSocketResponses: false },
       },
       detailedLogging: { enabled: false, expiresAt: null },
       locale: {

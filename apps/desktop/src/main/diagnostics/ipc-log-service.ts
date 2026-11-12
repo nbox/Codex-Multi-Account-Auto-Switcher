@@ -22,7 +22,7 @@ export class DesktopLogActions implements LogActions {
     return {
       apiVersion: IPC_API_VERSION,
       entries: this.store
-        .search(input)
+        .search({ ...input, excludeSensitive: true })
         .map(({ timestamp, level, eventCode, message, details, repeatCount }) => ({
           timestamp,
           level,

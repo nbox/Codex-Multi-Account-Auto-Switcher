@@ -64,7 +64,7 @@ describe("createWebSocketHttpBridge", () => {
   ])("diagnoses a local text rejection (%s)", async (payload, reason) => {
     const state = connection();
     const responses = vi.fn<WebSocketResponseHandler>();
-    const protocolTrace = vi.fn();
+    const protocolTrace = vi.fn<(event: RouterProtocolTraceEvent) => void>();
     const bridge = createWebSocketHttpBridge({
       responses,
       protocolTrace,
@@ -74,18 +74,17 @@ describe("createWebSocketHttpBridge", () => {
     await bridge(state.value, payload);
 
     expect(responses).not.toHaveBeenCalled();
-    expect(protocolTrace).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        requestId: "local-request-id",
-        eventType: "router.downstream-error-written",
-        localRequestRejection: expect.objectContaining({
-          stage: "parse-message",
-          reason,
-          ingressBytes: Buffer.byteLength(payload),
-          storage: "memory",
-        }),
-      }),
-    );
+    expect(protocolTrace).toHaveBeenCalledOnce();
+    expect(protocolTrace.mock.calls[0]?.[0]).toMatchObject({
+      requestId: "local-request-id",
+      eventType: "router.downstream-error-written",
+      localRequestRejection: {
+        stage: "parse-message",
+        reason,
+        ingressBytes: Buffer.byteLength(payload),
+        storage: "memory",
+      },
+    });
     expect(JSON.stringify(protocolTrace.mock.calls)).not.toContain("private-input");
     expect(state.sent).toEqual([
       JSON.stringify({

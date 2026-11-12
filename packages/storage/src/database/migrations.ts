@@ -833,4 +833,17 @@ export const metadataMigrations: readonly SchemaMigration[] = [
       database.exec("DROP TABLE continuation_deny_fences");
     },
   },
+  {
+    version: 19,
+    name: "eight-hour-default-recovery",
+    up(database) {
+      // The sentinel identifies the initial policy, never an explicitly saved preference.
+      database.exec(`UPDATE automatic_routing_policy SET recovery_timeout_ms = 28800000
+        WHERE updated_at = '1970-01-01T00:00:00.000Z' AND recovery_timeout_ms = 600000`);
+    },
+    down(database) {
+      database.exec(`UPDATE automatic_routing_policy SET recovery_timeout_ms = 600000
+        WHERE updated_at = '1970-01-01T00:00:00.000Z' AND recovery_timeout_ms = 28800000`);
+    },
+  },
 ];

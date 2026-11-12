@@ -599,6 +599,22 @@ async function startDesktopApplication(): Promise<void> {
     ...(runtimeConfig.developmentTraceEnabled
       ? {
           onHttpErrorResponseBody: (event) => logger.sensitiveUpstreamErrorBody(event, buildId),
+          onSensitiveSseFailure: (event) =>
+            logger.sensitiveUpstreamErrorBody(
+              {
+                format: "sse-event-data",
+                requestId: event.requestId,
+                attempt: event.attempt,
+                transport: "http",
+                upstreamStatus: event.upstreamStatus,
+                phase: "complete",
+                chunkIndex: 0,
+                bytesReceived: Buffer.byteLength(event.eventData),
+                bodyText: event.eventData,
+                bodyBase64: Buffer.from(event.eventData).toString("base64"),
+              },
+              buildId,
+            ),
           onSensitiveLocalMessage: (event) => logger.sensitiveLocalWebSocketMessage(event, buildId),
         }
       : {}),
@@ -612,6 +628,17 @@ async function startDesktopApplication(): Promise<void> {
         return;
       }
       const protocolDetails = { buildId, ...safeRouterProtocolTraceDetails(event) };
+      if (
+        (event.phase === "replay" || event.phase === "fallback") &&
+        event.attemptDurationMs !== undefined
+      ) {
+        logger.info("ROUTER_RECOVERY_ATTEMPT", "Request recovery scheduled", {
+          requestId: event.requestId,
+          transport: event.transport,
+          requestKind: event.requestKind,
+          ...protocolDetails,
+        });
+      }
       if (
         (event.phase === "upstream-response" || event.phase === "upstream-event") &&
         event.eventType?.startsWith("failure:sse-error") === true

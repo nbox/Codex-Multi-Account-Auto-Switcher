@@ -42,4 +42,30 @@ describe("IpcLogService", () => {
     service.stop();
     expect(endpoint.handlers.size).toBe(0);
   });
+
+  it("excludes unredacted captures before applying the search limit", () => {
+    const store = new BoundedLogStore();
+    const logger = new RedactedLogger(store);
+    logger.info("ROUTER_RECOVERY_ATTEMPT", "Retry scheduled");
+    logger.sensitiveUpstreamErrorBody(
+      {
+        format: "sse-event-data",
+        requestId: "request-a",
+        transport: "http",
+        upstreamStatus: 200,
+        phase: "complete",
+        chunkIndex: 0,
+        bytesReceived: 12,
+        bodyText: "private text",
+        bodyBase64: "cHJpdmF0ZSB0ZXh0",
+      },
+      "test-build",
+    );
+    expect(store.search({ query: "", limit: 1 })[0]?.eventCode).toBe(
+      "ROUTER_UPSTREAM_ERROR_BODY_SENSITIVE",
+    );
+    expect(new DesktopLogActions(store).search({ query: "", limit: 1 }).entries).toEqual([
+      expect.objectContaining({ eventCode: "ROUTER_RECOVERY_ATTEMPT" }),
+    ]);
+  });
 });

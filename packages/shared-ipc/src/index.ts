@@ -102,8 +102,35 @@ export const appStatusResponseSchema = z
     platform: z.enum(["darwin", "win32", "unsupported"]),
     router: routerStatusSchema,
     closeToTray: z.boolean(),
+    recoveries: z
+      .array(
+        z
+          .object({
+            requestId: z.string().min(1).max(128),
+            startedAt: z.number().finite().nonnegative(),
+            attempt: z.number().int().positive(),
+            phase: z.enum(["waiting", "request", "response"]),
+            reason: z.enum([
+              "server",
+              "capacity",
+              "rate-limit",
+              "transport",
+              "unavailable",
+              "unknown",
+            ]),
+            nextRetryAt: z.number().finite().nonnegative().nullable(),
+            deadlineAt: z.number().finite().nonnegative().nullable(),
+          })
+          .strict(),
+      )
+      .max(16)
+      .optional(),
   })
   .strict();
+
+export type RouterRecoveryStatus = NonNullable<
+  z.infer<typeof appStatusResponseSchema>["recoveries"]
+>[number];
 
 const accountIdSchema = z.string().uuid();
 const timestampSchema = z.string().datetime({ offset: true });

@@ -32,6 +32,40 @@ function trace(enabled = true, buildId = "b4ca12abcdef") {
 }
 
 describe("DevelopmentTrace", () => {
+  it("counts a retryable SSE failure once even when the retry repeats its metadata", () => {
+    const { store, subject } = trace();
+    subject.start();
+    const id = requestId("00000000-0000-4000-8000-000000000911");
+    const base = { requestId: id, occurredAt: "2026-07-23T12:00:00.000Z" };
+    subject.recordRoutingEvent({ ...base, kind: "request-accepted" });
+    const failure = {
+      requestId: id,
+      transport: "http",
+      requestKind: "ordinary-generation",
+      attempt: 1,
+      upstreamStatus: 200,
+      upstreamErrorCode: "server_error",
+      failureCategory: "upstream-server",
+    } as const;
+    subject.recordRouterProtocolEvent({
+      ...failure,
+      phase: "upstream-response",
+      eventType: "failure:sse-error",
+    });
+    subject.recordRouterProtocolEvent({
+      ...failure,
+      phase: "replay",
+      attemptDurationMs: 40_000,
+      retryDelayMs: 5_000,
+    });
+    subject.recordRoutingEvent({ ...base, kind: "request-completed" });
+    subject.finish();
+    expect(store.search({ query: "DEV_ROUTER_REQUEST", limit: 1 })[0]?.details).toMatchObject({
+      replayCount: 1,
+      upstream: [{ status: 200, errorCode: "server_error", count: 1 }],
+    });
+  });
+
   it.each([true, false])(
     "records late downstream errors outside request aggregates (enabled=%s)",
     (enabled) => {

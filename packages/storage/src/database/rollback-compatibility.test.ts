@@ -94,7 +94,7 @@ describe("historical rollback data compatibility", () => {
     await copyFile(originalPath, copyPath);
 
     const candidate = await open(copyPath);
-    expect(candidate.schemaVersion).toBe(18);
+    expect(candidate.schemaVersion).toBe(19);
     expect(await snapshot(candidate)).toEqual(before);
     expect(before.accounts).toHaveLength(96);
     expect(
@@ -112,7 +112,7 @@ describe("historical rollback data compatibility", () => {
     directories.push(directory);
     const originalPath = path.join(directory, "original.sqlite");
     const copyPath = path.join(directory, "copy.sqlite");
-    const original = await open(originalPath);
+    const original = await open(originalPath, 18);
     await seed(original);
     const connection = getConnection(original);
     const fence = {
@@ -128,7 +128,7 @@ describe("historical rollback data compatibility", () => {
     close(original);
     await copyFile(originalPath, copyPath);
 
-    const candidate = await open(copyPath);
+    const candidate = await open(copyPath, 18);
     expect(candidate.schemaVersion).toBe(18);
     expect(await snapshot(candidate)).toEqual(before);
     expect(

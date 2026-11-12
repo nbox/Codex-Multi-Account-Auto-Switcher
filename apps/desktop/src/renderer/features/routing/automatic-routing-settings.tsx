@@ -4,12 +4,10 @@ import type {
   RoutingStatusResponse,
 } from "@codex-switcher/shared-ipc";
 import type { TranslationKey } from "@codex-switcher/localization";
+import { DEFAULT_RECOVERY_TIMEOUT_MS, DEFAULT_RETRY_INTERVAL_MS } from "@codex-switcher/core";
 
 import { LoadingState } from "../../components/activity-indicator.js";
 import { useAppLocalization } from "../../localization.js";
-
-const DEFAULT_RECOVERY_TIMEOUT_MS = 10 * 60_000;
-const DEFAULT_RETRY_INTERVAL_MS = 5_000;
 
 const RECOVERY_TIMEOUT_OPTIONS = [
   [90_000, "90s"],

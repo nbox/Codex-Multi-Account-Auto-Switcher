@@ -70,6 +70,7 @@ export interface HttpAttemptHeadersDiagnostic {
 
 /** Temporary sensitive capture: complete received HTTP error bytes, with no redaction. */
 export interface HttpErrorResponseBodyDiagnostic {
+  readonly format?: "sse-event-data";
   readonly requestId: string;
   readonly transport: "http" | "http-json";
   readonly upstreamStatus: number;
@@ -79,7 +80,7 @@ export interface HttpErrorResponseBodyDiagnostic {
   readonly chunkIndex: number;
   readonly bytesReceived: number;
   readonly bodyText: string;
-  /** Authoritative bytes; text decoding alone is not lossless for invalid UTF-8. */
+  /** Original bytes for HTTP bodies; UTF-8 encoding of the parsed data for SSE events. */
   readonly bodyBase64: string;
 }
 

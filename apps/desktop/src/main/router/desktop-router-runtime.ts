@@ -21,6 +21,7 @@ import {
   type ResponseTokenUsageSink,
   type RouterProtocolTraceSink,
   type LocalWebSocketMessageDiagnostic,
+  type UpstreamSseFailureDiagnostic,
   type RoutingEventSink,
 } from "@codex-switcher/router";
 import {
@@ -45,6 +46,7 @@ import {
   type HttpErrorResponseBodyDiagnostic,
 } from "./fetch-account-upstream.js";
 import { UndiciAccountWebSocketUpstream } from "./undici-account-websocket-upstream.js";
+import { RecoveryProgress } from "./recovery-progress.js";
 
 const EXTENDED_REASONING = [
   { effort: "low", description: "Low reasoning effort" },
@@ -217,6 +219,7 @@ export interface DesktopRouterRuntimeOptions {
   readonly onLocalRouteRejection?: (event: LocalRouteRejectionEvent) => void;
   readonly onLocalAdmissionRejection?: (event: LocalAdmissionRejectionEvent) => void;
   readonly protocolTrace?: RouterProtocolTraceSink;
+  readonly onSensitiveSseFailure?: (event: UpstreamSseFailureDiagnostic) => void;
   readonly modelCatalog?: ModelCatalogProvider;
   readonly retryPolicy?: () => Promise<{
     readonly retryTransientErrors: boolean;
@@ -272,6 +275,7 @@ export class DesktopRouterRuntime implements LifecycleService {
   #server: LoopbackCodexRouterServer;
   readonly #options: DesktopRouterRuntimeOptions;
   #lifetime = localLifetime();
+  readonly #recovery = new RecoveryProgress();
   #stopping: Promise<void> | undefined;
   readonly #token: string;
   readonly #host: "127.0.0.1";
@@ -371,12 +375,16 @@ export class DesktopRouterRuntime implements LifecycleService {
             if (!lifetime.accepting) return Promise.reject(new Error("router-stopping"));
             return this.#trackLocal(lifetime, () => options.retryPolicy!());
           };
-    const protocolTrace: RouterProtocolTraceSink | undefined =
-      options.protocolTrace === undefined
-        ? undefined
-        : (event) => {
-            if (lifetime.accepting) options.protocolTrace?.(event);
-          };
+    const protocolTrace: RouterProtocolTraceSink = (event) => {
+      if (!lifetime.accepting) return;
+      if (lifetime.requests.has(event.requestId)) this.#recovery.observe(event);
+      options.protocolTrace?.(event);
+    };
+    const onHttpAttemptHeaders = (event: HttpAttemptHeadersDiagnostic) => {
+      if (!lifetime.accepting) return;
+      this.#recovery.receivedHeaders(event.requestId, event.attempt);
+      options.onHttpAttemptHeaders?.(event);
+    };
     const upstream =
       options.upstream ??
       new FetchAccountUpstream(
@@ -384,7 +392,7 @@ export class DesktopRouterRuntime implements LifecycleService {
         undefined,
         undefined,
         options.onHttpAttemptFailure,
-        options.onHttpAttemptHeaders,
+        onHttpAttemptHeaders,
         undefined,
         undefined,
         undefined,
@@ -397,7 +405,7 @@ export class DesktopRouterRuntime implements LifecycleService {
         undefined,
         undefined,
         options.onHttpAttemptFailure,
-        options.onHttpAttemptHeaders,
+        onHttpAttemptHeaders,
         options.onHttpErrorResponseBody,
       );
     const websocketUpstream = options.websocketUpstream ?? new UndiciAccountWebSocketUpstream();
@@ -410,6 +418,13 @@ export class DesktopRouterRuntime implements LifecycleService {
       },
       events,
       responseAnchors,
+      ...(options.onSensitiveSseFailure === undefined
+        ? {}
+        : {
+            onSensitiveSseFailure: (event) => {
+              if (lifetime.accepting) options.onSensitiveSseFailure?.(event);
+            },
+          }),
       ...(tokenUsage === undefined ? {} : { tokenUsage }),
       ...(responseMetadata === undefined ? {} : { responseMetadata }),
       ...(protocolTrace === undefined ? {} : { protocolTrace }),
@@ -541,7 +556,10 @@ export class DesktopRouterRuntime implements LifecycleService {
 
   #disposeScope(lifetime: RouterLocalLifetime, scope: RouterRequestScope): void {
     scope.signal.removeEventListener("abort", scope.onAbort);
-    if (lifetime.requests.get(scope.requestId) === scope) lifetime.requests.delete(scope.requestId);
+    if (lifetime.requests.get(scope.requestId) === scope) {
+      lifetime.requests.delete(scope.requestId);
+      if (lifetime === this.#lifetime) this.#recovery.finish(scope.requestId);
+    }
   }
 
   #cancelScope(lifetime: RouterLocalLifetime, scope: RouterRequestScope): void {
@@ -613,6 +631,10 @@ export class DesktopRouterRuntime implements LifecycleService {
     return this.#server.status;
   }
 
+  public get recoveries() {
+    return this.#recovery.snapshot();
+  }
+
   public connection(): DesktopRouterConnection | null {
     const address = this.#server.status.address;
     if (this.#server.status.state !== "running" || address === null) return null;
@@ -636,6 +658,7 @@ export class DesktopRouterRuntime implements LifecycleService {
   }
 
   public stop(): Promise<void> {
+    this.#recovery.clear();
     if (this.#stopping !== undefined) return this.#stopping;
     const lifetime = this.#lifetime;
     lifetime.accepting = false;

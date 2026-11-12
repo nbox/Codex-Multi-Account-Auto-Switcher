@@ -98,7 +98,7 @@ describe("DesktopRoutingActions", () => {
       retryCapacityErrors: true,
       maxRetryAttempts: 100,
       maxRetryAttemptsPerAccount: 5,
-      recoveryTimeoutMs: 600_000,
+      recoveryTimeoutMs: 28_800_000,
       retryIntervalMs: 5_000,
     });
     await expect(actions.setGlobalPin(ID)).resolves.toMatchObject({
@@ -151,7 +151,7 @@ describe("DesktopRoutingActions", () => {
       retryCapacityErrors: true,
       maxRetryAttempts: 100,
       maxRetryAttemptsPerAccount: 5,
-      recoveryTimeoutMs: 600_000,
+      recoveryTimeoutMs: 28_800_000,
       retryIntervalMs: 5_000,
       updatedAt: "2026-07-22T00:05:00.000Z",
     });

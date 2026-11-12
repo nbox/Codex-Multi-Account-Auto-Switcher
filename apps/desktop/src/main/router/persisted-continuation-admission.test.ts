@@ -39,6 +39,8 @@ async function fixture(denied = true) {
     host: "127.0.0.1",
     port: 0,
     localToken: TOKEN,
+    // The legacy admission suite explicitly exercises WebSocket as well as HTTP.
+    features: { quotaProbes: true, webSocketResponses: true },
     continuationFenceReader: { hasScope },
     selector: { select },
     credentials: { get: credential },

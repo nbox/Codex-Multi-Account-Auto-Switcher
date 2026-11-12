@@ -36,11 +36,26 @@ afterEach(() => {
   databases.clear();
 });
 
+it("sets eight hours only for the untouched initial recovery policy", async () => {
+  const fresh = await open();
+  expect(
+    getConnection(fresh).prepare("SELECT recovery_timeout_ms FROM automatic_routing_policy").get(),
+  ).toEqual({ recovery_timeout_ms: 28_800_000 });
+  const saved = await open({ targetVersion: 18 });
+  getConnection(saved).exec(
+    "UPDATE automatic_routing_policy SET updated_at = '2026-11-12T00:00:00.000Z', recovery_timeout_ms = 600000",
+  );
+  saved.migrateTo(19);
+  expect(
+    getConnection(saved).prepare("SELECT recovery_timeout_ms FROM automatic_routing_policy").get(),
+  ).toEqual({ recovery_timeout_ms: 600_000 });
+});
+
 describe("metadata migrations", () => {
   it("creates the complete current secret-free schema", async () => {
     const database = await open();
 
-    expect(database.schemaVersion).toBe(18);
+    expect(database.schemaVersion).toBe(19);
     expect(tableNames(database)).toEqual([
       "account_model_capabilities",
       "accounts",
@@ -158,6 +173,11 @@ describe("metadata migrations", () => {
       {
         version: 18,
         name: "continuation-rebuild-deny-fences",
+        applied_at: "2026-07-21T00:00:00.000Z",
+      },
+      {
+        version: 19,
+        name: "eight-hour-default-recovery",
         applied_at: "2026-07-21T00:00:00.000Z",
       },
     ]);

@@ -38,6 +38,7 @@ import { planStaleAnchorRecovery } from "../sessions/stale-anchor-recovery.js";
 import {
   emitRouterProtocolTrace,
   type RouterProtocolTraceSink,
+  type UpstreamSseFailureDiagnostic,
   type RouterTraceFailureCategory,
   type RouterTraceTransport,
   type RouterTraceUpstreamDetailField,
@@ -975,6 +976,7 @@ function jsonFailureShape(root: Record<string, unknown>): string {
 
 interface PrevisibleStreamInspection {
   readonly response: ResponsesProxyResponse;
+  readonly failureData?: string;
   readonly failureCode: string | null;
   readonly failureParameter?: string;
   readonly failureShape: string | null;
@@ -992,6 +994,7 @@ class PrevisibleSseObserver {
       "visible-or-unknown-event" | "invalid-event" | "event-size-limit" | null;
     readonly failureCode: string | null;
     readonly terminalFailure: boolean;
+    readonly failureData?: string;
     readonly activityObserved: boolean;
   } {
     this.#buffer +=
@@ -1038,6 +1041,7 @@ class PrevisibleSseObserver {
               barrierReason: null,
               failureCode,
               terminalFailure: true,
+              failureData: data,
               activityObserved: false,
             };
           }
@@ -1096,9 +1100,8 @@ async function inspectPrevisibleStream(
     const looksLikeSse =
       contentType(response).includes("text/event-stream") || /(?:^|\r?\n)data:/u.test(text);
     // A materialized SSE body has the same replay barriers as a live stream.
-    const releaseReason = looksLikeSse
-      ? new PrevisibleSseObserver().observe(text).barrierReason
-      : null;
+    const observed = looksLikeSse ? new PrevisibleSseObserver().observe(text) : null;
+    const releaseReason = observed?.barrierReason ?? null;
     const inspection =
       body === undefined || releaseReason !== null ? null : failureInspection(text, response);
     return {
@@ -1109,6 +1112,7 @@ async function inspectPrevisibleStream(
         : { failureParameter: inspection.failureParameter }),
       failureShape: inspection?.failureShape ?? null,
       failureEnvelope: inspection?.failureEnvelope ?? null,
+      ...(observed?.failureData === undefined ? {} : { failureData: observed.failureData }),
       releaseReason,
     };
   }
@@ -1195,6 +1199,7 @@ async function inspectPrevisibleStream(
           // Preserve a classification found by the incremental observer even
           // when the complete prefix is larger than the small error-body cap.
           failureCode: result.failureCode ?? inspection.failureCode,
+          ...(result.failureData === undefined ? {} : { failureData: result.failureData }),
           releaseReason: null,
         };
       }
@@ -1716,6 +1721,7 @@ export function createAccountAwareResponsesHandler(options: {
   readonly tokenUsage?: ResponseTokenUsageSink;
   readonly responseMetadata?: AccountResponseMetadataSink;
   readonly protocolTrace?: RouterProtocolTraceSink;
+  readonly onSensitiveSseFailure?: (event: UpstreamSseFailureDiagnostic) => void;
   readonly now?: () => Date;
   readonly retryPolicy?: () => Promise<{
     readonly retryTransientErrors: boolean;
@@ -1737,6 +1743,7 @@ export function createAccountAwareResponsesHandler(options: {
     { readonly until: number; readonly failures: number }
   >();
   return async (request) => {
+    let recoveryDeadline = Number.POSITIVE_INFINITY;
     const transport: RouterTraceTransport = request.transport ?? "http";
     const requestKind = request.requestKind ?? classifyRequestTraceKind(request.body);
     const trace = (
@@ -1752,6 +1759,9 @@ export function createAccountAwareResponsesHandler(options: {
         route: request.route ?? "responses",
         requestKind,
         phase,
+        ...(Number.isFinite(recoveryDeadline)
+          ? { recoveryRemainingMs: Math.max(0, recoveryDeadline - now().getTime()) }
+          : {}),
         ...(details.failureCode === undefined
           ? {}
           : {
@@ -1827,7 +1837,7 @@ export function createAccountAwareResponsesHandler(options: {
     // turns a transient upstream outage into a user-visible failure after two
     // attempts.
     const requestRetryPolicy = retryPolicy;
-    const recoveryDeadline = now().getTime() + retryPolicy.recoveryTimeoutMs;
+    recoveryDeadline = now().getTime() + retryPolicy.recoveryTimeoutMs;
     const maxProviderRetryAfterMs =
       retryPolicy.recoveryTimeoutMs > 30 * 60_000
         ? MAX_LONG_RECOVERY_RETRY_AFTER_MS
@@ -2231,6 +2241,7 @@ export function createAccountAwareResponsesHandler(options: {
       let response: ResponsesProxyResponse | null = null;
       let failureReasonCode: string | null = null;
       let failure: HttpFailure | null = null;
+      const attemptStartedAt = now().getTime();
       try {
         const send = async (
           selectedCredential: NonNullable<typeof credential>,
@@ -2451,6 +2462,18 @@ export function createAccountAwareResponsesHandler(options: {
             now: () => now().getTime(),
           });
           response = previsible.response;
+          if (previsible.failureData !== undefined) {
+            try {
+              options.onSensitiveSseFailure?.({
+                requestId: request.requestId,
+                attempt,
+                upstreamStatus: response.status,
+                eventData: previsible.failureData,
+              });
+            } catch {
+              // Forensic logging must never change the retry decision.
+            }
+          }
           const previsibleClassification =
             previsible.failureCode === null
               ? null
@@ -2481,11 +2504,22 @@ export function createAccountAwareResponsesHandler(options: {
                   applicationFailure.failureCode,
                   retryAfterMilliseconds(response.headers ?? {}, now()),
                 );
-          if (failure !== null) {
-            // A typed terminal failure was observed before any output/tool barrier.
-          } else if (applicationFailureClassification !== null) {
+          if (applicationFailureClassification !== null) {
             failure = applicationFailureClassification;
             failureReasonCode = applicationFailure?.failureCode ?? null;
+          }
+          if (failure !== null) {
+            // Trace a typed terminal failure before it is replaced by retry/failover.
+            trace("upstream-response", {
+              attempt,
+              upstreamStatus: response.status,
+              ...(failureReasonCode === null ? {} : { upstreamErrorCode: failureReasonCode }),
+              eventType: `failure:${previsible.failureEnvelope ?? "sse-error"}`,
+              failureCategory: upstreamFailureCategory(response.status, failureReasonCode),
+              ...(previsible.failureShape === null
+                ? {}
+                : { upstreamFailureShape: previsible.failureShape }),
+            });
           } else {
             const responseStatus = response.status;
             const unclassifiedSseFailure =
@@ -2828,6 +2862,16 @@ export function createAccountAwareResponsesHandler(options: {
         failure,
         decision,
       );
+      const attemptDiagnostic = {
+        attempt,
+        accountAttempt,
+        attemptDurationMs: Math.max(0, now().getTime() - attemptStartedAt),
+        ...(response === null
+          ? { failureCategory: "transport" as const }
+          : { upstreamStatus: response.status }),
+        ...(failureReasonCode === null ? {} : { upstreamErrorCode: failureReasonCode }),
+        retryReason: decision.reason,
+      };
       if (decision.action === "retry-same-account") {
         retriesOnCurrentAccount += 1;
         const delayMs = retryDelayMilliseconds(
@@ -2838,12 +2882,10 @@ export function createAccountAwareResponsesHandler(options: {
           maxProviderRetryAfterMs,
         );
         trace("replay", {
-          attempt,
-          accountAttempt,
+          ...attemptDiagnostic,
           maxAttempts: requestRetryPolicy.maxAttempts,
           maxAttemptsPerAccount: requestRetryPolicy.maxAttemptsPerAccount,
-          retryDelayMs: delayMs,
-          retryReason: decision.reason,
+          retryDelayMs: Math.min(delayMs, Math.max(0, recoveryDeadline - now().getTime())),
           replay: true,
           failureCode:
             decision.reason === "pre-visible-model-capacity"
@@ -2871,7 +2913,8 @@ export function createAccountAwareResponsesHandler(options: {
       }
       if (decision.action === "retry-next-account" && alternate !== null) {
         trace("fallback", {
-          attempt,
+          ...attemptDiagnostic,
+          accountChanged: true,
           fallback: anchorSource !== "session-injected",
           replay: anchorSource === "session-injected",
           failureCode: failure.kind,
@@ -2895,12 +2938,10 @@ export function createAccountAwareResponsesHandler(options: {
           maxProviderRetryAfterMs,
         );
         trace("replay", {
-          attempt,
-          accountAttempt,
+          ...attemptDiagnostic,
           maxAttempts: requestRetryPolicy.maxAttempts,
           maxAttemptsPerAccount: requestRetryPolicy.maxAttemptsPerAccount,
-          retryDelayMs: delayMs,
-          retryReason: decision.reason,
+          retryDelayMs: Math.min(delayMs, Math.max(0, recoveryDeadline - now().getTime())),
           fallback: true,
           replay: true,
           failureCode: "pool-exhausted-retry",

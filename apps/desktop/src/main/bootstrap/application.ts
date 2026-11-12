@@ -42,7 +42,10 @@ export interface DesktopApplicationDependencies {
   readonly appVersion: string;
   readonly ipcEndpoint: IpcEndpoint;
   readonly platform: NodeJS.Platform;
-  readonly router: LifecycleService & { readonly status: LoopbackServerStatus };
+  readonly router: LifecycleService & {
+    readonly status: LoopbackServerStatus;
+    readonly recoveries?: AppStatusResponse["recoveries"];
+  };
   readonly createTrayService: (getStatus: AppStatusProvider) => LifecycleService;
   readonly accountActions: AccountActions;
   readonly routingActions: RoutingActions;
@@ -134,9 +137,13 @@ export function createDesktopApplication(
 function createStatus(
   appVersion: string,
   platform: NodeJS.Platform,
-  router: { readonly status: LoopbackServerStatus },
+  router: {
+    readonly status: LoopbackServerStatus;
+    readonly recoveries?: AppStatusResponse["recoveries"];
+  },
 ): AppStatusResponse {
   const routerStatus = router.status;
+  const recoveries = router.recoveries;
   return {
     apiVersion: 1,
     appVersion,
@@ -148,5 +155,6 @@ function createStatus(
       errorCode: routerStatus.errorCode,
     },
     closeToTray: true,
+    ...(recoveries?.length ? { recoveries } : {}),
   };
 }

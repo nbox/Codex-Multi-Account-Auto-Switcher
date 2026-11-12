@@ -101,6 +101,8 @@ function options(
     host: "127.0.0.1",
     port: 0,
     localToken: TOKEN,
+    // Exercise shutdown on both transports even when the product defaults to HTTP-only.
+    features: { quotaProbes: true, webSocketResponses: true },
     selector: {
       select: () => Promise.resolve({ accountId: ACCOUNT, providerAccountId: "fixture" }),
     },

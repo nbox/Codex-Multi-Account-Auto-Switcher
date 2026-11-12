@@ -93,6 +93,7 @@ export interface RouterProtocolTraceEvent {
   /** Automatic account priority tier. It contains no account identity. */
   readonly routingPriority?: 1 | 2 | 3 | 4 | 5;
   readonly retryDelayMs?: number;
+  readonly attemptDurationMs?: number;
   readonly recoveryRemainingMs?: number;
   readonly retryReason?: string;
   readonly fallback?: boolean;
@@ -142,6 +143,15 @@ export interface RouterProtocolTraceEvent {
   readonly streamBytes?: number;
   readonly streamEvents?: number;
   readonly terminalObserved?: boolean;
+}
+
+/** Development-only forensic evidence; never expose this through renderer status. */
+export interface UpstreamSseFailureDiagnostic {
+  readonly requestId: string;
+  readonly attempt: number;
+  readonly upstreamStatus: number;
+  /** Complete failing SSE event data, including unknown fields. */
+  readonly eventData: string;
 }
 
 /**

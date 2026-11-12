@@ -55,12 +55,16 @@ export class RedactedLogger {
         timestamp: this.now(),
         level: "warn",
         eventCode: "ROUTER_UPSTREAM_ERROR_BODY_SENSITIVE",
-        message: "Unredacted HTTP error response body; do not publish this log",
+        message:
+          event.format === "sse-event-data"
+            ? "Unredacted upstream SSE error event; do not publish this log"
+            : "Unredacted HTTP error response body; do not publish this log",
         details: {
           buildId,
           requestId: event.requestId,
           transport: event.transport,
           upstreamStatus: event.upstreamStatus,
+          ...(event.format === undefined ? {} : { format: event.format }),
           ...(event.attempt === undefined ? {} : { attempt: event.attempt }),
           ...(event.sendOrdinal === undefined ? {} : { sendOrdinal: event.sendOrdinal }),
           phase: event.phase,

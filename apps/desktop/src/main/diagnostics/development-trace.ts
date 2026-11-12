@@ -336,6 +336,19 @@ export function safeRouterProtocolTraceDetails(
 ): Readonly<Record<string, unknown>> {
   return {
     phase: event.phase,
+    ...(event.attempt === undefined ? {} : { attempt: event.attempt }),
+    ...(event.accountAttempt === undefined ? {} : { accountAttempt: event.accountAttempt }),
+    ...(event.attemptDurationMs === undefined
+      ? {}
+      : { attemptDurationMs: event.attemptDurationMs }),
+    ...(event.retryDelayMs === undefined ? {} : { retryDelayMs: event.retryDelayMs }),
+    ...(event.recoveryRemainingMs === undefined
+      ? {}
+      : { recoveryRemainingMs: event.recoveryRemainingMs }),
+    ...(event.upstreamStatus === undefined ? {} : { upstreamStatus: event.upstreamStatus }),
+    ...(event.retryReason === undefined
+      ? {}
+      : { retryReason: boundedProtocolLabel(event.retryReason) }),
     ...(event.route === undefined ? {} : { route: event.route }),
     ...(event.upstreamErrorCode === undefined
       ? {}
@@ -695,9 +708,11 @@ export class DevelopmentTrace implements IpcInvocationObserver {
           : safeUpstreamErrorCode(event.upstreamErrorCode);
     }
     if (
-      event.upstreamStatus !== undefined ||
-      event.upstreamErrorCode !== undefined ||
-      event.upstreamErrorParam !== undefined
+      event.phase !== "replay" &&
+      event.phase !== "fallback" &&
+      (event.upstreamStatus !== undefined ||
+        event.upstreamErrorCode !== undefined ||
+        event.upstreamErrorParam !== undefined)
     ) {
       const upstreamErrorCode =
         event.upstreamErrorCode === undefined

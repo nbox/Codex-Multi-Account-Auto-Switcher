@@ -45,6 +45,9 @@ Notable user-visible changes are recorded here.
 
 ### Fixed
 
+- Startup recovery now adopts a verified device-only Codex profile change without changing
+  Automatic integration to Native manual mode or discarding its interface-account baseline.
+
 - WebSocket stale-anchor errors use Codex's standard full-input retry wording while retaining
   their structured code and parameter; unrelated errors remain generic. This does not change
   retry budgets or establish that every installed Codex version completes the fallback.

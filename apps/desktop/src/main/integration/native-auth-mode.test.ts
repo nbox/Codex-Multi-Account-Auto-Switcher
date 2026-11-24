@@ -360,7 +360,7 @@ describe("read-only native interface bearer admission", () => {
 describe("NativeAuthModeManager", () => {
   it("adopts a device-only profile change without rewriting auth or config", async () => {
     const f = await interfaceRaceFixture({ reconcileAccount: vi.fn() });
-    await f.manager.activateInterfaceAccountWhileStopped(ACCOUNT_A);
+    await f.manager.activateAccountWhileStopped(ACCOUNT_A);
     await f.manager.close();
     const statePath = path.join(f.dataDirectory, "native-auth-mode.json");
     const state = JSON.parse(await fs.readFile(statePath, "utf8")) as {
@@ -387,6 +387,81 @@ describe("NativeAuthModeManager", () => {
     await expect(manager.activateAccountWhileStopped(ACCOUNT_B)).resolves.toBeUndefined();
     await manager.close();
   });
+
+  it("preserves automatic mode and its interface baseline during device-only adoption", async () => {
+    const f = await interfaceRaceFixture({ reconcileAccount: vi.fn() });
+    await f.manager.activateInterfaceAccountWhileStopped(ACCOUNT_A);
+    const statePath = path.join(f.dataDirectory, "native-auth-mode.json");
+    const before = JSON.parse(await fs.readFile(statePath, "utf8")) as {
+      profileIdentity: { device: string };
+      mode: string;
+      activeAccountId: string | null;
+      interfaceAccountId: string | null;
+      originalAuthCiphertext: string | null;
+    };
+    expect(before.mode).toBe("automatic-router");
+    expect(before.activeAccountId).toBeNull();
+    expect(before.interfaceAccountId).toBe(ACCOUNT_A);
+    before.profileIdentity.device = String(BigInt(before.profileIdentity.device) + 1n);
+    await fs.writeFile(statePath, JSON.stringify(before));
+    await f.manager.close();
+
+    const manager = await f.open();
+    await expect(manager.status()).resolves.toMatchObject({
+      mode: "automatic-router",
+      activeAccountId: null,
+      available: false,
+      errorCode: "native-profile-changed",
+      profileAdoptionAvailable: true,
+    });
+    await manager.adoptCurrentNativeProfile({ allowManagedBinding: true });
+    await expect(manager.status()).resolves.toMatchObject({
+      mode: "automatic-router",
+      activeAccountId: ACCOUNT_A,
+      available: true,
+      errorCode: null,
+      observedAccount: { accountId: ACCOUNT_A },
+    });
+    const after = JSON.parse(await fs.readFile(statePath, "utf8")) as typeof before;
+    expect(after.mode).toBe("automatic-router");
+    expect(after.activeAccountId).toBeNull();
+    expect(after.interfaceAccountId).toBe(ACCOUNT_A);
+    expect(after.originalAuthCiphertext).toBe(before.originalAuthCiphertext);
+    await manager.close();
+  });
+
+  it.each(["auth", "vault"] as const)(
+    "does not adopt a device change with changed %s credentials",
+    async (changed) => {
+      const f = await interfaceRaceFixture({ reconcileAccount: vi.fn() });
+      await f.manager.activateInterfaceAccountWhileStopped(ACCOUNT_A);
+      await f.manager.close();
+      const statePath = path.join(f.dataDirectory, "native-auth-mode.json");
+      const state = JSON.parse(await fs.readFile(statePath, "utf8")) as {
+        profileIdentity: { device: string };
+      };
+      state.profileIdentity.device = String(BigInt(state.profileIdentity.device) + 1n);
+      const stateBefore = JSON.stringify(state);
+      await fs.writeFile(statePath, stateBefore);
+      const authPath = path.join(f.codexHome, "auth.json");
+      if (changed === "auth") await fs.writeFile(authPath, auth("provider-b", "b"));
+      else await f.vault.put(ACCOUNT_A, credential("provider-a", "newer-vault-login"));
+      const authBefore = await fs.readFile(authPath, "utf8");
+      const manager = await f.open();
+      try {
+        const status = await manager.status();
+        expect(status.errorCode).toBe("native-profile-changed");
+        expect(status.profileAdoptionAvailable).toBeUndefined();
+        await expect(
+          manager.adoptCurrentNativeProfile({ allowManagedBinding: true }),
+        ).rejects.toMatchObject({ code: "native-auth-drift" });
+        expect(await fs.readFile(statePath, "utf8")).toBe(stateBefore);
+        expect(await fs.readFile(authPath, "utf8")).toBe(authBefore);
+      } finally {
+        await manager.close();
+      }
+    },
+  );
 
   it.each(["a", "new-sign-in", "other-account"])(
     "does not inherit trust or baseline after replacing the profile (%s)",

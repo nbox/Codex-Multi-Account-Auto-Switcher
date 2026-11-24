@@ -344,11 +344,35 @@ export class DesktopIntegrationActions implements IntegrationActions {
     );
   }
 
-  public async reconcileManagedBinding(): Promise<
+  public reconcileManagedBinding(): Promise<
+    "not-managed" | "router-unavailable" | "recovery-required" | "unchanged" | "updated" | "busy"
+  > {
+    return this.#runMutation(
+      () => this.#reconcileManagedBinding(),
+      () => Promise.resolve("busy" as const),
+    );
+  }
+
+  async #reconcileManagedBinding(): Promise<
     "not-managed" | "router-unavailable" | "recovery-required" | "unchanged" | "updated"
   > {
-    const nativeStatus = await this.options.nativeAuthMode?.status();
+    let nativeStatus = await this.options.nativeAuthMode?.status();
     if (nativeStatus?.errorCode === "recovery-required") return "recovery-required";
+    if (nativeStatus?.errorCode === "native-profile-changed") {
+      // A device-id-only change is the one profile drift the existing
+      // adoption checks can prove safe. Reconcile it at startup so a reboot
+      // does not require the user to toggle integration modes manually.
+      if (
+        nativeStatus.profileAdoptionAvailable !== true ||
+        this.options.service.adoptUnverifiedProfile === undefined ||
+        this.options.nativeAuthMode?.adoptCurrentNativeProfile === undefined
+      ) {
+        return "not-managed";
+      }
+      await this.options.service.adoptUnverifiedProfile();
+      await this.options.nativeAuthMode.adoptCurrentNativeProfile({ allowManagedBinding: true });
+      nativeStatus = await this.options.nativeAuthMode.status();
+    }
     if (nativeStatus !== undefined && !nativeStatus.available) return "not-managed";
     if (nativeStatus?.mode === "native-manual") {
       return "not-managed";

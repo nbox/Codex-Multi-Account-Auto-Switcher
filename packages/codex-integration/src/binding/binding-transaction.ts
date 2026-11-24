@@ -667,8 +667,7 @@ export class CodexIntegrationService {
         before.backup.profileIdentity === undefined ||
         !sameCodexProfile(saved, before.backup.profileIdentity) ||
         saved.realPath !== current.realPath ||
-        saved.inode !== current.inode ||
-        saved.device === current.device
+        saved.inode !== current.inode
       ) {
         throw new CodexIntegrationError(
           "repair-required",
@@ -684,13 +683,27 @@ export class CodexIntegrationService {
         }
       }
 
+      // The native-mode state is stored separately. A restart between the two
+      // steps must be able to resume after verifying the already-adopted artifacts.
+      if (sameCodexProfile(saved, current)) {
+        return { changed: false, status: await this.inspect() };
+      }
+
       const state: CodexBindingState = { ...before.state, profileIdentity: current };
       const backup: CodexBindingBackup = { ...before.backup, profileIdentity: current };
       const mutated: Array<keyof Pick<ArtifactSet, "stateFile" | "backupFile">> = [];
       try {
         await lease.assertOwned();
-        if (!sameCodexProfile(current, await readCodexProfileIdentity(path.dirname(this.paths.configPath)))) {
-          throw new CodexIntegrationError("configuration-conflict", "Codex profile changed during adoption");
+        if (
+          !sameCodexProfile(
+            current,
+            await readCodexProfileIdentity(path.dirname(this.paths.configPath)),
+          )
+        ) {
+          throw new CodexIntegrationError(
+            "configuration-conflict",
+            "Codex profile changed during adoption",
+          );
         }
         mutated.push("stateFile");
         await this.fileSystem.writeFile(this.paths.statePath, serializeArtifact(state));

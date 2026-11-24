@@ -200,6 +200,17 @@ describe("profile ownership boundary", () => {
     const backup = parseCodexBindingBackup(await readFile(paths.backupPath, "utf8"));
     expect(state?.profileIdentity).toEqual(current);
     expect(backup?.profileIdentity).toEqual(current);
+    await expect(service(paths).adoptUnverifiedProfile()).resolves.toMatchObject({
+      changed: false,
+    });
+    await writeFile(
+      paths.configPath,
+      boundConfig.replace(CONNECTION.baseUrl, "http://127.0.0.1:9999/v1"),
+    );
+    await expect(service(paths).adoptUnverifiedProfile()).rejects.toMatchObject({
+      code: "repair-required",
+    });
+    await writeFile(paths.configPath, boundConfig);
     await expect(integration.disconnect()).resolves.toMatchObject({ changed: true });
   });
 

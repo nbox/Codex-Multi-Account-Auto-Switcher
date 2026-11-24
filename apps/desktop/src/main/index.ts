@@ -1105,12 +1105,20 @@ async function startDesktopApplication(): Promise<void> {
   });
   await application.lifecycle.start();
   try {
+    const modeBeforeReconciliation = await integrationActions.modeStatus();
     const reconciliation = await integrationActions.reconcileManagedBinding();
-    const integrationStatus = await integrationActions.status();
+    const [integrationStatus, modeAfterReconciliation] = await Promise.all([
+      integrationActions.status(),
+      integrationActions.modeStatus(),
+    ]);
     logger.info("INTEGRATION_BINDING_RECONCILED", "Managed Codex binding was inspected", {
       compatibilityMode: activeCompatibilityMode,
       reconciliation,
       statusCode: integrationStatus.code,
+      modeBefore: modeBeforeReconciliation.mode,
+      modeAfter: modeAfterReconciliation.mode,
+      modeErrorBefore: modeBeforeReconciliation.errorCode,
+      modeErrorAfter: modeAfterReconciliation.errorCode,
     });
   } catch (error) {
     logger.error(

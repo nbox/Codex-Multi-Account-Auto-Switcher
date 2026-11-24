@@ -588,6 +588,67 @@ describe("DesktopIntegrationActions", () => {
     expect(service.connect).toHaveBeenCalledTimes(1);
   });
 
+  it("auto-adopts a verified device-only profile change without changing mode", async () => {
+    const connection = {
+      baseUrl: "http://127.0.0.1:1456/v1",
+      bearerToken: "secret",
+      supportsWebSockets: false,
+    };
+    const adoptBinding = vi.fn().mockResolvedValue({ changed: true, status });
+    const adoptNative = vi.fn().mockResolvedValue(undefined);
+    const service = {
+      inspect: vi.fn().mockResolvedValue(status),
+      verify: vi.fn(),
+      connect: vi.fn().mockResolvedValue({ changed: true, status }),
+      disconnect: vi.fn(),
+      repair: vi.fn(),
+      adoptUnverifiedProfile: adoptBinding,
+    };
+    const actions = new DesktopIntegrationActions({
+      service,
+      discover: () => ({ status: "not-found", searchedPaths: [] }),
+      router: { connection: () => connection },
+      desktopRestarter: restarter(),
+      sessionRetag: sessionRetag(),
+      nativeAuthMode: {
+        status: vi
+          .fn()
+          .mockResolvedValueOnce({
+            mode: "automatic-router" as const,
+            activeAccountId: null,
+            observedAccount: null,
+            available: false,
+            errorCode: "native-profile-changed" as const,
+            profileAdoptionAvailable: true,
+          })
+          .mockResolvedValue({
+            mode: "automatic-router" as const,
+            activeAccountId: null,
+            observedAccount: null,
+            available: true,
+            errorCode: null,
+          }),
+        adoptCurrentNativeProfile: adoptNative,
+        importCurrentAccount: vi.fn(),
+        preflightAccount: vi.fn(),
+        preflightActiveAccountRemoval: vi.fn(),
+        preflightAutomaticRestore: vi.fn(),
+        activateAccountWhileStopped: vi.fn(),
+        removeActiveAccountWhileStopped: vi.fn(),
+        restoreAutomaticWhileStopped: vi.fn(),
+        interfaceAccountId: vi.fn().mockReturnValue("account-a"),
+        selectInterfaceAccount: vi.fn(),
+        activateInterfaceAccountWhileStopped: vi.fn(),
+        restoreAutomaticBaselineWhileStopped: vi.fn(),
+      },
+    });
+
+    await expect(actions.reconcileManagedBinding()).resolves.toBe("updated");
+    expect(adoptBinding).toHaveBeenCalledOnce();
+    expect(adoptNative).toHaveBeenCalledWith({ allowManagedBinding: true });
+    expect(service.connect).toHaveBeenCalledWith({ consent: true, connection });
+  });
+
   it("does not reconcile a managed binding while native auth recovery is required", async () => {
     const service = {
       inspect: vi.fn().mockResolvedValue(status),

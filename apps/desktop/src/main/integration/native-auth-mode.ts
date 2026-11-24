@@ -937,10 +937,7 @@ export class NativeAuthModeManager {
           "Current Codex sign-in does not match exactly one saved account",
         );
       }
-      const stored = await this.options.vault.get(observed.accountId);
-      if (stored === null || stored.accountId !== observed.credential.providerAccountId) {
-        throw new NativeAuthModeError("native-auth-drift", "Saved account identity does not match");
-      }
+      const stored = await this.#validateProfileAdoptionCredential(observed);
       if (
         !sameCodexProfile(currentProfile, await readCodexProfileIdentity(this.options.codexHome))
       ) {
@@ -955,10 +952,19 @@ export class NativeAuthModeManager {
       const nextState: NativeAuthModeState = {
         ...this.#state,
         profileIdentity: currentProfile,
-        mode: "native-manual",
-        activeAccountId: observed.accountId,
-        interfaceAccountId: null,
-        originalAuthCiphertext: null,
+        // Profile adoption only updates the physical identity of an already
+        // trusted Codex directory. It must not turn automatic routing into
+        // native-manual mode or discard its interface-account baseline.
+        ...(this.#state.mode === "automatic-router"
+          ? {
+              mode: "automatic-router" as const,
+              activeAccountId: null,
+            }
+          : {
+              mode: "native-manual" as const,
+              activeAccountId: observed.accountId,
+              interfaceAccountId: null,
+            }),
         installedAuthSha256: observed.digest,
         trustedVaultCredentialDigest: vaultCredentialDigest(stored),
         operation: null,
@@ -2512,12 +2518,34 @@ export class NativeAuthModeManager {
       )
         return false;
       const observed = await this.#observeCurrentCredentialUnchecked();
-      if (observed.accountId === null) return false;
-      const stored = await this.options.vault.get(observed.accountId);
-      return stored?.accountId === observed.credential.providerAccountId;
+      await this.#validateProfileAdoptionCredential(observed);
+      return true;
     } catch {
       return false;
     }
+  }
+
+  async #validateProfileAdoptionCredential(observed: ObservedNativeCredential) {
+    const stored =
+      observed.accountId === null ? null : await this.options.vault.get(observed.accountId);
+    if (stored === null || stored.accountId !== observed.credential.providerAccountId) {
+      throw new NativeAuthModeError("native-auth-drift", "Saved account identity does not match");
+    }
+    if (
+      this.#state.mode === "automatic-router" &&
+      (this.#state.interfaceAccountId !== observed.accountId ||
+        this.#state.installedAuthSha256 !== observed.digest ||
+        stored.accessToken !== observed.credential.accessToken ||
+        stored.refreshToken !== observed.credential.refreshToken ||
+        stored.idToken !== observed.credential.idToken)
+    ) {
+      // Device adoption must not broaden trust or re-enroll stale credentials.
+      throw new NativeAuthModeError(
+        "native-auth-drift",
+        "The automatic interface credential changed",
+      );
+    }
+    return stored;
   }
 
   async #refreshOpenedProfileIfStateMatches(): Promise<boolean> {

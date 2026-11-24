@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { randomBytes } from "node:crypto";
+import { request as httpRequest } from "node:http";
 import { zstdCompressSync } from "node:zlib";
 
 import { CODEX_SWITCHER_ONE_RUN_HEADER, accountId } from "@codex-switcher/core";
@@ -8,6 +9,7 @@ import { WorkAdmissionController } from "../admission/admission-controller.js";
 import {
   createConstantTimeTokenVerifier,
   LoopbackProxyServer,
+  type RequestBodyEvent,
   type LocalRouteRejectionEvent,
   type ProxyModelsRequest,
   type ResponsesProxyRequest,
@@ -43,6 +45,98 @@ function authHeaders(): Record<string, string> {
 }
 
 describe("LoopbackProxyServer", () => {
+  it.each(["identity", "zstd"])(
+    "bounds reception inactivity, not total %s upload time or response time",
+    async (encoding) => {
+      const idle = 250;
+      const body = Buffer.from(JSON.stringify({ model: "model-a", input: "slow" }));
+      const payload = encoding === "zstd" ? zstdCompressSync(body) : body;
+      const responses = vi.fn(async () => {
+        await new Promise((resolve) => setTimeout(resolve, idle + 50));
+        return { status: 204 };
+      });
+      const onRequestBodyEvent = vi.fn<(event: RequestBodyEvent) => void>();
+      const { origin, server } = await start({
+        bodyIdleTimeoutMs: idle,
+        responses,
+        onRequestBodyEvent,
+      });
+      expect(server.sharedHttpServer?.requestTimeout).toBe(0);
+      const send = (stall: boolean) =>
+        new Promise<number | undefined>((resolve, reject) => {
+          const client = httpRequest(
+            `${origin}/v1/responses`,
+            {
+              method: "POST",
+              headers: {
+                ...authHeaders(),
+                "content-type": "application/json",
+                "content-encoding": encoding,
+                "content-length": payload.byteLength,
+              },
+            },
+            (response) => {
+              response.resume();
+              resolve(response.statusCode);
+            },
+          );
+          client.on("error", reject);
+          client.write(payload.subarray(0, 1));
+          if (stall) return;
+          let offset = 1;
+          const timer = setInterval(() => {
+            client.write(payload.subarray(offset, offset + 1));
+            offset++;
+            if (offset === 6) {
+              clearInterval(timer);
+              client.end(payload.subarray(offset));
+            }
+          }, 75);
+          client.once("close", () => clearInterval(timer));
+        });
+      await expect(send(false)).resolves.toBe(204);
+      await expect(send(true)).resolves.toBe(408);
+      expect(responses).toHaveBeenCalledOnce();
+      expect(onRequestBodyEvent).toHaveBeenCalledOnce();
+      const [event] = onRequestBodyEvent.mock.calls[0]!;
+      expect(event.reasonCode).toBe("request_body_idle_timeout");
+      expect(event.requestId).toMatch(/^[0-9a-f-]{36}$/u);
+    },
+  );
+
+  it("does not close an already received upload while the local body reader drains", async () => {
+    const { origin, server } = await start({
+      responses: () => Promise.resolve({ status: 204 }),
+    });
+    const onComplete = vi.fn();
+    server.sharedHttpServer!.prependOnceListener("request", (request) => {
+      request.prependOnceListener("end", () => {
+        if (request.complete) {
+          onComplete();
+          request.socket.emit("timeout");
+        }
+      });
+    });
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      const client = httpRequest(
+        `${origin}/v1/responses`,
+        {
+          method: "POST",
+          headers: { ...authHeaders(), "content-type": "application/json" },
+        },
+        (response) => {
+          response.resume();
+          resolve(response.statusCode);
+        },
+      );
+      client.once("error", reject);
+      client.write('{"model":');
+      setTimeout(() => client.end('"model-a"}'), 50);
+    });
+    expect(status).toBe(204);
+    expect(onComplete).toHaveBeenCalledOnce();
+  });
+
   it("keeps health public, protects v1 routes, and exposes only the exact allowlist", async () => {
     const modelRequests: Array<{ readonly clientVersion?: string }> = [];
     const { origin } = await start({

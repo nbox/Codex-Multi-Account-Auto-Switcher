@@ -47,6 +47,7 @@ import { requestAbortReason } from "../transport/request-cancellation.js";
 import type { RecoveryAdmissionPort } from "../admission/recovery-admission.js";
 
 const DEFAULT_MAX_BODY_BYTES = DEFAULT_MAX_INGRESS_BODY_BYTES;
+const DEFAULT_BODY_IDLE_TIMEOUT_MS = 30_000;
 const MAX_CLIENT_TOKEN_BYTES = 4 * 1024;
 const MAX_SESSION_KEY_LENGTH = 256;
 const SESSION_KEY_HEADERS = [
@@ -129,6 +130,8 @@ export interface RequestBodyEvent {
   readonly forwardedBytes?: number;
   readonly storage?: ReplayableJsonBody["storage"];
   readonly reasonCode?: string;
+  readonly requestId?: string;
+  readonly durationMs?: number;
 }
 
 export interface LocalRouteRejectionEvent {
@@ -166,6 +169,7 @@ export interface LoopbackProxyServerOptions {
   readonly host?: string;
   readonly port?: number;
   readonly maxBodyBytes?: number;
+  readonly bodyIdleTimeoutMs?: number;
   readonly admission?: WorkAdmissionController;
   readonly clientTokenVerifier?: LocalClientTokenVerifier;
   /**
@@ -626,6 +630,7 @@ export class LoopbackProxyServer {
   readonly #host: LoopbackHost;
   readonly #port: number;
   readonly #maxBodyBytes: number;
+  readonly #bodyIdleTimeoutMs: number;
   readonly #admission: WorkAdmissionController;
   readonly #tokenVerifier: LocalClientTokenVerifier | undefined;
   readonly #clientTokenHeader: string | undefined;
@@ -651,6 +656,14 @@ export class LoopbackProxyServer {
     this.#host = host;
     this.#port = port;
     this.#maxBodyBytes = boundedBodyLimit(options.maxBodyBytes);
+    this.#bodyIdleTimeoutMs = options.bodyIdleTimeoutMs ?? DEFAULT_BODY_IDLE_TIMEOUT_MS;
+    if (
+      !Number.isSafeInteger(this.#bodyIdleTimeoutMs) ||
+      this.#bodyIdleTimeoutMs < 1 ||
+      this.#bodyIdleTimeoutMs > 2_147_483_647
+    ) {
+      throw new RangeError("Invalid request body idle timeout");
+    }
     this.#admission = options.admission ?? new WorkAdmissionController();
     this.#tokenVerifier = options.clientTokenVerifier;
     if (options.clientTokenHeader !== undefined) {
@@ -694,14 +707,15 @@ export class LoopbackProxyServer {
     if (this.#state !== "stopped") throw new Error(`Cannot start proxy from ${this.#state} state`);
     this.#state = "starting";
     this.#errorCode = null;
-    const server = createServer((request, response) => {
-      void this.#handle(request, response).catch(() => {
-        if (!response.headersSent) sendError(response, 500, "internal_error");
-        else response.destroy();
-      });
-    });
-    server.headersTimeout = 10_000;
-    server.requestTimeout = 30_000;
+    const server = createServer(
+      { headersTimeout: 10_000, requestTimeout: 0 },
+      (request, response) => {
+        void this.#handle(request, response).catch(() => {
+          if (!response.headersSent) sendError(response, 500, "internal_error");
+          else response.destroy();
+        });
+      },
+    );
     server.keepAliveTimeout = 5_000;
     server.maxHeadersCount = 64;
     this.#server = server;
@@ -963,7 +977,61 @@ export class LoopbackProxyServer {
         requestId,
         signal: controller.signal,
       });
-      const preparedBody = await readJsonBody(request, this.#maxBodyBytes, controller.signal);
+      // Large loopback uploads may legitimately exceed a total reception deadline.
+      // Bound inactivity only while receiving bytes, never while awaiting a response.
+      const socket = request.socket;
+      const previousTimeout = socket.timeout ?? 0;
+      const bodyStartedAt = performance.now();
+      const monitorBody = !request.complete;
+      const stopBodyMonitor = () => {
+        request.off("end", stopBodyMonitor);
+        request.off("timeout", onBodyTimeout);
+        response.off("timeout", onResponseTimeout);
+        if (!socket.destroyed) socket.setTimeout(previousTimeout);
+      };
+      // Node stops notifying the request once the parser has received everything.
+      // A decoder or spool can still be draining locally at that point.
+      const onResponseTimeout = () => {
+        if (request.complete) stopBodyMonitor();
+      };
+      const onBodyTimeout = () => {
+        if (request.complete) return;
+        this.#emitRequestBodyEvent({
+          transport: "http",
+          outcome: "rejected",
+          reasonCode: "request_body_idle_timeout",
+          requestId,
+          durationMs: performance.now() - bodyStartedAt,
+        });
+        const cancelReception = () => {
+          response.off("finish", cancelReception);
+          response.off("close", cancelReception);
+          controller.abort(requestAbortReason("downstream-http-request-aborted"));
+          // The HTTP server may detach the incomplete request from the socket
+          // when the response finishes. Destroy the input stream itself as well.
+          request.destroy();
+        };
+        if (!response.destroyed) {
+          response.setHeader("connection", "close");
+          response.once("finish", cancelReception);
+          response.once("close", cancelReception);
+          sendError(response, 408, "request_body_idle_timeout", requestId);
+        } else {
+          cancelReception();
+        }
+      };
+      let preparedBody: Awaited<ReturnType<typeof readJsonBody>>;
+      if (monitorBody) {
+        request.once("end", stopBodyMonitor);
+        request.once("timeout", onBodyTimeout);
+        response.on("timeout", onResponseTimeout);
+        request.setTimeout(this.#bodyIdleTimeoutMs);
+      }
+      try {
+        preparedBody = await readJsonBody(request, this.#maxBodyBytes, controller.signal);
+      } finally {
+        if (monitorBody) stopBodyMonitor();
+      }
       const body = preparedBody.body;
       requestBody = body;
       if (preparedBody.storage === "file") {

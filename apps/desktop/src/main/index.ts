@@ -686,9 +686,11 @@ async function startDesktopApplication(): Promise<void> {
         ...(event.forwardedBytes === undefined ? {} : { forwardedBytes: event.forwardedBytes }),
         ...(event.storage === undefined ? {} : { storage: event.storage }),
         ...(event.reasonCode === undefined ? {} : { reasonCode: event.reasonCode }),
+        ...(event.requestId === undefined ? {} : { requestId: event.requestId }),
+        ...(event.durationMs === undefined ? {} : { durationMs: event.durationMs }),
       };
       if (event.outcome === "rejected") {
-        logger.warn("ROUTER_REQUEST_BODY_REJECTED", "Large request body was rejected", details);
+        logger.warn("ROUTER_REQUEST_BODY_REJECTED", "Local request body was rejected", details);
       } else {
         logger.info(
           "ROUTER_REQUEST_BODY_SPOOLED",

@@ -83,8 +83,10 @@ export interface AccountSelectionQuotaFailure {
 
 export interface AccountSelectionUnavailable {
   readonly reasonCode: string;
-  /** Only a temporary account cooldown may keep a safe, pre-visible request waiting. */
+  /** A temporary blocker may keep a safe, pre-visible request waiting. */
   readonly temporary: boolean;
+  /** At least one otherwise eligible account can recover via a quota probe. */
+  readonly quotaExhausted?: true;
 }
 
 export interface AccountSelectionPort {
@@ -95,6 +97,8 @@ export interface AccountSelectionPort {
     readonly oneRunAccountId?: AccountId;
     readonly requiredAccountId?: AccountId;
     readonly excludeAccountIds?: readonly AccountId[];
+    /** A newer verified account-wide observation may supersede old per-model quota data. */
+    readonly quotaRecovery?: true;
     /** Image and other non-catalog operations may only use persisted rejection evidence. */
     readonly modelCompatibility?: "catalog" | "observed-rejections-only";
     readonly signal: AbortSignal;
@@ -228,7 +232,7 @@ function recordSelectionFailure(
     readonly markRateLimited: boolean;
     readonly recordCircuitFailure: boolean;
   },
-): void {
+): Promise<void> | undefined {
   if (!decision.markRateLimited && !decision.recordCircuitFailure) return;
   const reason: CircuitFailureReason = decision.markRateLimited
     ? "rate-limit"
@@ -249,7 +253,8 @@ function recordSelectionFailure(
   }
   if (failure.kind === "rate-limit" || failure.kind === "quota-exhausted") {
     try {
-      const result = selector.recordQuotaFailure?.({
+      if (selector.recordQuotaFailure === undefined) return undefined;
+      const result = selector.recordQuotaFailure({
         requestId: requestIdValue,
         accountId: accountIdValue,
         model,
@@ -259,11 +264,12 @@ function recordSelectionFailure(
           ? { cooldownMs: decision.cooldownMs }
           : {}),
       });
-      void Promise.resolve(result).catch(() => undefined);
+      return Promise.resolve(result).catch(() => undefined);
     } catch {
       // Persisted health feedback must never replace the upstream outcome.
     }
   }
+  return undefined;
 }
 
 interface ObservedResponseEvent {
@@ -1733,6 +1739,8 @@ export function createAccountAwareResponsesHandler(options: {
   }>;
   readonly retryDelay?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   readonly retryJitter?: () => number;
+  /** Quota exhaustion is recoverable only when the runtime can verify resets. */
+  readonly waitForQuotaReset?: boolean;
   /** Test/embedding override; production keeps the bounded ten-second default. */
   readonly previsibleInspectionTimeoutMs?: number;
 }): (request: ResponsesProxyRequest) => Promise<ResponsesProxyResponse> {
@@ -1922,6 +1930,12 @@ export function createAccountAwareResponsesHandler(options: {
     let requiredAccountId: AccountId | undefined;
     let anchorSource: ResponseAnchorSource | undefined;
     let freshReplayBody: Readonly<Record<string, unknown>> | undefined;
+    const canWaitForQuota =
+      options.waitForQuotaReset === true &&
+      (request.route === undefined || request.route === "responses") &&
+      requestKind === "ordinary-generation" &&
+      request.oneRunAccountId === undefined &&
+      clientAnchor.kind !== "anchor";
     let staleRecoveryAttempts = 0;
     if (clientAnchor.kind === "anchor") {
       if (options.responseAnchors === undefined) {
@@ -1987,6 +2001,7 @@ export function createAccountAwareResponsesHandler(options: {
     const select = async (
       required: AccountId | undefined,
       excludeAccountIds: readonly AccountId[] = [],
+      quotaRecovery = false,
     ) => {
       const selected = await awaitRecovery((signal) =>
         options.selector.select({
@@ -1998,6 +2013,7 @@ export function createAccountAwareResponsesHandler(options: {
             : { oneRunAccountId: request.oneRunAccountId }),
           ...(required === undefined ? {} : { requiredAccountId: required }),
           ...(excludeAccountIds.length === 0 ? {} : { excludeAccountIds }),
+          ...(quotaRecovery ? { quotaRecovery: true } : {}),
           signal,
         }),
       );
@@ -2012,10 +2028,18 @@ export function createAccountAwareResponsesHandler(options: {
       };
     const waitForTemporarySelection = async (
       initial: AccountSelectionUnavailable,
+      required: AccountId | undefined,
       excluded: readonly AccountId[] = [],
+      attempt?: number,
+      quotaRecovery = false,
     ): Promise<{ readonly selected: SelectedAccount | null; readonly reasonCode: string }> => {
       let state = initial;
-      while (state.temporary && !request.signal.aborted && !recoveryExpired()) {
+      quotaRecovery ||= canWaitForQuota && state.quotaExhausted === true;
+      while (
+        (state.temporary || (canWaitForQuota && state.quotaExhausted === true)) &&
+        !request.signal.aborted &&
+        !recoveryExpired()
+      ) {
         const remainingMs = Math.max(0, recoveryDeadline - now().getTime());
         const delayMs = Math.min(
           remainingMs,
@@ -2028,13 +2052,15 @@ export function createAccountAwareResponsesHandler(options: {
           ),
         );
         trace("recovery-heartbeat", {
+          ...(attempt === undefined ? {} : { attempt }),
           retryDelayMs: delayMs,
-          failureCode: "pool-temporarily-unavailable",
+          failureCode: quotaRecovery ? "pool-quota-exhausted" : "pool-temporarily-unavailable",
+          ...(quotaRecovery ? { failureCategory: "rate-limit" } : {}),
         });
         if (!(await waitForRecovery(delayMs))) break;
         if (request.signal.aborted || recoveryExpired()) break;
         try {
-          const available = await select(requiredAccountId, excluded);
+          const available = await select(required, excluded, quotaRecovery);
           if (available !== null) return { selected: available, reasonCode: "selected" };
         } catch {
           return {
@@ -2047,6 +2073,7 @@ export function createAccountAwareResponsesHandler(options: {
           };
         }
         state = takeUnavailable();
+        quotaRecovery ||= canWaitForQuota && state.quotaExhausted === true;
       }
       return {
         selected: null,
@@ -2088,7 +2115,7 @@ export function createAccountAwareResponsesHandler(options: {
       }
       selected = await select(requiredAccountId);
       if (selected === null) {
-        const recovery = await waitForTemporarySelection(takeUnavailable());
+        const recovery = await waitForTemporarySelection(takeUnavailable(), requiredAccountId);
         selected = recovery.selected;
         unavailableReason = recovery.reasonCode;
       }
@@ -2142,7 +2169,7 @@ export function createAccountAwareResponsesHandler(options: {
       record("request-failed", "anchor-account-mismatch", requiredAccountId);
       return errorResponse(409, "anchor_account_mismatch");
     }
-    const excludedAccountIds = new Set<AccountId>();
+    const excludedAccountIds = new Map<AccountId, "quota" | "other">();
     const accountAttemptCounts = new Map<AccountId, number>();
     let retriesOnCurrentAccount = 0;
     let lastAccountId = selected.accountId;
@@ -2197,14 +2224,14 @@ export function createAccountAwareResponsesHandler(options: {
       const credentialStop = recoveryStopResponse(attempt, currentSelection.accountId);
       if (credentialStop !== null) return credentialStop;
       if (credential === null || credential.accessToken.length === 0) {
-        excludedAccountIds.add(currentSelection.accountId);
+        excludedAccountIds.set(currentSelection.accountId, "other");
         const canMove =
           anchorSource === undefined ||
           (anchorSource === "session-injected" && freshReplayBody !== undefined);
         let alternate: SelectedAccount | null = null;
         if (attempt < requestRetryPolicy.maxAttempts && canMove) {
           try {
-            alternate = await select(undefined, [...excludedAccountIds]);
+            alternate = await select(undefined, [...excludedAccountIds.keys()]);
           } catch {
             alternate = null;
           }
@@ -2407,9 +2434,9 @@ export function createAccountAwareResponsesHandler(options: {
                   inspected.staleAnchorFailure.requiresClientFreshInput !== true
                 ) {
                   let alternate: SelectedAccount | null = null;
-                  excludedAccountIds.add(currentSelection.accountId);
+                  excludedAccountIds.set(currentSelection.accountId, "other");
                   try {
-                    alternate = await select(undefined, [...excludedAccountIds]);
+                    alternate = await select(undefined, [...excludedAccountIds.keys()]);
                   } catch {
                     alternate = null;
                   }
@@ -2818,8 +2845,11 @@ export function createAccountAwareResponsesHandler(options: {
         canReplayOnAnotherAccount
       ) {
         try {
-          excludedAccountIds.add(currentSelection.accountId);
-          alternate = await select(undefined, [...excludedAccountIds]);
+          excludedAccountIds.set(
+            currentSelection.accountId,
+            failure.kind === "quota-exhausted" ? "quota" : "other",
+          );
+          alternate = await select(undefined, [...excludedAccountIds.keys()]);
         } catch {
           alternate = null;
         }
@@ -2853,7 +2883,7 @@ export function createAccountAwareResponsesHandler(options: {
         retryCapacityErrors: requestRetryPolicy.retryCapacityErrors,
         retryTransientOnSameAccount: true,
       });
-      recordSelectionFailure(
+      const quotaFeedback = recordSelectionFailure(
         options.selector,
         request.requestId,
         currentSelection.accountId,
@@ -2862,6 +2892,18 @@ export function createAccountAwareResponsesHandler(options: {
         failure,
         decision,
       );
+      if (canWaitForQuota && failure.kind === "quota-exhausted" && quotaFeedback !== undefined) {
+        // Wait for local health publication, not for the network quota probe it schedules.
+        try {
+          await awaitRecovery(() => quotaFeedback);
+        } catch {
+          const stopped = recoveryStopResponse(attempt, currentSelection.accountId);
+          if (stopped !== null) {
+            if (response !== null) releaseFailedResponse(response, failure);
+            return stopped;
+          }
+        }
+      }
       const attemptDiagnostic = {
         attempt,
         accountAttempt,
@@ -2929,6 +2971,67 @@ export function createAccountAwareResponsesHandler(options: {
         retriesOnCurrentAccount = 0;
         continue;
       }
+      if (
+        canWaitForQuota &&
+        canReplayOnAnotherAccount &&
+        failure.kind === "quota-exhausted" &&
+        decision.action === "stop" &&
+        decision.reason === "no-alternate-account" &&
+        quotaFeedback !== undefined
+      ) {
+        // Reopen only quota exclusions. The selector continues to enforce the
+        // same pool, model, pins and independently observed account availability.
+        const stillExcluded = [...excludedAccountIds]
+          .filter(([, reason]) => reason !== "quota")
+          .map(([id]) => id);
+        let available: SelectedAccount | null = null;
+        try {
+          available = await select(undefined, stillExcluded, true);
+          if (available === null) {
+            available = (
+              await waitForTemporarySelection(
+                takeUnavailable(),
+                undefined,
+                stillExcluded,
+                attempt,
+                true,
+              )
+            ).selected;
+          }
+        } catch {
+          // Keep the original upstream outcome if local selection fails.
+        }
+        const stopped = recoveryStopResponse(attempt, currentSelection.accountId);
+        if (stopped !== null) {
+          if (response !== null) releaseFailedResponse(response, failure);
+          return stopped;
+        }
+        if (available !== null) {
+          if (response !== null) releaseFailedResponse(response, failure);
+          if (anchorSource === "session-injected" && freshReplayBody !== undefined) {
+            currentBody = { ...freshReplayBody };
+          }
+          requiredAccountId = undefined;
+          anchorSource = undefined;
+          for (const [id, reason] of excludedAccountIds) {
+            if (reason === "quota") excludedAccountIds.delete(id);
+          }
+          selected = available;
+          retriesOnCurrentAccount =
+            available.accountId === currentSelection.accountId
+              ? requestRetryPolicy.maxAttemptsPerAccount - 1
+              : 0;
+          const accountChanged = available.accountId !== currentSelection.accountId;
+          trace(accountChanged ? "fallback" : "replay", {
+            ...attemptDiagnostic,
+            accountChanged,
+            ...(accountChanged ? { fallback: true } : {}),
+            replay: true,
+            failureCode: "quota-recovered",
+          });
+          continue;
+        }
+      }
       if (decision.action === "retry-pool") {
         const delayMs = retryDelayMilliseconds(
           Math.max(1, retriesOnCurrentAccount + 1),
@@ -2975,17 +3078,16 @@ export function createAccountAwareResponsesHandler(options: {
         anchorSource = undefined;
         let available: SelectedAccount | null;
         try {
-          available = await select(
-            undefined,
-            excludedAccountIds.size === 0 ? undefined : [...excludedAccountIds],
-          );
+          available = await select(undefined, [...excludedAccountIds.keys()]);
         } catch {
           available = null;
         }
         if (available === null) {
           const recovery = await waitForTemporarySelection(
             takeUnavailable(),
-            largeReplayableRequest ? [...excludedAccountIds] : [],
+            undefined,
+            largeReplayableRequest ? [...excludedAccountIds.keys()] : [],
+            attempt,
           );
           available = recovery.selected;
           if (available === null) {

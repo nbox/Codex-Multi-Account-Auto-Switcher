@@ -188,6 +188,12 @@ describe("account runtime protocol features", () => {
       selector.select({ requestId: "reserve", model: "gpt-5", signal }),
     ).resolves.toBeNull();
     expect(selector.takeUnavailableReason("reserve")).toBe("interface-capacity-reserve");
+    remaining = 0;
+    await expect(
+      selector.select({ requestId: "empty-reserve", model: "gpt-5", signal }),
+    ).resolves.toBeNull();
+    expect(selector.takeUnavailableState("empty-reserve")).toMatchObject({ quotaExhausted: true });
+    remaining = 8;
     globalPin = ACCOUNT_B;
     await expect(
       selector.select({ requestId: "pin", model: "gpt-5", signal }),
@@ -253,7 +259,8 @@ describe("account runtime protocol features", () => {
     };
     const append = vi.fn<RoutingEventSink["append"]>().mockResolvedValue(undefined);
     const recordQuotaFailure = vi.fn().mockResolvedValue(undefined);
-    const clock: Clock = { now: () => new Date("2026-07-23T00:00:00.000Z") };
+    let nowMs = Date.parse("2026-07-23T00:00:00.000Z");
+    const clock: Clock = { now: () => new Date(nowMs) };
     const selector = new DesktopRouterAccountSelector(
       repository,
       manualPins,
@@ -298,6 +305,11 @@ describe("account runtime protocol features", () => {
       reasonCode: "all-circuits-open",
       temporary: true,
     });
+    selector.recordQuotaAvailable(ACCOUNT_A);
+    await expect(
+      selector.select({ requestId: "probe-before-cooldown", model: "gpt-5", signal }),
+    ).resolves.toBeNull();
+    nowMs += 60_000;
     selector.recordQuotaAvailable(ACCOUNT_A);
     await expect(
       selector.select({ requestId: "request-c", model: "gpt-5", signal }),
@@ -410,6 +422,97 @@ describe("account runtime protocol features", () => {
     await expect(
       selector.select({ requestId: "pin", model: "gpt-5", signal }),
     ).resolves.toMatchObject({ accountId: ACCOUNT_A, routingPriority: 3 });
+  });
+
+  it("recognizes recoverable quota in a mixed pool and trusts a newer verified quota probe", async () => {
+    let now = new Date("2026-07-23T00:00:00.000Z");
+    const records: ManagedAccount[] = [
+      { ...managedAccount(ACCOUNT_A, "plus"), status: "quota-exhausted" },
+      { ...managedAccount(ACCOUNT_B, "free"), status: "reauth-required" },
+    ];
+    const snapshot = (capturedAt: string, remaining: number): AccountQuotaSnapshot => ({
+      accountId: ACCOUNT_A,
+      capturedAt,
+      staleAfter: "2026-07-23T01:00:00.000Z",
+      windows: [
+        {
+          kind: "short",
+          remainingPercent: remaining,
+          usedPercent: 100 - remaining,
+          observedAt: capturedAt,
+          source: "upstream",
+          confidence: "exact",
+        },
+      ],
+    });
+    let modelQuota = { ...snapshot("2026-07-22T23:59:30.000Z", 0), modelFamily: "gpt-5" };
+    let accountWide = snapshot("2026-07-22T23:59:00.000Z", 60);
+    let globalPin: AccountId | null = null;
+    const selector = new DesktopRouterAccountSelector(
+      {
+        list: () => Promise.resolve(records.map((entity) => ({ entity, revision: 0 }))),
+        findById: () => Promise.resolve(null),
+        findByNormalizedEmail: () => Promise.resolve(null),
+        create: () => Promise.reject(new Error("unused")),
+        update: () => Promise.reject(new Error("unused")),
+        remove: () => Promise.reject(new Error("unused")),
+      },
+      {
+        getGlobalManualPin: () => Promise.resolve(globalPin),
+        setGlobalManualPin: () => Promise.resolve(),
+      },
+      {
+        latestForAccount: (id, model) =>
+          Promise.resolve(id !== ACCOUNT_A ? null : model === undefined ? accountWide : modelQuota),
+        save: () => Promise.resolve(),
+      },
+      {
+        get: () =>
+          Promise.resolve({
+            strategy: "quota-aware",
+            accountPoolMode: "free-first",
+            activeAccountId: null,
+            roundRobinCursorAccountId: null,
+            updatedAt: now.toISOString(),
+          }),
+        save: () => Promise.resolve(),
+      },
+      { append: () => Promise.resolve() },
+      { now: () => now },
+    );
+    const input = {
+      requestId: "wait-for-quota",
+      model: "gpt-5",
+      signal: new AbortController().signal,
+    };
+    selector.recordFailure({
+      requestId: input.requestId,
+      accountId: ACCOUNT_A,
+      reason: "rate-limit",
+    });
+    await expect(selector.select(input)).resolves.toBeNull();
+    expect(selector.takeUnavailableState(input.requestId)).toMatchObject({ quotaExhausted: true });
+    globalPin = ACCOUNT_A;
+    await expect(selector.select({ ...input, quotaRecovery: true })).resolves.toBeNull();
+    expect(selector.takeUnavailableState(input.requestId)).toEqual({
+      reasonCode: "manual-quota-exhausted",
+      temporary: false,
+    });
+    globalPin = null;
+
+    records[0] = managedAccount(ACCOUNT_A, "plus");
+    now = new Date(now.getTime() + 30_000);
+    selector.recordQuotaAvailable(ACCOUNT_A);
+    await expect(selector.select({ ...input, quotaRecovery: true })).resolves.toBeNull();
+    accountWide = snapshot(now.toISOString(), 80);
+    await expect(selector.select(input)).resolves.toBeNull();
+    await expect(selector.select({ ...input, quotaRecovery: true })).resolves.toMatchObject({
+      accountId: ACCOUNT_A,
+    });
+    modelQuota = { ...modelQuota, staleAfter: now.toISOString() };
+    await expect(selector.select(input)).resolves.toMatchObject({ accountId: ACCOUNT_A });
+    modelQuota = { ...modelQuota, capturedAt: now.toISOString() };
+    await expect(selector.select({ ...input, quotaRecovery: true })).resolves.toBeNull();
   });
 
   it("keeps a running session stable, selects newly reset capacity for new work, and fails over before output", async () => {

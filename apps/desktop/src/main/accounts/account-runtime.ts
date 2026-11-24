@@ -547,29 +547,36 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
       input.modelCompatibility === "observed-rejections-only"
         ? false
         : (policy.requireModelCompatibility ?? true);
-    let eligibleRecords = poolRecords.filter(({ entity }) => {
+    const modelEligible = poolRecords.filter(({ entity }) => {
       const state = accessStates.get(entity.id) ?? "unknown";
-      return (
-        this.#circuit(entity.id).getSnapshot().state !== "open" &&
-        (requireCompatibility ? state === "supported" : state !== "unsupported")
-      );
+      return requireCompatibility ? state === "supported" : state !== "unsupported";
     });
+    let quotaExhausted = modelEligible.some(
+      ({ entity }) =>
+        entity.enabled &&
+        entity.status === "quota-exhausted" &&
+        (poolMode !== "free-first" || classifyAccountPlan(entity.plan) !== "unknown"),
+    );
+    let eligibleRecords = modelEligible.filter(
+      ({ entity }) => this.#circuit(entity.id).getSnapshot().state !== "open",
+    );
     if (eligibleRecords.length === 0) {
-      const modelEligible = poolRecords.filter(({ entity }) => {
-        const state = accessStates.get(entity.id) ?? "unknown";
-        return requireCompatibility ? state === "supported" : state !== "unsupported";
-      });
-      const circuitEligible = modelEligible.filter(
-        ({ entity }) => this.#circuit(entity.id).getSnapshot().state !== "open",
+      const cooling = modelEligible.some(
+        ({ entity }) =>
+          entity.enabled &&
+          (entity.status === "ready" ||
+            entity.status === "refreshing" ||
+            entity.status === "cooldown"),
       );
       return this.#unavailable(
         input.requestId,
-        modelEligible.length > 0 && circuitEligible.length === 0
+        modelEligible.length > 0
           ? "all-circuits-open"
           : requireCompatibility
             ? "model-compatibility-empty"
             : "no-eligible-account",
-        modelEligible.length > 0 && circuitEligible.length === 0,
+        cooling,
+        quotaExhausted,
       );
     }
     const interfaceId = this.interfaceAccountId?.() ?? null;
@@ -590,16 +597,18 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
         eligibleRecords.length === 1 &&
         eligibleRecords[0]!.entity.id === interfaceId
       ) {
-        const snapshot = await this.quotaSnapshots.latestForAccount(
-          interfaceId,
-          input.modelCompatibility === "observed-rejections-only" ? undefined : input.model,
-        );
+        const snapshot = await this.#quotaSnapshot(eligibleRecords[0]!.entity, input);
         if (cancelled()) return null;
         const assessment = assessQuotaSnapshot(snapshot, this.clock.now());
         const remaining =
           snapshot === null ? null : planQuotaCapacity(snapshot).effectiveRemainingPercent;
         if (assessment.state === "fresh" && remaining !== null && remaining <= 10) {
-          return this.#unavailable(input.requestId, "interface-capacity-reserve", true);
+          return this.#unavailable(
+            input.requestId,
+            "interface-capacity-reserve",
+            true,
+            quotaExhausted || remaining === 0,
+          );
         }
       }
       const stagedRecords =
@@ -635,10 +644,7 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
               status: entity.status,
               routingPriority: entity.routingPriority,
             },
-            snapshot: await this.quotaSnapshots.latestForAccount(
-              entity.id,
-              input.modelCompatibility === "observed-rejections-only" ? undefined : input.model,
-            ),
+            snapshot: await this.#quotaSnapshot(entity, input),
           })),
         );
         if (cancelled()) return null;
@@ -655,6 +661,7 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
         );
       }
       if (automatic.kind === "unavailable") {
+        quotaExhausted ||= automatic.skipped.some(({ reason }) => reason === "quota-exhausted");
         if (poolMode === "free-first") {
           const freeIds = new Set(
             eligibleRecords
@@ -676,6 +683,7 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
           `pool-exhausted.${this.#skipSummary(automatic.skipped)}`,
           automatic.skipped.length > 0 &&
             automatic.skipped.every(({ reason }) => reason === "cooldown-active"),
+          quotaExhausted,
         );
       }
       const selected = this.#trySelect(
@@ -685,7 +693,39 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
       if (selected !== null) return selected;
       eligibleRecords = eligibleRecords.filter(({ entity }) => entity.id !== automatic.accountId);
     }
-    return this.#unavailable(input.requestId, "all-circuits-open", true);
+    return this.#unavailable(input.requestId, "all-circuits-open", true, quotaExhausted);
+  }
+
+  async #quotaSnapshot(
+    entity: ManagedAccount,
+    input: Parameters<AccountSelectionPort["select"]>[0],
+  ) {
+    const model = input.modelCompatibility === "observed-rejections-only" ? undefined : input.model;
+    const snapshot = await this.quotaSnapshots.latestForAccount(entity.id, model);
+    if (model === undefined || entity.status !== "ready") return snapshot;
+    const assessment = assessQuotaSnapshot(snapshot, this.clock.now());
+    if (
+      !input.quotaRecovery &&
+      (snapshot === null || !assessment.isStale || assessment.capacityAvailability !== "exhausted")
+    ) {
+      return snapshot;
+    }
+
+    // Background probes are account-wide. Use their verified capacity during
+    // recovery without treating older probes as evidence against a newer model limit.
+    const accountWide = await this.quotaSnapshots.latestForAccount(entity.id);
+    if (
+      accountWide === null ||
+      accountWide.modelFamily !== undefined ||
+      (snapshot !== null && Date.parse(accountWide.capturedAt) <= Date.parse(snapshot.capturedAt))
+    ) {
+      return snapshot;
+    }
+    const accountWideAssessment = assessQuotaSnapshot(accountWide, this.clock.now());
+    return accountWideAssessment.state === "fresh" &&
+      accountWideAssessment.capacityAvailability === "available"
+      ? accountWide
+      : snapshot;
   }
 
   public takeUnavailableReason(requestIdValue: string): string | undefined {
@@ -700,7 +740,12 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
     return state;
   }
 
-  #unavailable(requestIdValue: string, reason: string, temporary = false): null {
+  #unavailable(
+    requestIdValue: string,
+    reason: string,
+    temporary = false,
+    quotaExhausted = false,
+  ): null {
     if (this.#unavailableReasons.size >= 1_024) {
       const oldest = this.#unavailableReasons.keys().next().value;
       if (oldest !== undefined) this.#unavailableReasons.delete(oldest);
@@ -708,6 +753,7 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
     this.#unavailableReasons.set(requestIdValue, {
       reasonCode: reason.slice(0, 72),
       temporary,
+      ...(quotaExhausted ? { quotaExhausted: true } : {}),
     });
     return null;
   }
@@ -797,9 +843,10 @@ export class DesktopRouterAccountSelector implements AccountSelectionPort {
     }
   }
 
-  /** Closes stale routing feedback after an authoritative quota probe is ready. */
+  /** A confirmed probe may clear stale feedback, but never a running cooldown. */
   public recordQuotaAvailable(accountIdValue: AccountId): void {
-    this.#circuit(accountIdValue).reset();
+    const circuit = this.#circuit(accountIdValue);
+    if (circuit.getSnapshot().state !== "open") circuit.reset();
   }
 
   #circuit(id: AccountId): AccountCircuitBreaker {

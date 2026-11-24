@@ -1153,93 +1153,231 @@ describe("account-aware response handler", () => {
     expect(state.selectorMock.mock.calls[2]?.[0].excludeAccountIds).toBeUndefined();
   });
 
-  it("waits for an initially cooling pool without consuming an upstream attempt", async () => {
-    const state = ports();
-    let time = Date.parse("2026-09-23T00:00:00.000Z");
-    state.selectorMock
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ accountId: ACCOUNT_ID, providerAccountId: PROVIDER_ACCOUNT_ID });
-    state.selector = {
-      select: state.selectorMock,
-      takeUnavailableState: () => ({ reasonCode: "all-circuits-open", temporary: true }),
-    };
-    const handler = createAccountAwareResponsesHandler({
-      ...state,
-      now: () => new Date(time),
-      retryDelay: (milliseconds) => {
-        time += milliseconds;
-        return Promise.resolve();
-      },
-      retryJitter: () => 0.5,
-      retryPolicy: () =>
-        Promise.resolve({
-          retryTransientErrors: true,
-          retryCapacityErrors: true,
-          maxAttempts: 1,
-          maxAttemptsPerAccount: 1,
-          recoveryTimeoutMs: 10_000,
-          retryIntervalMs: 1_000,
+  it.each([false, true])(
+    "waits before the first upstream attempt (exhausted=%s)",
+    async (exhausted) => {
+      const state = ports();
+      let time = Date.parse("2026-09-23T00:00:00.000Z");
+      state.selectorMock
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ accountId: ACCOUNT_ID, providerAccountId: PROVIDER_ACCOUNT_ID });
+      state.selector = {
+        select: state.selectorMock,
+        takeUnavailableState: () => ({
+          reasonCode: "all-circuits-open",
+          temporary: !exhausted,
+          ...(exhausted ? { quotaExhausted: true } : {}),
         }),
-    });
+      };
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        waitForQuotaReset: true,
+        now: () => new Date(time),
+        retryDelay: (milliseconds) => {
+          expect(state.upstreamMock).not.toHaveBeenCalled();
+          time += milliseconds;
+          return Promise.resolve();
+        },
+        retryJitter: () => 0.5,
+        retryPolicy: () =>
+          Promise.resolve({
+            retryTransientErrors: true,
+            retryCapacityErrors: true,
+            maxAttempts: 1,
+            maxAttemptsPerAccount: 1,
+            recoveryTimeoutMs: 10_000,
+            retryIntervalMs: 1_000,
+          }),
+      });
 
-    await expect(handler(request())).resolves.toMatchObject({ status: 200 });
-    expect(state.selectorMock).toHaveBeenCalledTimes(3);
-    expect(state.upstreamMock).toHaveBeenCalledOnce();
-  });
+      await expect(handler(request())).resolves.toMatchObject({ status: 200 });
+      expect(state.selectorMock).toHaveBeenCalledTimes(3);
+      expect(state.upstreamMock).toHaveBeenCalledOnce();
+    },
+  );
 
-  it("stops waiting on a temporary pool at the recovery deadline", async () => {
-    const state = ports();
-    let time = Date.parse("2026-09-23T00:00:00.000Z");
-    state.selectorMock.mockResolvedValue(null);
-    state.selector = {
-      select: state.selectorMock,
-      takeUnavailableState: () => ({ reasonCode: "all-circuits-open", temporary: true }),
-    };
-    const handler = createAccountAwareResponsesHandler({
-      ...state,
-      now: () => new Date(time),
-      retryDelay: (milliseconds) => {
-        time += milliseconds;
-        return Promise.resolve();
-      },
-      retryJitter: () => 0.5,
-      retryPolicy: () =>
-        Promise.resolve({
-          retryTransientErrors: true,
-          retryCapacityErrors: true,
-          maxAttempts: 5,
-          maxAttemptsPerAccount: 1,
-          recoveryTimeoutMs: 2_000,
-          retryIntervalMs: 1_000,
+  it.each([false, true])(
+    "stops waiting at the recovery deadline (exhausted=%s)",
+    async (exhausted) => {
+      const state = ports();
+      let time = Date.parse("2026-09-23T00:00:00.000Z");
+      state.selectorMock.mockResolvedValue(null);
+      state.selector = {
+        select: state.selectorMock,
+        takeUnavailableState: () => ({
+          reasonCode: "all-circuits-open",
+          temporary: !exhausted,
+          ...(exhausted ? { quotaExhausted: true } : {}),
         }),
-    });
+      };
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        waitForQuotaReset: true,
+        now: () => new Date(time),
+        retryDelay: (milliseconds) => {
+          time += milliseconds;
+          return Promise.resolve();
+        },
+        retryJitter: () => 0.5,
+        retryPolicy: () =>
+          Promise.resolve({
+            retryTransientErrors: true,
+            retryCapacityErrors: true,
+            maxAttempts: 5,
+            maxAttemptsPerAccount: 1,
+            recoveryTimeoutMs: 2_000,
+            retryIntervalMs: 1_000,
+          }),
+      });
 
-    await expect(handler(request())).resolves.toMatchObject({ status: 504 });
-    expect(state.upstreamMock).not.toHaveBeenCalled();
-  });
+      await expect(handler(request())).resolves.toMatchObject({ status: 504 });
+      expect(state.upstreamMock).not.toHaveBeenCalled();
+    },
+  );
 
-  it("stops waiting on a temporary pool when the downstream request is cancelled", async () => {
+  it.each([false, true])(
+    "stops waiting when the client cancels (exhausted=%s)",
+    async (exhausted) => {
+      const state = ports();
+      const controller = new AbortController();
+      state.selectorMock.mockResolvedValue(null);
+      state.selector = {
+        select: state.selectorMock,
+        takeUnavailableState: () => ({
+          reasonCode: "all-circuits-open",
+          temporary: !exhausted,
+          ...(exhausted ? { quotaExhausted: true } : {}),
+        }),
+      };
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        waitForQuotaReset: true,
+        retryDelay: () => {
+          controller.abort(requestAbortReason("downstream-websocket-close"));
+          return Promise.resolve();
+        },
+      });
+
+      await expect(handler(request({ signal: controller.signal }))).resolves.toMatchObject({
+        status: 499,
+      });
+      expect(state.upstreamMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([429, 200] as const)("resumes after the last quota failure (HTTP %s)", async (status) => {
     const state = ports();
-    const controller = new AbortController();
-    state.selectorMock.mockResolvedValue(null);
+    let confirmed = false;
+    const rejected = new Set<AccountId>();
+    const traces: RouterProtocolTraceEvent[] = [];
+    const accounts = [ACCOUNT_ID, ACCOUNT_ID_B];
+    state.selectorMock.mockImplementation(({ excludeAccountIds, quotaRecovery }) => {
+      const account = accounts.find((id) => !rejected.has(id) && !excludeAccountIds?.includes(id));
+      if (confirmed) expect(quotaRecovery).toBe(true);
+      return Promise.resolve(
+        account === undefined
+          ? null
+          : { accountId: account, providerAccountId: `provider-${account}` },
+      );
+    });
     state.selector = {
       select: state.selectorMock,
-      takeUnavailableState: () => ({ reasonCode: "all-circuits-open", temporary: true }),
+      recordQuotaFailure: async ({ accountId }) => {
+        await Promise.resolve();
+        rejected.add(accountId);
+      },
+      takeUnavailableState: () => ({
+        reasonCode: "pool-exhausted.quota-exhausted-2",
+        temporary: false,
+        quotaExhausted: true,
+      }),
     };
+    const quotaError = { error: { code: "usage_limit_reached" } };
+    const quotaResponse = {
+      status,
+      headers: { "content-type": status === 429 ? "application/json" : "text/event-stream" },
+      body:
+        status === 429
+          ? JSON.stringify(quotaError)
+          : `data: ${JSON.stringify({ type: "error", ...quotaError })}\n\n`,
+    };
+    state.upstreamMock.mockResolvedValueOnce(quotaResponse).mockResolvedValueOnce(quotaResponse);
+    const recoveryAdmission = {
+      pause: vi.fn(() => true),
+      resume: vi.fn().mockResolvedValue(undefined),
+    };
+    const retryDelay = vi.fn(() => {
+      expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+      expect([...rejected]).toEqual(accounts);
+      if (retryDelay.mock.calls.length === 2) {
+        confirmed = true;
+        rejected.delete(ACCOUNT_ID);
+      }
+      return Promise.resolve();
+    });
     const handler = createAccountAwareResponsesHandler({
       ...state,
-      retryDelay: () => {
-        controller.abort(requestAbortReason("downstream-websocket-close"));
-        return Promise.resolve();
-      },
+      waitForQuotaReset: true,
+      retryDelay,
+      protocolTrace: (event) => traces.push(event),
     });
-
-    await expect(handler(request({ signal: controller.signal }))).resolves.toMatchObject({
-      status: 499,
-    });
-    expect(state.upstreamMock).not.toHaveBeenCalled();
+    await expect(
+      handler(request({ recoveryAdmission, bodyByteLength: 4 * 1024 * 1024 })),
+    ).resolves.toMatchObject({ status: 200, body: "data: ok\n\n" });
+    expect(state.upstreamMock.mock.calls.map(([input]) => input.accountId)).toEqual([
+      ACCOUNT_ID,
+      ACCOUNT_ID_B,
+      ACCOUNT_ID,
+    ]);
+    expect(recoveryAdmission.pause).toHaveBeenCalledTimes(2);
+    expect(recoveryAdmission.resume).toHaveBeenCalledTimes(2);
+    expect(traces).toContainEqual(
+      expect.objectContaining({
+        phase: "recovery-heartbeat",
+        failureCode: "pool-quota-exhausted",
+        failureCategory: "rate-limit",
+      }),
+    );
   });
+
+  it.each(["disabled", "one-run", "anchor"] as const)(
+    "does not wait for quota when %s",
+    async (mode) => {
+      const state = ports();
+      state.selectorMock.mockResolvedValue(null);
+      state.selector = {
+        select: state.selectorMock,
+        takeUnavailableState: () => ({
+          reasonCode: "quota-exhausted",
+          temporary: false,
+          quotaExhausted: true,
+        }),
+      };
+      const retryDelay = vi.fn().mockResolvedValue(undefined);
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        waitForQuotaReset: mode !== "disabled",
+        retryDelay,
+        responseAnchors: {
+          resolveOwner: () => Promise.resolve(ACCOUNT_ID),
+          recordOwner: () => Promise.resolve(),
+        },
+      });
+      await expect(
+        handler(
+          request({
+            ...(mode === "one-run" ? { oneRunAccountId: ACCOUNT_ID } : {}),
+            ...(mode === "anchor"
+              ? { body: { model: "gpt-5.6-sol", previous_response_id: "resp_owner" } }
+              : {}),
+          }),
+        ),
+      ).resolves.toMatchObject({ status: 503 });
+      expect(retryDelay).not.toHaveBeenCalled();
+      expect(state.upstreamMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("retries a typed model-capacity failure on the same account before output", async () => {
     const state = ports();
@@ -2563,49 +2701,54 @@ describe("account-aware response handler", () => {
     });
   });
 
-  it("never replays a capacity failure after output has crossed the visible barrier", async () => {
-    const state = ports();
-    async function* visibleThenFailedStream() {
-      await Promise.resolve();
-      yield `data: ${JSON.stringify({
-        type: "response.output_text.delta",
-        delta: "Already visible",
-      })}\n\n`;
-      yield `data: ${JSON.stringify({
-        type: "response.failed",
-        response: {
-          id: "resp_visible_capacity",
-          status: "failed",
-          error: { code: "model_at_capacity" },
-        },
-      })}\n\n`;
-    }
-    state.upstreamMock.mockResolvedValueOnce({
-      status: 200,
-      headers: { "content-type": "text/event-stream" },
-      body: visibleThenFailedStream(),
-    });
-    const handler = createAccountAwareResponsesHandler({
-      ...state,
-      retryPolicy: () =>
-        Promise.resolve({
-          retryTransientErrors: true,
-          retryCapacityErrors: true,
-          maxAttempts: 6,
-        }),
-      retryDelay: () => Promise.resolve(),
-    });
+  it.each(["model_at_capacity", "usage_limit_reached"])(
+    "never replays %s after visible output",
+    async (code) => {
+      const state = ports();
+      async function* visibleThenFailedStream() {
+        await Promise.resolve();
+        yield `data: ${JSON.stringify({
+          type: "response.output_text.delta",
+          delta: "Already visible",
+        })}\n\n`;
+        yield `data: ${JSON.stringify({
+          type: "response.failed",
+          response: {
+            id: "resp_visible_capacity",
+            status: "failed",
+            error: { code },
+          },
+        })}\n\n`;
+      }
+      state.upstreamMock.mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: visibleThenFailedStream(),
+      });
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        waitForQuotaReset: true,
+        retryPolicy: () =>
+          Promise.resolve({
+            retryTransientErrors: true,
+            retryCapacityErrors: true,
+            maxAttempts: 6,
+          }),
+        retryDelay: () => Promise.resolve(),
+      });
 
-    const response = await handler(request());
-    expect(response.status).toBe(200);
-    const chunks: string[] = [];
-    for await (const chunk of response.body as AsyncIterable<Uint8Array | string>) {
-      chunks.push(typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk));
-    }
-    expect(chunks.join("")).toContain("Already visible");
-    expect(state.upstreamMock).toHaveBeenCalledOnce();
-    expect(state.selectorMock).toHaveBeenCalledOnce();
-  });
+      const response = await handler(request());
+      expect(response.status).toBe(200);
+      const chunks: string[] = [];
+      for await (const chunk of response.body as AsyncIterable<Uint8Array | string>) {
+        chunks.push(typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk));
+      }
+      expect(chunks.join("")).toContain("Already visible");
+      expect(chunks.join("")).toContain(code);
+      expect(state.upstreamMock).toHaveBeenCalledOnce();
+      expect(state.selectorMock).toHaveBeenCalledOnce();
+    },
+  );
 
   it("records an unsupported account-model pair and selects a compatible alternate", async () => {
     const state = ports();

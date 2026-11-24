@@ -117,6 +117,11 @@ any upstream request. Changing the global mode also does not move an active resp
 is visible, a tool may have had a side effect, or recovery is ambiguous, the request is not replayed
 elsewhere; start a new session to let Automatic choose a replacement safely.
 
+With quota checks enabled, if no eligible account has quota, a safe, unpinned generation can wait
+within the same recovery budget. Switcher checks for available quota without resending the
+generation while waiting, then uses an eligible account with confirmed capacity. This does not
+repair a native Codex sign-in error.
+
 To let recovery run for hours, keep **8h** and set a sufficient attempt budget (for example **3,000** at a
 **10s** base interval), and the desired per-account budget. These are upper bounds, not a promise
 to send every ten seconds: provider `Retry-After`, account cooldowns and admission capacity can

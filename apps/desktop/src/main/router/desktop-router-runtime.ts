@@ -412,6 +412,7 @@ export class DesktopRouterRuntime implements LifecycleService {
     const responseHandler = createAccountAwareResponsesHandler({
       selector,
       credentials,
+      waitForQuotaReset: this.#features.quotaProbes,
       upstream: {
         send: (input) =>
           lifetime.accepting ? upstream.send(input) : Promise.reject(new Error("router-stopping")),

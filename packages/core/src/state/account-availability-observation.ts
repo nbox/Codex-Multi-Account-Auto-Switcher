@@ -31,6 +31,13 @@ export function withAccountAvailabilityObservation(
 ): ManagedAccount {
   if (!account.enabled || account.status === "disabled") return account;
   if (
+    account.status === "quota-exhausted" &&
+    (target === "cooldown" || (target === "ready" && evidence !== "quota-refresh"))
+  ) {
+    // A token refresh, health check, or failed probe does not restore capacity.
+    return account;
+  }
+  if (
     (account.status === "reauth-required" || account.status === "error") &&
     !resolvesAttention(account, evidence)
   ) {

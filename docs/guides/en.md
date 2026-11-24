@@ -122,6 +122,10 @@ account. Once output is visible, a tool may have had a side effect, or ownership
 uncertain, cross-account replay is refused. Start a new chat rather than forcing a continuation
 onto another account. See the [English routing reference](../getting-started.md).
 
+With quota checks enabled, Automatic can hold a safe, unpinned generation while its eligible
+accounts are out of quota. It sends the request only once there is verified capacity, within
+the same recovery window. This does not repair a native Codex sign-in error.
+
 For prolonged outages, keep **8h** and set a sufficient attempt budget (for example
 **3,000** at **10s**); settings permit up to **5,000** attempts. Provider waits and cooldowns may
 lengthen the interval. This applies only to the original connected request: cancellation,

@@ -25,6 +25,21 @@ const issue: AccountIssue = {
 };
 
 describe("availability observation evidence", () => {
+  it("keeps exhausted quota after unrelated success and transient probe failures", () => {
+    const account = { ...ACCOUNT, status: "quota-exhausted" } as const;
+    for (const evidence of ["credential-refresh", "account-check"] as const) {
+      expect(withAccountAvailabilityObservation(account, "ready", evidence)).toBe(account);
+    }
+    expect(withAccountAvailabilityObservation(account, "cooldown", "failure")).toBe(account);
+    expect(withAccountAvailabilityObservation(account, "cooldown", "quota-refresh")).toBe(account);
+    expect(withAccountAvailabilityObservation(account, "ready", "quota-refresh").status).toBe(
+      "ready",
+    );
+    expect(
+      withAccountAvailabilityObservation(account, "reauth-required", "failure", issue).status,
+    ).toBe("reauth-required");
+  });
+
   it.each(["reauth-required", "error"] as const)(
     "preserves %s and its exact original cause across every inconclusive observation",
     (status) => {

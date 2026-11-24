@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type {
   StorageCleanupPreviewResponse,
@@ -55,22 +55,29 @@ export function StorageScreen() {
   const [inventory, setInventory] = useState<StorageInventoryResponse | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [preview, setPreview] = useState<StorageCleanupPreviewResponse | null>(null);
-  const [backupMode, setBackupMode] = useState<"recovery-snapshot" | "none">("recovery-snapshot");
+  const [backupMode, setBackupMode] = useState<"recovery-snapshot" | "none">("none");
   const [backupDirectoryToken, setBackupDirectoryToken] = useState<string | null>(null);
   const [backupDirectoryPath, setBackupDirectoryPath] = useState<string | null>(null);
-  const [withoutBackupConfirmed, setWithoutBackupConfirmed] = useState(false);
+  const [cleanCache, setCleanCache] = useState(true);
+  const selectionInitialized = useRef(false);
+  const dialogRef = useRef<HTMLElement | null>(null);
+  const cleanupButtonRef = useRef<HTMLButtonElement | null>(null);
   const [backupsExpanded, setBackupsExpanded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const busy = pendingAction !== null;
+  const hasCache = (inventory?.cleanableCache?.bytes ?? 0) > 0;
 
   const acceptInventory = useCallback((response: StorageInventoryResponse) => {
+    const first = !selectionInitialized.current;
+    selectionInitialized.current = true;
     setInventory(response);
     setSelected((current) => {
       const allowed = new Set(response.threads.filter(isDeletable).map((thread) => thread.id));
-      return new Set([...current].filter((id) => allowed.has(id)));
+      const initial = response.recommendedThreadIds ?? [];
+      return new Set([...(first ? initial : current)].filter((id) => allowed.has(id)));
     });
     setPreview(null);
   }, []);
@@ -110,19 +117,33 @@ export function StorageScreen() {
     () => buildStorageWorkspaceTrees(inventory?.threads ?? [], locale.formatLocale),
     [inventory, locale.formatLocale],
   );
+  const dialogOpen = preview !== null;
+  useEffect(() => {
+    if (!dialogOpen) return;
+    const previouslyFocusedTrigger = cleanupButtonRef.current;
+    dialogRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    return () => previouslyFocusedTrigger?.focus();
+  }, [dialogOpen]);
+
+  const selectedBytes =
+    (inventory?.threads ?? [])
+      .filter((thread) => selected.has(thread.id))
+      .reduce((total, thread) => total + thread.sizeBytes, 0) +
+    (cleanCache ? (inventory?.cleanableCache?.bytes ?? 0) : 0);
 
   const selectPreset = (preset: CleanupPreset) => {
     if (inventory === null) return;
+    const recommended = new Set(inventory.recommendedThreadIds ?? []);
     setSelected(
       new Set(
         inventory.threads
           .filter(
             (thread) =>
               isDeletable(thread) &&
-              ((preset === "subagents" && thread.kind === "subagent") ||
+              ((preset === "subagents" && recommended.has(thread.id)) ||
                 (preset === "archived" && thread.archived) ||
                 (preset === "subagents-and-archived" &&
-                  (thread.kind === "subagent" || thread.archived))),
+                  (recommended.has(thread.id) || thread.archived))),
           )
           .map((thread) => thread.id),
       ),
@@ -142,19 +163,26 @@ export function StorageScreen() {
     setPreview(null);
   };
 
-  const review = async () => {
-    if (selected.size === 0) return;
+  const review = async (
+    mode: "recovery-snapshot" | "none" = "none",
+    directoryToken: string | null = null,
+    directoryPath: string | null = null,
+  ) => {
+    if (selected.size === 0 && !(hasCache && cleanCache)) return;
     setPendingAction("review");
     setError(null);
     setNotice(null);
     try {
-      setPreview(
-        await window.codexSwitcher.previewStorageCleanup({
-          threadIds: [...selected],
-          backupMode,
-          ...(backupDirectoryToken === null ? {} : { backupDirectoryToken }),
-        }),
-      );
+      const next = await window.codexSwitcher.previewStorageCleanup({
+        threadIds: [...selected],
+        backupMode: mode,
+        ...(hasCache ? { cleanCache } : {}),
+        ...(directoryToken === null ? {} : { backupDirectoryToken: directoryToken }),
+      });
+      setBackupMode(mode);
+      setBackupDirectoryToken(directoryToken);
+      setBackupDirectoryPath(directoryPath);
+      setPreview(next);
     } catch {
       setError(t("renderer:storage.previewError"));
     } finally {
@@ -168,9 +196,7 @@ export function StorageScreen() {
     try {
       const response = await window.codexSwitcher.selectStorageBackupDirectory();
       if (response.selectionToken !== null) {
-        setBackupDirectoryToken(response.selectionToken);
-        setBackupDirectoryPath(response.displayPath);
-        setPreview(null);
+        await review("recovery-snapshot", response.selectionToken, response.displayPath);
       }
     } catch {
       setError(t("renderer:storage.directoryError"));
@@ -180,24 +206,28 @@ export function StorageScreen() {
   };
 
   const execute = async () => {
-    if (preview === null || preview.itemCount === 0) return;
+    if (preview === null || (preview.itemCount === 0 && (preview.cleanCacheBytes ?? 0) === 0))
+      return;
     setPendingAction("execute");
     setError(null);
     setNotice(null);
     try {
       const response = await window.codexSwitcher.executeStorageCleanup({
-        threadIds: [...selected],
+        threadIds: [...preview.selectedThreadIds],
         backupMode,
-        ...(backupDirectoryToken === null ? {} : { backupDirectoryToken }),
-        ...(backupMode === "none" && withoutBackupConfirmed
-          ? { confirmedWithoutBackup: true as const }
-          : {}),
+        ...(hasCache ? { cleanCache } : {}),
+        ...(preview.planId === undefined ? {} : { planId: preview.planId }),
+        ...(backupMode === "none" || backupDirectoryToken === null ? {} : { backupDirectoryToken }),
+        ...(backupMode === "none" ? { confirmedWithoutBackup: true as const } : {}),
       });
       if (response.result === null) {
         setError(t("renderer:storage.operationError"));
         return;
       }
-      if (response.result.failedThreadIds.length > 0) {
+      if (
+        response.result.failedThreadIds.length > 0 ||
+        (response.result.cacheFailedCount ?? 0) > 0
+      ) {
         const partial = t("renderer:storage.partialSuccess", {
           count: response.result.deletedCount,
         });
@@ -208,11 +238,25 @@ export function StorageScreen() {
         );
       } else {
         setNotice(
-          t("renderer:storage.success", {
-            count: response.result.deletedCount,
-            size: formatBytes(response.result.deletedBytes, locale.formatLocale),
-          }),
+          t(
+            response.result.backupId === null
+              ? "renderer:storage.successNoBackup"
+              : "renderer:storage.successWithBackup",
+            {
+              count: response.result.deletedCount,
+              size: formatBytes(
+                response.result.deletedBytes + (response.result.cacheDeletedBytes ?? 0),
+                locale.formatLocale,
+              ),
+            },
+          ),
         );
+      }
+      if (response.result.freeBytesAfter !== undefined) {
+        const free = t("renderer:storage.freeDiskAfter", {
+          size: formatBytes(response.result.freeBytesAfter, locale.formatLocale),
+        });
+        setNotice((current) => `${current ?? ""} ${free}`.trim());
       }
       setSelected(new Set());
       setPreview(null);
@@ -270,6 +314,48 @@ export function StorageScreen() {
     }
   };
 
+  const moveBackup = async (backupId: string) => {
+    if (!window.confirm(t("renderer:storage.moveBackupConfirm"))) return;
+    setPendingAction(`move:${backupId}`);
+    setError(null);
+    try {
+      const directory = await window.codexSwitcher.selectStorageBackupDirectory();
+      if (directory.selectionToken === null) return;
+      const response = await window.codexSwitcher.moveStorageBackup({
+        backupId,
+        backupDirectoryToken: directory.selectionToken,
+      });
+      setNotice(
+        t(
+          response.sourceRemoved === false
+            ? "renderer:storage.moveBackupSourceKept"
+            : "renderer:storage.moveBackupSuccess",
+        ),
+      );
+      await refresh();
+    } catch {
+      setError(t("renderer:storage.moveBackupError"));
+    } finally {
+      setPendingAction(null);
+    }
+  };
+
+  const locateBackup = async () => {
+    setPendingAction("locate");
+    setError(null);
+    try {
+      const directory = await window.codexSwitcher.selectStorageBackupDirectory();
+      if (directory.selectionToken === null) return;
+      await window.codexSwitcher.locateStorageBackup(directory.selectionToken);
+      setNotice(t("renderer:storage.locateBackupSuccess"));
+      await refresh();
+    } catch {
+      setError(t("renderer:storage.locateBackupError"));
+    } finally {
+      setPendingAction(null);
+    }
+  };
+
   const deleteAllBackups = async () => {
     if (!window.confirm(t("renderer:storage.deleteAllBackupsConfirm"))) return;
     setPendingAction("delete-all");
@@ -299,6 +385,77 @@ export function StorageScreen() {
     }
   };
 
+  const backupRows = (backups: StorageInventoryResponse["backups"]) => (
+    <ul className="storage-backup-list">
+      {backups.map((backup) => (
+        <li key={backup.id}>
+          <div>
+            <strong>{t(`renderer:storage.backupKind.${backup.kind}`)}</strong>
+            {backup.available ? (
+              <small>
+                {new Intl.DateTimeFormat(locale.formatLocale, { dateStyle: "medium" }).format(
+                  new Date(backup.createdAt),
+                )}{" "}
+                · {formatBytes(backup.bytes, locale.formatLocale)}
+              </small>
+            ) : null}
+            <details>
+              <summary>{backup.locationPath.split(/[\\/]/u).filter(Boolean).at(-1)}</summary>
+              <code>{backup.locationPath}</code>
+            </details>
+            {!backup.available ? <small>{t("renderer:storage.externalUnavailable")}</small> : null}
+          </div>
+          <div className="storage-backup-actions">
+            {backup.restorable && backup.available ? (
+              <button
+                className="button"
+                disabled={busy}
+                onClick={() => void restoreBackup(backup.id)}
+                type="button"
+              >
+                {pendingAction === `restore:${backup.id}` ? <ActivityIndicator /> : null}
+                {t("renderer:storage.restore")}
+              </button>
+            ) : null}
+            {backup.kind === "cleanup-recovery" && backup.available && backup.deletable ? (
+              <button
+                className="button"
+                disabled={busy}
+                onClick={() => void moveBackup(backup.id)}
+                type="button"
+              >
+                {pendingAction === `move:${backup.id}` ? <ActivityIndicator /> : null}
+                {t("renderer:storage.moveBackup")}
+              </button>
+            ) : null}
+            {backup.kind !== "cleanup-recovery" ? (
+              <a className="button" href="#/integration">
+                {t("common:actions.openIntegration")}
+              </a>
+            ) : null}
+            {backup.deletable ? (
+              <button
+                className="button button--danger"
+                disabled={busy}
+                onClick={() => void deleteBackup(backup.id)}
+                type="button"
+              >
+                {pendingAction === `delete:${backup.id}` ? <ActivityIndicator /> : null}
+                {t("renderer:storage.deleteBackup")}
+              </button>
+            ) : backup.available ? (
+              <span>
+                {backup.deleteBlockedReason === "active-operation"
+                  ? t("renderer:storage.backupDeleteUnavailable")
+                  : t("renderer:storage.managedElsewhere")}
+              </span>
+            ) : null}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+
   if (loading && inventory === null) {
     return (
       <section className="storage-panel storage-panel--loading">
@@ -309,7 +466,7 @@ export function StorageScreen() {
 
   return (
     <div className="storage-panel">
-      {error === null ? null : (
+      {error === null || preview !== null ? null : (
         <div className="notice notice--error" role="alert">
           {error}
         </div>
@@ -332,13 +489,15 @@ export function StorageScreen() {
           {t("renderer:storage.refresh")}
         </button>
       ) : (
-        <>
+        <div className="storage-panel" inert={dialogOpen}>
           <section className="storage-summary" aria-label={t("renderer:storage.summaryLabel")}>
             {[
               {
                 key: "history",
-                label: t("renderer:storage.summary.history"),
-                value: inventory.historyBytes,
+                label: inventory.diskUsage
+                  ? t("renderer:storage.totalProfile")
+                  : t("renderer:storage.summary.history"),
+                value: inventory.diskUsage?.totalBytes ?? inventory.historyBytes,
               },
               {
                 key: "roots",
@@ -363,8 +522,17 @@ export function StorageScreen() {
               {
                 key: "reclaimable",
                 label: t("renderer:storage.summary.reclaimable"),
-                value: inventory.reclaimableBytes,
+                value: selectedBytes,
               },
+              ...(inventory.diskUsage
+                ? [
+                    {
+                      key: "free",
+                      label: t("renderer:storage.freeDisk"),
+                      value: inventory.diskUsage.freeBytes,
+                    },
+                  ]
+                : []),
             ].map(({ key, label, value }) => (
               <article className="storage-summary__card" key={key}>
                 <span>{label}</span>
@@ -377,8 +545,8 @@ export function StorageScreen() {
             <div className="storage-section-heading">
               <div>
                 <p className="section-kicker">{t("renderer:storage.cleanupKicker")}</p>
-                <h2>{t("renderer:storage.cleanupTitle")}</h2>
-                <p>{t("renderer:storage.cleanupDescription")}</p>
+                <h2>{t("renderer:storage.cleanupAction")}</h2>
+                <p>{t("renderer:storage.cleanupHint")}</p>
               </div>
               <button
                 aria-busy={loading}
@@ -392,150 +560,100 @@ export function StorageScreen() {
               </button>
             </div>
 
-            <div className="storage-presets">
-              <button
-                className="button"
-                disabled={busy || inventory.subagents.count === 0}
-                onClick={() => selectPreset("subagents")}
-                type="button"
-              >
-                {t("renderer:storage.presetSubagents")}
-              </button>
-              <button
-                className="button"
-                disabled={busy || inventory.archived.count === 0}
-                onClick={() => selectPreset("archived")}
-                type="button"
-              >
-                {t("renderer:storage.presetArchived")}
-              </button>
-              <button
-                className="button"
-                disabled={
-                  busy || (inventory.subagents.count === 0 && inventory.archived.count === 0)
-                }
-                onClick={() => selectPreset("subagents-and-archived")}
-                type="button"
-              >
-                {t("renderer:storage.presetBoth")}
-              </button>
-              <span>
-                {t("renderer:storage.selected", {
-                  count: selected.size,
-                })}
-              </span>
-            </div>
-
-            <div className="storage-backup-policy">
-              <label>
-                <input
-                  checked={backupMode === "recovery-snapshot"}
-                  disabled={busy}
-                  name="storage-backup-mode"
-                  onChange={() => {
-                    setBackupMode("recovery-snapshot");
-                    setPreview(null);
-                  }}
-                  type="radio"
-                />
-                <span>
-                  <strong>{t("renderer:storage.snapshotTitle")}</strong>
-                  <small>{t("renderer:storage.snapshotDescription")}</small>
-                </span>
-              </label>
-              <div className="storage-backup-location">
-                <code>{backupDirectoryPath ?? inventory.defaultBackupLocationPath}</code>
-                <button
-                  aria-busy={pendingAction === "choose-directory"}
-                  className="button"
-                  disabled={busy || backupMode !== "recovery-snapshot"}
-                  onClick={() => void chooseBackupDirectory()}
-                  type="button"
-                >
-                  {pendingAction === "choose-directory" ? <ActivityIndicator /> : null}
-                  {t("renderer:storage.chooseLocation")}
-                </button>
-              </div>
-              <label className="storage-danger-option">
-                <input
-                  checked={backupMode === "none"}
-                  disabled={busy}
-                  name="storage-backup-mode"
-                  onChange={() => {
-                    setBackupMode("none");
-                    setWithoutBackupConfirmed(false);
-                    setPreview(null);
-                  }}
-                  type="radio"
-                />
-                <span>
-                  <strong>{t("renderer:storage.noBackupTitle")}</strong>
-                  <small>{t("renderer:storage.noBackupDescription")}</small>
-                </span>
-              </label>
-              {backupMode === "none" ? (
-                <label className="storage-explicit-confirmation">
-                  <input
-                    checked={withoutBackupConfirmed}
-                    disabled={busy}
-                    onChange={(event) => setWithoutBackupConfirmed(event.currentTarget.checked)}
-                    type="checkbox"
-                  />
-                  <span>{t("renderer:storage.noBackupConfirmation")}</span>
-                </label>
-              ) : null}
-            </div>
+            {inventory.chatIndexUnavailable ? (
+              <p role="alert">{t("renderer:storage.chatIndexUnavailable")}</p>
+            ) : null}
 
             <div className="storage-review-actions">
               <button
+                ref={cleanupButtonRef}
                 aria-busy={pendingAction === "review"}
                 className="button button--primary"
-                disabled={
-                  busy || selected.size === 0 || (backupMode === "none" && !withoutBackupConfirmed)
-                }
-                onClick={() => void review()}
+                disabled={busy || loading || (selected.size === 0 && !(hasCache && cleanCache))}
+                onClick={() => {
+                  setBackupDirectoryToken(null);
+                  setBackupDirectoryPath(null);
+                  void review();
+                }}
                 type="button"
               >
                 {pendingAction === "review" ? <ActivityIndicator /> : null}
-                {t("renderer:storage.review")}
+                {t("renderer:storage.cleanupAction")}
               </button>
+              {selected.size === 0 && !(hasCache && cleanCache) ? (
+                <span>{t("renderer:storage.noSelection")}</span>
+              ) : null}
             </div>
 
-            {preview === null ? null : (
-              <div className="storage-preview">
-                <div>
-                  <strong>{t("renderer:storage.previewTitle")}</strong>
-                  <span>
-                    {t("renderer:storage.previewDelete", {
-                      count: preview.itemCount,
-                      size: formatBytes(preview.bytes, locale.formatLocale),
-                    })}
-                  </span>
-                  <span>
-                    {t("renderer:storage.previewBackup", {
-                      size: formatBytes(preview.backupBytes, locale.formatLocale),
-                    })}
-                  </span>
-                  <span>
-                    {t("renderer:storage.previewImmediate", {
-                      size: formatBytes(preview.immediateReclaimBytes, locale.formatLocale),
-                    })}
-                  </span>
-                </div>
+            <details>
+              <summary>{t("renderer:storage.composition")}</summary>
+              {inventory.diskUsage ? (
+                <dl>
+                  {[
+                    [t("renderer:storage.summary.history"), inventory.diskUsage.historyBytes],
+                    [t("renderer:storage.database"), inventory.diskUsage.databaseBytes],
+                    [t("renderer:storage.cache"), inventory.diskUsage.cacheBytes],
+                    [t("renderer:storage.worktrees"), inventory.diskUsage.worktreeBytes],
+                    [t("renderer:storage.other"), inventory.diskUsage.otherBytes],
+                  ].map(([label, bytes]) => (
+                    <div key={String(label)}>
+                      <dt>{label}</dt>
+                      <dd>{formatBytes(Number(bytes), locale.formatLocale)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : null}
+              {hasCache ? (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={cleanCache}
+                    disabled={busy}
+                    onChange={(event) => {
+                      setCleanCache(event.currentTarget.checked);
+                      setPreview(null);
+                    }}
+                  />
+                  {t("renderer:storage.cache")} ·{" "}
+                  {formatBytes(inventory.cleanableCache!.bytes, locale.formatLocale)}
+                </label>
+              ) : null}
+              <div className="storage-presets">
                 <button
-                  aria-busy={pendingAction === "execute"}
-                  className="button button--danger"
-                  disabled={busy}
-                  onClick={() => void execute()}
+                  className="button"
+                  disabled={
+                    busy || inventory.chatIndexUnavailable || inventory.subagents.count === 0
+                  }
+                  onClick={() => selectPreset("subagents")}
                   type="button"
                 >
-                  {pendingAction === "execute" ? <ActivityIndicator /> : null}
-                  {pendingAction === "execute"
-                    ? t("renderer:storage.cleaning")
-                    : t("renderer:storage.execute")}
+                  {t("renderer:storage.presetSubagents")}
                 </button>
+                <button
+                  className="button"
+                  disabled={busy || inventory.archived.count === 0}
+                  onClick={() => selectPreset("archived")}
+                  type="button"
+                >
+                  {t("renderer:storage.presetArchived")}
+                </button>
+                <button
+                  className="button"
+                  disabled={
+                    busy || (inventory.subagents.count === 0 && inventory.archived.count === 0)
+                  }
+                  onClick={() => selectPreset("subagents-and-archived")}
+                  type="button"
+                >
+                  {t("renderer:storage.presetBoth")}
+                </button>
+                <span>
+                  {t("renderer:storage.selected", {
+                    count: selected.size,
+                  })}
+                </span>
               </div>
-            )}
+            </details>
           </section>
 
           <section className="storage-backups">
@@ -545,6 +663,15 @@ export function StorageScreen() {
                 <h2>{t("renderer:storage.backupsTitle")}</h2>
                 <p>{t("renderer:storage.backupsDescription")}</p>
               </div>
+              <button
+                className="button"
+                disabled={busy}
+                onClick={() => void locateBackup()}
+                type="button"
+              >
+                {pendingAction === "locate" ? <ActivityIndicator /> : null}
+                {t("renderer:storage.locateBackup")}
+              </button>
             </div>
             <div className="storage-backups-accordion">
               <div className="storage-backups-accordion__header">
@@ -581,58 +708,19 @@ export function StorageScreen() {
                 {inventory.backups.length === 0 ? (
                   <p className="storage-empty">{t("renderer:storage.noBackups")}</p>
                 ) : (
-                  <ul className="storage-backup-list">
-                    {inventory.backups.map((backup) => (
-                      <li key={backup.id}>
-                        <div>
-                          <strong>{t(`renderer:storage.backupKind.${backup.kind}`)}</strong>
-                          <small>{formatBytes(backup.bytes, locale.formatLocale)}</small>
-                          <code>{backup.locationPath}</code>
-                        </div>
-                        <div className="storage-backup-actions">
-                          {backup.restorable ? (
-                            <button
-                              aria-busy={pendingAction === `restore:${backup.id}`}
-                              className="button"
-                              disabled={busy}
-                              onClick={() => void restoreBackup(backup.id)}
-                              type="button"
-                            >
-                              {pendingAction === `restore:${backup.id}` ? (
-                                <ActivityIndicator />
-                              ) : null}
-                              {t("renderer:storage.restore")}
-                            </button>
-                          ) : null}
-                          {backup.deletable ? (
-                            <button
-                              aria-busy={pendingAction === `delete:${backup.id}`}
-                              className="button button--danger"
-                              disabled={busy}
-                              onClick={() => void deleteBackup(backup.id)}
-                              type="button"
-                            >
-                              {pendingAction === `delete:${backup.id}` ? (
-                                <ActivityIndicator />
-                              ) : null}
-                              {t("renderer:storage.deleteBackup")}
-                            </button>
-                          ) : (
-                            <span>
-                              {backup.deleteBlockedReason === "active-operation"
-                                ? t("renderer:storage.backupDeleteUnavailable")
-                                : t("renderer:storage.managedElsewhere")}
-                              {backup.deleteBlockedReason === "active-operation" ? (
-                                <a className="button" href="#/integration">
-                                  {t("common:actions.openIntegration")}
-                                </a>
-                              ) : null}
-                            </span>
-                          )}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
+                  <>
+                    {backupRows(
+                      inventory.backups.filter((backup) => backup.kind === "cleanup-recovery"),
+                    )}
+                    {inventory.backups.some((backup) => backup.kind !== "cleanup-recovery") ? (
+                      <details>
+                        <summary>{t("renderer:storage.integrationBackups")}</summary>
+                        {backupRows(
+                          inventory.backups.filter((backup) => backup.kind !== "cleanup-recovery"),
+                        )}
+                      </details>
+                    ) : null}
+                  </>
                 )}
               </div>
             </div>
@@ -648,7 +736,7 @@ export function StorageScreen() {
             </div>
             <div className="storage-workspaces">
               {workspaces.map((workspace) => (
-                <details key={workspace.name} open>
+                <details key={workspace.name}>
                   <summary>
                     <strong>{workspace.name}</strong>
                     <span>
@@ -724,7 +812,149 @@ export function StorageScreen() {
               ))}
             </div>
           </section>
-        </>
+        </div>
+      )}
+      {preview === null ? null : (
+        <div className="modal-backdrop" role="presentation">
+          <section
+            ref={dialogRef}
+            aria-labelledby="storage-cleanup-confirm-title"
+            aria-modal="true"
+            className="confirmation-dialog"
+            role="dialog"
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && !busy) {
+                event.preventDefault();
+                setPreview(null);
+              }
+              if (event.key !== "Tab") return;
+              const buttons = Array.from(
+                dialogRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ??
+                  [],
+              );
+              const first = buttons[0],
+                last = buttons.at(-1);
+              if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last?.focus();
+              } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first?.focus();
+              }
+            }}
+          >
+            <div>
+              <p className="section-kicker">{t("renderer:storage.cleanupKicker")}</p>
+              <h2 id="storage-cleanup-confirm-title">{t("renderer:storage.confirmTitle")}</h2>
+              <p>{t("renderer:storage.cleanupHint")}</p>
+            </div>
+            {error === null ? null : <p role="alert">{error}</p>}
+            <div className="storage-preview">
+              <div>
+                <strong>
+                  {t("renderer:storage.previewDelete", {
+                    count: preview.itemCount,
+                    size: formatBytes(preview.bytes, locale.formatLocale),
+                  })}
+                </strong>
+                {(preview.cleanCacheBytes ?? 0) > 0 ? (
+                  <span>
+                    {t("renderer:storage.cache")} ·{" "}
+                    {formatBytes(preview.cleanCacheBytes!, locale.formatLocale)}
+                  </span>
+                ) : null}
+                <span>
+                  {t("renderer:storage.previewImmediate", {
+                    size: formatBytes(preview.immediateReclaimBytes, locale.formatLocale),
+                  })}
+                </span>
+                {preview.sourceFreeBytes === undefined ? null : (
+                  <span>
+                    {t("renderer:storage.freeDisk")} ·{" "}
+                    {formatBytes(preview.sourceFreeBytes, locale.formatLocale)}
+                  </span>
+                )}
+                {backupMode === "none" ? (
+                  <span>{t("renderer:storage.noBackupDescription")}</span>
+                ) : (
+                  <>
+                    <span>
+                      {t("renderer:storage.snapshotChosen", {
+                        path: backupDirectoryPath ?? inventory?.defaultBackupLocationPath ?? "",
+                      })}
+                    </span>
+                    {preview.backupOnDifferentVolume === false ? (
+                      <span>{t("renderer:storage.snapshotSameVolume")}</span>
+                    ) : null}
+                    {preview.backupSpaceSufficient === false ? (
+                      <span role="alert">{t("renderer:storage.backupSpaceInsufficient")}</span>
+                    ) : null}
+                    {(preview.snapshotUnsupportedCount ?? 0) > 0 ? (
+                      <span role="alert">{t("renderer:storage.snapshotFormatUnsupported")}</span>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            </div>
+            <div className="confirmation-dialog__actions">
+              <button
+                className="button"
+                disabled={busy}
+                onClick={() => setPreview(null)}
+                type="button"
+              >
+                {t("common:actions.cancel")}
+              </button>
+              {preview.itemCount > 0 ? (
+                <button
+                  className="button"
+                  disabled={busy}
+                  onClick={() =>
+                    backupMode === "none" ? void chooseBackupDirectory() : void review("none", null)
+                  }
+                  type="button"
+                >
+                  {pendingAction === "choose-directory" || pendingAction === "review" ? (
+                    <ActivityIndicator />
+                  ) : null}
+                  {backupMode === "none"
+                    ? t("renderer:storage.confirmWithBackup")
+                    : t("renderer:storage.noBackupTitle")}
+                </button>
+              ) : null}
+              {backupMode === "recovery-snapshot" &&
+              preview.backupSpaceSufficient === false &&
+              (preview.snapshotUnsupportedCount ?? 0) === 0 ? (
+                <button
+                  className="button"
+                  disabled={busy}
+                  onClick={() => void chooseBackupDirectory()}
+                  type="button"
+                >
+                  {t("renderer:storage.confirmWithBackup")}
+                </button>
+              ) : null}
+              <button
+                className="button button--danger"
+                disabled={
+                  busy ||
+                  preview.backupSpaceSufficient === false ||
+                  (preview.snapshotUnsupportedCount ?? 0) > 0 ||
+                  (preview.itemCount === 0 && (preview.cleanCacheBytes ?? 0) === 0)
+                }
+                onClick={() => void execute()}
+                type="button"
+              >
+                {pendingAction === "execute" ? <ActivityIndicator /> : null}
+                {pendingAction === "execute"
+                  ? t("renderer:storage.cleaning")
+                  : backupMode === "none"
+                    ? t("renderer:storage.confirmNoBackup")
+                    : t("renderer:storage.execute")}
+              </button>
+            </div>
+          </section>
+        </div>
       )}
     </div>
   );

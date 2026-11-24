@@ -19,6 +19,9 @@ export interface CodexStoredThread {
   readonly agentRole: string | null;
   readonly cwd: string;
   readonly path: string | null;
+  readonly historyMode?: string | null;
+  readonly forkedFromId?: string | null;
+  readonly attachedToThreadId?: string | null;
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly source: unknown;
@@ -80,6 +83,9 @@ function parseThread(value: unknown): CodexStoredThread | null {
     id,
     sessionId,
     parentThreadId: nullableString(item["parentThreadId"]),
+    historyMode: nullableString(item["historyMode"]),
+    forkedFromId: nullableString(item["forkedFromId"]),
+    attachedToThreadId: nullableString(item["attachedToThreadId"]),
     name: nullableString(item["name"]),
     agentNickname: nullableString(item["agentNickname"]),
     agentRole: nullableString(item["agentRole"]),
@@ -200,6 +206,8 @@ export class CodexAppServerClient {
     options: { readonly refreshIndex?: boolean } = {},
   ): Promise<readonly CodexStoredThread[]> {
     const threads: CodexStoredThread[] = [];
+    const seenThreads = new Set<string>();
+    const seenCursors = new Set<string>();
     let cursor: string | null = null;
     do {
       const response = record(
@@ -207,6 +215,8 @@ export class CodexAppServerClient {
           archived,
           cursor,
           limit: 1_000,
+          // Cleanup must see every provider: native deletion follows the whole subtree.
+          modelProviders: [],
           sourceKinds: [
             "cli",
             "vscode",
@@ -232,9 +242,24 @@ export class CodexAppServerClient {
       }
       for (const value of response["data"]) {
         const parsed = parseThread(value);
-        if (parsed !== null) threads.push(parsed);
+        if (parsed === null || seenThreads.has(parsed.id)) {
+          throw new CodexAppServerError(
+            "protocol-error",
+            "Codex App Server returned ambiguous thread metadata",
+          );
+        }
+        seenThreads.add(parsed.id);
+        threads.push(parsed);
       }
       cursor = nullableString(response["nextCursor"]);
+      if (cursor !== null) {
+        if (seenCursors.has(cursor))
+          throw new CodexAppServerError(
+            "protocol-error",
+            "Codex App Server repeated a thread list cursor",
+          );
+        seenCursors.add(cursor);
+      }
     } while (cursor !== null);
     return threads;
   }

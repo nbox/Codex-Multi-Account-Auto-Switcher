@@ -61,6 +61,8 @@ const defaultApi: RendererApi = {
   restartCodex: unavailable,
   restoreSessionHistory: unavailable,
   restoreStorageBackup: unavailable,
+  moveStorageBackup: unavailable,
+  locateStorageBackup: unavailable,
   searchLogs: unavailable,
   selectStorageBackupDirectory: unavailable,
   setAccountEnabled: unavailable,

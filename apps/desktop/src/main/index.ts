@@ -866,6 +866,7 @@ async function startDesktopApplication(): Promise<void> {
   });
   const storageActions = new DesktopStorageActions({
     cleaner: storageCleaner,
+    codexHome: codexHome.codexHome,
     desktopRestarter,
     selectBackupDirectory: async () => {
       const result = await dialog.showOpenDialog({

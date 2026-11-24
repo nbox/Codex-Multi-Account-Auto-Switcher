@@ -6,7 +6,14 @@ import { DesktopStorageActions } from "./desktop-storage-actions.js";
 
 function cleanerMock(): Pick<
   CodexStorageCleanerService,
-  "inventory" | "preview" | "cleanup" | "restoreBackup" | "deleteBackup"
+  | "inventory"
+  | "preview"
+  | "cleanup"
+  | "restoreBackup"
+  | "deleteBackup"
+  | "moveBackup"
+  | "locateBackup"
+  | "listBackups"
 > {
   return {
     inventory: vi.fn<CodexStorageCleanerService["inventory"]>(),
@@ -22,6 +29,9 @@ function cleanerMock(): Pick<
     cleanup: vi.fn<CodexStorageCleanerService["cleanup"]>(),
     restoreBackup: vi.fn<CodexStorageCleanerService["restoreBackup"]>(),
     deleteBackup: vi.fn<CodexStorageCleanerService["deleteBackup"]>(),
+    moveBackup: vi.fn<CodexStorageCleanerService["moveBackup"]>(),
+    locateBackup: vi.fn<CodexStorageCleanerService["locateBackup"]>(),
+    listBackups: vi.fn<CodexStorageCleanerService["listBackups"]>(),
   };
 }
 
@@ -68,55 +78,80 @@ describe("DesktopStorageActions", () => {
     expect(restartWithCodexStopped).not.toHaveBeenCalled();
   });
 
+  it("executes only the confirmed plan and consumes it once", async () => {
+    const cleaner = cleanerMock();
+    vi.mocked(cleaner.cleanup).mockResolvedValue({
+      backupId: null,
+      deletedCount: 1,
+      deletedBytes: 100,
+      failedThreadIds: [],
+    });
+    const restartWithCodexStopped = vi.fn(async (operation?: () => Promise<void>) => {
+      await operation?.();
+      return "restarted" as const;
+    });
+    const actions = new DesktopStorageActions({
+      cleaner,
+      desktopRestarter: { restartWithCodexStopped },
+      selectBackupDirectory: () => Promise.resolve(null),
+    });
+    const preview = await actions.preview({ threadIds: ["thread-1"], backupMode: "none" });
+    const input = {
+      threadIds: ["different-thread"],
+      backupMode: "none" as const,
+      confirmedWithoutBackup: true as const,
+      planId: preview.planId!,
+    };
+    await expect(actions.cleanup({ ...input, planId: "old-preview" })).rejects.toThrow("preview");
+    expect(restartWithCodexStopped).not.toHaveBeenCalled();
+    await expect(actions.cleanup(input)).resolves.toMatchObject({ result: { deletedCount: 1 } });
+    expect(cleaner.cleanup).toHaveBeenCalledWith(
+      expect.objectContaining({
+        threadIds: ["thread-1"],
+        expectedThreadIds: ["thread-1"],
+      }),
+    );
+    await expect(actions.cleanup(input)).rejects.toThrow("preview");
+    expect(restartWithCodexStopped).toHaveBeenCalledTimes(1);
+  });
+
   it("deletes every deletable snapshot and reports isolated failures", async () => {
     const cleaner = cleanerMock();
-    vi.mocked(cleaner.inventory).mockResolvedValue({
-      scannedAt: "2026-07-27T00:00:00.000Z",
-      defaultBackupLocationPath: "/fixture/backups",
-      threads: [],
-      activeRoots: { count: 0, bytes: 0 },
-      subagents: { count: 0, bytes: 0 },
-      archived: { count: 0, bytes: 0 },
-      unknown: { count: 0, bytes: 0 },
-      historyBytes: 0,
-      backupBytes: 30,
-      reclaimableBytes: 0,
-      backups: [
-        {
-          id: "backup-1",
-          kind: "cleanup-recovery",
-          bytes: 10,
-          itemCount: 1,
-          createdAt: "2026-07-27T00:00:00.000Z",
-          locationPath: "/fixture/backups/1",
-          available: true,
-          restorable: true,
-          deletable: true,
-        },
-        {
-          id: "backup-2",
-          kind: "provider-retag",
-          bytes: 10,
-          itemCount: 1,
-          createdAt: "2026-07-27T00:00:00.000Z",
-          locationPath: "/fixture/backups/2",
-          available: true,
-          restorable: false,
-          deletable: true,
-        },
-        {
-          id: "managed",
-          kind: "integration-config",
-          bytes: 10,
-          itemCount: 1,
-          createdAt: "2026-07-27T00:00:00.000Z",
-          locationPath: "/fixture/backups/managed",
-          available: true,
-          restorable: false,
-          deletable: false,
-        },
-      ],
-    });
+    vi.mocked(cleaner.listBackups).mockResolvedValue([
+      {
+        id: "backup-1",
+        kind: "cleanup-recovery",
+        bytes: 10,
+        itemCount: 1,
+        createdAt: "2026-07-27T00:00:00.000Z",
+        locationPath: "/fixture/backups/1",
+        available: true,
+        restorable: true,
+        deletable: true,
+      },
+      {
+        id: "backup-2",
+        kind: "provider-retag",
+        bytes: 10,
+        itemCount: 1,
+        createdAt: "2026-07-27T00:00:00.000Z",
+        locationPath: "/fixture/backups/2",
+        available: true,
+        restorable: false,
+        deletable: true,
+      },
+      {
+        id: "managed",
+        kind: "integration-config",
+        bytes: 10,
+        itemCount: 1,
+        createdAt: "2026-07-27T00:00:00.000Z",
+        locationPath: "/fixture/backups/managed",
+        available: true,
+        restorable: false,
+        deletable: false,
+      },
+    ]);
     vi.mocked(cleaner.deleteBackup).mockImplementation((backupId) => {
       if (backupId === "backup-2") return Promise.reject(new Error("fixture failure"));
       return Promise.resolve();

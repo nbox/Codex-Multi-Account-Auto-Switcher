@@ -19,6 +19,7 @@ const INVENTORY: StorageInventoryResponse = {
   defaultBackupLocationPath: "/fixture/codex-switcher-backups",
   historyBytes: 6_144,
   reclaimableBytes: 2_048,
+  recommendedThreadIds: ["subagent-thread"],
   scannedAt: "2026-07-27T00:00:00.000Z",
   subagents: { bytes: 2_048, count: 1 },
   threads: [
@@ -74,10 +75,10 @@ describe("StorageScreen interactions", () => {
       .mockResolvedValue(INVENTORY);
     const previewStorageCleanup = vi.fn<RendererApi["previewStorageCleanup"]>().mockResolvedValue({
       apiVersion: 1,
-      backupBytes: 2_048,
+      backupBytes: 0,
       bytes: 2_048,
       deleteRootIds: ["subagent-thread"],
-      immediateReclaimBytes: 0,
+      immediateReclaimBytes: 2_048,
       itemCount: 1,
       selectedThreadIds: ["subagent-thread"],
       unknownExcludedCount: 0,
@@ -86,7 +87,7 @@ describe("StorageScreen interactions", () => {
       apiVersion: 1,
       outcome: "not-running",
       result: {
-        backupId: "backup-1",
+        backupId: null,
         deletedBytes: 2_048,
         deletedCount: 1,
         failedThreadIds: [],
@@ -101,21 +102,22 @@ describe("StorageScreen interactions", () => {
     const user = userEvent.setup();
     render(<StorageScreen />);
 
-    await user.click(await screen.findByRole("button", { name: "Select subagents" }));
-    await user.click(screen.getByRole("button", { name: "Review cleanup" }));
+    await user.click(await screen.findByRole("button", { name: "Free up space" }));
 
     await waitFor(() =>
       expect(previewStorageCleanup).toHaveBeenCalledWith({
-        backupMode: "recovery-snapshot",
+        backupMode: "none",
         threadIds: ["subagent-thread"],
       }),
     );
-    const execute = await screen.findByRole("button", { name: "Clean and restart Codex" });
+    expect(executeStorageCleanup).not.toHaveBeenCalled();
+    const execute = await screen.findByRole("button", { name: "Delete without recovery" });
     await user.click(execute);
 
     await waitFor(() =>
       expect(executeStorageCleanup).toHaveBeenCalledWith({
-        backupMode: "recovery-snapshot",
+        backupMode: "none",
+        confirmedWithoutBackup: true,
         threadIds: ["subagent-thread"],
       }),
     );
@@ -126,6 +128,11 @@ describe("StorageScreen interactions", () => {
   it.each([null, "backup-1"])("reports partial cleanup with snapshot ID %s", async (backupId) => {
     installRendererApi({
       getStorageInventory: vi.fn().mockResolvedValue(INVENTORY),
+      selectStorageBackupDirectory: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        selectionToken: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+        displayPath: "/fixture/external",
+      }),
       previewStorageCleanup: vi.fn().mockResolvedValue({
         apiVersion: 1,
         backupBytes: backupId === null ? 0 : 2_048,
@@ -149,17 +156,69 @@ describe("StorageScreen interactions", () => {
     });
     const user = userEvent.setup();
     render(<StorageScreen />);
-    await user.click(await screen.findByRole("button", { name: "Select subagents" }));
-    if (backupId === null) {
-      await user.click(screen.getByRole("radio", { name: /Delete without a snapshot/u }));
-      await user.click(screen.getByRole("checkbox", { name: /permanently deleted/u }));
+    await user.click(await screen.findByRole("button", { name: "Free up space" }));
+    if (backupId !== null) {
+      await user.click(await screen.findByRole("button", { name: /Save a copy on another disk/u }));
     }
-    await user.click(screen.getByRole("button", { name: "Review cleanup" }));
-    await user.click(await screen.findByRole("button", { name: "Clean and restart Codex" }));
+    await user.click(
+      await screen.findByRole("button", {
+        name: backupId === null ? "Delete without recovery" : "Clean and restart Codex",
+      }),
+    );
 
     const status = await screen.findByRole("status");
     expect(status.textContent).toContain("some items could not be removed");
     expect(status.textContent?.includes("The recovery snapshot was kept.")).toBe(backupId !== null);
+  });
+
+  it("blocks a copy that does not fit and requires a new confirmation to delete without it", async () => {
+    const directoryToken = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+    const previewStorageCleanup = vi
+      .fn<RendererApi["previewStorageCleanup"]>()
+      .mockImplementation((input) =>
+        Promise.resolve({
+          apiVersion: 1,
+          backupBytes: input.backupMode === "recovery-snapshot" ? 2_048 : 0,
+          bytes: 2_048,
+          deleteRootIds: ["subagent-thread"],
+          immediateReclaimBytes: 2_048,
+          itemCount: 1,
+          selectedThreadIds: ["subagent-thread"],
+          unknownExcludedCount: 0,
+          ...(input.backupMode === "recovery-snapshot" ? { backupSpaceSufficient: false } : {}),
+        }),
+      );
+    const executeStorageCleanup = vi.fn<RendererApi["executeStorageCleanup"]>();
+    installRendererApi({
+      getStorageInventory: vi.fn().mockResolvedValue(INVENTORY),
+      previewStorageCleanup,
+      executeStorageCleanup,
+      selectStorageBackupDirectory: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        selectionToken: directoryToken,
+        displayPath: "/fixture/external",
+      }),
+    });
+    const user = userEvent.setup();
+    render(<StorageScreen />);
+    await user.click(await screen.findByRole("button", { name: "Free up space" }));
+    await user.click(await screen.findByRole("button", { name: /Save a copy on another disk/u }));
+    expect(await screen.findByRole("button", { name: "Clean and restart Codex" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect((await screen.findByRole("alert")).textContent).toContain("not enough space");
+    expect(executeStorageCleanup).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Delete without a snapshot" }));
+    expect(await screen.findByRole("button", { name: "Delete without recovery" })).toHaveProperty(
+      "disabled",
+      false,
+    );
+    expect(previewStorageCleanup).toHaveBeenLastCalledWith({
+      backupMode: "none",
+      threadIds: ["subagent-thread"],
+    });
+    expect(executeStorageCleanup).not.toHaveBeenCalled();
   });
 
   it("reports restored chats separately from a failed Codex launch", async () => {

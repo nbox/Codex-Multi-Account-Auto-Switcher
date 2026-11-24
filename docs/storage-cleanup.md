@@ -1,19 +1,20 @@
 # Codex storage cleanup
 
-Codex Switcher can analyze local Codex chat storage and safely remove archived chats or histories
-created by subagents. Open **Storage** to see measured disk use before deleting anything.
+Open **Storage** to see the size of the Codex profile, how much disk space is free, and what is
+selected for cleanup. The profile breakdown includes compressed and uncompressed history,
+databases, cache, worktrees, and other files. The profile total is not the amount that can be freed.
 
 ## What the categories mean
 
 - **Protected chats** are active top-level chats. Storage cleanup does not delete them.
 - **Subagents** are child chats spawned by another Codex task.
 - **Archived** includes archived top-level chats and archived descendants.
-- **Needs review** means the local metadata was missing or contradictory. These entries are never
-  selected automatically.
+- **Needs review** means the local metadata was missing or contradictory. These entries are
+  excluded from cleanup.
 - **Recovery snapshots** are application-owned copies retained so a cleanup can be reversed.
 
-Codex does not store a separate canonical project object. The application groups chats by the
-working directory recorded by Codex and calls each group a workspace.
+The Storage tab groups chats by the working directory recorded by Codex. These groups are not the
+same as the projects assigned in Codex.
 
 Persisted child chats are displayed below their parent. Codex-provided task names, agent roles, and
 agent paths are used when available. Internal Guardian sessions do not have a user-assigned title,
@@ -22,30 +23,32 @@ chat are not presented as separate reclaimable files when Codex has not material
 
 ## Safe cleanup
 
-1. Quit or save any active Codex work.
-2. Open **Storage** and choose **Analyze again**.
-3. Select subagents, archived chats, both groups, or individual rows.
-4. Keep **Create a recovery snapshot** selected. You can choose an external folder if the internal
-   disk is low on space.
-5. Review the exact chat count, selected size, snapshot size, and immediate disk-space gain.
-6. Choose **Clean and restart Codex**.
-7. Confirm that the remaining chats and new messages work.
-8. Delete the retained snapshot only when you no longer need rollback.
+1. Save any active Codex work. Open **Storage → Free up space**.
+2. Review the selection. The default includes verified subagents and stale entries from the
+   remote plugin catalog cache. Archived main chats are opt-in. Worktrees, databases, plugins,
+   attachments, and other cache files are not removed by this action.
+3. Confirm **Delete without recovery**, or choose **Save a copy on another disk** for
+   supported chat formats. No local copy is created in the first case.
 
-Deleting an archived top-level chat also deletes its descendants. The preview removes overlaps so
-the same file is not counted twice.
+The preview estimates how much space the selection may free. After cleanup, Storage shows the
+available space reported by the operating system. The confirmed chat selection is checked again
+after Codex closes; if it changed, review a fresh preview. When the Codex index is unavailable,
+chat cleanup is disabled, but you can still manage existing snapshots.
 
 ## Recovery snapshots and disk space
 
-A snapshot on the same disk can retain most or all blocks from the deleted chats. In that case the
-space becomes available only after the snapshot is deleted. A snapshot on a different volume can
-free the source volume immediately.
+A snapshot on the same volume can retain the blocks from the deleted chats. To preserve recovery
+and free local space, select another disk. Switcher checks available space before deleting any
+chat. Snapshots for compressed and paginated history are not currently offered: a copied rollout
+alone cannot restore the newer Codex index.
 
-Use **Delete without a snapshot** only when recovery is unnecessary. This expert path requires a
-second confirmation and cannot be undone by Codex Switcher.
-
-To restore a cleanup, open **Storage → Recovery snapshots**, choose **Restore**, and allow the
-application to close and restart Codex. Restoration refuses to overwrite a different chat file.
+Under **Recovery snapshots**, use **Move to another disk** to copy an existing snapshot, verify
+it, and remove the original. If the destination path changes, select the individual snapshot
+folder with **Locate snapshot**. If the destination does not support verifying directory writes,
+Switcher keeps the original registered and leaves the external copy available to locate later.
+To restore, choose **Restore**. Switcher verifies the history files and does not overwrite a
+different chat. Snapshot restore does not guarantee recovery of index-only metadata such as
+custom titles or project assignments.
 
 The chat-visibility rollback snapshot belongs to the Integration workflow. Storage can delete it
 after checking its managed path, manifest and operation ownership, without rehashing the entire

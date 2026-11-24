@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants as fsConstants, createReadStream, type Dirent } from "node:fs";
 import * as fs from "node:fs/promises";
 import path from "node:path";
+import { createZstdDecompress } from "node:zlib";
 
 import {
   atomicWriteFile,
@@ -19,7 +20,10 @@ const CLEANUP_MANIFEST_KIND = "codex-switcher-storage-cleanup";
 const BACKUP_INDEX_VERSION = 1;
 const MAX_ROLLOUT_FILES = 50_000;
 const MAX_FIRST_RECORD_BYTES = 512 * 1024;
+const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
 const COPY_BUFFER_BYTES = 1024 * 1024;
+const ROLLOUT_SUFFIX = /\.jsonl(?:\.zst)?$/u;
+const ROLLOUT_FILE_ID = /([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\.jsonl(?:\.zst)?$/iu;
 const BACKUP_ID_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z-[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const CONFIG_BACKUP_FILE_PATTERN =
@@ -81,6 +85,8 @@ export interface CodexStorageInventory {
   readonly historyBytes: number;
   readonly backupBytes: number;
   readonly reclaimableBytes: number;
+  readonly recommendedThreadIds?: readonly string[];
+  readonly chatIndexUnavailable?: boolean;
   readonly backups: readonly CodexStorageBackup[];
 }
 
@@ -92,6 +98,7 @@ export interface CodexStorageCleanupPreview {
   readonly backupBytes: number;
   readonly immediateReclaimBytes: number;
   readonly unknownExcludedCount: number;
+  readonly snapshotUnsupportedCount?: number;
 }
 
 export interface CodexStorageCleanupOptions {
@@ -101,6 +108,7 @@ export interface CodexStorageCleanupOptions {
   readonly backupDirectory?: string;
   readonly confirmed: true;
   readonly confirmedWithoutBackup?: true;
+  readonly expectedThreadIds?: readonly string[];
   readonly signal?: AbortSignal;
 }
 
@@ -149,6 +157,9 @@ interface RolloutFile {
 interface InternalThread extends CodexStorageThread {
   readonly absolutePath: string | null;
   readonly relativePath: string | null;
+  readonly forkedFromId?: string | null;
+  readonly attachedToThreadId?: string | null;
+  readonly indexed: boolean;
 }
 
 interface CleanupManifestEntry {
@@ -292,11 +303,10 @@ function subagentMetadata(source: unknown): SubagentMetadata {
 }
 
 function classifyThread(
-  parentThreadId: string | null,
   subagentSource: boolean,
   hasTrustedMetadata: boolean,
 ): CodexStorageThreadKind {
-  if (parentThreadId !== null || subagentSource) return "subagent";
+  if (subagentSource) return "subagent";
   return hasTrustedMetadata ? "root" : "unknown";
 }
 
@@ -340,6 +350,15 @@ async function fileSha256(target: string): Promise<string> {
   return hash.digest("hex");
 }
 
+async function syncPath(target: string, mode: "r" | "r+"): Promise<void> {
+  const handle = await fs.open(target, mode);
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
 async function directoryBytes(directory: string): Promise<number> {
   let total = 0;
   const pending = [directory];
@@ -362,6 +381,30 @@ async function directoryBytes(directory: string): Promise<number> {
 }
 
 async function readFirstJsonRecord(target: string): Promise<Record<string, unknown> | null> {
+  if (target.endsWith(".zst")) {
+    const source = createReadStream(target, { end: MAX_FIRST_RECORD_BYTES - 1 });
+    const decoder = createZstdDecompress();
+    source.on("error", (error) => decoder.destroy(error));
+    source.pipe(decoder);
+    try {
+      const chunks: Buffer[] = [];
+      let total = 0;
+      for await (const chunk of decoder as AsyncIterable<Buffer>) {
+        const newline = chunk.indexOf(0x0a);
+        const prefix = newline < 0 ? chunk : chunk.subarray(0, newline);
+        total += prefix.length;
+        if (total > MAX_FIRST_RECORD_BYTES) return null;
+        chunks.push(prefix);
+        if (newline >= 0) return record(JSON.parse(Buffer.concat(chunks, total).toString("utf8")));
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      source.destroy();
+      decoder.destroy();
+    }
+  }
   const handle = await fs.open(target, "r");
   try {
     const buffer = Buffer.allocUnsafe(MAX_FIRST_RECORD_BYTES);
@@ -422,9 +465,12 @@ function parseCleanupManifest(source: string): CleanupManifest | null {
     item["schemaVersion"] !== CLEANUP_MANIFEST_VERSION ||
     item["kind"] !== CLEANUP_MANIFEST_KIND ||
     nonEmptyString(item["backupId"]) === null ||
-    nonEmptyString(item["createdAt"]) === null ||
+    typeof item["createdAt"] !== "string" ||
+    !Number.isFinite(Date.parse(item["createdAt"])) ||
     nonEmptyString(item["codexHomeFingerprint"]) === null ||
-    !Array.isArray(item["entries"])
+    !Array.isArray(item["entries"]) ||
+    item["entries"].length > MAX_ROLLOUT_FILES ||
+    item["entries"].length === 0
   ) {
     return null;
   }
@@ -441,6 +487,7 @@ function parseCleanupManifest(source: string): CleanupManifest | null {
       sourceRelativePath === null ||
       backupRelativePath === null ||
       sha256 === null ||
+      !/^[a-f0-9]{64}$/u.test(sha256) ||
       typeof size !== "number" ||
       !Number.isSafeInteger(size) ||
       size < 0
@@ -453,7 +500,7 @@ function parseCleanupManifest(source: string): CleanupManifest | null {
     schemaVersion: 1,
     kind: CLEANUP_MANIFEST_KIND,
     backupId: item["backupId"] as string,
-    createdAt: item["createdAt"] as string,
+    createdAt: item["createdAt"],
     codexHomeFingerprint: item["codexHomeFingerprint"] as string,
     entries,
   };
@@ -551,77 +598,10 @@ export class CodexStorageCleanerService {
   }
 
   public async inventory(): Promise<CodexStorageInventory> {
-    const [apiInventory, rolloutFiles, backups] = await Promise.all([
-      this.#readAppServerInventory(),
-      this.#scanRollouts(),
+    const [{ threads, chatIndexUnavailable }, backups] = await Promise.all([
+      this.#internalInventory(true),
       this.listBackups(),
     ]);
-    const { files: fileById, conflicts } = this.#rolloutFilesById(rolloutFiles);
-    const threadsById = new Map<string, InternalThread>();
-    for (const entry of [...apiInventory.active, ...apiInventory.archived]) {
-      const archived = apiInventory.archivedIds.has(entry.id);
-      const file = fileById.get(entry.id);
-      const apiSubagent = subagentMetadata(entry.source);
-      const parentThreadId = entry.parentThreadId ?? file?.parentThreadId ?? null;
-      const kind = conflicts.has(entry.id)
-        ? "unknown"
-        : classifyThread(
-            parentThreadId,
-            apiSubagent.isSubagent || file?.sourceIsSubagent === true,
-            true,
-          );
-      const cwd = entry.cwd || file?.cwd || "";
-      threadsById.set(entry.id, {
-        id: entry.id,
-        parentThreadId,
-        name: entry.name,
-        agentNickname:
-          entry.agentNickname ?? apiSubagent.agentNickname ?? file?.agentNickname ?? null,
-        agentRole: entry.agentRole ?? apiSubagent.agentRole ?? file?.agentRole ?? null,
-        agentPath: apiSubagent.agentPath ?? file?.agentPath ?? null,
-        subagentType: apiSubagent.type ?? file?.subagentType ?? null,
-        workspaceName: this.#workspaceName(cwd),
-        archived,
-        kind,
-        sizeBytes: file?.size ?? 0,
-        descendantCount: 0,
-        descendantBytes: 0,
-        updatedAt: safeTimestamp(
-          entry.updatedAt > 0 ? entry.updatedAt * 1_000 : (file?.updatedAt ?? 0),
-        ),
-        protected: !archived && kind === "root",
-        snapshotAvailable: file !== undefined && !conflicts.has(entry.id),
-        absolutePath: file?.absolutePath ?? null,
-        relativePath: file?.relativePath ?? null,
-      });
-      fileById.delete(entry.id);
-    }
-    for (const file of fileById.values()) {
-      const kind = conflicts.has(file.id)
-        ? "unknown"
-        : classifyThread(file.parentThreadId, file.sourceIsSubagent, file.metadataTrusted);
-      threadsById.set(file.id, {
-        id: file.id,
-        parentThreadId: file.parentThreadId,
-        name: null,
-        agentNickname: file.agentNickname,
-        agentRole: file.agentRole,
-        agentPath: file.agentPath,
-        subagentType: file.subagentType,
-        workspaceName: this.#workspaceName(file.cwd ?? ""),
-        archived: file.archived,
-        kind,
-        sizeBytes: file.size,
-        descendantCount: 0,
-        descendantBytes: 0,
-        updatedAt: safeTimestamp(file.updatedAt),
-        protected: !file.archived && kind === "root",
-        snapshotAvailable: !conflicts.has(file.id),
-        absolutePath: file.absolutePath,
-        relativePath: file.relativePath,
-      });
-    }
-    const threads = this.#withDescendantTotals([...threadsById.values()]);
     const activeRoots = this.#summary(
       threads.filter((item) => !item.archived && item.kind === "root"),
     );
@@ -630,9 +610,14 @@ export class CodexStorageCleanerService {
     const unknown = this.#summary(threads.filter((item) => item.kind === "unknown"));
     const historyBytes = threads.reduce((total, item) => total + item.sizeBytes, 0);
     const backupBytes = backups.reduce((total, item) => total + item.bytes, 0);
-    const reclaimable = new Set(
-      threads.filter((item) => item.kind === "subagent" || item.archived).map((item) => item.id),
-    );
+    const recommended = this.#previewFromThreads(threads, {
+      preset: "subagents",
+      backupMode: "none",
+    });
+    const reclaimable = this.#previewFromThreads(threads, {
+      preset: "subagents-and-archived",
+      backupMode: "none",
+    });
     return {
       scannedAt: this.#now().toISOString(),
       defaultBackupLocationPath: this.#defaultBackupRoot,
@@ -643,9 +628,9 @@ export class CodexStorageCleanerService {
       unknown,
       historyBytes,
       backupBytes,
-      reclaimableBytes: threads
-        .filter((item) => reclaimable.has(item.id))
-        .reduce((total, item) => total + item.sizeBytes, 0),
+      recommendedThreadIds: recommended.selectedThreadIds,
+      ...(chatIndexUnavailable ? { chatIndexUnavailable: true } : {}),
+      reclaimableBytes: reclaimable.bytes,
       backups,
     };
   }
@@ -656,7 +641,7 @@ export class CodexStorageCleanerService {
     readonly backupMode: CodexStorageBackupMode;
     readonly backupDirectory?: string;
   }): Promise<CodexStorageCleanupPreview> {
-    const threads = await this.#internalInventory();
+    const { threads } = await this.#internalInventory();
     const preview = this.#previewFromThreads(threads, input);
     if (
       input.backupMode === "recovery-snapshot" &&
@@ -688,8 +673,20 @@ export class CodexStorageCleanerService {
     let client: CodexAppServerClient | null = null;
     try {
       await lease.assertOwned();
-      const threads = await this.#internalInventory();
+      const { threads } = await this.#internalInventory();
       const preview = this.#previewFromThreads(threads, options);
+      if (options.expectedThreadIds !== undefined) {
+        const approved = new Set(options.expectedThreadIds);
+        if (
+          preview.itemCount !== approved.size ||
+          preview.selectedThreadIds.some((id) => !approved.has(id))
+        ) {
+          throw new CodexStorageCleanerError(
+            "invalid-selection",
+            "The cleanup selection changed; preview it again",
+          );
+        }
+      }
       if (preview.itemCount === 0) {
         throw new CodexStorageCleanerError("invalid-selection", "No deletable chats were selected");
       }
@@ -729,18 +726,24 @@ export class CodexStorageCleanerService {
           failedThreadIds.push(id);
         }
       }
-      await client.refreshThreadIndex();
-      const remaining = await this.#scanRollouts();
-      const remainingIds = new Set(remaining.map((item) => item.id));
-      const verifiedDeleted = preview.selectedThreadIds.filter((id) => !remainingIds.has(id));
+      const [active, archived, remaining] = await Promise.all([
+        client.listThreads(false, { refreshIndex: true }),
+        client.listThreads(true, { refreshIndex: true }),
+        this.#scanRollouts(),
+      ]);
+      const remainingIds = new Set([...active, ...archived, ...remaining].map((item) => item.id));
+      const failedIds = new Set(failedThreadIds);
+      const verifiedDeleted = new Set(
+        preview.selectedThreadIds.filter((id) => !remainingIds.has(id) && !failedIds.has(id)),
+      );
       for (const id of preview.selectedThreadIds) {
         if (remainingIds.has(id) && !failedThreadIds.includes(id)) failedThreadIds.push(id);
       }
       return {
         backupId,
-        deletedCount: verifiedDeleted.length,
+        deletedCount: verifiedDeleted.size,
         deletedBytes: selected
-          .filter((thread) => !remainingIds.has(thread.id))
+          .filter((thread) => verifiedDeleted.has(thread.id))
           .reduce((total, thread) => total + thread.sizeBytes, 0),
         failedThreadIds,
       };
@@ -835,21 +838,54 @@ export class CodexStorageCleanerService {
     let client: CodexAppServerClient | null = null;
     try {
       const located = await this.#findBackup(backupId);
+      const existing = this.#rolloutFilesById(await this.#scanRollouts());
+      client = await this.#openClient();
+      const [activeBefore, archivedBefore] = await Promise.all([
+        client.listThreads(false),
+        client.listThreads(true),
+      ]);
+      const indexedBefore = new Set(
+        [...activeBefore, ...archivedBefore].map((thread) => thread.id),
+      );
       let restoredCount = 0;
       let alreadyPresentCount = 0;
+      const pending: Array<{ source: string; target: string; entry: CleanupManifestEntry }> = [];
       for (const entry of located.manifest.entries) {
         await lease.assertOwned();
         const source = this.#safeBackupEntryPath(located.directory, entry.backupRelativePath);
         const target = this.#safeCodexEntryPath(entry.sourceRelativePath);
+        const current = existing.files.get(entry.threadId);
+        if (
+          existing.conflicts.has(entry.threadId) ||
+          (current !== undefined && current.absolutePath !== target) ||
+          (current === undefined && indexedBefore.has(entry.threadId))
+        ) {
+          throw new CodexStorageCleanerError(
+            "backup-conflict",
+            "The chat already exists at a different location",
+          );
+        }
+        if (!target.endsWith(".jsonl")) {
+          throw new CodexStorageCleanerError(
+            "invalid-selection",
+            "This snapshot requires a newer restore format",
+          );
+        }
+        await this.#assertSafePathComponents(source, located.directory);
         await this.#assertRegularFile(source);
         await this.#assertSafePathComponents(target, this.#codexHome);
-        if ((await fileSha256(source)) !== entry.sha256) {
+        if (
+          (await fs.lstat(source)).size !== entry.size ||
+          (await fileSha256(source)) !== entry.sha256 ||
+          metadataFromRecord(await readFirstJsonRecord(source)).id !== entry.threadId
+        ) {
           throw new CodexStorageCleanerError(
             "verification-failed",
             "Recovery snapshot verification failed",
           );
         }
         try {
+          await this.#assertRegularFile(target);
           const existingHash = await fileSha256(target);
           if (existingHash === entry.sha256) {
             alreadyPresentCount += 1;
@@ -863,23 +899,58 @@ export class CodexStorageCleanerService {
           if (error instanceof CodexStorageCleanerError || errnoCode(error) !== "ENOENT")
             throw error;
         }
-        await ensurePrivateDirectory(this.#pathApi.dirname(target), { platform: this.#platform });
-        const temporary = `${target}.codex-switcher-restore-${this.#randomId()}`;
-        await withFileOperationRetry(() =>
-          fs.copyFile(source, temporary, fsConstants.COPYFILE_FICLONE),
-        );
-        if ((await fileSha256(temporary)) !== entry.sha256) {
-          await fs.unlink(temporary).catch(() => undefined);
-          throw new CodexStorageCleanerError(
-            "verification-failed",
-            "Restored chat verification failed",
-          );
-        }
-        await withFileOperationRetry(() => fs.rename(temporary, target));
-        restoredCount += 1;
+        pending.push({ source, target, entry });
       }
-      client = await this.#openClient();
-      await client.refreshThreadIndex();
+      const storage = await fs.statfs(this.#codexHome);
+      if (
+        storage.bsize * storage.bavail <
+        pending.reduce((sum, item) => sum + item.entry.size, 0)
+      ) {
+        throw new CodexStorageCleanerError(
+          "backup-space-insufficient",
+          "Not enough free space to restore the snapshot",
+        );
+      }
+      for (const { source, target, entry } of pending) {
+        await lease.assertOwned();
+        await this.#assertSafePathComponents(target, this.#codexHome);
+        await ensurePrivateDirectory(this.#pathApi.dirname(target), { platform: this.#platform });
+        const temporaryDirectory = await fs.mkdtemp(
+          this.#pathApi.join(this.#pathApi.dirname(target), ".switcher-restore-"),
+        );
+        const temporary = this.#pathApi.join(temporaryDirectory, "rollout");
+        try {
+          await withFileOperationRetry(() =>
+            fs.copyFile(
+              source,
+              temporary,
+              fsConstants.COPYFILE_FICLONE | fsConstants.COPYFILE_EXCL,
+            ),
+          );
+          if ((await fileSha256(temporary)) !== entry.sha256) {
+            throw new CodexStorageCleanerError(
+              "verification-failed",
+              "Restored chat verification failed",
+            );
+          }
+          await fs.link(temporary, target); // Never replace a new chat at the destination.
+          restoredCount += 1;
+        } finally {
+          await fs.unlink(temporary).catch(() => undefined);
+          await fs.rmdir(temporaryDirectory).catch(() => undefined);
+        }
+      }
+      const [active, archived] = await Promise.all([
+        client.listThreads(false, { refreshIndex: true }),
+        client.listThreads(true, { refreshIndex: true }),
+      ]);
+      const indexed = new Set([...active, ...archived].map((thread) => thread.id));
+      if (located.manifest.entries.some((entry) => !indexed.has(entry.threadId))) {
+        throw new CodexStorageCleanerError(
+          "verification-failed",
+          "Codex did not index all restored chats",
+        );
+      }
       return { backupId, restoredCount, alreadyPresentCount };
     } finally {
       await client?.close().catch(() => undefined);
@@ -928,7 +999,9 @@ export class CodexStorageCleanerService {
     try {
       await lease.assertOwned();
       const located = await this.#findBackup(backupId);
-      await fs.rm(located.directory, { recursive: true, force: false });
+      await this.#removeSnapshotFiles(located.directory, located.manifest, () =>
+        lease.assertOwned(),
+      );
       const index = await this.#readBackupIndex();
       await this.#writeBackupIndex({
         schemaVersion: 1,
@@ -950,7 +1023,14 @@ export class CodexStorageCleanerService {
         client.listThreads(false),
         client.listThreads(true),
       ]);
-      return { active, archived, archivedIds: new Set(archived.map((item) => item.id)) };
+      const archivedIds = new Set(archived.map((item) => item.id));
+      if (active.some((item) => archivedIds.has(item.id))) {
+        throw new CodexStorageCleanerError(
+          "verification-failed",
+          "Codex listed a chat as both active and archived",
+        );
+      }
+      return { active, archived, archivedIds };
     } finally {
       await client.close();
     }
@@ -965,25 +1045,28 @@ export class CodexStorageCleanerService {
     return client;
   }
 
-  async #internalInventory(): Promise<readonly InternalThread[]> {
+  async #internalInventory(allowDiskOnly = false) {
     const [apiInventory, rolloutFiles] = await Promise.all([
-      this.#readAppServerInventory(),
+      this.#readAppServerInventory().catch((error: unknown) => {
+        if (!allowDiskOnly) throw error;
+        return null;
+      }),
       this.#scanRollouts(),
     ]);
     const { files, conflicts } = this.#rolloutFilesById(rolloutFiles);
     const result: InternalThread[] = [];
-    for (const entry of [...apiInventory.active, ...apiInventory.archived]) {
+    for (const entry of [...(apiInventory?.active ?? []), ...(apiInventory?.archived ?? [])]) {
       const file = files.get(entry.id);
-      const archived = apiInventory.archivedIds.has(entry.id);
+      const archived = apiInventory?.archivedIds.has(entry.id) === true && file?.archived !== false;
       const apiSubagent = subagentMetadata(entry.source);
       const parentThreadId = entry.parentThreadId ?? file?.parentThreadId ?? null;
-      const kind = conflicts.has(entry.id)
-        ? "unknown"
-        : classifyThread(
-            parentThreadId,
-            apiSubagent.isSubagent || file?.sourceIsSubagent === true,
-            true,
-          );
+      const kind =
+        conflicts.has(entry.id) ||
+        (file?.parentThreadId != null &&
+          entry.parentThreadId !== null &&
+          file.parentThreadId !== entry.parentThreadId)
+          ? "unknown"
+          : classifyThread(apiSubagent.isSubagent || file?.sourceIsSubagent === true, true);
       result.push({
         id: entry.id,
         parentThreadId,
@@ -999,18 +1082,29 @@ export class CodexStorageCleanerService {
         sizeBytes: file?.size ?? 0,
         descendantCount: 0,
         descendantBytes: 0,
-        updatedAt: safeTimestamp((entry.updatedAt || 0) * 1_000),
-        protected: !archived && kind === "root",
-        snapshotAvailable: file !== undefined && !conflicts.has(entry.id),
+        updatedAt: safeTimestamp(
+          entry.updatedAt > 0 ? entry.updatedAt * 1_000 : (file?.updatedAt ?? 0),
+        ),
+        protected:
+          (!archived && kind === "root") || file === undefined || entry.attachedToThreadId != null,
+        // A rollout alone is not a reliable recovery artifact for paginated history.
+        snapshotAvailable:
+          file !== undefined &&
+          kind !== "unknown" &&
+          !file.absolutePath.endsWith(".zst") &&
+          (entry.historyMode == null || entry.historyMode === "legacy"),
         absolutePath: file?.absolutePath ?? null,
         relativePath: file?.relativePath ?? null,
+        forkedFromId: entry.forkedFromId ?? null,
+        attachedToThreadId: entry.attachedToThreadId ?? null,
+        indexed: true,
       });
       files.delete(entry.id);
     }
     for (const file of files.values()) {
       const kind = conflicts.has(file.id)
         ? "unknown"
-        : classifyThread(file.parentThreadId, file.sourceIsSubagent, file.metadataTrusted);
+        : classifyThread(file.sourceIsSubagent, file.metadataTrusted);
       result.push({
         id: file.id,
         parentThreadId: file.parentThreadId,
@@ -1026,13 +1120,17 @@ export class CodexStorageCleanerService {
         descendantCount: 0,
         descendantBytes: 0,
         updatedAt: safeTimestamp(file.updatedAt),
-        protected: !file.archived && kind === "root",
-        snapshotAvailable: !conflicts.has(file.id),
+        protected: true,
+        snapshotAvailable: false,
         absolutePath: file.absolutePath,
         relativePath: file.relativePath,
+        indexed: false,
       });
     }
-    return this.#withDescendantTotals(result);
+    return {
+      threads: this.#withDescendantTotals(result),
+      chatIndexUnavailable: apiInventory === null,
+    };
   }
 
   #previewFromThreads(
@@ -1045,7 +1143,10 @@ export class CodexStorageCleanerService {
   ): CodexStorageCleanupPreview {
     const byId = new Map(threads.map((thread) => [thread.id, thread]));
     const children = new Map<string, InternalThread[]>();
+    const referenced = new Set<string>();
     for (const thread of threads) {
+      if (thread.forkedFromId != null) referenced.add(thread.forkedFromId);
+      if (thread.attachedToThreadId != null) referenced.add(thread.attachedToThreadId);
       if (thread.parentThreadId === null) continue;
       const group = children.get(thread.parentThreadId) ?? [];
       group.push(thread);
@@ -1055,7 +1156,10 @@ export class CodexStorageCleanerService {
     if (input.preset !== undefined) {
       for (const thread of threads) {
         if (
-          (input.preset === "subagents" && thread.kind === "subagent") ||
+          (input.preset === "subagents" &&
+            thread.kind === "subagent" &&
+            thread.parentThreadId !== null &&
+            byId.has(thread.parentThreadId)) ||
           (input.preset === "archived" && thread.archived) ||
           (input.preset === "subagents-and-archived" &&
             (thread.kind === "subagent" || thread.archived))
@@ -1072,11 +1176,18 @@ export class CodexStorageCleanerService {
     for (const id of requested) {
       const thread = byId.get(id);
       if (thread === undefined || thread.protected || thread.kind === "unknown") continue;
-      const closure = this.#deletableClosure(id, byId, children);
+      const closure = this.#deletableClosure(id, byId, children, referenced);
       if (closure === null) {
         unknownExcludedCount += 1;
         continue;
       }
+      if (
+        thread.kind === "subagent" &&
+        [...closure].some(
+          (childId) => byId.get(childId)?.kind !== "subagent" && !requested.has(childId),
+        )
+      )
+        continue;
       for (const closureId of closure) selected.add(closureId);
     }
     const deleteRootIds = [...selected].filter((id) => {
@@ -1090,6 +1201,10 @@ export class CodexStorageCleanerService {
       return true;
     });
     const bytes = [...selected].reduce((total, id) => total + (byId.get(id)?.sizeBytes ?? 0), 0);
+    const snapshotUnsupportedCount =
+      input.backupMode === "recovery-snapshot"
+        ? [...selected].filter((id) => byId.get(id)?.snapshotAvailable !== true).length
+        : 0;
     return {
       selectedThreadIds: [...selected],
       deleteRootIds,
@@ -1098,6 +1213,7 @@ export class CodexStorageCleanerService {
       backupBytes: input.backupMode === "recovery-snapshot" ? bytes : 0,
       immediateReclaimBytes: input.backupMode === "recovery-snapshot" ? 0 : bytes,
       unknownExcludedCount,
+      ...(snapshotUnsupportedCount === 0 ? {} : { snapshotUnsupportedCount }),
     };
   }
 
@@ -1105,19 +1221,217 @@ export class CodexStorageCleanerService {
     rootId: string,
     threads: ReadonlyMap<string, InternalThread>,
     children: ReadonlyMap<string, readonly InternalThread[]>,
+    referenced: ReadonlySet<string>,
     visiting = new Set<string>(),
   ): ReadonlySet<string> | null {
     if (visiting.has(rootId)) return null;
     const root = threads.get(rootId);
-    if (root === undefined || root.protected || root.kind === "unknown") return null;
+    if (
+      root === undefined ||
+      root.protected ||
+      root.kind === "unknown" ||
+      !root.indexed ||
+      root.absolutePath === null ||
+      referenced.has(rootId)
+    )
+      return null;
     const nextVisiting = new Set(visiting).add(rootId);
     const result = new Set([rootId]);
     for (const child of children.get(rootId) ?? []) {
-      const nested = this.#deletableClosure(child.id, threads, children, nextVisiting);
+      const nested = this.#deletableClosure(child.id, threads, children, referenced, nextVisiting);
       if (nested === null) return null;
       for (const id of nested) result.add(id);
     }
     return result;
+  }
+
+  public async moveBackup(
+    backupId: string,
+    destinationRoot: string,
+  ): Promise<{ sourceRemoved: boolean }> {
+    const lease = await this.#leaseManager.acquire({ operation: "storage-backup-delete" });
+    try {
+      await lease.assertOwned();
+      const source = await this.#findBackup(backupId);
+      const root = await this.#resolveBackupRoot(destinationRoot);
+      const target = this.#pathApi.join(root, "codex-switcher-cleanup", backupId);
+      if (target === source.directory || isWithin(source.directory, target, this.#pathApi)) {
+        throw new CodexStorageCleanerError(
+          "backup-conflict",
+          "Select a different snapshot location",
+        );
+      }
+      await this.#assertSafePathComponents(target, root);
+      await ensurePrivateDirectory(this.#pathApi.dirname(target), { platform: this.#platform });
+      await fs.mkdir(target, { mode: 0o700 });
+      let destinationDurable = false;
+      try {
+        const space = await fs.statfs(root);
+        if (
+          space.bavail * space.bsize <
+          source.manifest.entries.reduce((sum, entry) => sum + entry.size, 0)
+        ) {
+          throw new CodexStorageCleanerError(
+            "backup-space-insufficient",
+            "Not enough space on the selected disk",
+          );
+        }
+        for (const entry of source.manifest.entries) {
+          await lease.assertOwned();
+          const original = this.#safeBackupEntryPath(source.directory, entry.backupRelativePath);
+          const copied = this.#safeBackupEntryPath(target, entry.backupRelativePath);
+          await this.#assertSafePathComponents(original, source.directory);
+          await this.#assertRegularFile(original);
+          await ensurePrivateDirectory(this.#pathApi.dirname(copied), { platform: this.#platform });
+          await fs.copyFile(original, copied, fsConstants.COPYFILE_EXCL);
+          await syncPath(copied, "r+");
+          if (
+            (await fs.lstat(copied)).size !== entry.size ||
+            (await fileSha256(copied)) !== entry.sha256
+          ) {
+            throw new CodexStorageCleanerError(
+              "verification-failed",
+              "Snapshot copy did not match the manifest",
+            );
+          }
+        }
+        await atomicWriteFile(
+          this.#pathApi.join(target, "manifest.json"),
+          `${JSON.stringify(source.manifest, null, 2)}\n`,
+          { platform: this.#platform },
+        );
+        destinationDurable = await this.#syncSnapshotDirectories(
+          root,
+          target,
+          source.manifest.entries,
+        );
+        await lease.assertOwned();
+        if (!destinationDurable) return { sourceRemoved: false };
+        await this.#registerBackup(backupId, target);
+      } catch (error) {
+        // Leave a completed copy available to Locate if committing the index failed.
+        if ((await this.#readManifest(target)) === null) {
+          await fs.rm(target, { recursive: true, force: true }).catch(() => undefined);
+        }
+        throw error;
+      }
+      // The index points to a verified copy now. Never roll it back if old files
+      // cannot be removed, and never remove unrelated files in a snapshot folder.
+      try {
+        await syncPath(this.#pathApi.dirname(this.#backupIndexPath), "r");
+        return {
+          sourceRemoved: await this.#removeSnapshotFiles(
+            source.directory,
+            source.manifest,
+            () => lease.assertOwned(),
+            true,
+          ),
+        };
+      } catch {
+        return { sourceRemoved: false };
+      }
+    } finally {
+      await lease.release();
+    }
+  }
+
+  async #syncSnapshotDirectories(
+    root: string,
+    snapshot: string,
+    entries: readonly CleanupManifestEntry[],
+  ): Promise<boolean> {
+    if (this.#platform === "win32") return false; // File handles are synced; Node cannot fsync directories on Windows.
+    const directories = new Set([root, this.#pathApi.dirname(snapshot), snapshot]);
+    for (const entry of entries) {
+      let directory = this.#pathApi.dirname(
+        this.#safeBackupEntryPath(snapshot, entry.backupRelativePath),
+      );
+      while (!directories.has(directory)) {
+        directories.add(directory);
+        directory = this.#pathApi.dirname(directory);
+      }
+    }
+    try {
+      for (const directory of [...directories].sort((a, b) => b.length - a.length)) {
+        await syncPath(directory, "r");
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async #removeSnapshotFiles(
+    directory: string,
+    manifest: CleanupManifest,
+    assertOwned: () => Promise<void>,
+    verify = false,
+  ): Promise<boolean> {
+    const directories = new Set([directory]);
+    for (const entry of manifest.entries) {
+      await assertOwned();
+      const target = this.#safeBackupEntryPath(directory, entry.backupRelativePath);
+      await this.#assertSafePathComponents(target, directory);
+      try {
+        await this.#assertRegularFile(target);
+        if (verify && (await fileSha256(target)) !== entry.sha256) return false;
+        await fs.unlink(target);
+      } catch (error) {
+        if (errnoCode(error) !== "ENOENT") throw error;
+      }
+      for (
+        let parent = this.#pathApi.dirname(target);
+        parent !== directory;
+        parent = this.#pathApi.dirname(parent)
+      ) {
+        directories.add(parent);
+      }
+    }
+    await assertOwned();
+    await fs.unlink(this.#pathApi.join(directory, "manifest.json"));
+    let removed = true;
+    for (const entry of [...directories].sort((a, b) => b.length - a.length)) {
+      try {
+        await fs.rmdir(entry);
+      } catch (error) {
+        if (
+          errnoCode(error) !== "ENOENT" &&
+          errnoCode(error) !== "ENOTEMPTY" &&
+          errnoCode(error) !== "EEXIST"
+        )
+          throw error;
+        if (errnoCode(error) !== "ENOENT") removed = false;
+      }
+    }
+    return removed;
+  }
+
+  public async locateBackup(candidate: string): Promise<string> {
+    const lease = await this.#leaseManager.acquire({ operation: "storage-restore" });
+    try {
+      const directory = await this.#resolveBackupRoot(candidate);
+      const backupId = this.#pathApi.basename(directory);
+      const located = await this.#readLocatedBackup(backupId, directory);
+      for (const entry of located.manifest.entries) {
+        const target = this.#safeBackupEntryPath(directory, entry.backupRelativePath);
+        await this.#assertSafePathComponents(target, directory);
+        await this.#assertRegularFile(target);
+        if (
+          (await fs.lstat(target)).size !== entry.size ||
+          (await fileSha256(target)) !== entry.sha256
+        ) {
+          throw new CodexStorageCleanerError(
+            "verification-failed",
+            "Snapshot file did not match the manifest",
+          );
+        }
+      }
+      await lease.assertOwned();
+      await this.#registerBackup(backupId, directory);
+      return backupId;
+    } finally {
+      await lease.release();
+    }
   }
 
   #withDescendantTotals(threads: readonly InternalThread[]): readonly InternalThread[] {
@@ -1159,6 +1473,7 @@ export class CodexStorageCleanerService {
     const files = new Map<string, RolloutFile>();
     const conflicts = new Set<string>();
     for (const rollout of rollouts) {
+      if (!rollout.metadataTrusted) conflicts.add(rollout.id);
       const existing = files.get(rollout.id);
       if (existing === undefined) {
         files.set(rollout.id, rollout);
@@ -1186,6 +1501,7 @@ export class CodexStorageCleanerService {
         const directory = pending.pop()!;
         let entries: Dirent[];
         try {
+          if (!(await fs.lstat(directory)).isDirectory()) continue;
           entries = await fs.readdir(directory, { withFileTypes: true });
         } catch (error) {
           if (errnoCode(error) === "ENOENT") continue;
@@ -1197,19 +1513,24 @@ export class CodexStorageCleanerService {
             pending.push(target);
             continue;
           }
-          if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
+          if (!entry.isFile() || !ROLLOUT_SUFFIX.test(entry.name)) continue;
           if (result.length >= MAX_ROLLOUT_FILES) {
             throw new CodexStorageCleanerError(
               "verification-failed",
               "Codex history exceeds the bounded inventory limit",
             );
           }
-          const stat = await fs.lstat(target);
-          if (!stat.isFile() || stat.isSymbolicLink()) continue;
+          const stat = await fs.lstat(target).catch((error: unknown) => {
+            if (errnoCode(error) === "ENOENT") return null;
+            throw error;
+          });
+          if (stat === null || !stat.isFile()) continue;
           const metadata = metadataFromRecord(await readFirstJsonRecord(target));
+          const fileId = ROLLOUT_FILE_ID.exec(entry.name)?.[1];
           const relativePath = this.#pathApi.relative(this.#codexHome, target);
           result.push({
             id:
+              fileId ??
               metadata.id ??
               `unknown-${createHash("sha256").update(relativePath).digest("hex").slice(0, 32)}`,
             absolutePath: target,
@@ -1224,7 +1545,10 @@ export class CodexStorageCleanerService {
             agentPath: metadata.agentPath,
             subagentType: metadata.subagentType,
             cwd: metadata.cwd,
-            metadataTrusted: metadata.id !== null,
+            metadataTrusted:
+              metadata.id !== null &&
+              (fileId === undefined || fileId === metadata.id) &&
+              stat.nlink === 1,
           });
         }
       }
@@ -1237,9 +1561,15 @@ export class CodexStorageCleanerService {
     selectedRoot: string | undefined,
     signal?: AbortSignal,
   ): Promise<string> {
-    const root =
+    const chosenRoot =
       selectedRoot === undefined ? this.#defaultBackupRoot : this.#validateBackupRoot(selectedRoot);
-    await ensurePrivateDirectory(root, { platform: this.#platform, ...(signal ? { signal } : {}) });
+    if (selectedRoot === undefined) {
+      await ensurePrivateDirectory(chosenRoot, {
+        platform: this.#platform,
+        ...(signal ? { signal } : {}),
+      });
+    }
+    const root = await this.#resolveBackupRoot(chosenRoot);
     const requiredBytes = threads.reduce((total, thread) => total + thread.sizeBytes, 0);
     const space = await fs.statfs(root);
     if (Number(space.bavail) * Number(space.bsize) < requiredBytes) {
@@ -1250,12 +1580,14 @@ export class CodexStorageCleanerService {
     }
     const backupId = `${this.#now().toISOString().replace(/[:.]/gu, "-")}-${this.#randomId()}`;
     const directory = this.#pathApi.join(root, "codex-switcher-cleanup", backupId);
-    const filesDirectory = this.#pathApi.join(directory, "files");
-    await ensurePrivateDirectory(filesDirectory, {
+    await this.#assertSafePathComponents(directory, root);
+    await ensurePrivateDirectory(this.#pathApi.dirname(directory), {
       platform: this.#platform,
       ...(signal ? { signal } : {}),
     });
+    await fs.mkdir(directory, { mode: 0o700 });
     const entries: CleanupManifestEntry[] = [];
+    let manifestWritten = false;
     try {
       for (const thread of threads) {
         if (signal?.aborted === true) throw signal.reason;
@@ -1272,11 +1604,21 @@ export class CodexStorageCleanerService {
           platform: this.#platform,
           ...(signal ? { signal } : {}),
         });
+        await this.#assertSafePathComponents(thread.absolutePath, this.#codexHome);
+        await this.#assertRegularFile(thread.absolutePath);
         await withFileOperationRetry(() =>
-          fs.copyFile(thread.absolutePath!, destination, fsConstants.COPYFILE_FICLONE),
+          fs.copyFile(
+            thread.absolutePath!,
+            destination,
+            fsConstants.COPYFILE_FICLONE | fsConstants.COPYFILE_EXCL,
+          ),
         );
+        await syncPath(destination, "r+");
         const sha256 = await fileSha256(destination);
-        if (sha256 !== (await fileSha256(thread.absolutePath))) {
+        if (
+          (await fs.lstat(destination)).size !== thread.sizeBytes ||
+          sha256 !== (await fileSha256(thread.absolutePath))
+        ) {
           throw new CodexStorageCleanerError(
             "verification-failed",
             "Recovery snapshot did not match its source",
@@ -1305,6 +1647,16 @@ export class CodexStorageCleanerService {
         `${JSON.stringify(manifest, null, 2)}\n`,
         { platform: this.#platform, ...(signal ? { signal } : {}) },
       );
+      manifestWritten = true;
+      if (
+        !(await this.#syncSnapshotDirectories(root, directory, entries)) &&
+        this.#platform !== "win32"
+      ) {
+        throw new CodexStorageCleanerError(
+          "verification-failed",
+          "Could not durably save the recovery snapshot",
+        );
+      }
       const index = await this.#readBackupIndex();
       await this.#writeBackupIndex({
         schemaVersion: 1,
@@ -1313,9 +1665,12 @@ export class CodexStorageCleanerService {
           { backupId, directory },
         ],
       });
+      if (this.#platform !== "win32")
+        await syncPath(this.#pathApi.dirname(this.#backupIndexPath), "r");
       return backupId;
     } catch (error) {
-      await fs.rm(directory, { recursive: true, force: true }).catch(() => undefined);
+      if (!manifestWritten)
+        await fs.rm(directory, { recursive: true, force: true }).catch(() => undefined);
       throw error;
     }
   }
@@ -1336,6 +1691,24 @@ export class CodexStorageCleanerService {
       );
     }
     return normalized;
+  }
+
+  async #resolveBackupRoot(candidate: string): Promise<string> {
+    const root = this.#validateBackupRoot(await fs.realpath(candidate));
+    const home = await fs.realpath(this.#codexHome).catch((error: unknown) => {
+      if (errnoCode(error) === "ENOENT") return this.#codexHome;
+      throw error;
+    });
+    if (
+      normalizedIdentity(root, this.#platform) === normalizedIdentity(home, this.#platform) ||
+      isWithin(home, root, this.#pathApi)
+    ) {
+      throw new CodexStorageCleanerError(
+        "unsafe-path",
+        "Recovery snapshots cannot be stored inside CODEX_HOME",
+      );
+    }
+    return root;
   }
 
   async #isDifferentVolume(candidate: string): Promise<boolean> {
@@ -1515,9 +1888,10 @@ export class CodexStorageCleanerService {
 
   async #readManifest(directory: string): Promise<CleanupManifest | null> {
     try {
-      return parseCleanupManifest(
-        await fs.readFile(this.#pathApi.join(directory, "manifest.json"), "utf8"),
-      );
+      const target = this.#pathApi.join(directory, "manifest.json");
+      await this.#assertRegularFile(target);
+      if ((await fs.lstat(target)).size > MAX_MANIFEST_BYTES) return null;
+      return parseCleanupManifest(await fs.readFile(target, "utf8"));
     } catch {
       return null;
     }
@@ -1534,8 +1908,13 @@ export class CodexStorageCleanerService {
     if (entry === undefined) {
       throw new CodexStorageCleanerError("backup-missing", "Recovery snapshot was not found");
     }
-    const normalizedDirectory = this.#pathApi.normalize(entry.directory);
+    return this.#readLocatedBackup(backupId, entry.directory);
+  }
+
+  async #readLocatedBackup(backupId: string, directory: string) {
+    const normalizedDirectory = this.#pathApi.normalize(directory);
     if (
+      !BACKUP_ID_PATTERN.test(backupId) ||
       this.#pathApi.basename(normalizedDirectory) !== backupId ||
       this.#pathApi.basename(this.#pathApi.dirname(normalizedDirectory)) !==
         "codex-switcher-cleanup"
@@ -1545,19 +1924,41 @@ export class CodexStorageCleanerService {
         "Recovery snapshot path does not match the managed storage layout",
       );
     }
+    const parent = await fs.lstat(this.#pathApi.dirname(normalizedDirectory)).catch(() => null);
     const directoryStat = await fs.lstat(normalizedDirectory).catch(() => null);
-    if (directoryStat === null || directoryStat.isSymbolicLink() || !directoryStat.isDirectory()) {
+    if (parent?.isDirectory() !== true || directoryStat?.isDirectory() !== true) {
       throw new CodexStorageCleanerError(
         "backup-missing",
         "Recovery snapshot directory is unavailable",
       );
     }
+    await this.#resolveBackupRoot(normalizedDirectory);
     const manifest = await this.#readManifest(normalizedDirectory);
     if (manifest === null || manifest.backupId !== backupId) {
       throw new CodexStorageCleanerError(
         "backup-missing",
         "Recovery snapshot manifest is unavailable",
       );
+    }
+    const seen = new Set<string>();
+    for (const entry of manifest.entries) {
+      const target = this.#safeCodexEntryPath(entry.sourceRelativePath);
+      if (
+        !ROLLOUT_SUFFIX.test(target) ||
+        entry.backupRelativePath !== this.#pathApi.join("files", entry.sourceRelativePath) ||
+        !isWithin(
+          this.#pathApi.join(normalizedDirectory, "files"),
+          this.#safeBackupEntryPath(normalizedDirectory, entry.backupRelativePath),
+          this.#pathApi,
+        ) ||
+        seen.has(target)
+      ) {
+        throw new CodexStorageCleanerError(
+          "unsafe-path",
+          "The snapshot contains an unsupported file path",
+        );
+      }
+      seen.add(target);
     }
     const expectedFingerprint = createHash("sha256")
       .update(normalizedIdentity(this.#codexHome, this.#platform))
@@ -1569,6 +1970,17 @@ export class CodexStorageCleanerService {
       );
     }
     return { directory: normalizedDirectory, manifest };
+  }
+
+  async #registerBackup(backupId: string, directory: string): Promise<void> {
+    const index = await this.#readBackupIndex();
+    await this.#writeBackupIndex({
+      schemaVersion: 1,
+      entries: [
+        ...index.entries.filter((entry) => entry.backupId !== backupId),
+        { backupId, directory },
+      ],
+    });
   }
 
   async #readBackupIndex(): Promise<BackupIndex> {

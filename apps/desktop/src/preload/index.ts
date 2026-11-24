@@ -70,6 +70,10 @@ import {
   deleteStorageBackupResponseSchema,
   deleteAllStorageBackupsRequestSchema,
   deleteAllStorageBackupsResponseSchema,
+  locateStorageBackupRequestSchema,
+  locateStorageBackupResponseSchema,
+  moveStorageBackupRequestSchema,
+  moveStorageBackupResponseSchema,
   manualUpgradeRequestSchema,
   manualUpgradeStatusResponseSchema,
   openManualUpgradePageResponseSchema,
@@ -547,6 +551,28 @@ const rendererApi: RendererApi = Object.freeze({
       request,
     );
     return deleteAllStorageBackupsResponseSchema.parse(response);
+  },
+  async moveStorageBackup(input: {
+    readonly backupId: string;
+    readonly backupDirectoryToken: string;
+  }) {
+    const request = moveStorageBackupRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      ...input,
+      confirmed: true,
+    });
+    return moveStorageBackupResponseSchema.parse(
+      await ipcRenderer.invoke(ipcChannels.moveStorageBackup, request),
+    );
+  },
+  async locateStorageBackup(backupDirectoryToken: string) {
+    const request = locateStorageBackupRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      backupDirectoryToken,
+    });
+    return locateStorageBackupResponseSchema.parse(
+      await ipcRenderer.invoke(ipcChannels.locateStorageBackup, request),
+    );
   },
   async getUsageSummary(startAt: string, endAt: string) {
     const request = usageSummaryRequestSchema.parse({

@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { zstdCompressSync } from "node:zlib";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -24,6 +25,7 @@ const fakeAppServer = String.raw`
 import { createInterface } from "node:readline";
 import { readdir, readFile, stat, unlink } from "node:fs/promises";
 import path from "node:path";
+import { zstdDecompressSync } from "node:zlib";
 const home = process.env.CODEX_HOME;
 async function scan(directory, archived) {
   const result = [];
@@ -35,9 +37,14 @@ async function scan(directory, archived) {
     for (const entry of entries) {
       const target = path.join(current, entry.name);
       if (entry.isDirectory()) { pending.push(target); continue; }
-      if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
-      const source = await readFile(target, "utf8");
-      const first = JSON.parse(source.split(/\r?\n/u, 1)[0]);
+      if (!entry.isFile() || !/\.jsonl(?:\.zst)?$/u.test(entry.name)) continue;
+      const compressed = entry.name.endsWith(".zst");
+      const bytes = await readFile(target);
+      let first;
+      try {
+        const source = (compressed ? zstdDecompressSync(bytes) : bytes).toString("utf8");
+        first = JSON.parse(source.split(/\r?\n/u, 1)[0]);
+      } catch { continue; }
       const payload = first.payload;
       const details = await stat(target);
       result.push({
@@ -49,6 +56,7 @@ async function scan(directory, archived) {
         agentRole: payload.agent_role ?? null,
         cwd: payload.cwd,
         path: target,
+        historyMode: compressed ? "paginated" : "legacy",
         createdAt: Math.floor(details.birthtimeMs / 1000),
         updatedAt: Math.floor(details.mtimeMs / 1000),
         source: payload.source ?? "cli",
@@ -62,6 +70,7 @@ async function all() {
   return [
     ...(await scan(path.join(home, "sessions"), false)),
     ...(await scan(path.join(home, "archived_sessions"), true)),
+    ...JSON.parse(await readFile(path.join(home, "indexed-fixture.json"), "utf8").catch(() => "[]")),
   ];
 }
 async function removeTree(id) {
@@ -70,7 +79,7 @@ async function removeTree(id) {
     await removeTree(child.id);
   }
   const item = items.find((candidate) => candidate.id === id);
-  if (item) await unlink(item.path);
+  if (item?.path) await unlink(item.path);
 }
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
 lines.on("line", async (line) => {
@@ -83,7 +92,8 @@ lines.on("line", async (line) => {
     } else if (message.method === "thread/list") {
       const items = await all();
       result = {
-        data: items.filter((item) => item.archived === Boolean(message.params.archived)),
+        data: items.filter((item) => item.archived === Boolean(message.params.archived) &&
+          (!item.otherProvider || message.params.modelProviders?.length === 0)),
         nextCursor: null,
       };
     } else if (message.method === "thread/loaded/list") {
@@ -148,10 +158,9 @@ async function writeRollout(
 
 describe("CodexStorageCleanerService", () => {
   it("classifies only positive subagent evidence as a subagent", () => {
-    expect(codexStorageCleanerInternals.classifyThread(null, false, true)).toBe("root");
-    expect(codexStorageCleanerInternals.classifyThread("parent", false, true)).toBe("subagent");
-    expect(codexStorageCleanerInternals.classifyThread(null, true, true)).toBe("subagent");
-    expect(codexStorageCleanerInternals.classifyThread(null, false, false)).toBe("unknown");
+    expect(codexStorageCleanerInternals.classifyThread(false, true)).toBe("root");
+    expect(codexStorageCleanerInternals.classifyThread(true, true)).toBe("subagent");
+    expect(codexStorageCleanerInternals.classifyThread(false, false)).toBe("unknown");
   });
 
   it("backs up, deletes, and restores a selected subagent without touching its root", async () => {
@@ -217,6 +226,44 @@ describe("CodexStorageCleanerService", () => {
     expect(before.threads.find((thread) => thread.id === grandchildId)).toMatchObject({
       subagentType: "guardian",
     });
+    await expect(
+      cleaner.cleanup({
+        threadIds: [childId],
+        expectedThreadIds: [childId],
+        backupMode: "none",
+        confirmedWithoutBackup: true,
+        confirmed: true,
+      }),
+    ).rejects.toMatchObject({ code: "invalid-selection" });
+    await expect(readFile(grandchildPath, "utf8")).resolves.toContain(grandchildId);
+    const indexedFixture = path.join(codexHome, "indexed-fixture.json");
+    const otherProviderChild = "018f0000-0000-7000-8000-000000000004";
+    await writeFile(
+      indexedFixture,
+      JSON.stringify([
+        {
+          id: otherProviderChild,
+          sessionId: otherProviderChild,
+          cwd: root,
+          parentThreadId: grandchildId,
+          archived: false,
+          otherProvider: true,
+        },
+      ]),
+    );
+    await expect(
+      cleaner.preview({ preset: "subagents", backupMode: "none" }),
+    ).resolves.toMatchObject({ itemCount: 0 });
+    await expect(
+      cleaner.cleanup({
+        preset: "subagents",
+        backupMode: "none",
+        confirmedWithoutBackup: true,
+        confirmed: true,
+      }),
+    ).rejects.toMatchObject({ code: "invalid-selection" });
+    await expect(readFile(grandchildPath, "utf8")).resolves.toContain(grandchildId);
+    await rm(indexedFixture);
 
     const cleaned = await cleaner.cleanup({
       preset: "subagents",
@@ -229,10 +276,90 @@ describe("CodexStorageCleanerService", () => {
     await expect(readFile(childPath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
     await expect(readFile(grandchildPath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
 
+    const original = (await cleaner.listBackups()).find(
+      (backup) => backup.id === cleaned.backupId,
+    )!;
+    const disk = path.join(root, "external");
+    await mkdir(disk);
+    await expect(cleaner.moveBackup(cleaned.backupId!, disk)).resolves.toEqual({
+      sourceRemoved: process.platform !== "win32",
+    });
+    if (process.platform !== "win32") {
+      await expect(
+        readFile(path.join(original.locationPath, "manifest.json")),
+      ).rejects.toMatchObject({ code: "ENOENT" });
+    }
+    const newMount = path.join(root, "mounted-again");
+    await rename(disk, newMount);
+    expect(
+      (await cleaner.listBackups()).find((backup) => backup.id === cleaned.backupId)?.available,
+    ).toBe(process.platform === "win32");
+    const relocated = path.join(newMount, "codex-switcher-cleanup", cleaned.backupId!);
+    await expect(cleaner.locateBackup(relocated)).resolves.toBe(cleaned.backupId);
+    const conflicting = path.join(codexHome, "archived_sessions", "already-there.jsonl");
+    await writeRollout(conflicting, {
+      id: childId,
+      cwd: root,
+      parentThreadId: rootId,
+      subagent: true,
+    });
+    await expect(cleaner.restoreBackup(cleaned.backupId!, true)).rejects.toMatchObject({
+      code: "backup-conflict",
+    });
+    await expect(readFile(childPath)).rejects.toMatchObject({ code: "ENOENT" });
+    await rm(conflicting);
     const restored = await cleaner.restoreBackup(cleaned.backupId!, true);
     expect(restored.restoredCount).toBe(2);
     await expect(readFile(childPath, "utf8")).resolves.toContain(childId);
     await expect(readFile(grandchildPath, "utf8")).resolves.toContain(grandchildId);
+  });
+
+  it("counts compressed rollouts without offering an unverified snapshot", async () => {
+    const root = await temporaryRoot();
+    const codexHome = path.join(root, "codex-home");
+    const applicationDataDirectory = path.join(root, "app-data");
+    const cli = path.join(root, "fake-app-server.mjs");
+    await writeFile(cli, fakeAppServer, "utf8");
+    const parent = "018f0000-0000-7000-8000-000000000010";
+    const child = "018f0000-0000-7000-8000-000000000011";
+    const sessions = path.join(codexHome, "sessions");
+    const original = path.join(sessions, `rollout-${child}.jsonl`);
+    await writeRollout(path.join(sessions, `rollout-${parent}.jsonl`), { id: parent, cwd: root });
+    await writeRollout(original, { id: child, cwd: root, parentThreadId: parent, subagent: true });
+    const contents = zstdCompressSync(await readFile(original));
+    await writeFile(`${original}.zst`, contents);
+    await rm(original);
+    const cleaner = new CodexStorageCleanerService({
+      codexHome,
+      applicationDataDirectory,
+      platform: process.platform,
+      discover: () => ({
+        status: "found",
+        candidate: {
+          path: cli,
+          source: "override",
+          launchMode: "node",
+        },
+      }),
+      leaseManager: new ConfigurationMutationLeaseManager({
+        leasePath: path.join(applicationDataDirectory, "mutation.lock"),
+        owner: "desktop",
+      }),
+    });
+    const inventory = await cleaner.inventory();
+    expect(inventory.recommendedThreadIds).toEqual([child]);
+    expect(inventory.threads.find((thread) => thread.id === child)).toMatchObject({
+      sizeBytes: contents.length,
+      snapshotAvailable: false,
+      kind: "subagent",
+    });
+    await expect(
+      cleaner.preview({ threadIds: [child], backupMode: "recovery-snapshot" }),
+    ).resolves.toMatchObject({ snapshotUnsupportedCount: 1 });
+    await expect(
+      cleaner.cleanup({ threadIds: [child], backupMode: "recovery-snapshot", confirmed: true }),
+    ).rejects.toMatchObject({ code: "invalid-selection" });
+    await expect(readFile(`${original}.zst`)).resolves.toEqual(contents);
   });
 
   it("accounts for managed configuration backups and exposes exact managed paths", async () => {

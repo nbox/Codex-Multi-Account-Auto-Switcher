@@ -67,6 +67,8 @@ describe("IpcStorageService", () => {
         result: { backupId: "backup-1", restoredCount: 1, alreadyPresentCount: 0 },
       }),
       deleteBackup: vi.fn().mockResolvedValue({ apiVersion: 1, deleted: true }),
+      moveBackup: vi.fn(),
+      locateBackup: vi.fn(),
       deleteAllBackups: vi
         .fn()
         .mockResolvedValue({ apiVersion: 1, deletedCount: 2, failedBackupIds: [] }),

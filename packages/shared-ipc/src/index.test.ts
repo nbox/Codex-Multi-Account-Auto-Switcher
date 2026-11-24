@@ -48,6 +48,11 @@ import {
   setLaunchAtLoginRequestSchema,
   storageInventoryResponseSchema,
   executeStorageCleanupRequestSchema,
+  storageCleanupPreviewRequestSchema,
+  storageCleanupPreviewResponseSchema,
+  storageCleanupResultSchema,
+  moveStorageBackupRequestSchema,
+  locateStorageBackupRequestSchema,
   systemPreferencesResponseSchema,
   usageSummaryResponseSchema,
   usageChangedEventSchema,
@@ -364,6 +369,33 @@ describe("shared IPC contract", () => {
       backups: [],
     });
     expect(JSON.stringify(inventory)).not.toMatch(/rolloutPath|firstUserMessage|preview|token/i);
+    const measured = {
+      ...inventory,
+      diskUsage: {
+        totalBytes: 1_000,
+        historyBytes: 100,
+        databaseBytes: 200,
+        cacheBytes: 300,
+        worktreeBytes: 100,
+        otherBytes: 300,
+        freeBytes: 500,
+      },
+      cleanableCache: { count: 2, bytes: 200 },
+      recommendedThreadIds: ["018f0000-0000-7000-8000-000000000002"],
+    };
+    expect(storageInventoryResponseSchema.parse(measured).diskUsage?.totalBytes).toBe(1_000);
+    expect(
+      storageInventoryResponseSchema.safeParse({
+        ...measured,
+        diskUsage: { ...measured.diskUsage, freeBytes: -1 },
+      }).success,
+    ).toBe(false);
+    expect(
+      storageInventoryResponseSchema.safeParse({
+        ...measured,
+        cleanableCache: { count: 2, bytes: 200, paths: ["/private/cache"] },
+      }).success,
+    ).toBe(false);
     expect(
       executeStorageCleanupRequestSchema.parse({
         apiVersion: 1,
@@ -381,6 +413,87 @@ describe("shared IPC contract", () => {
         confirmed: true,
       }),
     ).toThrow();
+  });
+
+  it("accepts a cache-only cleanup and a bounded confirmed preview plan", () => {
+    const planId = "018f0000-0000-4000-8000-000000000002";
+    const request = { apiVersion: 1, cleanCache: true, backupMode: "none" };
+    expect(storageCleanupPreviewRequestSchema.parse(request).cleanCache).toBe(true);
+    expect(
+      storageCleanupPreviewRequestSchema.safeParse({ ...request, cleanCache: false }).success,
+    ).toBe(false);
+    expect(
+      executeStorageCleanupRequestSchema.parse({
+        ...request,
+        confirmed: true,
+        confirmedWithoutBackup: true,
+        planId,
+      }).planId,
+    ).toBe(planId);
+    expect(
+      executeStorageCleanupRequestSchema.safeParse({
+        ...request,
+        confirmed: true,
+        confirmedWithoutBackup: true,
+        planId: "invalid",
+      }).success,
+    ).toBe(false);
+    const preview = {
+      apiVersion: 1,
+      selectedThreadIds: [],
+      deleteRootIds: [],
+      itemCount: 0,
+      bytes: 0,
+      backupBytes: 0,
+      immediateReclaimBytes: 10,
+      unknownExcludedCount: 0,
+      cleanCacheBytes: 10,
+      sourceFreeBytes: 20,
+      targetFreeBytes: 30,
+      backupSpaceSufficient: true,
+      backupOnDifferentVolume: true,
+      planId,
+    };
+    expect(storageCleanupPreviewResponseSchema.parse(preview).cleanCacheBytes).toBe(10);
+    expect(
+      storageCleanupPreviewResponseSchema.safeParse({ ...preview, sourceFreeBytes: -1 }).success,
+    ).toBe(false);
+    expect(
+      storageCleanupResultSchema.parse({
+        backupId: null,
+        deletedCount: 0,
+        deletedBytes: 0,
+        failedThreadIds: [],
+        cacheDeletedBytes: 10,
+        cacheFailedCount: 0,
+        freeBytesAfter: 30,
+      }).cacheDeletedBytes,
+    ).toBe(10);
+  });
+
+  it("requires explicit backup relocation consent and a trusted directory token", () => {
+    const backupDirectoryToken = "018f0000-0000-4000-8000-000000000002";
+    const request = { apiVersion: 1, backupId: "backup-1", backupDirectoryToken };
+    expect(moveStorageBackupRequestSchema.safeParse(request).success).toBe(false);
+    expect(moveStorageBackupRequestSchema.parse({ ...request, confirmed: true }).backupId).toBe(
+      "backup-1",
+    );
+    expect(
+      moveStorageBackupRequestSchema.safeParse({
+        ...request,
+        confirmed: true,
+        directory: "/untrusted/path",
+      }).success,
+    ).toBe(false);
+    expect(locateStorageBackupRequestSchema.parse({ apiVersion: 1, backupDirectoryToken })).toEqual(
+      { apiVersion: 1, backupDirectoryToken },
+    );
+    expect(
+      locateStorageBackupRequestSchema.safeParse({
+        apiVersion: 1,
+        backupDirectoryToken: "/untrusted/path",
+      }).success,
+    ).toBe(false);
   });
 
   it("defines strict secret-free routing status and manual pin requests", () => {

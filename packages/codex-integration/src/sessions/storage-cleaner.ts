@@ -53,6 +53,7 @@ export interface CodexStorageThread {
   readonly descendantBytes: number;
   readonly updatedAt: string;
   readonly protected: boolean;
+  readonly protectionReason?: "main-chat" | "index-unverified" | "related-chat" | "unfinished";
   readonly snapshotAvailable: boolean;
 }
 
@@ -102,6 +103,7 @@ export interface CodexStorageCleanupPreview {
 }
 
 export interface CodexStorageCleanupOptions {
+  readonly onProgress?: (progress: CodexStorageCleanupProgress) => void;
   readonly preset?: CodexStorageCleanupPreset;
   readonly threadIds?: readonly string[];
   readonly backupMode: CodexStorageBackupMode;
@@ -110,6 +112,12 @@ export interface CodexStorageCleanupOptions {
   readonly confirmedWithoutBackup?: true;
   readonly expectedThreadIds?: readonly string[];
   readonly signal?: AbortSignal;
+}
+
+export interface CodexStorageCleanupProgress {
+  readonly stage: "checking" | "snapshot" | "deleting" | "verifying";
+  readonly processed: number;
+  readonly total: number;
 }
 
 export interface CodexStorageCleanupResult {
@@ -160,6 +168,15 @@ interface InternalThread extends CodexStorageThread {
   readonly forkedFromId?: string | null;
   readonly attachedToThreadId?: string | null;
   readonly indexed: boolean;
+}
+
+async function forEachBounded<T>(
+  items: readonly T[],
+  visit: (item: T) => Promise<void>,
+): Promise<void> {
+  for (let offset = 0; offset < items.length; offset += 4) {
+    await Promise.all(items.slice(offset, offset + 4).map(visit));
+  }
 }
 
 interface CleanupManifestEntry {
@@ -327,6 +344,7 @@ function publicThread(thread: InternalThread): CodexStorageThread {
     descendantBytes: thread.descendantBytes,
     updatedAt: thread.updatedAt,
     protected: thread.protected,
+    ...(thread.protectionReason === undefined ? {} : { protectionReason: thread.protectionReason }),
     snapshotAvailable: thread.snapshotAvailable,
   };
 }
@@ -666,6 +684,14 @@ export class CodexStorageCleanerService {
         "Cleanup without a recovery snapshot requires a second confirmation",
       );
     }
+    const report = (stage: CodexStorageCleanupProgress["stage"], processed = 0, total = 0) => {
+      try {
+        options.onProgress?.({ stage, processed, total });
+      } catch {
+        /* Observation must not affect cleanup. */
+      }
+    };
+    report("checking");
     const lease = await this.#leaseManager.acquire({
       operation: "storage-cleanup",
       ...(options.signal === undefined ? {} : { signal: options.signal }),
@@ -692,17 +718,6 @@ export class CodexStorageCleanerService {
       }
       const byId = new Map(threads.map((thread) => [thread.id, thread]));
       const selected = preview.selectedThreadIds.map((id) => byId.get(id)!);
-      let backupId: string | null = null;
-      if (options.backupMode === "recovery-snapshot") {
-        if (selected.some((thread) => !thread.snapshotAvailable)) {
-          throw new CodexStorageCleanerError(
-            "invalid-selection",
-            "Some selected chats cannot be included in a recovery snapshot",
-          );
-        }
-        backupId = await this.#createBackup(selected, options.backupDirectory, options.signal);
-      }
-
       client = await this.#openClient();
       const loaded = await client.listLoadedThreadIds();
       if (preview.selectedThreadIds.some((id) => loaded.has(id))) {
@@ -711,33 +726,120 @@ export class CodexStorageCleanerService {
           "A selected chat is still loaded by Codex",
         );
       }
-      const failedThreadIds: string[] = [];
       const selectedIds = new Set(preview.selectedThreadIds);
+      // Native deletion follows the persisted spawn graph, not the sidebar list.
+      // Verify the whole approved subtree before deleting any of its files.
+      const relatedAnchors = new Set<string>();
+      for (const id of preview.deleteRootIds) {
+        let top = id;
+        const seen = new Set([id]);
+        for (
+          let parent = byId.get(top)?.parentThreadId;
+          parent != null && !seen.has(parent);
+          parent = byId.get(top)?.parentThreadId
+        ) {
+          top = parent;
+          seen.add(parent);
+        }
+        relatedAnchors.add(top);
+      }
+      const checkGraph = async (afterDeletion: boolean, remaining?: Set<string>) => {
+        const active = client!;
+        await forEachBounded([...relatedAnchors], async (ancestor) => {
+          const related = await active.listDescendants(ancestor);
+          const parents = new Map(related.map((entry) => [entry.id, entry.parentThreadId]));
+          for (const entry of related) {
+            let parent = entry.parentThreadId;
+            let selectedAncestor = false;
+            while (parent !== null) {
+              if (selectedIds.has(parent)) {
+                selectedAncestor = true;
+                break;
+              }
+              parent = parents.get(parent) ?? null;
+            }
+            if (!afterDeletion && selectedAncestor && !selectedIds.has(entry.id)) {
+              throw new CodexStorageCleanerError(
+                "invalid-selection",
+                "The native descendant list changed; preview cleanup again",
+              );
+            }
+            if (afterDeletion && selectedIds.has(entry.id)) remaining?.add(entry.id);
+          }
+          if (!afterDeletion) {
+            for (const entry of related) {
+              if (
+                selectedIds.has(entry.id) &&
+                (entry.status === "active" || entry.attachedToThreadId != null)
+              ) {
+                throw new CodexStorageCleanerError(
+                  "invalid-selection",
+                  "A selected descendant is active or attached",
+                );
+              }
+            }
+          }
+        });
+      };
+      await checkGraph(false);
+      let backupId: string | null = null;
+      if (options.backupMode === "recovery-snapshot") {
+        if (selected.some((thread) => !thread.snapshotAvailable)) {
+          throw new CodexStorageCleanerError(
+            "invalid-selection",
+            "Some selected chats cannot be included in a recovery snapshot",
+          );
+        }
+        report("snapshot");
+        backupId = await this.#createBackup(selected, options.backupDirectory, options.signal);
+      }
+      const failures = new Set<string>();
       const deletionOrder = [...preview.selectedThreadIds].sort(
         (left, right) =>
           this.#selectedDepth(right, byId, selectedIds) -
           this.#selectedDepth(left, byId, selectedIds),
       );
-      for (const id of deletionOrder) {
+      report("deleting", 0, deletionOrder.length);
+      for (const [index, id] of deletionOrder.entries()) {
         await lease.assertOwned();
+        if (failures.has(id)) {
+          report("deleting", index + 1, deletionOrder.length);
+          continue;
+        }
         try {
           await client.deleteThread(id);
         } catch {
-          failedThreadIds.push(id);
+          failures.add(id);
+          // A later ancestor RPC would otherwise retry this entire failed subtree.
+          for (
+            let parent = byId.get(id)?.parentThreadId;
+            parent != null && selectedIds.has(parent);
+            parent = byId.get(parent)?.parentThreadId
+          ) {
+            if (failures.has(parent)) break;
+            failures.add(parent);
+          }
         }
+        report("deleting", index + 1, deletionOrder.length);
       }
+      report("verifying", deletionOrder.length, deletionOrder.length);
       const [active, archived, remaining] = await Promise.all([
         client.listThreads(false, { refreshIndex: true }),
         client.listThreads(true, { refreshIndex: true }),
         this.#scanRollouts(),
       ]);
       const remainingIds = new Set([...active, ...archived, ...remaining].map((item) => item.id));
-      const failedIds = new Set(failedThreadIds);
+      try {
+        await checkGraph(true, remainingIds);
+      } catch {
+        // A failed follow-up must not be presented as verified deletion.
+        for (const id of selectedIds) remainingIds.add(id);
+      }
       const verifiedDeleted = new Set(
-        preview.selectedThreadIds.filter((id) => !remainingIds.has(id) && !failedIds.has(id)),
+        preview.selectedThreadIds.filter((id) => !remainingIds.has(id) && !failures.has(id)),
       );
       for (const id of preview.selectedThreadIds) {
-        if (remainingIds.has(id) && !failedThreadIds.includes(id)) failedThreadIds.push(id);
+        if (remainingIds.has(id)) failures.add(id);
       }
       return {
         backupId,
@@ -745,7 +847,7 @@ export class CodexStorageCleanerService {
         deletedBytes: selected
           .filter((thread) => verifiedDeleted.has(thread.id))
           .reduce((total, thread) => total + thread.sizeBytes, 0),
-        failedThreadIds,
+        failedThreadIds: [...failures],
       };
     } finally {
       await client?.close().catch(() => undefined);
@@ -1012,10 +1114,12 @@ export class CodexStorageCleanerService {
     }
   }
 
-  async #readAppServerInventory(): Promise<{
+  async #readAppServerInventory(rolloutFiles: readonly RolloutFile[]): Promise<{
     readonly active: readonly CodexStoredThread[];
     readonly archived: readonly CodexStoredThread[];
     readonly archivedIds: ReadonlySet<string>;
+    readonly newlyDiscovered: ReadonlySet<string>;
+    readonly verifiedCompleted: ReadonlySet<string>;
   }> {
     const client = await this.#openClient();
     try {
@@ -1030,7 +1134,71 @@ export class CodexStorageCleanerService {
           "Codex listed a chat as both active and archived",
         );
       }
-      return { active, archived, archivedIds };
+      const visible = new Map([...active, ...archived].map((entry) => [entry.id, entry]));
+      const disk = new Map(rolloutFiles.map((file) => [file.id, file]));
+      const candidates = rolloutFiles.filter(
+        (file) =>
+          !visible.has(file.id) &&
+          file.metadataTrusted &&
+          file.sourceIsSubagent &&
+          file.parentThreadId !== null,
+      );
+      const anchors = new Set(
+        candidates.flatMap((file) => {
+          const seen = new Set([file.id]);
+          let parent = file.parentThreadId;
+          let last = parent;
+          while (parent !== null && !seen.has(parent)) {
+            if (visible.has(parent)) return [parent];
+            seen.add(parent);
+            last = parent;
+            parent = disk.get(parent)?.parentThreadId ?? null;
+          }
+          return parent === null && last !== null ? [last] : [];
+        }),
+      );
+      const hidden = new Map<string, CodexStoredThread>();
+      const ambiguous = new Set<string>();
+      await forEachBounded([...anchors], async (anchor) => {
+        const related = await client.listDescendants(anchor).catch(() => []);
+        for (const entry of related) {
+          if (visible.has(entry.id)) continue;
+          const seen = hidden.get(entry.id);
+          if (
+            seen !== undefined &&
+            (seen.archived !== entry.archived || seen.parentThreadId !== entry.parentThreadId)
+          ) {
+            ambiguous.add(entry.id);
+          }
+          hidden.set(entry.id, entry);
+        }
+      });
+      for (const id of ambiguous) hidden.delete(id);
+      const verifiedCompleted = new Set<string>();
+      await forEachBounded(
+        [...hidden.values()].filter((entry) => {
+          const file = disk.get(entry.id);
+          return (
+            file?.sourceIsSubagent === true &&
+            file.metadataTrusted &&
+            entry.parentThreadId === file.parentThreadId &&
+            entry.attachedToThreadId == null &&
+            (entry.status === "idle" || entry.status === "notLoaded")
+          );
+        }),
+        async (entry) => {
+          if (await client.hasCompletedTurn(entry.id).catch(() => false))
+            verifiedCompleted.add(entry.id);
+        },
+      );
+      for (const entry of hidden.values()) if (entry.archived) archivedIds.add(entry.id);
+      return {
+        active: [...active, ...[...hidden.values()].filter((entry) => !entry.archived)],
+        archived: [...archived, ...[...hidden.values()].filter((entry) => entry.archived)],
+        archivedIds,
+        newlyDiscovered: new Set(hidden.keys()),
+        verifiedCompleted,
+      };
     } finally {
       await client.close();
     }
@@ -1046,16 +1214,22 @@ export class CodexStorageCleanerService {
   }
 
   async #internalInventory(allowDiskOnly = false) {
-    const [apiInventory, rolloutFiles] = await Promise.all([
-      this.#readAppServerInventory().catch((error: unknown) => {
+    const rolloutFiles = await this.#scanRollouts();
+    const apiInventory = await this.#readAppServerInventory(rolloutFiles).catch(
+      (error: unknown) => {
         if (!allowDiskOnly) throw error;
         return null;
-      }),
-      this.#scanRollouts(),
-    ]);
+      },
+    );
     const { files, conflicts } = this.#rolloutFilesById(rolloutFiles);
     const result: InternalThread[] = [];
-    for (const entry of [...(apiInventory?.active ?? []), ...(apiInventory?.archived ?? [])]) {
+    const entries = [...(apiInventory?.active ?? []), ...(apiInventory?.archived ?? [])];
+    const referenced = new Set(
+      entries.flatMap((entry) =>
+        [entry.forkedFromId, entry.attachedToThreadId].filter((id): id is string => id != null),
+      ),
+    );
+    for (const entry of entries) {
       const file = files.get(entry.id);
       const archived = apiInventory?.archivedIds.has(entry.id) === true && file?.archived !== false;
       const apiSubagent = subagentMetadata(entry.source);
@@ -1067,6 +1241,18 @@ export class CodexStorageCleanerService {
           file.parentThreadId !== entry.parentThreadId)
           ? "unknown"
           : classifyThread(apiSubagent.isSubagent || file?.sourceIsSubagent === true, true);
+      const protectionReason =
+        kind === "unknown" || file === undefined
+          ? "index-unverified"
+          : entry.attachedToThreadId != null || referenced.has(entry.id)
+            ? "related-chat"
+            : !archived && kind === "root"
+              ? "main-chat"
+              : entry.status === "active" ||
+                  (apiInventory?.newlyDiscovered.has(entry.id) &&
+                    !apiInventory.verifiedCompleted.has(entry.id))
+                ? "unfinished"
+                : undefined;
       result.push({
         id: entry.id,
         parentThreadId,
@@ -1085,11 +1271,12 @@ export class CodexStorageCleanerService {
         updatedAt: safeTimestamp(
           entry.updatedAt > 0 ? entry.updatedAt * 1_000 : (file?.updatedAt ?? 0),
         ),
-        protected:
-          (!archived && kind === "root") || file === undefined || entry.attachedToThreadId != null,
+        protected: protectionReason !== undefined,
+        ...(protectionReason === undefined ? {} : { protectionReason }),
         // A rollout alone is not a reliable recovery artifact for paginated history.
         snapshotAvailable:
           file !== undefined &&
+          protectionReason === undefined &&
           kind !== "unknown" &&
           !file.absolutePath.endsWith(".zst") &&
           (entry.historyMode == null || entry.historyMode === "legacy"),
@@ -1121,6 +1308,7 @@ export class CodexStorageCleanerService {
         descendantBytes: 0,
         updatedAt: safeTimestamp(file.updatedAt),
         protected: true,
+        protectionReason: "index-unverified",
         snapshotAvailable: false,
         absolutePath: file.absolutePath,
         relativePath: file.relativePath,

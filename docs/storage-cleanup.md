@@ -3,6 +3,7 @@
 Open **Storage** to see the size of the Codex profile, how much disk space is free, and what is
 selected for cleanup. The profile breakdown includes compressed and uncompressed history,
 databases, cache, worktrees, and other files. The profile total is not the amount that can be freed.
+Expand the disk breakdown to compare the size on disk with the portion eligible for cleanup.
 
 ## What the categories mean
 
@@ -20,6 +21,9 @@ Persisted child chats are displayed below their parent. Codex-provided task name
 agent paths are used when available. Internal Guardian sessions do not have a user-assigned title,
 so they are identified by their service role. Ephemeral subagent tasks shown inside a live Codex
 chat are not presented as separate reclaimable files when Codex has not materialized them on disk.
+Some persisted subagents do not appear in the ordinary Codex list. Switcher checks the native
+descendant list for those files and only adds them to cleanup when it can verify their completed
+turn and relationships. Do not archive the main chat to make a subagent selectable.
 
 ## Safe cleanup
 
@@ -32,7 +36,8 @@ chat are not presented as separate reclaimable files when Codex has not material
 
 The preview estimates how much space the selection may free. After cleanup, Storage shows the
 available space reported by the operating system. The confirmed chat selection is checked again
-after Codex closes; if it changed, review a fresh preview. When the Codex index is unavailable,
+after Codex closes; if it changed, review a fresh preview. The dialog shows the current phase and
+the number of chats processed during deletion. When the Codex index is unavailable,
 chat cleanup is disabled, but you can still manage existing snapshots.
 
 ## Recovery snapshots and disk space

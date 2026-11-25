@@ -3587,6 +3587,7 @@ h1 {
 }
 
 .storage-cleanup,
+.storage-composition,
 .storage-history,
 .storage-backups {
   display: grid;
@@ -3595,6 +3596,57 @@ h1 {
   border: 1px solid #252d39;
   border-radius: 15px;
   background: #111720;
+}
+
+.storage-composition {
+  padding-block: 16px;
+}
+
+.storage-composition > summary {
+  color: #eef3f9;
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.storage-composition > table {
+  width: 100%;
+  margin-top: 12px;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.storage-composition :is(th, td) {
+  padding: 8px 4px;
+  border-bottom: 1px solid #252d39;
+  text-align: end;
+}
+
+.storage-composition th[scope="row"] {
+  text-align: start;
+  font-weight: 500;
+}
+
+.storage-composition thead {
+  color: #a0acba;
+}
+
+.storage-selection,
+.storage-progress {
+  display: grid;
+  gap: 10px;
+}
+
+.storage-cache-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+}
+
+.storage-progress progress {
+  width: 100%;
+  accent-color: #5ebcde;
 }
 
 .storage-section-heading {

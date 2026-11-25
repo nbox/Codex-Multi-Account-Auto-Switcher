@@ -69,6 +69,42 @@ describe("StorageScreen interactions", () => {
     vi.restoreAllMocks();
   });
 
+  it("shows backend counters while cleanup is running", async () => {
+    const planId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+    const getStorageCleanupProgress = vi
+      .fn<RendererApi["getStorageCleanupProgress"]>()
+      .mockResolvedValue({
+        apiVersion: 1,
+        progress: { stage: "deleting", processed: 380, total: 1021 },
+      });
+    const running = new Promise<Awaited<ReturnType<RendererApi["executeStorageCleanup"]>>>(
+      () => undefined,
+    );
+    installRendererApi({
+      getStorageInventory: vi.fn().mockResolvedValue(INVENTORY),
+      previewStorageCleanup: vi.fn().mockResolvedValue({
+        apiVersion: 1,
+        backupBytes: 0,
+        bytes: 2_048,
+        deleteRootIds: ["subagent-thread"],
+        immediateReclaimBytes: 2_048,
+        itemCount: 1,
+        selectedThreadIds: ["subagent-thread"],
+        unknownExcludedCount: 0,
+        planId,
+      }),
+      getStorageCleanupProgress,
+      executeStorageCleanup: () => running,
+    });
+    const user = userEvent.setup();
+    render(<StorageScreen />);
+    await user.click(await screen.findByRole("button", { name: "Free up space" }));
+    await user.click(await screen.findByRole("button", { name: "Delete without recovery" }));
+    expect((await screen.findByRole("progressbar")).getAttribute("value")).toBe("380");
+    expect(screen.getByText("Processed 380 of 1021 chats")).toBeDefined();
+    expect(getStorageCleanupProgress).toHaveBeenCalledWith(planId);
+  });
+
   it("requires a preview before executing a selected subagent cleanup", async () => {
     const getStorageInventory = vi
       .fn<RendererApi["getStorageInventory"]>()

@@ -115,6 +115,52 @@ describe("DesktopStorageActions", () => {
     expect(restartWithCodexStopped).toHaveBeenCalledTimes(1);
   });
 
+  it("exposes only the running plan's progress and logs phase timings", async () => {
+    const cleaner = cleanerMock();
+    const onCleanupDiagnostic = vi.fn();
+    const actions = new DesktopStorageActions({
+      cleaner,
+      desktopRestarter: {
+        restartWithCodexStopped: async (action) => {
+          await action?.();
+          return "restarted";
+        },
+      },
+      selectBackupDirectory: () => Promise.resolve(null),
+      onCleanupDiagnostic,
+    });
+    const preview = await actions.preview({ threadIds: ["thread-1"], backupMode: "none" });
+    const planId = preview.planId!;
+    vi.mocked(cleaner.cleanup).mockImplementation((options) => {
+      options.onProgress?.({ stage: "deleting", processed: 1, total: 2 });
+      expect(actions.cleanupProgress(planId).progress).toEqual({
+        stage: "deleting",
+        processed: 1,
+        total: 2,
+      });
+      expect(actions.cleanupProgress("other-plan").progress).toBeNull();
+      return Promise.resolve({
+        backupId: null,
+        deletedCount: 1,
+        deletedBytes: 100,
+        failedThreadIds: [],
+      });
+    });
+    await actions.cleanup({
+      planId,
+      threadIds: ["thread-1"],
+      backupMode: "none",
+      confirmedWithoutBackup: true,
+    });
+    expect(actions.cleanupProgress(planId).progress).toBeNull();
+    expect(onCleanupDiagnostic).toHaveBeenCalledWith(
+      expect.objectContaining({ stage: "deleting", operationId: planId }),
+    );
+    expect(onCleanupDiagnostic).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "restarted", deletedCount: 1 }),
+    );
+  });
+
   it("deletes every deletable snapshot and reports isolated failures", async () => {
     const cleaner = cleanerMock();
     vi.mocked(cleaner.listBackups).mockResolvedValue([

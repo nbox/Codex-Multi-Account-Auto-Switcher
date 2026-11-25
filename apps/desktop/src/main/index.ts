@@ -868,6 +868,12 @@ async function startDesktopApplication(): Promise<void> {
     cleaner: storageCleaner,
     codexHome: codexHome.codexHome,
     desktopRestarter,
+    onCleanupDiagnostic: (event) =>
+      logger.info(
+        event.stage === undefined ? "STORAGE_CLEANUP_FINISHED" : "STORAGE_CLEANUP_STAGE",
+        event.stage === undefined ? "Storage cleanup finished" : "Storage cleanup phase finished",
+        event,
+      ),
     selectBackupDirectory: async () => {
       const result = await dialog.showOpenDialog({
         title: localization.t("main:dialogs.storageBackupDirectoryTitle"),

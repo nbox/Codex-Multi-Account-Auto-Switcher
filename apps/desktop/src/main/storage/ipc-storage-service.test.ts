@@ -46,6 +46,7 @@ describe("IpcStorageService", () => {
       },
     });
     const actions: StorageActions = {
+      cleanupProgress: vi.fn().mockReturnValue({ apiVersion: 1, progress: null }),
       inventory: vi.fn().mockResolvedValue(inventory),
       preview: vi.fn().mockResolvedValue({
         apiVersion: 1,

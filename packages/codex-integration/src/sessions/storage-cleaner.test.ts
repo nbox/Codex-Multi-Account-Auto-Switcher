@@ -60,6 +60,9 @@ async function scan(directory, archived) {
         createdAt: Math.floor(details.birthtimeMs / 1000),
         updatedAt: Math.floor(details.mtimeMs / 1000),
         source: payload.source ?? "cli",
+        fixtureHidden: payload.fixture_hidden,
+        fixtureTurn: payload.fixture_turn,
+        status: { type: "notLoaded" },
         archived,
       });
     }
@@ -91,13 +94,26 @@ lines.on("line", async (line) => {
       result = { codexHome: home, platformFamily: "unix", platformOs: "test", userAgent: "test" };
     } else if (message.method === "thread/list") {
       const items = await all();
+      const ancestor = message.params.ancestorThreadId;
+      const hasAncestor = (item) => {
+        const visited = new Set([item.id]);
+        for (let id=item.parentThreadId; id && !visited.has(id); id=items.find(row=>row.id===id)?.parentThreadId) {
+          if (id===ancestor) return true;
+          visited.add(id);
+        }
+        return false;
+      };
       result = {
         data: items.filter((item) => item.archived === Boolean(message.params.archived) &&
-          (!item.otherProvider || message.params.modelProviders?.length === 0)),
+          (!item.otherProvider || message.params.modelProviders?.length === 0) &&
+          (ancestor ? hasAncestor(item) : !item.fixtureHidden)),
         nextCursor: null,
       };
     } else if (message.method === "thread/loaded/list") {
       result = { data: [], nextCursor: null };
+    } else if (message.method === "thread/turns/list") {
+      const item = (await all()).find(item => item.id === message.params.threadId);
+      result = { data: item?.fixtureTurn ? [{status:item.fixtureTurn}] : [] };
     } else if (message.method === "thread/delete") {
       await removeTree(message.params.threadId);
     }
@@ -121,6 +137,8 @@ async function writeRollout(
     readonly agentNickname?: string;
     readonly agentRole?: string;
     readonly agentPath?: string;
+    readonly hidden?: boolean;
+    readonly turnStatus?: "completed" | "inProgress";
   },
 ): Promise<void> {
   await mkdir(path.dirname(target), { recursive: true });
@@ -133,6 +151,8 @@ async function writeRollout(
         session_id: input.id,
         cwd: input.cwd,
         title: input.id,
+        fixture_hidden: input.hidden,
+        fixture_turn: input.turnStatus,
         source: input.subagent
           ? input.agentPath === undefined
             ? { subagent: { other: "guardian" } }
@@ -263,6 +283,31 @@ describe("CodexStorageCleanerService", () => {
       }),
     ).rejects.toMatchObject({ code: "invalid-selection" });
     await expect(readFile(grandchildPath, "utf8")).resolves.toContain(grandchildId);
+    // A node hidden from the ordinary list and with no rollout must be caught
+    // by the native subtree check, before calling thread/delete on its ancestor.
+    await writeFile(
+      indexedFixture,
+      JSON.stringify([
+        {
+          id: otherProviderChild,
+          sessionId: otherProviderChild,
+          cwd: root,
+          parentThreadId: grandchildId,
+          archived: false,
+          otherProvider: true,
+          fixtureHidden: true,
+        },
+      ]),
+    );
+    await expect(
+      cleaner.cleanup({
+        threadIds: [childId],
+        backupMode: "none",
+        confirmedWithoutBackup: true,
+        confirmed: true,
+      }),
+    ).rejects.toThrow("The native descendant list changed");
+    await expect(readFile(grandchildPath, "utf8")).resolves.toContain(grandchildId);
     await rm(indexedFixture);
 
     const cleaned = await cleaner.cleanup({
@@ -314,7 +359,7 @@ describe("CodexStorageCleanerService", () => {
     await expect(readFile(grandchildPath, "utf8")).resolves.toContain(grandchildId);
   });
 
-  it("counts compressed rollouts without offering an unverified snapshot", async () => {
+  it("finds hidden completed subagents, protects unfinished siblings, and deletes only the approved child", async () => {
     const root = await temporaryRoot();
     const codexHome = path.join(root, "codex-home");
     const applicationDataDirectory = path.join(root, "app-data");
@@ -322,10 +367,27 @@ describe("CodexStorageCleanerService", () => {
     await writeFile(cli, fakeAppServer, "utf8");
     const parent = "018f0000-0000-7000-8000-000000000010";
     const child = "018f0000-0000-7000-8000-000000000011";
+    const unfinished = "018f0000-0000-7000-8000-000000000012";
     const sessions = path.join(codexHome, "sessions");
     const original = path.join(sessions, `rollout-${child}.jsonl`);
     await writeRollout(path.join(sessions, `rollout-${parent}.jsonl`), { id: parent, cwd: root });
-    await writeRollout(original, { id: child, cwd: root, parentThreadId: parent, subagent: true });
+    await writeRollout(original, {
+      id: child,
+      cwd: root,
+      parentThreadId: parent,
+      subagent: true,
+      hidden: true,
+      turnStatus: "completed",
+    });
+    const unfinishedPath = path.join(sessions, `rollout-${unfinished}.jsonl`);
+    await writeRollout(unfinishedPath, {
+      id: unfinished,
+      cwd: root,
+      parentThreadId: parent,
+      subagent: true,
+      hidden: true,
+      turnStatus: "inProgress",
+    });
     const contents = zstdCompressSync(await readFile(original));
     await writeFile(`${original}.zst`, contents);
     await rm(original);
@@ -352,6 +414,11 @@ describe("CodexStorageCleanerService", () => {
       sizeBytes: contents.length,
       snapshotAvailable: false,
       kind: "subagent",
+      protected: false,
+    });
+    expect(inventory.threads.find((thread) => thread.id === unfinished)).toMatchObject({
+      protectionReason: "unfinished",
+      protected: true,
     });
     await expect(
       cleaner.preview({ threadIds: [child], backupMode: "recovery-snapshot" }),
@@ -360,6 +427,22 @@ describe("CodexStorageCleanerService", () => {
       cleaner.cleanup({ threadIds: [child], backupMode: "recovery-snapshot", confirmed: true }),
     ).rejects.toMatchObject({ code: "invalid-selection" });
     await expect(readFile(`${original}.zst`)).resolves.toEqual(contents);
+    const progress: string[] = [];
+    const result = await cleaner.cleanup({
+      threadIds: [child],
+      expectedThreadIds: [child],
+      backupMode: "none",
+      confirmedWithoutBackup: true,
+      confirmed: true,
+      onProgress: (event) => progress.push(`${event.stage}:${event.processed}`),
+    });
+    expect(result).toMatchObject({ deletedCount: 1, failedThreadIds: [] });
+    expect(progress).toEqual(["checking:0", "deleting:0", "deleting:1", "verifying:1"]);
+    await expect(readFile(`${original}.zst`)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(unfinishedPath, "utf8")).resolves.toContain(unfinished);
+    await expect(
+      readFile(path.join(sessions, `rollout-${parent}.jsonl`), "utf8"),
+    ).resolves.toContain(parent);
   });
 
   it("accounts for managed configuration backups and exposes exact managed paths", async () => {

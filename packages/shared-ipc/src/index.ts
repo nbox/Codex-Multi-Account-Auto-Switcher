@@ -49,6 +49,7 @@ export const ipcChannels = {
   getStorageInventory: "codex-switcher:storage:inventory",
   previewStorageCleanup: "codex-switcher:storage:cleanup:preview",
   executeStorageCleanup: "codex-switcher:storage:cleanup:execute",
+  getStorageCleanupProgress: "codex-switcher:storage:cleanup:progress",
   selectStorageBackupDirectory: "codex-switcher:storage:backup-directory:select",
   restoreStorageBackup: "codex-switcher:storage:backup:restore",
   deleteStorageBackup: "codex-switcher:storage:backup:delete",
@@ -1241,6 +1242,9 @@ const storageThreadSchema = z
     descendantBytes: z.number().int().nonnegative(),
     updatedAt: timestampSchema,
     protected: z.boolean(),
+    protectionReason: z
+      .enum(["main-chat", "index-unverified", "related-chat", "unfinished"])
+      .optional(),
     snapshotAvailable: z.boolean(),
   })
   .strict();
@@ -1451,6 +1455,34 @@ export const locateStorageBackupResponseSchema = z
   .object({ apiVersion: z.literal(IPC_API_VERSION), backupId: storageBackupIdSchema })
   .strict();
 export type StorageInventoryResponse = z.infer<typeof storageInventoryResponseSchema>;
+export const storageCleanupProgressRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    planId: z.string().uuid(),
+  })
+  .strict();
+export const storageCleanupProgressResponseSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    progress: z
+      .object({
+        stage: z.enum([
+          "closing",
+          "checking",
+          "snapshot",
+          "deleting",
+          "verifying",
+          "cache",
+          "reopening",
+        ]),
+        processed: z.number().int().nonnegative(),
+        total: z.number().int().nonnegative(),
+      })
+      .strict()
+      .nullable(),
+  })
+  .strict();
+export type StorageCleanupProgressResponse = z.infer<typeof storageCleanupProgressResponseSchema>;
 export type StorageCleanupPreviewResponse = z.infer<typeof storageCleanupPreviewResponseSchema>;
 export type SelectStorageBackupDirectoryResponse = z.infer<
   typeof selectStorageBackupDirectoryResponseSchema
@@ -1748,6 +1780,7 @@ export interface RendererApi {
   activateAutomaticIntegration(): Promise<IntegrationModeMutationResponse>;
   recoverNativeIntegration(): Promise<IntegrationModeMutationResponse>;
   getStorageInventory(): Promise<StorageInventoryResponse>;
+  getStorageCleanupProgress(planId: string): Promise<StorageCleanupProgressResponse>;
   previewStorageCleanup(input: {
     readonly preset?: z.infer<typeof storageCleanupPresetSchema>;
     readonly threadIds?: readonly string[];

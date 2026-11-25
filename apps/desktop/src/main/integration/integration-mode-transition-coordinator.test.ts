@@ -69,11 +69,13 @@ function harness(
 ) {
   const order: string[] = [];
   const service = {
-    inspect: vi.fn().mockResolvedValue(
-      options.repairRequired
-        ? { ...integrationStatus, code: "repair-required", managed: false }
-        : integrationStatus,
-    ),
+    inspect: vi
+      .fn()
+      .mockResolvedValue(
+        options.repairRequired
+          ? { ...integrationStatus, code: "repair-required", managed: false }
+          : integrationStatus,
+      ),
     adoptUnverifiedProfile: vi.fn(() => {
       order.push("binding-profile-adopt");
       return Promise.resolve();

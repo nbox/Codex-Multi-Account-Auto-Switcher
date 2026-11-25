@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type {
   StorageCleanupPreviewResponse,
+  StorageCleanupProgressResponse,
   StorageInventoryResponse,
 } from "@codex-switcher/shared-ipc";
 
@@ -67,7 +68,28 @@ export function StorageScreen() {
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [progress, setProgress] = useState<StorageCleanupProgressResponse["progress"]>(null);
   const busy = pendingAction !== null;
+  const activePlan = pendingAction === "execute" ? preview?.planId : undefined;
+  useEffect(() => {
+    if (activePlan === undefined) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async () => {
+      try {
+        const { progress: next } = await window.codexSwitcher.getStorageCleanupProgress(activePlan);
+        if (!stopped && next !== null) setProgress(next);
+      } catch {
+        /* The cleanup can continue even if the progress read fails. */
+      }
+      if (!stopped) timer = setTimeout(() => void poll(), 500);
+    };
+    void poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [activePlan]);
   const hasCache = (inventory?.cleanableCache?.bytes ?? 0) > 0;
 
   const acceptInventory = useCallback((response: StorageInventoryResponse) => {
@@ -209,6 +231,7 @@ export function StorageScreen() {
     if (preview === null || (preview.itemCount === 0 && (preview.cleanCacheBytes ?? 0) === 0))
       return;
     setPendingAction("execute");
+    setProgress(null);
     setError(null);
     setNotice(null);
     try {
@@ -541,6 +564,54 @@ export function StorageScreen() {
             ))}
           </section>
 
+          {inventory.diskUsage ? (
+            <details className="storage-composition">
+              <summary>{t("renderer:storage.composition")}</summary>
+              <table>
+                <thead>
+                  <tr>
+                    <td />
+                    <th scope="col">{t("renderer:storage.onDisk")}</th>
+                    <th scope="col">{t("renderer:storage.summary.reclaimable")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    {
+                      label: t("renderer:storage.summary.history"),
+                      bytes: inventory.diskUsage.historyBytes,
+                      cleanable: inventory.reclaimableBytes,
+                    },
+                    {
+                      label: t("renderer:storage.database"),
+                      bytes: inventory.diskUsage.databaseBytes,
+                    },
+                    {
+                      label: t("renderer:storage.diskCache"),
+                      bytes: inventory.diskUsage.cacheBytes,
+                      cleanable: inventory.cleanableCache?.bytes ?? 0,
+                    },
+                    {
+                      label: t("renderer:storage.worktrees"),
+                      bytes: inventory.diskUsage.worktreeBytes,
+                    },
+                    { label: t("renderer:storage.other"), bytes: inventory.diskUsage.otherBytes },
+                  ].map(({ label, bytes, cleanable }) => (
+                    <tr key={label}>
+                      <th scope="row">{label}</th>
+                      <td>{formatBytes(bytes, locale.formatLocale)}</td>
+                      <td>
+                        {cleanable === undefined
+                          ? "—"
+                          : formatBytes(cleanable, locale.formatLocale)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </details>
+          ) : null}
+
           <section className="storage-cleanup">
             <div className="storage-section-heading">
               <div>
@@ -585,26 +656,9 @@ export function StorageScreen() {
               ) : null}
             </div>
 
-            <details>
-              <summary>{t("renderer:storage.composition")}</summary>
-              {inventory.diskUsage ? (
-                <dl>
-                  {[
-                    [t("renderer:storage.summary.history"), inventory.diskUsage.historyBytes],
-                    [t("renderer:storage.database"), inventory.diskUsage.databaseBytes],
-                    [t("renderer:storage.cache"), inventory.diskUsage.cacheBytes],
-                    [t("renderer:storage.worktrees"), inventory.diskUsage.worktreeBytes],
-                    [t("renderer:storage.other"), inventory.diskUsage.otherBytes],
-                  ].map(([label, bytes]) => (
-                    <div key={String(label)}>
-                      <dt>{label}</dt>
-                      <dd>{formatBytes(Number(bytes), locale.formatLocale)}</dd>
-                    </div>
-                  ))}
-                </dl>
-              ) : null}
+            <div className="storage-selection">
               {hasCache ? (
-                <label>
+                <label className="storage-cache-option">
                   <input
                     type="checkbox"
                     checked={cleanCache}
@@ -622,7 +676,9 @@ export function StorageScreen() {
                 <button
                   className="button"
                   disabled={
-                    busy || inventory.chatIndexUnavailable || inventory.subagents.count === 0
+                    busy ||
+                    inventory.chatIndexUnavailable ||
+                    (inventory.recommendedThreadIds?.length ?? 0) === 0
                   }
                   onClick={() => selectPreset("subagents")}
                   type="button"
@@ -640,7 +696,9 @@ export function StorageScreen() {
                 <button
                   className="button"
                   disabled={
-                    busy || (inventory.subagents.count === 0 && inventory.archived.count === 0)
+                    busy ||
+                    ((inventory.recommendedThreadIds?.length ?? 0) === 0 &&
+                      inventory.archived.count === 0)
                   }
                   onClick={() => selectPreset("subagents-and-archived")}
                   type="button"
@@ -653,7 +711,7 @@ export function StorageScreen() {
                   })}
                 </span>
               </div>
-            </details>
+            </div>
           </section>
 
           <section className="storage-backups">
@@ -790,7 +848,17 @@ export function StorageScreen() {
                                   {t("renderer:storage.protected")}
                                 </em>
                                 <span id={`storage-protected-${thread.id}`} role="tooltip">
-                                  {t("renderer:storage.protectedHint")}
+                                  {t(
+                                    thread.protectionReason === "unfinished"
+                                      ? "renderer:storage.protectedUnfinished"
+                                      : thread.protectionReason === "related-chat"
+                                        ? "renderer:storage.protectedRelated"
+                                        : thread.protectionReason === "main-chat" ||
+                                            (thread.protectionReason === undefined &&
+                                              thread.kind === "root")
+                                          ? "renderer:storage.protectedHint"
+                                          : "renderer:storage.protectedUnverified",
+                                  )}
                                 </span>
                               </span>
                             ) : null}
@@ -849,6 +917,37 @@ export function StorageScreen() {
               <p>{t("renderer:storage.cleanupHint")}</p>
             </div>
             {error === null ? null : <p role="alert">{error}</p>}
+            {pendingAction === "execute" ? (
+              <div className="storage-progress" role="status">
+                <span>
+                  {progress?.stage === "deleting"
+                    ? t("renderer:storage.progressDeleting", {
+                        done: progress.processed,
+                        total: progress.total,
+                      })
+                    : t(
+                        progress?.stage === "snapshot"
+                          ? "renderer:storage.progressSnapshot"
+                          : progress?.stage === "verifying"
+                            ? "renderer:storage.progressVerifying"
+                            : progress?.stage === "cache"
+                              ? "renderer:storage.progressCache"
+                              : progress?.stage === "reopening"
+                                ? "renderer:storage.progressReopening"
+                                : progress?.stage === "checking"
+                                  ? "renderer:storage.progressChecking"
+                                  : "renderer:storage.progressClosing",
+                      )}
+                </span>
+                {progress?.stage === "deleting" && progress.total > 0 ? (
+                  <progress
+                    aria-label={t("renderer:storage.cleaning")}
+                    max={progress.total}
+                    value={progress.processed}
+                  />
+                ) : null}
+              </div>
+            ) : null}
             <div className="storage-preview">
               <div>
                 <strong>

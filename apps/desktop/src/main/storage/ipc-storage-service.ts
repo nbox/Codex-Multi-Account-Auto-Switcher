@@ -16,6 +16,8 @@ import {
   selectStorageBackupDirectoryResponseSchema,
   storageCleanupPreviewRequestSchema,
   storageCleanupPreviewResponseSchema,
+  storageCleanupProgressRequestSchema,
+  storageCleanupProgressResponseSchema,
   storageInventoryRequestSchema,
   storageInventoryResponseSchema,
   type DeleteStorageBackupResponse,
@@ -26,6 +28,7 @@ import {
   type RestoreStorageBackupResponse,
   type SelectStorageBackupDirectoryResponse,
   type StorageCleanupPreviewResponse,
+  type StorageCleanupProgressResponse,
   type StorageInventoryResponse,
 } from "@codex-switcher/shared-ipc";
 
@@ -38,6 +41,7 @@ import type { LifecycleService } from "../bootstrap/service-lifecycle.js";
 
 export interface StorageActions {
   inventory(): Promise<StorageInventoryResponse>;
+  cleanupProgress(planId: string): StorageCleanupProgressResponse;
   preview(input: {
     readonly preset?: CodexStorageCleanupPreset;
     readonly threadIds?: readonly string[];
@@ -74,6 +78,12 @@ export class IpcStorageService implements LifecycleService {
     this.endpoint.register(ipcChannels.getStorageInventory, async (request) => {
       storageInventoryRequestSchema.parse(request);
       return storageInventoryResponseSchema.parse(await this.actions.inventory());
+    });
+    this.endpoint.register(ipcChannels.getStorageCleanupProgress, (request) => {
+      const { planId } = storageCleanupProgressRequestSchema.parse(request);
+      return Promise.resolve(
+        storageCleanupProgressResponseSchema.parse(this.actions.cleanupProgress(planId)),
+      );
     });
     this.endpoint.register(ipcChannels.previewStorageCleanup, async (request) => {
       const parsed = storageCleanupPreviewRequestSchema.parse(request);
@@ -148,6 +158,7 @@ export class IpcStorageService implements LifecycleService {
     this.endpoint.unregister(ipcChannels.deleteStorageBackup);
     this.endpoint.unregister(ipcChannels.restoreStorageBackup);
     this.endpoint.unregister(ipcChannels.executeStorageCleanup);
+    this.endpoint.unregister(ipcChannels.getStorageCleanupProgress);
     this.endpoint.unregister(ipcChannels.selectStorageBackupDirectory);
     this.endpoint.unregister(ipcChannels.previewStorageCleanup);
     this.endpoint.unregister(ipcChannels.getStorageInventory);

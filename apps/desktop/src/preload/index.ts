@@ -60,6 +60,8 @@ import {
   storageInventoryResponseSchema,
   storageCleanupPreviewRequestSchema,
   storageCleanupPreviewResponseSchema,
+  storageCleanupProgressRequestSchema,
+  storageCleanupProgressResponseSchema,
   selectStorageBackupDirectoryRequestSchema,
   selectStorageBackupDirectoryResponseSchema,
   executeStorageCleanupRequestSchema,
@@ -484,6 +486,17 @@ const rendererApi: RendererApi = Object.freeze({
     const request = storageInventoryRequestSchema.parse({ apiVersion: IPC_API_VERSION });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.getStorageInventory, request);
     return storageInventoryResponseSchema.parse(response);
+  },
+  async getStorageCleanupProgress(planId: string) {
+    const request = storageCleanupProgressRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      planId,
+    });
+    const response: unknown = await ipcRenderer.invoke(
+      ipcChannels.getStorageCleanupProgress,
+      request,
+    );
+    return storageCleanupProgressResponseSchema.parse(response);
   },
   async previewStorageCleanup(input: {
     readonly preset?: "subagents" | "archived" | "subagents-and-archived";

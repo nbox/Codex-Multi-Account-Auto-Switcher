@@ -38,6 +38,7 @@ const defaultApi: RendererApi = {
   getRoutingStatus: unavailable,
   getSessionHistoryStatus: unavailable,
   getStorageInventory: unavailable,
+  getStorageCleanupProgress: unavailable,
   getSystemPreferences: unavailable,
   getUsageSummary: unavailable,
   getUsageHistoryStatus: unavailable,

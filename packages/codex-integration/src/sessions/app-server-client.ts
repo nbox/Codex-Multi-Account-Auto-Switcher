@@ -22,6 +22,8 @@ export interface CodexStoredThread {
   readonly historyMode?: string | null;
   readonly forkedFromId?: string | null;
   readonly attachedToThreadId?: string | null;
+  readonly status?: string | null;
+  readonly archived?: boolean;
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly source: unknown;
@@ -86,6 +88,7 @@ function parseThread(value: unknown): CodexStoredThread | null {
     historyMode: nullableString(item["historyMode"]),
     forkedFromId: nullableString(item["forkedFromId"]),
     attachedToThreadId: nullableString(item["attachedToThreadId"]),
+    status: nullableString(record(item["status"])?.["type"]),
     name: nullableString(item["name"]),
     agentNickname: nullableString(item["agentNickname"]),
     agentRole: nullableString(item["agentRole"]),
@@ -203,7 +206,7 @@ export class CodexAppServerClient {
 
   public async listThreads(
     archived: boolean,
-    options: { readonly refreshIndex?: boolean } = {},
+    options: { readonly refreshIndex?: boolean; readonly ancestorThreadId?: string } = {},
   ): Promise<readonly CodexStoredThread[]> {
     const threads: CodexStoredThread[] = [];
     const seenThreads = new Set<string>();
@@ -217,18 +220,22 @@ export class CodexAppServerClient {
           limit: 1_000,
           // Cleanup must see every provider: native deletion follows the whole subtree.
           modelProviders: [],
-          sourceKinds: [
-            "cli",
-            "vscode",
-            "exec",
-            "appServer",
-            "subAgent",
-            "subAgentReview",
-            "subAgentCompact",
-            "subAgentThreadSpawn",
-            "subAgentOther",
-            "unknown",
-          ],
+          ...(options.ancestorThreadId !== undefined
+            ? { ancestorThreadId: options.ancestorThreadId }
+            : {
+                sourceKinds: [
+                  "cli",
+                  "vscode",
+                  "exec",
+                  "appServer",
+                  "subAgent",
+                  "subAgentReview",
+                  "subAgentCompact",
+                  "subAgentThreadSpawn",
+                  "subAgentOther",
+                  "unknown",
+                ],
+              }),
           // Inventory stays read-only while Codex Desktop may be open. A deliberate
           // refresh is only used after a stopped-client mutation such as restore.
           useStateDbOnly: options.refreshIndex !== true,
@@ -249,7 +256,7 @@ export class CodexAppServerClient {
           );
         }
         seenThreads.add(parsed.id);
-        threads.push(parsed);
+        threads.push({ ...parsed, archived });
       }
       cursor = nullableString(response["nextCursor"]);
       if (cursor !== null) {
@@ -262,6 +269,46 @@ export class CodexAppServerClient {
       }
     } while (cursor !== null);
     return threads;
+  }
+
+  public async listDescendants(threadId: string): Promise<readonly CodexStoredThread[]> {
+    const lists = await Promise.all(
+      [false, true].map((archived) => this.listThreads(archived, { ancestorThreadId: threadId })),
+    );
+    const entries = lists.flat();
+    const parents = new Map(entries.map((entry) => [entry.id, entry.parentThreadId]));
+    if (
+      parents.size !== entries.length ||
+      parents.has(threadId) ||
+      entries.some((entry) => {
+        let id = entry.parentThreadId;
+        const visited = new Set([entry.id]);
+        while (id !== null && !visited.has(id)) {
+          if (id === threadId) return false;
+          visited.add(id);
+          id = parents.get(id) ?? null;
+        }
+        return true;
+      })
+    ) {
+      throw new CodexAppServerError(
+        "protocol-error",
+        "Codex returned an unrelated or ambiguous descendant list",
+      );
+    }
+    return entries;
+  }
+
+  public async hasCompletedTurn(threadId: string): Promise<boolean> {
+    const reply = record(
+      await this.#request("thread/turns/list", {
+        threadId,
+        limit: 1,
+        sortDirection: "desc",
+        itemsView: "notLoaded",
+      }),
+    );
+    return Array.isArray(reply?.["data"]) && record(reply["data"][0])?.["status"] === "completed";
   }
 
   public async listLoadedThreadIds(): Promise<ReadonlySet<string>> {

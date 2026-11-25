@@ -15,6 +15,7 @@ import type {
   RestoreStorageBackupResponse,
   SelectStorageBackupDirectoryResponse,
   StorageCleanupPreviewResponse,
+  StorageCleanupProgressResponse,
   StorageInventoryResponse,
 } from "@codex-switcher/shared-ipc";
 
@@ -29,6 +30,17 @@ import {
 } from "./profile-disk-usage.js";
 
 const DIRECTORY_SELECTION_TTL_MS = 15 * 60_000;
+type CleanupProgress = NonNullable<StorageCleanupProgressResponse["progress"]>;
+type CleanupDiagnostic = {
+  readonly operationId: string;
+  readonly durationMs: number;
+  readonly stage?: CleanupProgress["stage"];
+  readonly outcome?: ExecuteStorageCleanupResponse["outcome"];
+  readonly deletedCount?: number;
+  readonly failedCount?: number;
+  readonly cacheDeletedBytes?: number;
+  readonly notRemovedCount?: number;
+};
 const EMPTY_PREVIEW = {
   selectedThreadIds: [],
   deleteRootIds: [],
@@ -56,6 +68,7 @@ export interface DesktopStorageActionsOptions {
   readonly selectBackupDirectory: () => Promise<string | null>;
   readonly now?: () => number;
   readonly randomId?: () => string;
+  readonly onCleanupDiagnostic?: (event: CleanupDiagnostic) => void;
 }
 
 interface DirectorySelection {
@@ -82,6 +95,8 @@ export class DesktopStorageActions implements StorageActions {
   readonly #directorySelections = new Map<string, DirectorySelection>();
   readonly #codexHome: string | undefined;
   #plan: CleanupPlan | undefined;
+  #cleanupProgress: { readonly planId: string; readonly progress: CleanupProgress } | undefined;
+  readonly #onCleanupDiagnostic: DesktopStorageActionsOptions["onCleanupDiagnostic"];
 
   public constructor(options: DesktopStorageActionsOptions) {
     this.#cleaner = options.cleaner;
@@ -90,6 +105,20 @@ export class DesktopStorageActions implements StorageActions {
     this.#now = options.now ?? Date.now;
     this.#randomId = options.randomId ?? randomUUID;
     this.#codexHome = options.codexHome;
+    this.#onCleanupDiagnostic = options.onCleanupDiagnostic;
+  }
+
+  public cleanupProgress(planId: string): StorageCleanupProgressResponse {
+    const current = this.#cleanupProgress;
+    return { apiVersion: 1, progress: current?.planId === planId ? current.progress : null };
+  }
+
+  #logCleanup(event: CleanupDiagnostic): void {
+    try {
+      this.#onCleanupDiagnostic?.(event);
+    } catch {
+      /* A diagnostic must not affect cleanup. */
+    }
   }
 
   public async inventory(): Promise<StorageInventoryResponse> {
@@ -214,6 +243,8 @@ export class DesktopStorageActions implements StorageActions {
     readonly cleanCache?: boolean;
     readonly planId?: string;
   }): Promise<ExecuteStorageCleanupResponse> {
+    if (this.#cleanupProgress !== undefined)
+      return { apiVersion: 1, outcome: "busy", result: null };
     const plan = this.#plan;
     const usePlan =
       this.#codexHome !== undefined || input.planId !== undefined || input.cleanCache === true;
@@ -236,47 +267,89 @@ export class DesktopStorageActions implements StorageActions {
     const backupDirectory = this.#consumeSelection(input.backupDirectoryToken);
     const home = this.#codexHome;
     let result: ExecuteStorageCleanupResponse["result"] = null;
-    const outcome = await this.#desktopRestarter.restartWithCodexStopped(async () => {
-      const approved = usePlan ? plan : undefined;
-      const chats =
-        approved?.threadIds.length === 0
-          ? {
-              backupId: null,
-              deletedCount: 0,
-              deletedBytes: 0,
-              failedThreadIds: [],
-            }
-          : await this.#cleaner.cleanup({
-              ...(approved === undefined
-                ? {
-                    ...(input.preset === undefined ? {} : { preset: input.preset }),
-                    ...(input.threadIds === undefined ? {} : { threadIds: input.threadIds }),
-                  }
-                : { threadIds: approved.threadIds, expectedThreadIds: approved.threadIds }),
-              backupMode: input.backupMode,
-              ...(input.confirmedWithoutBackup === undefined
-                ? {}
-                : { confirmedWithoutBackup: input.confirmedWithoutBackup }),
-              confirmed: true,
-              ...(backupDirectory === undefined ? {} : { backupDirectory }),
-            });
-      const cache =
-        home === undefined || approved === undefined || approved.cache.length === 0
-          ? {}
-          : await cleanStaleCatalog(home, approved.cache, this.#now()).catch(() => ({
-              cacheDeletedBytes: 0,
-              cacheFailedCount: approved.cache.length,
-            }));
-      const freeBytesAfter =
-        home === undefined ? undefined : await freeStorageBytes(home).catch(() => undefined);
-      result = {
-        ...chats,
-        failedThreadIds: [...chats.failedThreadIds],
-        ...cache,
-        ...(freeBytesAfter === undefined ? {} : { freeBytesAfter }),
-      };
-    });
-    return { apiVersion: 1, outcome, result };
+    const operationId = plan?.id ?? this.#randomId();
+    const started = performance.now();
+    let stageSince = started;
+    const finishStage = () => {
+      const stage = this.#cleanupProgress?.progress.stage;
+      if (stage !== undefined)
+        this.#logCleanup({
+          operationId,
+          stage,
+          durationMs: Math.round(performance.now() - stageSince),
+        });
+    };
+    const report = (progress: CleanupProgress) => {
+      if (this.#cleanupProgress?.progress.stage !== progress.stage) {
+        finishStage();
+        stageSince = performance.now();
+      }
+      this.#cleanupProgress = { planId: operationId, progress };
+    };
+    const setStage = (stage: CleanupProgress["stage"]) => report({ stage, processed: 0, total: 0 });
+    setStage("closing");
+    try {
+      const outcome = await this.#desktopRestarter.restartWithCodexStopped(async () => {
+        const approved = usePlan ? plan : undefined;
+        const chats =
+          approved?.threadIds.length === 0
+            ? {
+                backupId: null,
+                deletedCount: 0,
+                deletedBytes: 0,
+                failedThreadIds: [],
+              }
+            : await this.#cleaner.cleanup({
+                ...(approved === undefined
+                  ? {
+                      ...(input.preset === undefined ? {} : { preset: input.preset }),
+                      ...(input.threadIds === undefined ? {} : { threadIds: input.threadIds }),
+                    }
+                  : { threadIds: approved.threadIds, expectedThreadIds: approved.threadIds }),
+                backupMode: input.backupMode,
+                ...(input.confirmedWithoutBackup === undefined
+                  ? {}
+                  : { confirmedWithoutBackup: input.confirmedWithoutBackup }),
+                confirmed: true,
+                onProgress: report,
+                ...(backupDirectory === undefined ? {} : { backupDirectory }),
+              });
+        setStage("cache");
+        const cache =
+          home === undefined || approved === undefined || approved.cache.length === 0
+            ? {}
+            : await cleanStaleCatalog(home, approved.cache, this.#now()).catch(() => ({
+                cacheDeletedBytes: 0,
+                cacheFailedCount: approved.cache.length,
+              }));
+        const freeBytesAfter =
+          home === undefined ? undefined : await freeStorageBytes(home).catch(() => undefined);
+        result = {
+          ...chats,
+          failedThreadIds: [...chats.failedThreadIds],
+          ...cache,
+          ...(freeBytesAfter === undefined ? {} : { freeBytesAfter }),
+        };
+        setStage("reopening");
+      });
+      const response: ExecuteStorageCleanupResponse = { apiVersion: 1, outcome, result };
+      this.#logCleanup({
+        operationId,
+        outcome,
+        durationMs: Math.round(performance.now() - started),
+        deletedCount: response.result?.deletedCount ?? 0,
+        failedCount: response.result?.failedThreadIds.length ?? 0,
+        cacheDeletedBytes: response.result?.cacheDeletedBytes ?? 0,
+        notRemovedCount: Math.max(
+          0,
+          (plan?.threadIds.length ?? 0) - (response.result?.deletedCount ?? 0),
+        ),
+      });
+      return response;
+    } finally {
+      finishStage();
+      this.#cleanupProgress = undefined;
+    }
   }
 
   public async restore(backupId: string): Promise<RestoreStorageBackupResponse> {

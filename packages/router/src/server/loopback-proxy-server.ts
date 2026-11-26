@@ -1,6 +1,6 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { Transform, Writable } from "node:stream";
+import { PassThrough, Transform, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createZstdDecompress } from "node:zlib";
 
@@ -23,7 +23,6 @@ import {
   type AdmissionMetrics,
 } from "../admission/admission-controller.js";
 import {
-  collectReplayableJsonBody,
   DEFAULT_MAX_INGRESS_BODY_BYTES,
   isReplayableJsonBody,
   materializeReplayableJsonBody,
@@ -48,6 +47,7 @@ import type { RecoveryAdmissionPort } from "../admission/recovery-admission.js";
 
 const DEFAULT_MAX_BODY_BYTES = DEFAULT_MAX_INGRESS_BODY_BYTES;
 const DEFAULT_BODY_IDLE_TIMEOUT_MS = 30_000;
+const DEFAULT_BODY_PREPARATION_IDLE_TIMEOUT_MS = 120_000;
 const MAX_CLIENT_TOKEN_BYTES = 4 * 1024;
 const MAX_SESSION_KEY_LENGTH = 256;
 const SESSION_KEY_HEADERS = [
@@ -132,6 +132,9 @@ export interface RequestBodyEvent {
   readonly reasonCode?: string;
   readonly requestId?: string;
   readonly durationMs?: number;
+  readonly phase?: "upload" | "prepare";
+  readonly status?: number;
+  readonly storageFailure?: "disk_headroom" | "spool_budget" | "disk_full" | "disk_quota";
 }
 
 export interface LocalRouteRejectionEvent {
@@ -170,6 +173,8 @@ export interface LoopbackProxyServerOptions {
   readonly port?: number;
   readonly maxBodyBytes?: number;
   readonly bodyIdleTimeoutMs?: number;
+  /** Bounds stalls in local processing, never total upload or provider response time. */
+  readonly bodyPreparationIdleTimeoutMs?: number;
   readonly admission?: WorkAdmissionController;
   readonly clientTokenVerifier?: LocalClientTokenVerifier;
   /**
@@ -256,7 +261,17 @@ function sendError(
   sendJson(
     response,
     status,
-    { error: { code, message: "Request could not be completed" } },
+    {
+      error: {
+        code,
+        message:
+          code === "insufficient_local_storage"
+            ? "Switcher could not buffer the request in local temporary storage. Free disk space or wait for other requests to finish, then try again."
+            : code === "request_body_preparation_timeout"
+              ? "Switcher stopped waiting for local request preparation. The request was not sent to the provider."
+              : "Request could not be completed",
+      },
+    },
     requestId,
   );
 }
@@ -377,10 +392,20 @@ function clientVersion(request: IncomingMessage): string | undefined {
   return values[0];
 }
 
+function bodyStorageFailure(error: unknown): RequestBodyEvent["storageFailure"] {
+  if (!(error instanceof Error)) return undefined;
+  if (error.message === "spool-capacity-exhausted") return "disk_headroom";
+  if (error.message === "spool-budget-exhausted") return "spool_budget";
+  if ("code" in error && error.code === "ENOSPC") return "disk_full";
+  if ("code" in error && error.code === "EDQUOT") return "disk_quota";
+  return undefined;
+}
+
 async function readJsonBody(
   request: IncomingMessage,
   maxBytes: number,
   signal: AbortSignal,
+  onLocalWork: (active: boolean) => void,
 ): Promise<{
   readonly body: ProxyRequestBody;
   readonly byteLength: number;
@@ -406,17 +431,20 @@ async function readJsonBody(
   ) {
     throw new Error("encoding-unsupported");
   }
-  const replayableResult =
-    contentEncoding === "zstd"
-      ? await collectZstdJsonBody(request, maxBytes, signal)
-      : {
-          replayable: await collectReplayableJsonBody(request, { maxBytes, signal }),
-          ingressByteLength: undefined,
-        };
-  const { replayable } = replayableResult;
-  const ingressByteLength = replayableResult.ingressByteLength ?? replayable.byteLength;
+  const { replayable, ingressByteLength } = await collectHttpJsonBody(
+    request,
+    contentEncoding === "zstd",
+    maxBytes,
+    signal,
+    onLocalWork,
+  );
+  onLocalWork(true);
   try {
-    const materialized = await materializeReplayableJsonBody(replayable);
+    signal.throwIfAborted();
+    const materialized = await materializeReplayableJsonBody(replayable, undefined, () => {
+      signal.throwIfAborted();
+      onLocalWork(true);
+    });
     if (materialized === null) {
       return {
         body: replayable,
@@ -439,14 +467,23 @@ async function readJsonBody(
   }
 }
 
-async function collectZstdJsonBody(
+async function collectHttpJsonBody(
   request: IncomingMessage,
+  compressed: boolean,
   maxBytes: number,
   signal: AbortSignal,
+  onLocalWork: (active: boolean) => void,
 ): Promise<{ readonly replayable: ReplayableJsonBody; readonly ingressByteLength: number }> {
-  const writer = new ReplayableJsonBodyWriter({ maxBytes, signal });
+  const writer = new ReplayableJsonBodyWriter({
+    maxBytes,
+    signal,
+    onSpoolProgress: () => onLocalWork(true),
+  });
+  // Pipeline may destroy its inputs on failure. Keep ownership of the HTTP
+  // socket here so a decoder or disk error can be sent to the client first.
+  const input = new PassThrough();
   let ingressByteLength = 0;
-  const compressedLimit = new Transform({
+  const ingressLimit = new Transform({
     transform(chunk: Buffer, _encoding, callback) {
       ingressByteLength += chunk.byteLength;
       callback(
@@ -455,33 +492,48 @@ async function collectZstdJsonBody(
       );
     },
   });
-  const decompressor = createZstdDecompress();
+  let pendingWrite: Promise<void> | undefined;
   const sink = new Writable({
     write(chunk: Buffer, _encoding, callback) {
-      void writer.write(chunk).then(
-        () => callback(writer.byteLength > maxBytes ? new Error("body-too-large") : undefined),
-        (error: unknown) => callback(error instanceof Error ? error : new Error("invalid-json")),
+      onLocalWork(true);
+      pendingWrite = writer.write(chunk);
+      void pendingWrite.then(
+        () => {
+          onLocalWork(false);
+          callback(writer.byteLength > maxBytes ? new Error("body-too-large") : undefined);
+        },
+        (error: unknown) =>
+          callback(error instanceof Error ? error : new Error("local-body-write-failed")),
       );
     },
   });
+  const drained = compressed
+    ? pipeline(input, ingressLimit, createZstdDecompress(), sink, { signal })
+    : pipeline(input, ingressLimit, sink, { signal });
+  request.pipe(input);
   try {
-    await pipeline(request, compressedLimit, decompressor, sink, { signal });
+    await drained;
+    onLocalWork(true);
     return { replayable: await writer.finish(), ingressByteLength };
   } catch (error) {
+    request.unpipe(input);
+    // Pipeline cancellation may settle before a filesystem write does. Do not
+    // close the file or release its reservation underneath that operation.
+    await pendingWrite?.catch(() => undefined);
     await writer.abort();
+    if (signal.aborted) throw signal.reason;
     if (
+      compressed &&
       error instanceof Error &&
-      (error.name === "AbortError" ||
-        error.message === "aborted" ||
-        error.message === "body-too-large" ||
-        error.message === "invalid-json" ||
-        error.message === "empty-body" ||
-        error.message === "spool-capacity-exhausted" ||
-        error.message === "spool-budget-exhausted")
+      "code" in error &&
+      typeof error.code === "string" &&
+      (error.code.startsWith("Z_") ||
+        error.code.startsWith("ZSTD_") ||
+        error.code.startsWith("ERR_ZSTD"))
     ) {
-      throw error;
+      throw new Error("invalid-compressed-body", { cause: error });
     }
-    throw new Error("invalid-compressed-body", { cause: error });
+    throw error;
   }
 }
 
@@ -631,6 +683,7 @@ export class LoopbackProxyServer {
   readonly #port: number;
   readonly #maxBodyBytes: number;
   readonly #bodyIdleTimeoutMs: number;
+  readonly #bodyPreparationIdleTimeoutMs: number;
   readonly #admission: WorkAdmissionController;
   readonly #tokenVerifier: LocalClientTokenVerifier | undefined;
   readonly #clientTokenHeader: string | undefined;
@@ -663,6 +716,15 @@ export class LoopbackProxyServer {
       this.#bodyIdleTimeoutMs > 2_147_483_647
     ) {
       throw new RangeError("Invalid request body idle timeout");
+    }
+    this.#bodyPreparationIdleTimeoutMs =
+      options.bodyPreparationIdleTimeoutMs ?? DEFAULT_BODY_PREPARATION_IDLE_TIMEOUT_MS;
+    if (
+      !Number.isSafeInteger(this.#bodyPreparationIdleTimeoutMs) ||
+      this.#bodyPreparationIdleTimeoutMs < 1 ||
+      this.#bodyPreparationIdleTimeoutMs > 2_147_483_647
+    ) {
+      throw new RangeError("Invalid request body preparation idle timeout");
     }
     this.#admission = options.admission ?? new WorkAdmissionController();
     this.#tokenVerifier = options.clientTokenVerifier;
@@ -982,58 +1044,126 @@ export class LoopbackProxyServer {
       const socket = request.socket;
       const previousTimeout = socket.timeout ?? 0;
       const bodyStartedAt = performance.now();
-      const monitorBody = !request.complete;
-      const stopBodyMonitor = () => {
-        request.off("end", stopBodyMonitor);
+      let monitoringUpload = !request.complete;
+      let preparationTimer: NodeJS.Timeout | undefined;
+      let localWork = false;
+      let backpressured = false;
+      const stopUploadMonitor = () => {
+        if (!monitoringUpload) return;
+        monitoringUpload = false;
         request.off("timeout", onBodyTimeout);
         response.off("timeout", onResponseTimeout);
         if (!socket.destroyed) socket.setTimeout(previousTimeout);
       };
-      // Node stops notifying the request once the parser has received everything.
-      // A decoder or spool can still be draining locally at that point.
-      const onResponseTimeout = () => {
-        if (request.complete) stopBodyMonitor();
-      };
-      const onBodyTimeout = () => {
-        if (request.complete) return;
+      const rejectBody = (
+        status: number,
+        reasonCode: string,
+        phase: NonNullable<RequestBodyEvent["phase"]>,
+        storageFailure?: RequestBodyEvent["storageFailure"],
+      ) => {
+        if (controller.signal.aborted || response.destroyed || response.writableEnded) return;
         this.#emitRequestBodyEvent({
           transport: "http",
           outcome: "rejected",
-          reasonCode: "request_body_idle_timeout",
+          reasonCode,
+          phase,
+          status,
+          ...(storageFailure === undefined ? {} : { storageFailure }),
           requestId,
           durationMs: performance.now() - bodyStartedAt,
         });
-        const cancelReception = () => {
-          response.off("finish", cancelReception);
-          response.off("close", cancelReception);
-          controller.abort(requestAbortReason("downstream-http-request-aborted"));
-          // The HTTP server may detach the incomplete request from the socket
-          // when the response finishes. Destroy the input stream itself as well.
-          request.destroy();
-        };
-        if (!response.destroyed) {
+        if (!request.complete) {
           response.setHeader("connection", "close");
-          response.once("finish", cancelReception);
-          response.once("close", cancelReception);
-          sendError(response, 408, "request_body_idle_timeout", requestId);
-        } else {
-          cancelReception();
+          const closeInput = () => {
+            response.off("finish", closeInput);
+            response.off("close", closeInput);
+            request.destroy();
+          };
+          response.once("finish", closeInput);
+          response.once("close", closeInput);
+        }
+        sendError(response, status, reasonCode, requestId);
+        controller.abort(requestAbortReason("downstream-http-request-aborted"));
+      };
+      const updatePreparationMonitor = () => {
+        if (controller.signal.aborted) return;
+        if (request.complete) stopUploadMonitor();
+        if (request.complete || localWork || backpressured) {
+          if (preparationTimer === undefined) {
+            preparationTimer = setTimeout(
+              () => rejectBody(503, "request_body_preparation_timeout", "prepare"),
+              this.#bodyPreparationIdleTimeoutMs,
+            ).unref();
+          } else {
+            preparationTimer.refresh();
+          }
+        } else if (preparationTimer !== undefined) {
+          clearTimeout(preparationTimer);
+          preparationTimer = undefined;
+          if (monitoringUpload) request.setTimeout(this.#bodyIdleTimeoutMs);
         }
       };
-      let preparedBody: Awaited<ReturnType<typeof readJsonBody>>;
-      if (monitorBody) {
-        request.once("end", stopBodyMonitor);
-        request.once("timeout", onBodyTimeout);
+      const onBodyTimeout = () => {
+        if (request.complete) updatePreparationMonitor();
+        else if (!localWork && !backpressured)
+          rejectBody(408, "request_body_idle_timeout", "upload");
+      };
+      const onResponseTimeout = () => {
+        if (request.complete) updatePreparationMonitor();
+      };
+      const onPause = () => {
+        backpressured = true;
+        updatePreparationMonitor();
+      };
+      const onResume = () => {
+        backpressured = false;
+        updatePreparationMonitor();
+      };
+      request.once("end", updatePreparationMonitor);
+      request.on("pause", onPause);
+      request.on("resume", onResume);
+      if (monitoringUpload) {
+        request.on("timeout", onBodyTimeout);
         response.on("timeout", onResponseTimeout);
         request.setTimeout(this.#bodyIdleTimeoutMs);
       }
+      let preparedBody: Awaited<ReturnType<typeof readJsonBody>>;
       try {
-        preparedBody = await readJsonBody(request, this.#maxBodyBytes, controller.signal);
+        preparedBody = await readJsonBody(
+          request,
+          this.#maxBodyBytes,
+          controller.signal,
+          (active) => {
+            localWork = active;
+            updatePreparationMonitor();
+          },
+        );
+      } catch (error) {
+        const storageFailure = bodyStorageFailure(error);
+        const reason = error instanceof Error ? error.message : "";
+        if (storageFailure !== undefined)
+          rejectBody(507, "insufficient_local_storage", "prepare", storageFailure);
+        else if (reason === "body-too-large") rejectBody(400, "payload_too_large", "prepare");
+        else if (reason === "encoding-unsupported")
+          rejectBody(415, "encoding_unsupported", "prepare");
+        else if (reason === "content-type-unsupported")
+          rejectBody(415, "content_type_unsupported", "prepare");
+        else if (reason === "invalid-compressed-body")
+          rejectBody(400, "invalid_compressed_body", "prepare");
+        else if (reason === "invalid-json" || reason === "empty-body")
+          rejectBody(400, "invalid_json", "prepare");
+        else rejectBody(500, "request_body_preparation_failed", "prepare");
+        return;
       } finally {
-        if (monitorBody) stopBodyMonitor();
+        stopUploadMonitor();
+        clearTimeout(preparationTimer);
+        request.off("end", updatePreparationMonitor);
+        request.off("pause", onPause);
+        request.off("resume", onResume);
       }
       const body = preparedBody.body;
       requestBody = body;
+      if (controller.signal.aborted || response.destroyed) return;
       if (preparedBody.storage === "file") {
         this.#emitRequestBodyEvent({
           transport: "http",
@@ -1041,6 +1171,9 @@ export class LoopbackProxyServer {
           ingressBytes: preparedBody.ingressByteLength,
           forwardedBytes: preparedBody.byteLength,
           storage: preparedBody.storage,
+          phase: "prepare",
+          requestId,
+          durationMs: performance.now() - bodyStartedAt,
         });
       }
       if (streamingRoute !== null && this.#responses === undefined) {
@@ -1115,53 +1248,8 @@ export class LoopbackProxyServer {
         sendError(response, error.code === "shutting-down" ? 503 : 429, code, requestId);
         return;
       }
-      const code =
-        error instanceof Error && error.message === "body-too-large"
-          ? "payload_too_large"
-          : error instanceof Error &&
-              (error.message === "spool-capacity-exhausted" ||
-                error.message === "spool-budget-exhausted")
-            ? "insufficient_local_storage"
-            : error instanceof Error && error.message === "encoding-unsupported"
-              ? "encoding_unsupported"
-              : error instanceof Error && error.message === "content-type-unsupported"
-                ? "content_type_unsupported"
-                : error instanceof Error && error.message === "invalid-json"
-                  ? "invalid_json"
-                  : error instanceof Error && error.message === "invalid-compressed-body"
-                    ? "invalid_compressed_body"
-                    : error instanceof Error && error.message === "empty-body"
-                      ? "invalid_json"
-                      : "upstream_error";
-      if (
-        code === "payload_too_large" ||
-        code === "insufficient_local_storage" ||
-        code === "content_type_unsupported" ||
-        code === "encoding_unsupported" ||
-        code === "invalid_compressed_body"
-      ) {
-        this.#emitRequestBodyEvent({
-          transport: "http",
-          outcome: "rejected",
-          reasonCode: code,
-        });
-      }
-      sendError(
-        response,
-        code === "payload_too_large"
-          ? 400
-          : code === "insufficient_local_storage"
-            ? 507
-            : code === "invalid_json"
-              ? 400
-              : code === "invalid_compressed_body"
-                ? 400
-                : code === "content_type_unsupported" || code === "encoding_unsupported"
-                  ? 415
-                  : 502,
-        code,
-        requestId,
-      );
+      if (response.headersSent) response.destroy();
+      else sendError(response, 502, "upstream_error", requestId);
     } finally {
       recoveryFinished = true;
       if (requestBody !== undefined && isReplayableJsonBody(requestBody)) {

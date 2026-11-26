@@ -45,6 +45,9 @@ Notable user-visible changes are recorded here.
 
 ### Fixed
 
+- Local HTTP uploads now return a clear error when temporary storage is unavailable instead of
+  silently disconnecting. The preparation timeout measures inactivity and does not shorten
+  upstream response streaming or recovery.
 - Startup recovery now adopts a verified device-only Codex profile change without changing
   Automatic integration to Native manual mode or discarding its interface-account baseline.
 

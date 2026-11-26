@@ -1,6 +1,6 @@
 import { Readable } from "node:stream";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   collectReplayableJsonBody,
@@ -39,7 +39,13 @@ describe("replayable JSON request bodies", () => {
   });
 
   it("spills across chunks and remains replayable without retaining the source", async () => {
-    const writer = new ReplayableJsonBodyWriter({ maxBytes: 16_384, memoryBytes: 32 });
+    const onSpoolProgress = vi.fn();
+    const onReadProgress = vi.fn();
+    const writer = new ReplayableJsonBodyWriter({
+      maxBytes: 16_384,
+      memoryBytes: 32,
+      onSpoolProgress,
+    });
     await writer.write('{"model":"gpt-test","input":"');
     await writer.write("x".repeat(1_024));
     await writer.write('"}');
@@ -47,14 +53,39 @@ describe("replayable JSON request bodies", () => {
     try {
       expect(body.storage).toBe("file");
       expect(body.byteLength).toBeGreaterThan(1_024);
-      const first = await body.readText(2_048);
+      const first = await body.readText(2_048, onReadProgress);
       const second = await body.readText(2_048);
+      expect(onSpoolProgress).toHaveBeenCalled();
+      expect(onReadProgress).toHaveBeenCalled();
       expect(second).toBe(first);
       expect(JSON.parse(first)).toMatchObject({ model: "gpt-test" });
     } finally {
       await body.dispose();
     }
     await expect(body.readText(2_048)).rejects.toThrow("disposed");
+  });
+
+  it("distinguishes invalid UTF-8 from filesystem read failures", async () => {
+    const body = await collectReplayableJsonBody(
+      Readable.from([
+        Buffer.concat([Buffer.from('{"input":"'), Buffer.of(0xff), Buffer.from('"}')]),
+      ]),
+    );
+    try {
+      await expect(materializeReplayableJsonBody(body)).rejects.toThrow("invalid-json");
+      const readError = Object.assign(new Error("file unavailable"), { code: "ENOENT" });
+      await expect(
+        materializeReplayableJsonBody({
+          ...body,
+          byteLength: 1,
+          open: () => body.open(),
+          readText: () => Promise.reject(readError),
+          dispose: () => body.dispose(),
+        }),
+      ).rejects.toBe(readError);
+    } finally {
+      await body.dispose();
+    }
   });
 
   it("rejects the first byte beyond the configured ingress ceiling", async () => {

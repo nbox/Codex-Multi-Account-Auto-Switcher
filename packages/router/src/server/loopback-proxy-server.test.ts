@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { randomBytes } from "node:crypto";
-import { request as httpRequest } from "node:http";
+import { request as httpRequest, type IncomingMessage } from "node:http";
 import { zstdCompressSync } from "node:zlib";
 
 import { CODEX_SWITCHER_ONE_RUN_HEADER, accountId } from "@codex-switcher/core";
 
 import { WorkAdmissionController } from "../admission/admission-controller.js";
+import { ReplayableJsonBodyWriter } from "../body/replayable-json-body.js";
 import {
   createConstantTimeTokenVerifier,
   LoopbackProxyServer,
@@ -22,6 +23,7 @@ const ONE_RUN_ACCOUNT_ID = accountId("11111111-1111-4111-8111-111111111111");
 const servers = new Set<LoopbackProxyServer>();
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await Promise.all([...servers].map((server) => server.stop()));
   servers.clear();
 });
@@ -44,6 +46,14 @@ function authHeaders(): Record<string, string> {
   return { authorization: `Bearer ${TOKEN}` };
 }
 
+function latch() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 describe("LoopbackProxyServer", () => {
   it.each(["identity", "zstd"])(
     "bounds reception inactivity, not total %s upload time or response time",
@@ -58,6 +68,7 @@ describe("LoopbackProxyServer", () => {
       const onRequestBodyEvent = vi.fn<(event: RequestBodyEvent) => void>();
       const { origin, server } = await start({
         bodyIdleTimeoutMs: idle,
+        bodyPreparationIdleTimeoutMs: 200,
         responses,
         onRequestBodyEvent,
       });
@@ -103,6 +114,202 @@ describe("LoopbackProxyServer", () => {
       expect(event.requestId).toMatch(/^[0-9a-f-]{36}$/u);
     },
   );
+
+  it.each([
+    ["identity", "spool-capacity-exhausted", undefined, "disk_headroom"],
+    ["zstd", "spool-budget-exhausted", undefined, "spool_budget"],
+    ["zstd", "no space", "ENOSPC", "disk_full"],
+    ["identity", "disk quota", "EDQUOT", "disk_quota"],
+  ])(
+    "returns a correlated 507 for a %s upload before the client finishes (%s)",
+    async (encoding, message, code, storageFailure) => {
+      vi.spyOn(ReplayableJsonBodyWriter.prototype, "write").mockRejectedValueOnce(
+        Object.assign(new Error(message), { code }),
+      );
+      const responses = vi.fn();
+      const onRequestBodyEvent = vi.fn<(event: RequestBodyEvent) => void>();
+      const { origin, server } = await start({ responses, onRequestBodyEvent });
+      const raw = Buffer.from(JSON.stringify({ model: "model-a", input: "test" }));
+      const body = encoding === "zstd" ? zstdCompressSync(raw) : raw;
+      const received = await new Promise<{
+        readonly status: number | undefined;
+        readonly requestId: string | undefined;
+        readonly connection: string | undefined;
+        readonly text: string;
+      }>((resolve, reject) => {
+        const client = httpRequest(
+          `${origin}/v1/responses`,
+          {
+            method: "POST",
+            headers: {
+              ...authHeaders(),
+              "content-type": "application/json",
+              "content-encoding": encoding,
+              "content-length": body.byteLength + 64,
+            },
+          },
+          (response) => {
+            let text = "";
+            response.setEncoding("utf8");
+            response.on("data", (chunk: string) => {
+              text += chunk;
+            });
+            response.once("error", reject);
+            response.once("end", () => {
+              resolve({
+                status: response.statusCode,
+                requestId: response.headers["x-request-id"] as string | undefined,
+                connection: response.headers.connection,
+                text,
+              });
+            });
+          },
+        );
+        client.on("error", reject);
+        client.setTimeout(3_000, () => client.destroy(new Error("Missing local error response")));
+        client.write(body);
+      });
+      expect(received.status).toBe(507);
+      expect(received.connection).toBe("close");
+      expect(received.requestId).toMatch(/^[0-9a-f-]{36}$/u);
+      const failure = JSON.parse(received.text) as {
+        readonly error: { readonly code: string; readonly message: string };
+      };
+      expect(failure.error.code).toBe("insufficient_local_storage");
+      expect(failure.error.message).toContain("local temporary storage");
+      expect(onRequestBodyEvent).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          outcome: "rejected",
+          phase: "prepare",
+          status: 507,
+          storageFailure,
+          requestId: received.requestId,
+        }),
+      );
+      expect(onRequestBodyEvent.mock.calls[0]?.[0].durationMs).toBeGreaterThanOrEqual(0);
+      expect(responses).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(server.admissionMetrics.active).toBe(0));
+      await expect(fetch(`${origin}/health`)).resolves.toMatchObject({ status: 200 });
+    },
+  );
+
+  it("ends an inactive local finalization, never forwarding a late body", async () => {
+    const stalled = latch();
+    vi.spyOn(ReplayableJsonBodyWriter.prototype, "finish").mockImplementationOnce(async function (
+      this: ReplayableJsonBodyWriter,
+    ) {
+      await stalled.promise;
+      return this.finish();
+    });
+    const responses = vi.fn();
+    const onRequestBodyEvent = vi.fn<(event: RequestBodyEvent) => void>();
+    const { origin, server } = await start({
+      responses,
+      onRequestBodyEvent,
+      bodyPreparationIdleTimeoutMs: 80,
+    });
+    try {
+      const response = await fetch(`${origin}/v1/responses`, {
+        method: "POST",
+        headers: { ...authHeaders(), "content-type": "application/json" },
+        body: '{"model":"model-a"}',
+        signal: AbortSignal.timeout(3_000),
+      });
+      expect(response.status).toBe(503);
+      await expect(response.json()).resolves.toMatchObject({
+        error: { code: "request_body_preparation_timeout" },
+      });
+      expect(onRequestBodyEvent).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          phase: "prepare",
+          status: 503,
+          requestId: response.headers.get("x-request-id"),
+        }),
+      );
+      expect(server.admissionMetrics.active).toBe(1);
+    } finally {
+      stalled.resolve();
+    }
+    await vi.waitFor(() => expect(server.admissionMetrics.active).toBe(0));
+    expect(responses).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])(
+    "separates local I/O from peer inactivity (peer resumes: %s)",
+    async (resumes) => {
+      const writing = latch();
+      const releaseWrite = latch();
+      vi.spyOn(ReplayableJsonBodyWriter.prototype, "write").mockImplementationOnce(async function (
+        this: ReplayableJsonBodyWriter,
+        chunk,
+      ) {
+        writing.resolve();
+        await releaseWrite.promise;
+        await this.write(chunk);
+      });
+      const { origin, server } = await start({
+        bodyIdleTimeoutMs: 200,
+        bodyPreparationIdleTimeoutMs: 2_000,
+        responses: () => Promise.resolve({ status: 204 }),
+      });
+      let upload: IncomingMessage | undefined;
+      server.sharedHttpServer!.prependOnceListener("request", (request) => {
+        upload = request;
+      });
+      const received = new Promise<number | undefined>((resolve, reject) => {
+        const client = httpRequest(
+          `${origin}/v1/responses`,
+          { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" } },
+          (response) => {
+            response.resume();
+            resolve(response.statusCode);
+          },
+        );
+        client.once("error", reject);
+        client.setTimeout(3_000, () => client.destroy(new Error("Upload did not finish")));
+        client.write('{"model":"model-a",');
+        void writing.promise
+          .then(() => {
+            // A raw socket timeout can fire while the upload is suspended on
+            // local I/O. The local preparation watchdog owns that case.
+            releaseWrite.resolve(); // Write resumes at the next microtask, not yet.
+            expect(upload?.socket.emit("timeout")).toBe(true);
+            if (resumes) client.end('"input":"complete"}');
+          })
+          .catch((error: unknown) => {
+            client.destroy();
+            reject(error instanceof Error ? error : new Error("Could not simulate upload timeout"));
+          });
+      });
+      await expect(received).resolves.toBe(resumes ? 204 : 408);
+    },
+  );
+
+  it("does not apply the local preparation timer to gaps in an upstream stream", async () => {
+    const localIdle = 70;
+    const { origin } = await start({
+      bodyPreparationIdleTimeoutMs: localIdle,
+      responses: async () => {
+        await new Promise((resolve) => setTimeout(resolve, localIdle * 3));
+        return {
+          status: 200,
+          body: (async function* () {
+            yield "first";
+            await new Promise((resolve) => setTimeout(resolve, localIdle * 3));
+            yield "last";
+          })(),
+        };
+      },
+    });
+    const response = await fetch(`${origin}/v1/responses`, {
+      method: "POST",
+      headers: { ...authHeaders(), "content-type": "application/json" },
+      body: '{"model":"model-a"}',
+      signal: AbortSignal.timeout(3_000),
+    });
+    expect(response.status).toBe(200);
+    await expect(response.text()).resolves.toBe("firstlast");
+  });
 
   it("does not close an already received upload while the local body reader drains", async () => {
     const { origin, server } = await start({
@@ -651,8 +858,10 @@ describe("LoopbackProxyServer", () => {
   });
 
   it("accepts current Codex contexts larger than four MiB within the 512 MiB ingress bound", async () => {
+    const onRequestBodyEvent = vi.fn<(event: RequestBodyEvent) => void>();
     const { origin } = await start({
       responses: () => Promise.resolve({ status: 204 }),
+      onRequestBodyEvent,
     });
     const response = await fetch(`${origin}/v1/responses`, {
       method: "POST",
@@ -661,6 +870,14 @@ describe("LoopbackProxyServer", () => {
     });
 
     expect(response.status).toBe(204);
+    expect(onRequestBodyEvent).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        phase: "prepare",
+        outcome: "spooled",
+        storage: "file",
+        requestId: response.headers.get("x-request-id"),
+      }),
+    );
   });
 
   it("returns an explicit unavailable result until upstream selection is composed", async () => {

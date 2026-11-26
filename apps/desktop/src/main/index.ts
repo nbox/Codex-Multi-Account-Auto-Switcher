@@ -682,6 +682,9 @@ async function startDesktopApplication(): Promise<void> {
       const details = {
         transport: event.transport,
         outcome: event.outcome,
+        ...(event.phase === undefined ? {} : { phase: event.phase }),
+        ...(event.status === undefined ? {} : { status: event.status }),
+        ...(event.storageFailure === undefined ? {} : { storageFailure: event.storageFailure }),
         ...(event.ingressBytes === undefined ? {} : { ingressBytes: event.ingressBytes }),
         ...(event.forwardedBytes === undefined ? {} : { forwardedBytes: event.forwardedBytes }),
         ...(event.storage === undefined ? {} : { storage: event.storage }),

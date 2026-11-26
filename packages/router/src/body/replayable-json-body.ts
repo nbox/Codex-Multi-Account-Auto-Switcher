@@ -25,7 +25,7 @@ export interface ReplayableJsonBody {
   readonly metadata: TopLevelJsonMetadata;
   readonly storage: "memory" | "file";
   open(): AsyncIterable<Uint8Array>;
-  readText(maxBytes: number): Promise<string>;
+  readText(maxBytes: number, onReadProgress?: () => void): Promise<string>;
   dispose(): Promise<void>;
 }
 
@@ -35,6 +35,7 @@ export interface CollectReplayableJsonBodyOptions {
   readonly signal?: AbortSignal;
   readonly temporaryRoot?: string;
   readonly spoolBudget?: ReplayableBodySpoolBudget;
+  readonly onSpoolProgress?: () => void;
 }
 
 /** Shared process-local ceiling for private temporary request files. */
@@ -82,6 +83,7 @@ export class ReplayableJsonBodyWriter {
   readonly #signal: AbortSignal | undefined;
   readonly #temporaryRoot: string;
   readonly #spoolBudget: ReplayableBodySpoolBudget;
+  readonly #onSpoolProgress: (() => void) | undefined;
   readonly #inspector = new TopLevelJsonInspector();
   readonly #memoryChunks: Uint8Array[] = [];
   #total = 0;
@@ -106,6 +108,7 @@ export class ReplayableJsonBodyWriter {
     this.#signal = options.signal;
     this.#temporaryRoot = options.temporaryRoot ?? tmpdir();
     this.#spoolBudget = options.spoolBudget ?? PROCESS_SPOOL_BUDGET;
+    this.#onSpoolProgress = options.onSpoolProgress;
   }
 
   get byteLength(): number {
@@ -211,6 +214,8 @@ export class ReplayableJsonBodyWriter {
       const result = await this.#spool.handle.write(chunk, offset, chunk.byteLength - offset, null);
       if (result.bytesWritten <= 0) throw new Error("Request spool write made no progress");
       offset += result.bytesWritten;
+      if (this.#signal?.aborted === true) throw abortedError();
+      this.#onSpoolProgress?.();
     }
   }
 
@@ -510,11 +515,14 @@ class FileReplayableJsonBody implements ReplayableJsonBody {
     }
   }
 
-  async readText(maxBytes: number): Promise<string> {
+  async readText(maxBytes: number, onReadProgress?: () => void): Promise<string> {
     if (this.#disposed) throw new Error("Request body was disposed");
     if (this.byteLength > maxBytes) throw bodyTooLargeError();
     const chunks: Uint8Array[] = [];
-    for await (const chunk of this.open()) chunks.push(chunk);
+    for await (const chunk of this.open()) {
+      chunks.push(chunk);
+      onReadProgress?.();
+    }
     return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
   }
 
@@ -580,13 +588,22 @@ export function isReplayableJsonBody(value: unknown): value is ReplayableJsonBod
 export async function materializeReplayableJsonBody(
   body: ReplayableJsonBody,
   maxBytes = DEFAULT_MAX_MATERIALIZED_BODY_BYTES,
+  onReadProgress?: () => void,
 ): Promise<Record<string, unknown> | null> {
   if (body.byteLength > maxBytes) return null;
   let parsed: unknown;
   try {
-    parsed = JSON.parse(await body.readText(maxBytes));
-  } catch {
-    throw invalidJsonError();
+    parsed = JSON.parse(await body.readText(maxBytes, onReadProgress));
+  } catch (error) {
+    if (
+      error instanceof SyntaxError ||
+      (error instanceof TypeError &&
+        "code" in error &&
+        error.code === "ERR_ENCODING_INVALID_ENCODED_DATA")
+    )
+      throw invalidJsonError();
+    // Keep filesystem errors distinct from malformed JSON.
+    throw error;
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     throw invalidJsonError();

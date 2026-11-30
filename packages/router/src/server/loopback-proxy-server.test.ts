@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { randomBytes } from "node:crypto";
+import { statfs } from "node:fs/promises";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { zstdCompressSync } from "node:zlib";
 
 import { CODEX_SWITCHER_ONE_RUN_HEADER, accountId } from "@codex-switcher/core";
 
 import { WorkAdmissionController } from "../admission/admission-controller.js";
-import { ReplayableJsonBodyWriter } from "../body/replayable-json-body.js";
+import { ReplayableJsonBodyWriter, SpoolCapacityError } from "../body/replayable-json-body.js";
 import {
   createConstantTimeTokenVerifier,
   LoopbackProxyServer,
@@ -21,6 +22,9 @@ const TOKEN = "local-client-token";
 const RUN_TOKEN = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const ONE_RUN_ACCOUNT_ID = accountId("11111111-1111-4111-8111-111111111111");
 const servers = new Set<LoopbackProxyServer>();
+const MIB = 1024 * 1024;
+
+vi.mock("node:fs/promises", { spy: true });
 
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -116,16 +120,35 @@ describe("LoopbackProxyServer", () => {
   );
 
   it.each([
-    ["identity", "spool-capacity-exhausted", undefined, "disk_headroom"],
-    ["zstd", "spool-budget-exhausted", undefined, "spool_budget"],
-    ["zstd", "no space", "ENOSPC", "disk_full"],
-    ["identity", "disk quota", "EDQUOT", "disk_quota"],
+    [
+      "identity",
+      new SpoolCapacityError(64 * MIB, 64 * 1024, 64 * MIB, 0),
+      "disk_headroom",
+      "Free disk space",
+    ],
+    [
+      "zstd",
+      new SpoolCapacityError(64 * MIB + 64 * 1024, 64 * 1024, 64 * MIB, 64 * 1024),
+      "disk_headroom",
+      "Other writes are using the remaining disk space",
+    ],
+    ["zstd", new Error("spool-budget-exhausted"), "spool_budget", "Wait for other requests"],
+    [
+      "zstd",
+      Object.assign(new Error("no space"), { code: "ENOSPC" }),
+      "disk_full",
+      "Free disk space",
+    ],
+    [
+      "identity",
+      Object.assign(new Error("disk quota"), { code: "EDQUOT" }),
+      "disk_quota",
+      "The system disk quota was reached",
+    ],
   ])(
     "returns a correlated 507 for a %s upload before the client finishes (%s)",
-    async (encoding, message, code, storageFailure) => {
-      vi.spyOn(ReplayableJsonBodyWriter.prototype, "write").mockRejectedValueOnce(
-        Object.assign(new Error(message), { code }),
-      );
+    async (encoding, error, storageFailure, instruction) => {
+      vi.spyOn(ReplayableJsonBodyWriter.prototype, "write").mockRejectedValueOnce(error);
       const responses = vi.fn();
       const onRequestBodyEvent = vi.fn<(event: RequestBodyEvent) => void>();
       const { origin, server } = await start({ responses, onRequestBodyEvent });
@@ -176,7 +199,7 @@ describe("LoopbackProxyServer", () => {
         readonly error: { readonly code: string; readonly message: string };
       };
       expect(failure.error.code).toBe("insufficient_local_storage");
-      expect(failure.error.message).toContain("local temporary storage");
+      expect(failure.error.message).toContain(instruction);
       expect(onRequestBodyEvent).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
           outcome: "rejected",
@@ -186,7 +209,18 @@ describe("LoopbackProxyServer", () => {
           requestId: received.requestId,
         }),
       );
-      expect(onRequestBodyEvent.mock.calls[0]?.[0].durationMs).toBeGreaterThanOrEqual(0);
+      const event = onRequestBodyEvent.mock.calls[0]?.[0];
+      expect(event?.durationMs).toBeGreaterThanOrEqual(0);
+      expect(event?.storageCapacity).toEqual(
+        error instanceof SpoolCapacityError
+          ? {
+              availableBytes: error.availableBytes,
+              requestedBytes: error.requestedBytes,
+              headroomBytes: error.headroomBytes,
+              pendingBytes: error.pendingBytes,
+            }
+          : undefined,
+      );
       expect(responses).not.toHaveBeenCalled();
       await vi.waitFor(() => expect(server.admissionMetrics.active).toBe(0));
       await expect(fetch(`${origin}/health`)).resolves.toMatchObject({ status: 200 });
@@ -857,16 +891,24 @@ describe("LoopbackProxyServer", () => {
     await expect(fetch(`${origin}/health`)).resolves.toMatchObject({ status: 200 });
   });
 
-  it("accepts current Codex contexts larger than four MiB within the 512 MiB ingress bound", async () => {
-    const onRequestBodyEvent = vi.fn<(event: RequestBodyEvent) => void>();
-    const { origin } = await start({
-      responses: () => Promise.resolve({ status: 204 }),
-      onRequestBodyEvent,
+  it("accepts a 10 MiB decoded Codex context with only 400 MiB free", async () => {
+    const statfsResult = await statfs(".");
+    vi.mocked(statfs).mockResolvedValue({
+      ...statfsResult,
+      bavail: Math.floor((400 * MIB) / statfsResult.bsize),
     });
+    const onRequestBodyEvent = vi.fn<(event: RequestBodyEvent) => void>();
+    const responses = vi.fn(() => Promise.resolve({ status: 204 }));
+    const { origin } = await start({ responses, onRequestBodyEvent });
+    const body = JSON.stringify({ model: "model-a", input: "x".repeat(10 * MIB) });
     const response = await fetch(`${origin}/v1/responses`, {
       method: "POST",
-      headers: { ...authHeaders(), "content-type": "application/json" },
-      body: JSON.stringify({ model: "model-a", input: "x".repeat(4 * 1024 * 1024) }),
+      headers: {
+        ...authHeaders(),
+        "content-type": "application/json",
+        "content-encoding": "zstd",
+      },
+      body: zstdCompressSync(Buffer.from(body)),
     });
 
     expect(response.status).toBe(204);
@@ -875,9 +917,11 @@ describe("LoopbackProxyServer", () => {
         phase: "prepare",
         outcome: "spooled",
         storage: "file",
+        forwardedBytes: Buffer.byteLength(body),
         requestId: response.headers.get("x-request-id"),
       }),
     );
+    expect(responses).toHaveBeenCalledOnce();
   });
 
   it("returns an explicit unavailable result until upstream selection is composed", async () => {

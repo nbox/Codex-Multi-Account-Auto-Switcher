@@ -11,6 +11,7 @@ export const DEFAULT_MAX_MATERIALIZED_BODY_BYTES = 32 * MEBIBYTE;
 export const DEFAULT_MEMORY_BODY_BYTES = 4 * MEBIBYTE;
 export const DEFAULT_MAX_SPOOL_BYTES = 2 * 1024 * MEBIBYTE;
 const MINIMUM_SPOOL_HEADROOM_BYTES = 64 * MEBIBYTE;
+const SPOOL_DISK_WINDOW_BYTES = 4 * MEBIBYTE;
 const MAX_INSPECTED_SCALAR_BYTES = 8 * 1024;
 
 export interface TopLevelJsonMetadata {
@@ -77,6 +78,60 @@ export class ReplayableBodySpoolBudget {
 
 const PROCESS_SPOOL_BUDGET = new ReplayableBodySpoolBudget();
 
+export class SpoolCapacityError extends Error {
+  constructor(
+    readonly availableBytes: number,
+    readonly requestedBytes: number,
+    readonly headroomBytes: number,
+    readonly pendingBytes = 0,
+  ) {
+    super("spool-capacity-exhausted");
+    this.name = "SpoolCapacityError";
+  }
+}
+
+// Production writers share the OS temporary directory. Reserve only bytes
+// about to be written, separately from the limit on total live spool bytes.
+class SpoolDiskCapacity {
+  #pendingBytes = 0;
+  #checksInFlight = 0;
+  #writtenDuringChecks = 0;
+
+  async reserve(directory: string, required: number, preferred: number): Promise<number> {
+    const writtenAtStart = this.#writtenDuringChecks;
+    this.#checksInFlight += 1;
+    try {
+      const { bavail, bsize } = await statfs(directory);
+      const available = bavail * bsize;
+      // statfs may have sampled before a concurrent write finished. Keep
+      // that write charged until this sample is processed; never charge
+      // bytes already written before we requested the sample.
+      const pending = this.#pendingBytes + this.#writtenDuringChecks - writtenAtStart;
+      const usable = available - MINIMUM_SPOOL_HEADROOM_BYTES - pending;
+      if (usable < required) {
+        throw new SpoolCapacityError(available, required, MINIMUM_SPOOL_HEADROOM_BYTES, pending);
+      }
+      const granted = Math.min(preferred, usable);
+      this.#pendingBytes += granted;
+      return granted;
+    } finally {
+      this.#checksInFlight -= 1;
+      if (this.#checksInFlight === 0) this.#writtenDuringChecks = 0;
+    }
+  }
+
+  written(bytes: number): void {
+    this.#pendingBytes -= bytes;
+    if (this.#checksInFlight > 0) this.#writtenDuringChecks += bytes;
+  }
+
+  release(bytes: number): void {
+    this.#pendingBytes -= bytes;
+  }
+}
+
+const SPOOL_DISK_CAPACITY = new SpoolDiskCapacity();
+
 export class ReplayableJsonBodyWriter {
   readonly #maxBytes: number;
   readonly #memoryBytes: number;
@@ -89,8 +144,11 @@ export class ReplayableJsonBodyWriter {
   #total = 0;
   #spool: { directory: string; filePath: string; handle: FileHandle } | undefined;
   #finished = false;
+  #pendingWrite: Promise<void> | undefined;
   #deferredFailure: Error | undefined;
   #reservedSpoolBytes = 0;
+  #reservedDiskBytes = 0;
+  #writtenSpoolBytes = 0;
 
   constructor(options: CollectReplayableJsonBodyOptions = {}) {
     this.#maxBytes = boundedPositiveInteger(
@@ -117,6 +175,7 @@ export class ReplayableJsonBodyWriter {
 
   async write(rawChunk: Uint8Array | string): Promise<void> {
     if (this.#finished) throw new Error("Request body writer was already finished");
+    if (this.#pendingWrite !== undefined) throw new Error("Request body writes must be sequential");
     if (this.#signal?.aborted === true) throw abortedError();
     const chunk =
       typeof rawChunk === "string" ? Buffer.from(rawChunk, "utf8") : Buffer.from(rawChunk);
@@ -137,8 +196,17 @@ export class ReplayableJsonBodyWriter {
       this.#memoryChunks.push(chunk);
       return;
     }
+    this.#pendingWrite = this.#spoolChunk(chunk);
+    try {
+      await this.#pendingWrite;
+    } finally {
+      this.#pendingWrite = undefined;
+    }
+  }
+
+  async #spoolChunk(chunk: Uint8Array): Promise<void> {
     if (this.#spool === undefined) {
-      this.#spool = await createSpool(this.#temporaryRoot, this.#maxBytes);
+      this.#spool = await createSpool(this.#temporaryRoot);
       for (const buffered of this.#memoryChunks) await this.#writeSpool(buffered);
       this.#memoryChunks.length = 0;
     }
@@ -147,7 +215,9 @@ export class ReplayableJsonBodyWriter {
 
   async finish(): Promise<ReplayableJsonBody> {
     if (this.#finished) throw new Error("Request body writer was already finished");
+    if (this.#pendingWrite !== undefined) throw new Error("Request body write is still pending");
     this.#finished = true;
+    this.#releaseDiskReservation();
     if (this.#signal?.aborted === true) {
       await this.#cleanup();
       throw abortedError();
@@ -194,10 +264,14 @@ export class ReplayableJsonBodyWriter {
   async abort(): Promise<void> {
     if (this.#finished) return;
     this.#finished = true;
+    // WebSocket shutdown can race an in-flight statfs or write. Wait for
+    // ownership to settle before closing the file or returning any credit.
+    await this.#pendingWrite?.catch(() => undefined);
     await this.#cleanup();
   }
 
   async #cleanup(): Promise<void> {
+    this.#releaseDiskReservation();
     await this.#spool?.handle.close().catch(() => undefined);
     if (this.#spool !== undefined) {
       await rm(this.#spool.directory, { recursive: true, force: true }).catch(() => undefined);
@@ -207,16 +281,43 @@ export class ReplayableJsonBodyWriter {
 
   async #writeSpool(chunk: Uint8Array): Promise<void> {
     if (this.#spool === undefined) throw new Error("Request spool was not initialized");
+    this.#throwIfWriteCancelled();
     this.#spoolBudget.reserve(chunk.byteLength);
     this.#reservedSpoolBytes += chunk.byteLength;
     let offset = 0;
     while (offset < chunk.byteLength) {
-      const result = await this.#spool.handle.write(chunk, offset, chunk.byteLength - offset, null);
+      if (this.#reservedDiskBytes === 0) {
+        const required = Math.min(chunk.byteLength - offset, SPOOL_DISK_WINDOW_BYTES);
+        const preferred = Math.min(
+          this.#maxBytes - this.#writtenSpoolBytes,
+          SPOOL_DISK_WINDOW_BYTES,
+        );
+        this.#reservedDiskBytes = await SPOOL_DISK_CAPACITY.reserve(
+          this.#spool.directory,
+          required,
+          preferred,
+        );
+        this.#throwIfWriteCancelled();
+      }
+      const length = Math.min(chunk.byteLength - offset, this.#reservedDiskBytes);
+      const result = await this.#spool.handle.write(chunk, offset, length, null);
       if (result.bytesWritten <= 0) throw new Error("Request spool write made no progress");
       offset += result.bytesWritten;
-      if (this.#signal?.aborted === true) throw abortedError();
+      this.#writtenSpoolBytes += result.bytesWritten;
+      this.#reservedDiskBytes -= result.bytesWritten;
+      SPOOL_DISK_CAPACITY.written(result.bytesWritten);
+      this.#throwIfWriteCancelled();
       this.#onSpoolProgress?.();
     }
+  }
+
+  #throwIfWriteCancelled(): void {
+    if (this.#finished || this.#signal?.aborted === true) throw abortedError();
+  }
+
+  #releaseDiskReservation(): void {
+    SPOOL_DISK_CAPACITY.release(this.#reservedDiskBytes);
+    this.#reservedDiskBytes = 0;
   }
 
   #releaseSpoolReservation(): void {
@@ -537,21 +638,11 @@ class FileReplayableJsonBody implements ReplayableJsonBody {
   }
 }
 
-async function ensureSpoolCapacity(directory: string, maximumBodyBytes: number): Promise<void> {
-  const statistics = await statfs(directory);
-  const available = statistics.bavail * statistics.bsize;
-  if (available < maximumBodyBytes + MINIMUM_SPOOL_HEADROOM_BYTES) {
-    throw new Error("spool-capacity-exhausted");
-  }
-}
-
 async function createSpool(
   root: string,
-  maximumBodyBytes: number,
 ): Promise<{ directory: string; filePath: string; handle: FileHandle }> {
   const directory = await mkdtemp(join(root, "codex-switcher-body-"));
   try {
-    await ensureSpoolCapacity(directory, maximumBodyBytes);
     const filePath = join(directory, "request.json");
     const handle = await open(filePath, "wx", 0o600);
     return { directory, filePath, handle };

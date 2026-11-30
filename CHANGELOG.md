@@ -45,6 +45,9 @@ Notable user-visible changes are recorded here.
 
 ### Fixed
 
+- Switcher checks the actual growth of temporary request files instead of requiring space for
+  the maximum possible request. It still protects a disk reserve and distinguishes low disk
+  space from a busy temporary-storage budget.
 - Local HTTP uploads now return a clear error when temporary storage is unavailable instead of
   silently disconnecting. The preparation timeout measures inactivity and does not shorten
   upstream response streaming or recovery.

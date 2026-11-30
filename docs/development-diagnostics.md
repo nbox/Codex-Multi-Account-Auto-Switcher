@@ -195,9 +195,11 @@ The development trace records:
   without pretending that the model produced output;
 - one shutdown summary with the same protocol progress for any request that never reached a
   terminal routing state;
-- one payload-free entry when a large HTTP or WebSocket request uses private temporary storage, or
-  when its 512 MiB envelope/storage bound rejects it; the entry contains only transport, byte
-  counts, storage class, and a bounded reason code;
+- one payload-free entry when a large HTTP or WebSocket request uses private temporary storage or
+  reaches a request size or storage limit. HTTP storage rejections include a request ID and
+  distinguish the disk reserve, actual disk exhaustion, system disk quota, and Switcher's
+  temporary-storage budget. Disk-reserve rejections also record the available bytes, bytes needed
+  for the next write, disk reserve, and outstanding reservations;
 - periodic aggregate React Profiler samples with commit counts and durations;
 - existing process, renderer, integration, startup, and shutdown errors.
 - payload-free local-router rejection entries for unsupported or method-mismatched Codex routes;

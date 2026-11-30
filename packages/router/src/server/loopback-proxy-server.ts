@@ -27,6 +27,7 @@ import {
   isReplayableJsonBody,
   materializeReplayableJsonBody,
   ReplayableJsonBodyWriter,
+  SpoolCapacityError,
   type ReplayableJsonBody,
 } from "../body/replayable-json-body.js";
 import { isSafeUpstreamResponseHeader } from "../upstream/response-headers.js";
@@ -135,6 +136,12 @@ export interface RequestBodyEvent {
   readonly phase?: "upload" | "prepare";
   readonly status?: number;
   readonly storageFailure?: "disk_headroom" | "spool_budget" | "disk_full" | "disk_quota";
+  readonly storageCapacity?: {
+    readonly availableBytes: number;
+    readonly requestedBytes: number;
+    readonly headroomBytes: number;
+    readonly pendingBytes: number;
+  };
 }
 
 export interface LocalRouteRejectionEvent {
@@ -257,20 +264,13 @@ function sendError(
   status: number,
   code: string,
   requestId?: string,
+  message = "Request could not be completed",
 ): void {
   sendJson(
     response,
     status,
     {
-      error: {
-        code,
-        message:
-          code === "insufficient_local_storage"
-            ? "Switcher could not buffer the request in local temporary storage. Free disk space or wait for other requests to finish, then try again."
-            : code === "request_body_preparation_timeout"
-              ? "Switcher stopped waiting for local request preparation. The request was not sent to the provider."
-              : "Request could not be completed",
-      },
+      error: { code, message },
     },
     requestId,
   );
@@ -399,6 +399,30 @@ function bodyStorageFailure(error: unknown): RequestBodyEvent["storageFailure"] 
   if ("code" in error && error.code === "ENOSPC") return "disk_full";
   if ("code" in error && error.code === "EDQUOT") return "disk_quota";
   return undefined;
+}
+
+function bodyStorageErrorMessage(
+  failure: NonNullable<RequestBodyEvent["storageFailure"]>,
+  capacity?: RequestBodyEvent["storageCapacity"],
+): string {
+  const context = "Switcher could not buffer the request in local temporary storage.";
+  switch (failure) {
+    case "spool_budget":
+      return `${context} The temporary storage limit is in use. Wait for other requests to finish, then try again.`;
+    case "disk_quota":
+      return `${context} The system disk quota was reached. Free space in that quota, then try again.`;
+    case "disk_headroom":
+      if (
+        capacity !== undefined &&
+        capacity.pendingBytes > 0 &&
+        capacity.availableBytes - capacity.headroomBytes >= capacity.requestedBytes
+      ) {
+        return `${context} Other writes are using the remaining disk space. Wait for them to finish or free disk space, then try again.`;
+      }
+      return `${context} Free disk space, then try again.`;
+    default:
+      return `${context} Free disk space, then try again.`;
+  }
 }
 
 async function readJsonBody(
@@ -1059,7 +1083,7 @@ export class LoopbackProxyServer {
         status: number,
         reasonCode: string,
         phase: NonNullable<RequestBodyEvent["phase"]>,
-        storageFailure?: RequestBodyEvent["storageFailure"],
+        storage?: Pick<RequestBodyEvent, "storageFailure" | "storageCapacity">,
       ) => {
         if (controller.signal.aborted || response.destroyed || response.writableEnded) return;
         this.#emitRequestBodyEvent({
@@ -1068,7 +1092,7 @@ export class LoopbackProxyServer {
           reasonCode,
           phase,
           status,
-          ...(storageFailure === undefined ? {} : { storageFailure }),
+          ...storage,
           requestId,
           durationMs: performance.now() - bodyStartedAt,
         });
@@ -1082,7 +1106,13 @@ export class LoopbackProxyServer {
           response.once("finish", closeInput);
           response.once("close", closeInput);
         }
-        sendError(response, status, reasonCode, requestId);
+        const message =
+          storage?.storageFailure !== undefined
+            ? bodyStorageErrorMessage(storage.storageFailure, storage.storageCapacity)
+            : reasonCode === "request_body_preparation_timeout"
+              ? "Switcher stopped waiting for local request preparation. The request was not sent to the provider."
+              : undefined;
+        sendError(response, status, reasonCode, requestId, message);
         controller.abort(requestAbortReason("downstream-http-request-aborted"));
       };
       const updatePreparationMonitor = () => {
@@ -1142,7 +1172,19 @@ export class LoopbackProxyServer {
         const storageFailure = bodyStorageFailure(error);
         const reason = error instanceof Error ? error.message : "";
         if (storageFailure !== undefined)
-          rejectBody(507, "insufficient_local_storage", "prepare", storageFailure);
+          rejectBody(507, "insufficient_local_storage", "prepare", {
+            storageFailure,
+            ...(error instanceof SpoolCapacityError
+              ? {
+                  storageCapacity: {
+                    availableBytes: error.availableBytes,
+                    requestedBytes: error.requestedBytes,
+                    headroomBytes: error.headroomBytes,
+                    pendingBytes: error.pendingBytes,
+                  },
+                }
+              : {}),
+          });
         else if (reason === "body-too-large") rejectBody(400, "payload_too_large", "prepare");
         else if (reason === "encoding-unsupported")
           rejectBody(415, "encoding_unsupported", "prepare");

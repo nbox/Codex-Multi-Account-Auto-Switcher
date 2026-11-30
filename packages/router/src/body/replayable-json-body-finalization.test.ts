@@ -4,8 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   collectReplayableJsonBody,
+  DEFAULT_MAX_INGRESS_BODY_BYTES,
+  DEFAULT_MEMORY_BODY_BYTES,
   ReplayableBodySpoolBudget,
   ReplayableJsonBodyWriter,
+  SpoolCapacityError,
 } from "./replayable-json-body.js";
 
 const filesystem = vi.hoisted(() => ({
@@ -18,8 +21,18 @@ const filesystem = vi.hoisted(() => ({
 vi.mock("node:fs/promises", () => filesystem);
 
 const PAYLOAD = JSON.stringify({ model: "gpt-test", input: "synthetic request body" });
+const MIB = 1_024 * 1_024;
+const HEADROOM = 64 * MIB;
 
-function state(signal?: AbortSignal) {
+function latch<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+function state(signal?: AbortSignal, maxBytes = 1_024, memoryBytes = 8) {
   const handle = {
     write: vi.fn((_chunk: Uint8Array, _offset: number, length: number) =>
       Promise.resolve({ bytesWritten: length }),
@@ -28,11 +41,11 @@ function state(signal?: AbortSignal) {
     close: vi.fn(() => Promise.resolve()),
   };
   filesystem.open.mockResolvedValue(handle);
-  const budget = new ReplayableBodySpoolBudget(1_024);
+  const budget = new ReplayableBodySpoolBudget(maxBytes);
   const release = vi.spyOn(budget, "release");
   const options = {
-    maxBytes: 1_024,
-    memoryBytes: 8,
+    maxBytes,
+    memoryBytes,
     spoolBudget: budget,
     temporaryRoot: "/synthetic-only",
     ...(signal === undefined ? {} : { signal }),
@@ -44,6 +57,176 @@ beforeEach(() => {
   filesystem.mkdtemp.mockResolvedValue("/synthetic-only/codex-switcher-body-test");
   filesystem.rm.mockResolvedValue(undefined);
   filesystem.statfs.mockResolvedValue({ bavail: 1_000_000, bsize: 4_096 });
+});
+
+describe("capacity for growing temporary files", () => {
+  it("spools a 10 MiB request with 400 MiB free without budgeting the 512 MiB ceiling", async () => {
+    const current = state(undefined, DEFAULT_MAX_INGRESS_BODY_BYTES, DEFAULT_MEMORY_BODY_BYTES);
+    filesystem.statfs.mockResolvedValue({ bavail: 400, bsize: MIB });
+    const prefix = '{"model":"gpt-test","input":"';
+    const body = await collectReplayableJsonBody(
+      Readable.from([prefix, "x".repeat(10 * MIB), '"}']),
+      current.options,
+    );
+    try {
+      expect(body.storage).toBe("file");
+      expect(body.byteLength).toBe(10 * MIB + prefix.length + 2);
+      expect(filesystem.statfs).toHaveBeenCalledTimes(3);
+    } finally {
+      await body.dispose();
+    }
+    expect(current.budget.usedBytes).toBe(0);
+  });
+
+  it("rejects growth measuring actual remaining bytes near the headroom floor", async () => {
+    const current = state(undefined, 10 * MIB);
+    filesystem.statfs
+      .mockResolvedValueOnce({ bavail: HEADROOM + 4 * MIB, bsize: 1 })
+      .mockResolvedValueOnce({ bavail: HEADROOM + 1, bsize: 1 });
+    const prefix = '{"input":"';
+    try {
+      await current.writer.write(prefix + "x".repeat(4 * MIB - prefix.length));
+      const result = await current.writer.write('"}').catch((error: unknown) => error);
+      expect(result).toBeInstanceOf(SpoolCapacityError);
+      expect(result).toMatchObject({
+        availableBytes: HEADROOM + 1,
+        requestedBytes: 2,
+        headroomBytes: HEADROOM,
+        pendingBytes: 0,
+      });
+      expect(filesystem.statfs).toHaveBeenCalledTimes(2);
+      expect(current.handle.write).toHaveBeenCalledTimes(1);
+    } finally {
+      await current.writer.abort();
+    }
+    expect(current.budget.usedBytes).toBe(0);
+  });
+
+  it("allows a write fitting exactly above the reserve without requiring a whole window", async () => {
+    const current = state();
+    filesystem.statfs.mockResolvedValue({
+      bavail: HEADROOM + Buffer.byteLength(PAYLOAD),
+      bsize: 1,
+    });
+    const body = await collectReplayableJsonBody(Readable.from([PAYLOAD]), current.options);
+    await body.dispose();
+    expect(current.budget.usedBytes).toBe(0);
+  });
+
+  it("continues to count live files for the process budget without double-charging their disk use", async () => {
+    const first = state();
+    const length = Buffer.byteLength(PAYLOAD);
+    filesystem.statfs.mockResolvedValue({ bavail: HEADROOM + 2 * length, bsize: 1 });
+    const live = await collectReplayableJsonBody(Readable.from([PAYLOAD]), first.options);
+    try {
+      expect(first.budget.usedBytes).toBe(length);
+      // The first file is still live. statfs already reflects those bytes,
+      // and finish must not leave the remainder of its window charged.
+      const second = state();
+      filesystem.statfs.mockResolvedValue({ bavail: HEADROOM + length, bsize: 1 });
+      const body = await collectReplayableJsonBody(Readable.from([PAYLOAD]), {
+        ...second.options,
+        spoolBudget: first.budget,
+      });
+      expect(first.budget.usedBytes).toBe(2 * length);
+      await body.dispose();
+    } finally {
+      await live.dispose();
+    }
+    expect(first.budget.usedBytes).toBe(0);
+  });
+
+  it("does not give another writer bytes that are still reserved", async () => {
+    const first = state();
+    const second = state();
+    const length = Buffer.byteLength(PAYLOAD);
+    const writing = latch<void>();
+    const releaseWrite = latch<{ bytesWritten: number }>();
+    filesystem.open.mockResolvedValueOnce(first.handle);
+    filesystem.statfs.mockResolvedValue({ bavail: HEADROOM + length, bsize: 1 });
+    first.handle.write.mockImplementationOnce(() => {
+      writing.resolve();
+      return releaseWrite.promise;
+    });
+    const pending = first.writer.write(PAYLOAD);
+    await writing.promise;
+    try {
+      await expect(second.writer.write(PAYLOAD)).rejects.toMatchObject({
+        message: "spool-capacity-exhausted",
+        pendingBytes: length,
+      });
+      expect(second.handle.write).not.toHaveBeenCalled();
+    } finally {
+      releaseWrite.resolve({ bytesWritten: length });
+      await pending;
+      await first.writer.abort();
+      await second.writer.abort();
+    }
+  });
+
+  it("accounts for a write completing while another writer samples free space", async () => {
+    const first = state();
+    const second = state();
+    const length = Buffer.byteLength(PAYLOAD);
+    const writing = latch<void>();
+    const releaseWrite = latch<{ bytesWritten: number }>();
+    const sampling = latch<void>();
+    const releaseSample = latch<{ bavail: number; bsize: number }>();
+    filesystem.open.mockResolvedValueOnce(first.handle);
+    filesystem.statfs
+      .mockResolvedValueOnce({ bavail: HEADROOM + length, bsize: 1 })
+      .mockImplementationOnce(() => {
+        sampling.resolve();
+        return releaseSample.promise;
+      });
+    first.handle.write.mockImplementationOnce(() => {
+      writing.resolve();
+      return releaseWrite.promise;
+    });
+    const pending = first.writer.write(PAYLOAD);
+    await writing.promise;
+    const secondWrite = second.writer.write(PAYLOAD);
+    await sampling.promise;
+    releaseWrite.resolve({ bytesWritten: length });
+    await pending;
+    releaseSample.resolve({ bavail: HEADROOM + length, bsize: 1 });
+    try {
+      await expect(secondWrite).rejects.toMatchObject({
+        message: "spool-capacity-exhausted",
+        pendingBytes: length,
+      });
+      expect(second.handle.write).not.toHaveBeenCalled();
+    } finally {
+      await first.writer.abort();
+      await second.writer.abort();
+    }
+  });
+
+  it("releases capacity and closes the file when abort races a pending capacity check", async () => {
+    const current = state();
+    const sampling = latch<void>();
+    const releaseSample = latch<{ bavail: number; bsize: number }>();
+    const stats = { bavail: HEADROOM + Buffer.byteLength(PAYLOAD), bsize: 1 };
+    filesystem.statfs.mockResolvedValue(stats).mockImplementationOnce(() => {
+      sampling.resolve();
+      return releaseSample.promise;
+    });
+    const write = current.writer.write(PAYLOAD);
+    await sampling.promise;
+    const cleanup = current.writer.abort();
+    expect(current.handle.close).not.toHaveBeenCalled();
+    releaseSample.resolve(stats);
+    await expect(write).rejects.toThrow("aborted");
+    await cleanup;
+    expect(current.handle.write).not.toHaveBeenCalled();
+    expect(current.handle.close).toHaveBeenCalledOnce();
+    expect(current.budget.usedBytes).toBe(0);
+
+    const next = state();
+    const body = await collectReplayableJsonBody(Readable.from([PAYLOAD]), next.options);
+    await body.dispose();
+    expect(next.budget.usedBytes).toBe(0);
+  });
 });
 
 describe("request spool finalization ownership", () => {

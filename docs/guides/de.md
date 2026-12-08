@@ -2,7 +2,7 @@
 
 Handbücher: [English](en.md) · [Русский](ru.md) · [简体中文](zh-Hans.md) · [Español](es.md) · [Deutsch](de.md) · [Français](fr.md) · [Português (Brasil)](pt-BR.md) · [हिन्दी](hi.md) · [日本語](ja.md) · [한국어](ko.md)
 
-Projekt-READMEs: [English](../../README.md) · [Русский](../../README.ru.md) · [简体中文](../../README.zh-Hans.md) · [Español](../../README.es.md) · [Deutsch](../../README.de.md) · [Français](../../README.fr.md) · [Português (Brasil)](../../README.pt-BR.md) · [हिन्दी](../../README.hi.md) · [日本語](../../README.ja.md) · [한국어](../../README.ko.md)
+Projekt-READMEs: [English](../../README.md) · [Русский](../readme/ru.md) · [简体中文](../readme/zh-Hans.md) · [Español](../readme/es.md) · [Deutsch](../readme/de.md) · [Français](../readme/fr.md) · [Português (Brasil)](../readme/pt-BR.md) · [हिन्दी](../readme/hi.md) · [日本語](../readme/ja.md) · [한국어](../readme/ko.md)
 
 Codex Multi-Account Auto-Switcher verwaltet Konten lokal und leitet Codex-Anfragen unter
 Berücksichtigung ihrer Kontingente weiter. Verwende eigene Konten, wechsle ausdrücklich zwischen
@@ -12,7 +12,7 @@ Es umgeht keine Limits, gewährt keinen Modellzugriff und führt Modelle nicht o
 ## Installation und Überprüfung des Downloads
 
 Installiere zuerst eine unterstützte ChatGPT/Codex-Anwendung und die Codex CLI. Lade Switcher
-zusammen mit `SHA256SUMS.txt` von der Release-Seite im [Projekt-README](../../README.de.md).
+zusammen mit `SHA256SUMS.txt` von der Release-Seite im [Projekt-README](../readme/de.md).
 Version 1 richtet sich an macOS 26 Tahoe und Windows 11 x64; beachte die Kompatibilitätshinweise
 des jeweiligen Releases.
 

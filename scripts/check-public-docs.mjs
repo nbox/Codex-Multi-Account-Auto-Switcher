@@ -721,7 +721,7 @@ export function checkPublicDocs(repositoryRoot) {
     }
   }
   const readmes = REQUIRED_LANGUAGES.map((language) =>
-    language === "en" ? "README.md" : `README.${language}.md`,
+    language === "en" ? "README.md" : `docs/readme/${language}.md`,
   );
   const guides = REQUIRED_LANGUAGES.map((language) => `docs/guides/${language}.md`);
   for (let index = 0; index < REQUIRED_LANGUAGES.length; index += 1) {

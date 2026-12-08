@@ -2,7 +2,7 @@
 
 指南语言：[English](en.md) · [Русский](ru.md) · [简体中文](zh-Hans.md) · [Español](es.md) · [Deutsch](de.md) · [Français](fr.md) · [Português (Brasil)](pt-BR.md) · [हिन्दी](hi.md) · [日本語](ja.md) · [한국어](ko.md)
 
-项目 README：[English](../../README.md) · [Русский](../../README.ru.md) · [简体中文](../../README.zh-Hans.md) · [Español](../../README.es.md) · [Deutsch](../../README.de.md) · [Français](../../README.fr.md) · [Português (Brasil)](../../README.pt-BR.md) · [हिन्दी](../../README.hi.md) · [日本語](../../README.ja.md) · [한국어](../../README.ko.md)
+项目 README：[English](../../README.md) · [Русский](../readme/ru.md) · [简体中文](../readme/zh-Hans.md) · [Español](../readme/es.md) · [Deutsch](../readme/de.md) · [Français](../readme/fr.md) · [Português (Brasil)](../readme/pt-BR.md) · [हिन्दी](../readme/hi.md) · [日本語](../readme/ja.md) · [한국어](../readme/ko.md)
 
 Codex Multi-Account Auto-Switcher 是本地账户管理器和考虑配额的 Codex 请求路由器。
 请使用属于你自己的账户：明确切换账户，或让兼容的账户池处理新任务。
@@ -10,7 +10,7 @@ Codex Multi-Account Auto-Switcher 是本地账户管理器和考虑配额的 Cod
 
 ## 安装并验证下载文件
 
-先安装受支持的 ChatGPT/Codex 应用和 Codex CLI。通过[项目 README](../../README.zh-Hans.md)
+先安装受支持的 ChatGPT/Codex 应用和 Codex CLI。通过[项目 README](../readme/zh-Hans.md)
 所指的发布页面下载 Switcher，同时下载 `SHA256SUMS.txt`。版本 1 面向 macOS 26 Tahoe
 和 Windows 11 x64；请查看每个版本的兼容性说明。
 

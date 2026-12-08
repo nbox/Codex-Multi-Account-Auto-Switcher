@@ -1,17 +1,17 @@
-[English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-Hans.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português (Brasil)](README.pt-BR.md) · [हिन्दी](README.hi.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
+[English](../../README.md) · [Русский](ru.md) · [简体中文](zh-Hans.md) · [Español](es.md) · [Deutsch](de.md) · [Français](fr.md) · [Português (Brasil)](pt-BR.md) · [हिन्दी](hi.md) · [日本語](ja.md) · [한국어](ko.md)
 
-Guias: [English](docs/guides/en.md) · [Русский](docs/guides/ru.md) · [简体中文](docs/guides/zh-Hans.md) · [Español](docs/guides/es.md) · [Deutsch](docs/guides/de.md) · [Français](docs/guides/fr.md) · [Português (Brasil)](docs/guides/pt-BR.md) · [हिन्दी](docs/guides/hi.md) · [日本語](docs/guides/ja.md) · [한국어](docs/guides/ko.md)
+Guias: [English](../guides/en.md) · [Русский](../guides/ru.md) · [简体中文](../guides/zh-Hans.md) · [Español](../guides/es.md) · [Deutsch](../guides/de.md) · [Français](../guides/fr.md) · [Português (Brasil)](../guides/pt-BR.md) · [हिन्दी](../guides/hi.md) · [日本語](../guides/ja.md) · [한국어](../guides/ko.md)
 
-<p align="center"><img src="apps/desktop/build/icon.png" width="112" alt="Ícone do Codex Multi-Account Auto-Switcher" /></p>
+<p align="center"><img src="../../apps/desktop/build/icon.png" width="112" alt="Ícone do Codex Multi-Account Auto-Switcher" /></p>
 <h1 align="center">Codex Multi-Account Auto-Switcher</h1>
 <p align="center">Gerenciador local de contas e roteador de limites para o OpenAI Codex.</p>
 
 <p align="center">
-  <a href="../../releases/latest"><img src="https://img.shields.io/badge/download-latest%20release-2563eb" alt="Versão mais recente" /></a>
+  <a href="https://github.com/nbox/Codex-Multi-Account-Auto-Switcher/releases/latest"><img src="https://img.shields.io/badge/download-latest%20release-2563eb" alt="Versão mais recente" /></a>
   <img src="https://img.shields.io/badge/macOS-26%20Tahoe-111827" alt="macOS 26 Tahoe" />
   <img src="https://img.shields.io/badge/Windows-11-0078d4" alt="Windows 11" />
   <img src="https://img.shields.io/badge/local--only-no%20telemetry-16a34a" alt="Somente local" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-6b7280" alt="GNU GPL v3 ou posterior" /></a>
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-6b7280" alt="GNU GPL v3 ou posterior" /></a>
 </p>
 
 O Codex Multi-Account Auto-Switcher é um aplicativo de desktop open source para quem usa várias
@@ -23,7 +23,7 @@ Em termos de função, o app pode ser descrito como um roteador local de contas 
 o Codex: o pool de contas, o roteamento por cota e o failover rodam no seu computador, sem um
 gateway hospedado. É um aplicativo independente focado no Codex, não o próprio projeto Sub2API.
 
-[Versão mais recente](../../releases/latest) · [Guia de uso](docs/guides/pt-BR.md) · [Instalação em inglês](docs/installation.md) · [Recuperação em inglês](docs/uninstall-and-recovery.md)
+[Versão mais recente](https://github.com/nbox/Codex-Multi-Account-Auto-Switcher/releases/latest) · [Guia de uso](../guides/pt-BR.md) · [Instalação em inglês](../installation.md) · [Recuperação em inglês](../uninstall-and-recovery.md)
 
 > Este é um projeto comunitário independente. Não é afiliado, endossado nem apoiado pela OpenAI.
 > Consulte as notas de segurança e distribuição antes de instalar.
@@ -61,7 +61,7 @@ conta exigem seu proprietário verificado.
 
 ## Download e instalação
 
-Abra a [versão mais recente](../../releases/latest), baixe o arquivo da sua plataforma e verifique
+Abra a [versão mais recente](https://github.com/nbox/Codex-Multi-Account-Auto-Switcher/releases/latest), baixe o arquivo da sua plataforma e verifique
 `SHA256SUMS.txt` antes de abrir.
 
 | Plataforma          | Arquivo                                                             |
@@ -86,7 +86,7 @@ brew uninstall --cask codex-multi-account-auto-switcher
 
 Desconecte a integração antes de desinstalar. Adicione `--zap` somente se quiser excluir
 permanentemente o cofre salvo, configurações, logs e dados de recuperação padrão; guarde os
-backups necessários. Consulte o [guia de uso](docs/guides/pt-BR.md) para remoção e recuperação seguras.
+backups necessários. Consulte o [guia de uso](../guides/pt-BR.md) para remoção e recuperação seguras.
 
 O Homebrew também fornece o comando de recuperação `codex-routerctl`. O Cask remove a quarentena
 do aplicativo instalado, mas não cria uma assinatura confiável.
@@ -96,7 +96,7 @@ do aplicativo instalado, mas não cria uma assinatura confiável.
 Os releases não possuem certificado de editor confiável nem notarização. Os bundles macOS têm apenas
 assinatura ad-hoc de integridade; os instaladores Windows não são assinados. Verifique primeiro o
 checksum; o macOS pode mostrar o Gatekeeper e o Windows o SmartScreen. Veja as etapas completas
-em [Instalação em inglês](docs/installation.md).
+em [Instalação em inglês](../installation.md).
 
 ## Primeiros passos
 
@@ -111,7 +111,7 @@ Para uma única conta, use **Use only this account** no Dashboard. No Native man
 **Use and restart Codex** troca a credencial com o Codex parado. A troca de modo é reversível e
 preserva as outras configurações do Codex. Conclua ou pause tarefas importantes antes de reiniciar:
 quando o Codex faz parte do ChatGPT, o reinício pode fechar todo o aplicativo ChatGPT. Consulte o
-[guia de uso](docs/guides/pt-BR.md) para reservas da conta de interface, conflitos de tokens e recuperação.
+[guia de uso](../guides/pt-BR.md) para reservas da conta de interface, conflitos de tokens e recuperação.
 
 ## Como funciona a troca automática
 
@@ -147,7 +147,7 @@ e uma repetição segura com um novo token, somente se o Switcher gerenciar sua 
 não renova dessa forma tokens nativos gerenciados pelo Codex. Depois de uma saída visível ou evento
 de ferramenta, a solicitação não é repetida em outra conta.
 A recuperação longa exige a conexão original: cancelar, desconectar ou reiniciar a encerra.
-Ela não retoma turnos encerrados. Consulte as [configurações de recuperação em inglês](docs/getting-started.md#priorities-ownership-and-recovery).
+Ela não retoma turnos encerrados. Consulte as [configurações de recuperação em inglês](../getting-started.md#priorities-ownership-and-recovery).
 
 ## Limites e uso
 
@@ -169,7 +169,7 @@ iniciar, comece pelas verificações somente de leitura `codex-routerctl status`
 Execute `codex-routerctl disconnect` apenas se quiser desconectar a integração, depois de encerrar
 completamente o ChatGPT/Codex e todos os processos do Codex CLI, em um terminal separado fora do
 ChatGPT/Codex. Consulte
-[Desinstalação e recuperação em inglês](docs/uninstall-and-recovery.md).
+[Desinstalação e recuperação em inglês](../uninstall-and-recovery.md).
 
 ## Recuperação
 
@@ -186,7 +186,7 @@ diretamente; na instalação macOS ele fica dentro do bundle.
 - Não há analytics, telemetry, SDK de anúncios, banco de dados na nuvem ou upload automático de crashes.
 - O failover nunca ultrapassa o limite de uma saída visível ou efeito colateral.
 
-Leia [PRIVACY.md em inglês](PRIVACY.md) e [SECURITY.md em inglês](SECURITY.md) antes de usar contas reais.
+Leia [PRIVACY.md em inglês](../../PRIVACY.md) e [SECURITY.md em inglês](../../SECURITY.md) antes de usar contas reais.
 
 ## Plataformas compatíveis
 
@@ -198,15 +198,15 @@ Linux e Windows arm64 não fazem parte da versão 1. A compatibilidade de cada b
 
 ## Documentação
 
-- [Guia de uso: contas, cotas, privacidade e recuperação segura](docs/guides/pt-BR.md)
-- [Instalação e checksum — em inglês](docs/installation.md)
-- [Primeiros passos — em inglês](docs/getting-started.md)
-- [Atualizações manuais — em inglês](docs/updates.md)
-- [Limpeza do armazenamento — em inglês](docs/storage-cleanup.md)
-- [Desinstalação e recuperação — em inglês](docs/uninstall-and-recovery.md)
-- [Diagnóstico de desenvolvimento — em inglês](docs/development-diagnostics.md)
-- [Contribuição — em inglês](CONTRIBUTING.md)
-- [Changelog — em inglês](CHANGELOG.md)
+- [Guia de uso: contas, cotas, privacidade e recuperação segura](../guides/pt-BR.md)
+- [Instalação e checksum — em inglês](../installation.md)
+- [Primeiros passos — em inglês](../getting-started.md)
+- [Atualizações manuais — em inglês](../updates.md)
+- [Limpeza do armazenamento — em inglês](../storage-cleanup.md)
+- [Desinstalação e recuperação — em inglês](../uninstall-and-recovery.md)
+- [Diagnóstico de desenvolvimento — em inglês](../development-diagnostics.md)
+- [Contribuição — em inglês](../../CONTRIBUTING.md)
+- [Changelog — em inglês](../../CHANGELOG.md)
 
 ## Desenvolvimento
 
@@ -229,9 +229,9 @@ npm test
 npm run build
 ```
 
-Veja [CONTRIBUTING.md em inglês](CONTRIBUTING.md) para empacotamento, testes básicos, diagnósticos e versões.
+Veja [CONTRIBUTING.md em inglês](../../CONTRIBUTING.md) para empacotamento, testes básicos, diagnósticos e versões.
 
 ## Licença e não afiliação
 
-Este projeto é distribuído sob a [GNU GPL v3 ou posterior](LICENSE). Codex, ChatGPT e OpenAI são marcas de seus
+Este projeto é distribuído sob a [GNU GPL v3 ou posterior](../../LICENSE). Codex, ChatGPT e OpenAI são marcas de seus
 respectivos proprietários. O projeto não é afiliado, endossado nem apoiado pela OpenAI.

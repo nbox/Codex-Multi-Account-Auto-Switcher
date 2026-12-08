@@ -1,42 +1,45 @@
 # Manual updates
 
-The application never downloads or installs an update automatically.
-
-**Settings → Updates → Check** compares the installed version with the latest stable GitHub
-Release. **Release page** opens the verified project release page in the default browser. The
-application does not receive a download URL or installer payload through renderer IPC.
-
-## Upgrade with Homebrew
-
-```sh
-brew update
-brew upgrade --cask codex-multi-account-auto-switcher
-```
-
-Quit the application before upgrading, then start it and verify **Dashboard** and **Integration**.
+Open **Settings → Updates → Check**. If a newer version is available, click **Release page**.
+Switcher does not download or install updates automatically. If you installed with Homebrew,
+use [the Homebrew steps](#upgrade-with-homebrew) instead.
 
 ## Upgrade from a direct download
 
-1. Leave the existing application data in place.
-2. Quit Codex Multi-Account Auto-Switcher.
-3. Open the [Latest Release](../../releases/latest) and download the artifact for the same operating
-   system and architecture.
-4. Verify it against `SHA256SUMS.txt`.
-5. Replace the macOS application or run the Windows installer.
-6. Start the application and check **Dashboard** and **Integration**.
+1. Finish or pause Codex work that uses Switcher. Quit Switcher from the menu bar or system tray.
+2. From [Latest Release](https://github.com/nbox/Codex-Multi-Account-Auto-Switcher/releases/latest),
+   download the installer for the same system and CPU and download `SHA256SUMS.txt`.
+3. [Verify the installer](installation.md#before-installing).
+4. On Mac, open the DMG and drag Switcher into **Applications**. Choose **Replace**. On Windows,
+   run the new installer.
+5. Open Switcher. Check that your accounts appear in **Dashboard**. If you use automatic
+   switching, check **Codex integration** and send a short message in Codex.
 
-Account metadata, encrypted credentials, quota history, routing history, preferences, and the
-managed Codex binding live outside the application bundle. A normal upgrade does not delete them.
-Database migrations are transactional.
+A normal update keeps your accounts, saved sign-in, and settings. Do not uninstall or delete
+application data first.
+
+## Upgrade with Homebrew
+
+Only follow these steps if you already installed Switcher from the project's Homebrew tap.
+
+1. Finish or pause Codex work that uses Switcher. Quit Switcher from the menu bar.
+2. Open **Terminal** from **Applications → Utilities** and run:
+
+   ```sh
+   brew update
+   brew upgrade --cask codex-multi-account-auto-switcher
+   ```
+
+3. Open Switcher from Applications. Check your accounts and, if you use automatic switching,
+   send a short message in Codex.
 
 ## Rollback after a failed upgrade
 
 1. Quit the new version.
 2. Reinstall the previously working artifact only if its release notes confirm that it supports
    the current local database schema.
-3. Do not delete the application-data directory.
-4. Start the previous version and inspect **Diagnostics**.
-5. If Codex is not connected, use **Integration → Repair** or the recovery CLI.
+3. Open the previous version. If Codex no longer connects or Switcher cannot open, follow
+   [Recovery](uninstall-and-recovery.md) or [восстановление на русском](recovery.ru.md).
 
 Do not use a destructive uninstall or Homebrew `--zap` when preserving data for rollback.
 

@@ -1,15 +1,15 @@
-[English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-Hans.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português (Brasil)](README.pt-BR.md) · [हिन्दी](README.hi.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
+[English](../../README.md) · [Русский](ru.md) · [简体中文](zh-Hans.md) · [Español](es.md) · [Deutsch](de.md) · [Français](fr.md) · [Português (Brasil)](pt-BR.md) · [हिन्दी](hi.md) · [日本語](ja.md) · [한국어](ko.md)
 
-<p align="center"><img src="apps/desktop/build/icon.png" width="112" alt="Codex Multi-Account Auto-Switcher आइकन" /></p>
+<p align="center"><img src="../../apps/desktop/build/icon.png" width="112" alt="Codex Multi-Account Auto-Switcher आइकन" /></p>
 <h1 align="center">Codex Multi-Account Auto-Switcher</h1>
 <p align="center">OpenAI Codex के लिए स्थानीय डेस्कटॉप अकाउंट मैनेजर और कोटा राउटर।</p>
 
 <p align="center">
-  <a href="../../releases/latest"><img src="https://img.shields.io/badge/download-latest%20release-2563eb" alt="नवीनतम रिलीज़" /></a>
+  <a href="https://github.com/nbox/Codex-Multi-Account-Auto-Switcher/releases/latest"><img src="https://img.shields.io/badge/download-latest%20release-2563eb" alt="नवीनतम रिलीज़" /></a>
   <img src="https://img.shields.io/badge/macOS-26%20Tahoe-111827" alt="macOS 26 Tahoe" />
   <img src="https://img.shields.io/badge/Windows-11-0078d4" alt="Windows 11" />
   <img src="https://img.shields.io/badge/local--only-no%20telemetry-16a34a" alt="केवल स्थानीय" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-6b7280" alt="GNU GPL v3 या बाद का संस्करण" /></a>
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-6b7280" alt="GNU GPL v3 या बाद का संस्करण" /></a>
 </p>
 
 Codex Multi-Account Auto-Switcher एक open-source डेस्कटॉप ऐप है, जो कई ChatGPT अकाउंट के साथ
@@ -21,7 +21,7 @@ macOS तथा Windows पर स्थानीय Codex storage cleanup ए�
 quota-aware routing और failover किसी hosted gateway पर नहीं, आपके कंप्यूटर पर चलते हैं। यह Codex-
 केंद्रित स्वतंत्र ऐप है, Sub2API प्रोजेक्ट स्वयं नहीं।
 
-[नवीनतम रिलीज़](../../releases/latest) · [उपयोगकर्ता मार्गदर्शिका](docs/guides/hi.md) · [इंस्टॉलेशन संदर्भ (अंग्रेज़ी)](docs/installation.md) · [पुनर्स्थापना संदर्भ (अंग्रेज़ी)](docs/uninstall-and-recovery.md)
+[नवीनतम रिलीज़](https://github.com/nbox/Codex-Multi-Account-Auto-Switcher/releases/latest) · [उपयोगकर्ता मार्गदर्शिका](../guides/hi.md) · [इंस्टॉलेशन संदर्भ (अंग्रेज़ी)](../installation.md) · [पुनर्स्थापना संदर्भ (अंग्रेज़ी)](../uninstall-and-recovery.md)
 
 > यह स्वतंत्र community project है। इसका OpenAI से कोई संबंध, समर्थन या अनुमोदन नहीं है। इंस्टॉल
 > करने से पहले security और distribution जानकारी पढ़ें।
@@ -54,7 +54,7 @@ local vault में रखता है और reversible integration layer �
 
 ## डाउनलोड और इंस्टॉल
 
-[नवीनतम रिलीज़](../../releases/latest) खोलें, अपने platform की file डाउनलोड करें और खोलने से पहले
+[नवीनतम रिलीज़](https://github.com/nbox/Codex-Multi-Account-Auto-Switcher/releases/latest) खोलें, अपने platform की file डाउनलोड करें और खोलने से पहले
 `SHA256SUMS.txt` verify करें।
 
 | Platform            | File                                                                |
@@ -78,7 +78,7 @@ brew uninstall --cask codex-multi-account-auto-switcher
 ```
 
 पहले एकीकरण डिस्कनेक्ट करें। `--zap` केवल तब जोड़ें जब सहेजा लॉगिन भंडार, सेटिंग, लॉग और सामान्य
-पुनर्स्थापना डेटा स्थायी रूप से मिटाना हो; आवश्यक बैकअप रखें। [उपयोगकर्ता मार्गदर्शिका](docs/guides/hi.md) देखें।
+पुनर्स्थापना डेटा स्थायी रूप से मिटाना हो; आवश्यक बैकअप रखें। [उपयोगकर्ता मार्गदर्शिका](../guides/hi.md) देखें।
 
 Homebrew में `codex-routerctl` recovery command भी शामिल है। Cask केवल installed app की quarantine
 हटाता है; trusted signature नहीं बनाता।
@@ -87,7 +87,7 @@ Homebrew में `codex-routerctl` recovery command भी शामिल ह
 
 Release files में trusted publisher certificate या notarization नहीं है। macOS bundles में केवल
 ad-hoc integrity signature है। पहले checksum verify करें; macOS Gatekeeper और Windows SmartScreen
-दिखा सकते हैं। [उपयोगकर्ता मार्गदर्शिका](docs/guides/hi.md) और [इंस्टॉलेशन संदर्भ (अंग्रेज़ी)](docs/installation.md) देखें।
+दिखा सकते हैं। [उपयोगकर्ता मार्गदर्शिका](../guides/hi.md) और [इंस्टॉलेशन संदर्भ (अंग्रेज़ी)](../installation.md) देखें।
 
 ## पहली बार उपयोग
 
@@ -102,7 +102,7 @@ ad-hoc integrity signature है। पहले checksum verify करें; 
 **Use and restart Codex** Codex के बंद होने पर credential बदलता है। Mode बदलना reversible है और
 बाकी Codex settings सुरक्षित रहती हैं। पुनः आरंभ से पहले महत्वपूर्ण काम समाप्त या रोकें: Codex
 ChatGPT में हो तो पूरा ChatGPT ऐप बंद हो सकता है। इंटरफ़ेस अकाउंट की बची क्षमता, लॉगिन विरोध और
-पुनर्स्थापना [उपयोगकर्ता मार्गदर्शिका](docs/guides/hi.md) में समझाए गए हैं।
+पुनर्स्थापना [उपयोगकर्ता मार्गदर्शिका](../guides/hi.md) में समझाए गए हैं।
 
 ## Automatic switching कैसे काम करता है
 
@@ -133,7 +133,7 @@ settings में अधिकतम 5,000 attempts, 10 लगातार/acco
 retry कर सकता है; Switcher, Codex-प्रबंधित native token को अपने आप refresh नहीं करता। Visible output
 या tool event के बाद दूसरे account पर request replay नहीं होती।
 लंबे recovery के लिए मूल connection चाहिए: cancel, disconnect या restart पर वह समाप्त होता है।
-यह समाप्त turn को फिर नहीं चलाता। [Recovery settings (अंग्रेज़ी)](docs/getting-started.md#priorities-ownership-and-recovery) देखें।
+यह समाप्त turn को फिर नहीं चलाता। [Recovery settings (अंग्रेज़ी)](../getting-started.md#priorities-ownership-and-recovery) देखें।
 
 ## Quota और usage
 
@@ -151,7 +151,7 @@ Usage में दो स्रोत अलग हैं:
 **Storage** active chats, subagent sessions, archive, integration backups और recovery snapshots मापता
 है। Active top-level chats और unknown records सुरक्षित रहते हैं। Cleanup से पहले verified snapshot बनाया
 जा सकता है। UI शुरू न हो तो पहले केवल पढ़ने वाला `codex-routerctl doctor` चलाएँ। डिस्कनेक्ट के
-लिए [उपयोगकर्ता मार्गदर्शिका](docs/guides/hi.md) और [पुनर्स्थापना संदर्भ (अंग्रेज़ी)](docs/uninstall-and-recovery.md) देखें।
+लिए [उपयोगकर्ता मार्गदर्शिका](../guides/hi.md) और [पुनर्स्थापना संदर्भ (अंग्रेज़ी)](../uninstall-and-recovery.md) देखें।
 
 ## Recovery
 
@@ -168,8 +168,8 @@ macOS app में यह bundle के अंदर है।
 - Analytics, telemetry, advertising SDK, cloud database या automatic crash upload नहीं है।
 - Automatic failover visible output या side effect की सीमा पार नहीं करता।
 
-वास्तविक अकाउंट से पहले [उपयोगकर्ता मार्गदर्शिका](docs/guides/hi.md) का गोपनीयता भाग और
-[PRIVACY.md (अंग्रेज़ी)](PRIVACY.md), [SECURITY.md (अंग्रेज़ी)](SECURITY.md) पढ़ें।
+वास्तविक अकाउंट से पहले [उपयोगकर्ता मार्गदर्शिका](../guides/hi.md) का गोपनीयता भाग और
+[PRIVACY.md (अंग्रेज़ी)](../../PRIVACY.md), [SECURITY.md (अंग्रेज़ी)](../../SECURITY.md) पढ़ें।
 
 ## समर्थित platforms
 
@@ -181,15 +181,15 @@ Linux और Windows arm64 version 1 में शामिल नहीं ह�
 
 ## Documentation
 
-- [उपयोगकर्ता मार्गदर्शिका: अकाउंट, कोटा, गोपनीयता, पुनर्स्थापना](docs/guides/hi.md)
-- [इंस्टॉलेशन और checksum (अंग्रेज़ी)](docs/installation.md)
-- [शुरुआती सेटिंग का संदर्भ (अंग्रेज़ी)](docs/getting-started.md)
-- [मैनुअल अपडेट (अंग्रेज़ी)](docs/updates.md)
-- [Codex स्टोरेज सफ़ाई (अंग्रेज़ी)](docs/storage-cleanup.md)
-- [अनइंस्टॉल और पुनर्स्थापना (अंग्रेज़ी)](docs/uninstall-and-recovery.md)
-- [विकास निदान (अंग्रेज़ी)](docs/development-diagnostics.md)
-- [योगदान (अंग्रेज़ी)](CONTRIBUTING.md)
-- [बदलाव विवरण (अंग्रेज़ी)](CHANGELOG.md)
+- [उपयोगकर्ता मार्गदर्शिका: अकाउंट, कोटा, गोपनीयता, पुनर्स्थापना](../guides/hi.md)
+- [इंस्टॉलेशन और checksum (अंग्रेज़ी)](../installation.md)
+- [शुरुआती सेटिंग का संदर्भ (अंग्रेज़ी)](../getting-started.md)
+- [मैनुअल अपडेट (अंग्रेज़ी)](../updates.md)
+- [Codex स्टोरेज सफ़ाई (अंग्रेज़ी)](../storage-cleanup.md)
+- [अनइंस्टॉल और पुनर्स्थापना (अंग्रेज़ी)](../uninstall-and-recovery.md)
+- [विकास निदान (अंग्रेज़ी)](../development-diagnostics.md)
+- [योगदान (अंग्रेज़ी)](../../CONTRIBUTING.md)
+- [बदलाव विवरण (अंग्रेज़ी)](../../CHANGELOG.md)
 
 ## Development
 
@@ -212,9 +212,9 @@ npm test
 npm run build
 ```
 
-Packaging, smoke tests, diagnostics और releases के लिए [CONTRIBUTING.md (अंग्रेज़ी)](CONTRIBUTING.md) देखें।
+Packaging, smoke tests, diagnostics और releases के लिए [CONTRIBUTING.md (अंग्रेज़ी)](../../CONTRIBUTING.md) देखें।
 
 ## License और non-affiliation
 
-यह project [GNU GPL v3 या बाद के संस्करण](LICENSE) के अंतर्गत है। Codex, ChatGPT और OpenAI अपने-अपने owners के
+यह project [GNU GPL v3 या बाद के संस्करण](../../LICENSE) के अंतर्गत है। Codex, ChatGPT और OpenAI अपने-अपने owners के
 trademarks हैं। यह project OpenAI से affiliated, endorsed या supported नहीं है।

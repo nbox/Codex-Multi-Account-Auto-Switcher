@@ -2,13 +2,13 @@
 
 मार्गदर्शिकाएँ: [English](en.md) · [Русский](ru.md) · [简体中文](zh-Hans.md) · [Español](es.md) · [Deutsch](de.md) · [Français](fr.md) · [Português (Brasil)](pt-BR.md) · [हिन्दी](hi.md) · [日本語](ja.md) · [한국어](ko.md)
 
-प्रोजेक्ट README: [English](../../README.md) · [Русский](../../README.ru.md) · [简体中文](../../README.zh-Hans.md) · [Español](../../README.es.md) · [Deutsch](../../README.de.md) · [Français](../../README.fr.md) · [Português (Brasil)](../../README.pt-BR.md) · [हिन्दी](../../README.hi.md) · [日本語](../../README.ja.md) · [한국어](../../README.ko.md)
+प्रोजेक्ट README: [English](../../README.md) · [Русский](../readme/ru.md) · [简体中文](../readme/zh-Hans.md) · [Español](../readme/es.md) · [Deutsch](../readme/de.md) · [Français](../readme/fr.md) · [Português (Brasil)](../readme/pt-BR.md) · [हिन्दी](../readme/hi.md) · [日本語](../readme/ja.md) · [한국어](../readme/ko.md)
 
 Codex Multi-Account Auto-Switcher, Codex के लिए स्थानीय अकाउंट प्रबंधक और उपलब्ध कोटा के अनुसार अनुरोध भेजने वाला ऐप है। अपने अकाउंट सीधे बदलें या नया काम अनुकूल अकाउंटों के समूह में भेजें। यह OpenAI से स्वतंत्र है। यह कोटा नहीं हटाता, मॉडल की अनुमति नहीं देता और मॉडल को ऑफ़लाइन नहीं चलाता।
 
 ## इंस्टॉल करें और डाउनलोड की जाँच करें
 
-पहले समर्थित ChatGPT/Codex ऐप और Codex CLI इंस्टॉल करें। [प्रोजेक्ट README](../../README.hi.md) में दिए रिलीज़ लिंक से Switcher और `SHA256SUMS.txt` डाउनलोड करें। संस्करण 1 का लक्ष्य macOS 26 Tahoe और Windows 11 x64 है। हर रिलीज़ की अनुकूलता संबंधी जानकारी भी पढ़ें।
+पहले समर्थित ChatGPT/Codex ऐप और Codex CLI इंस्टॉल करें। [प्रोजेक्ट README](../readme/hi.md) में दिए रिलीज़ लिंक से Switcher और `SHA256SUMS.txt` डाउनलोड करें। संस्करण 1 का लक्ष्य macOS 26 Tahoe और Windows 11 x64 है। हर रिलीज़ की अनुकूलता संबंधी जानकारी भी पढ़ें।
 
 | कंप्यूटर          | डाउनलोड                                                             |
 | ----------------- | ------------------------------------------------------------------- |

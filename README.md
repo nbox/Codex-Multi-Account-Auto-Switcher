@@ -1,4 +1,4 @@
-[English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-Hans.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português (Brasil)](README.pt-BR.md) · [हिन्दी](README.hi.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
+[English](README.md) · [Русский](docs/readme/ru.md) · [简体中文](docs/readme/zh-Hans.md) · [Español](docs/readme/es.md) · [Deutsch](docs/readme/de.md) · [Français](docs/readme/fr.md) · [Português (Brasil)](docs/readme/pt-BR.md) · [हिन्दी](docs/readme/hi.md) · [日本語](docs/readme/ja.md) · [한국어](docs/readme/ko.md)
 
 <p align="center">
   <img src="apps/desktop/build/icon.png" width="112" alt="Codex Multi-Account Auto-Switcher icon" />
@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><img src="https://img.shields.io/badge/download-latest%20release-2563eb" alt="Latest release" /></a>
+  <a href="https://github.com/nbox/Codex-Multi-Account-Auto-Switcher/releases/latest"><img src="https://img.shields.io/badge/download-latest%20release-2563eb" alt="Latest release" /></a>
   <img src="https://img.shields.io/badge/macOS-26%20Tahoe-111827" alt="macOS 26 Tahoe" />
   <img src="https://img.shields.io/badge/Windows-11-0078d4" alt="Windows 11" />
   <img src="https://img.shields.io/badge/local--only-no%20telemetry-16a34a" alt="Local only, no telemetry" />
@@ -27,14 +27,23 @@ who use more than one OpenAI account. It shows provider-reported quotas, routes 
 a compatible local account pool, and performs bounded failover when a request hits a temporary limit
 or upstream error. The native Codex interface, chats, files, projects, and voice remain in Codex.
 
-The account vault, quota-aware routing, and recovery logic run locally on your computer. The project
-does not provide a hosted gateway, does not bypass provider limits, and is not affiliated with OpenAI.
+The account vault, quota-aware routing, and recovery logic run locally on your computer.
 
-[Latest Release](../../releases/latest) · [User guide](docs/guides/en.md) ·
+[Latest Release](https://github.com/nbox/Codex-Multi-Account-Auto-Switcher/releases/latest) · [User guide](docs/guides/en.md) ·
 [Installation](docs/installation.md) · [Recovery](docs/uninstall-and-recovery.md)
 
-> This is an independent community project. It is not affiliated with, endorsed by, or supported
-> by OpenAI. Review the security and distribution notes before installing.
+![Codex Switcher dashboard with demo Plus, Pro, K12, and Free accounts, usage limits, and reset times](docs/assets/screenshots/dashboard.png)
+
+_The screenshots use demonstration accounts._
+
+<details>
+<summary>Automatic switching and Settings</summary>
+
+![Automatic account selection and recovery settings](docs/assets/screenshots/automatic-routing.png)
+
+![Switcher language, update, and compatibility settings](docs/assets/screenshots/settings.png)
+
+</details>
 
 ## What this is
 
@@ -49,7 +58,7 @@ own in an encrypted local vault and adds a reversible integration layer around C
 
 ## What this is not
 
-- An official OpenAI product or a replacement for ChatGPT or Codex.
+- A replacement for ChatGPT or Codex.
 - A way to bypass subscription, rate, or model limits.
 - A hosted proxy, cloud account service, or shared account database.
 - A voice/Realtime proxy. Voice and dictation stay on Codex's native path; Switcher does not migrate
@@ -101,7 +110,7 @@ own in an encrypted local vault and adds a reversible integration layer around C
 
 ## Download and install
 
-Open [Latest Release](../../releases/latest), download the artifact for your platform, and verify
+Open [Latest Release](https://github.com/nbox/Codex-Multi-Account-Auto-Switcher/releases/latest), download the artifact for your platform, and verify
 `SHA256SUMS.txt` before opening it.
 
 | Platform               | Artifact                                                            |
@@ -112,24 +121,8 @@ Open [Latest Release](../../releases/latest), download the artifact for your pla
 
 ### Homebrew
 
-The public tap will be linked from the release page. After adding that tap, install the Cask with:
-
-```sh
-brew install --cask codex-multi-account-auto-switcher
-```
-
-To remove the application while keeping local data:
-
-```sh
-brew uninstall --cask codex-multi-account-auto-switcher
-```
-
-Disconnect the integration before uninstalling. Add `--zap` only if you intentionally want to
-permanently delete the saved vault, settings, logs, and default recovery data; keep needed backups.
-See the [user guide](docs/guides/en.md) for safe removal and recovery.
-
-Homebrew exposes the bundled `codex-routerctl` recovery command. The Cask removes the download
-quarantine attribute from the installed application; it does not create a trusted signature.
+If the release lists a Homebrew tap, copy the install command from that release. Otherwise, use
+the DMG. See [installation](docs/installation.md) and [safe removal](docs/uninstall-and-recovery.md).
 
 ### Signing and first launch
 
@@ -209,20 +202,20 @@ The Usage screen keeps two sources separate:
 
 The **Storage** page measures active chats, subagent sessions, archived history, integration
 backups, and recovery snapshots. Active top-level chats and unrecognized records are protected.
-Selected cleanup can create a verified local snapshot first; restoration and deletion remain
-explicit actions. If the UI cannot start, begin with read-only `codex-routerctl status` and
-`codex-routerctl doctor`. Use `codex-routerctl disconnect` only when you intentionally want to
-restore native configuration, after fully quitting ChatGPT/Codex and every standalone Codex CLI
-process. See [Uninstall and recovery](docs/uninstall-and-recovery.md).
+Open **Storage → Free up space** and review the selection. Choose **Save a copy on another disk…**
+if you want to restore chats later, or **Delete without recovery**. To restore, open **Storage →
+Recovery snapshots**, choose the copy, and click **Restore**. See [Storage cleanup](docs/storage-cleanup.md).
 
 ## Recovery
 
-Before uninstalling, open **Integration → Disconnect / restore native** and wait for **Not
-connected**. If the window cannot start, the bundled recovery command provides `status`, `doctor`,
-`disconnect`, and history assessment, preview, restore, and reverse operations. Homebrew installs
-expose `codex-routerctl` directly; direct macOS installs include it inside the application bundle.
+1. If Codex stops responding, open Switcher and try sending a message again.
+2. If that did not help, save your work. Open **Integration → Disconnect / restore native**.
+3. If prompted, choose your Codex account and click **Use and restart Codex**. Open Codex and send a short message to check that it works without Switcher.
 
-## Privacy and security
+If Switcher will not open, follow [the recovery steps for your installer](docs/uninstall-and-recovery.md#if-switcher-wont-open).
+
+<details>
+<summary>Privacy and security</summary>
 
 - Credentials remain encrypted in operating-system secure storage and inside the main process.
 - The router and OAuth callback listen only on loopback and use a local capability value.
@@ -234,13 +227,15 @@ expose `codex-routerctl` directly; direct macOS installs include it inside the a
 
 Read [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md) before using real accounts.
 
+</details>
+
 ## Supported platforms
 
 - macOS 26 Tahoe: Apple Silicon and Intel
 - Windows 11: x64
 - A current Codex release supported by the corresponding operating system
 
-Linux and Windows arm64 packages are not part of version 1. Compatibility with a specific Codex
+Linux and Windows arm64 packages are not available. Compatibility with a specific Codex
 build is recorded in its release notes.
 
 ## Documentation

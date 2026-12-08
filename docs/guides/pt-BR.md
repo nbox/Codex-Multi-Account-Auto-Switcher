@@ -2,7 +2,7 @@
 
 Guias: [English](en.md) · [Русский](ru.md) · [简体中文](zh-Hans.md) · [Español](es.md) · [Deutsch](de.md) · [Français](fr.md) · [Português (Brasil)](pt-BR.md) · [हिन्दी](hi.md) · [日本語](ja.md) · [한국어](ko.md)
 
-READMEs do projeto: [English](../../README.md) · [Русский](../../README.ru.md) · [简体中文](../../README.zh-Hans.md) · [Español](../../README.es.md) · [Deutsch](../../README.de.md) · [Français](../../README.fr.md) · [Português (Brasil)](../../README.pt-BR.md) · [हिन्दी](../../README.hi.md) · [日本語](../../README.ja.md) · [한국어](../../README.ko.md)
+READMEs do projeto: [English](../../README.md) · [Русский](../readme/ru.md) · [简体中文](../readme/zh-Hans.md) · [Español](../readme/es.md) · [Deutsch](../readme/de.md) · [Français](../readme/fr.md) · [Português (Brasil)](../readme/pt-BR.md) · [हिन्दी](../readme/hi.md) · [日本語](../readme/ja.md) · [한국어](../readme/ko.md)
 
 O Codex Multi-Account Auto-Switcher é um gerenciador local de contas e um roteador que considera
 as cotas do Codex. Use contas que pertencem a você, troque entre elas explicitamente ou encaminhe
@@ -12,7 +12,7 @@ não concede acesso a modelos e não executa modelos sem conexão.
 ## Instalar e verificar o download
 
 Instale primeiro um aplicativo ChatGPT/Codex compatível e a CLI do Codex. Baixe o Switcher da
-página de versões indicada no [README do projeto](../../README.pt-BR.md#download-e-instalação),
+página de versões indicada no [README do projeto](../readme/pt-BR.md#download-e-instalação),
 junto com `SHA256SUMS.txt`. A versão 1 é destinada ao macOS 26 Tahoe e ao Windows 11 x64;
 confira as notas de compatibilidade de cada versão.
 

@@ -18,6 +18,11 @@ try {
   server = await createServer({
     root: desktop,
     configFile: path.join(desktop, "vite.config.ts"),
+    // Load the shipped UI rather than forcing development-only panels.
+    define: {
+      "import.meta.env.DEV": "false",
+      "import.meta.env.CODEX_SWITCHER_RENDERER_DEVELOPMENT": "false",
+    },
     server: { host: "127.0.0.1", port: 0, strictPort: false },
   });
   await server.listen();

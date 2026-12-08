@@ -53,9 +53,9 @@ of the published version 1 packages.
 
 ## How do I restore native Codex?
 
-Open **Integration → Disconnect / restore native** and wait for **Not connected**. If the UI cannot
-start, use `codex-routerctl status`, `codex-routerctl doctor`, and the documented recovery commands
-in [Uninstall and recovery](uninstall-and-recovery.md).
+Open **Integration → Disconnect / restore native**. If Switcher shows the account picker, choose
+an account and click **Use and restart Codex**. Send a short message in Codex to check that it works.
+If Switcher will not open, follow [the steps for your installation](uninstall-and-recovery.md#if-switcher-wont-open).
 
 ## Where should I start?
 

@@ -2,13 +2,13 @@
 
 ガイド：[English](en.md) · [Русский](ru.md) · [简体中文](zh-Hans.md) · [Español](es.md) · [Deutsch](de.md) · [Français](fr.md) · [Português (Brasil)](pt-BR.md) · [हिन्दी](hi.md) · [日本語](ja.md) · [한국어](ko.md)
 
-プロジェクト README：[English](../../README.md) · [Русский](../../README.ru.md) · [简体中文](../../README.zh-Hans.md) · [Español](../../README.es.md) · [Deutsch](../../README.de.md) · [Français](../../README.fr.md) · [Português (Brasil)](../../README.pt-BR.md) · [हिन्दी](../../README.hi.md) · [日本語](../../README.ja.md) · [한국어](../../README.ko.md)
+プロジェクト README：[English](../../README.md) · [Русский](../readme/ru.md) · [简体中文](../readme/zh-Hans.md) · [Español](../readme/es.md) · [Deutsch](../readme/de.md) · [Français](../readme/fr.md) · [Português (Brasil)](../readme/pt-BR.md) · [हिन्दी](../readme/hi.md) · [日本語](../readme/ja.md) · [한국어](../readme/ko.md)
 
 Codex Multi-Account Auto-Switcher は、Codex のアカウントを管理し、残りの利用枠に応じてリクエストを振り分けるローカルアプリです。自分が所有するアカウントを明示的に切り替えたり、互換性のあるプールに新しい作業を振り分けたりできます。OpenAI とは独立したプロジェクトであり、利用制限の回避、モデルへのアクセス権の付与、オフラインでのモデル実行は行いません。
 
 ## インストールとダウンロードの確認
 
-対応する ChatGPT/Codex アプリと Codex CLI を先にインストールします。[プロジェクト README](../../README.ja.md) からリリースページを開き、Switcher と `SHA256SUMS.txt` をダウンロードしてください。バージョン 1 の対象は macOS 26 Tahoe と Windows 11 x64 です。各リリースの互換性に関する注意事項も確認してください。
+対応する ChatGPT/Codex アプリと Codex CLI を先にインストールします。[プロジェクト README](../readme/ja.md) からリリースページを開き、Switcher と `SHA256SUMS.txt` をダウンロードしてください。バージョン 1 の対象は macOS 26 Tahoe と Windows 11 x64 です。各リリースの互換性に関する注意事項も確認してください。
 
 | コンピューター    | ダウンロード                                                        |
 | ----------------- | ------------------------------------------------------------------- |

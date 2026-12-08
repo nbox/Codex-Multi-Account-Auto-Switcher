@@ -1,3 +1,9 @@
+import {
+  DEFAULT_MAX_RETRY_ATTEMPTS,
+  DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
+  DEFAULT_RECOVERY_TIMEOUT_MS,
+  DEFAULT_RETRY_INTERVAL_MS,
+} from "@codex-switcher/core";
 import { localeMetadata } from "@codex-switcher/localization";
 import type { AccountDto, RendererApi } from "@codex-switcher/shared-ipc";
 
@@ -78,10 +84,10 @@ const routing = {
   requireModelCompatibility: true,
   retryCapacityErrors: true,
   retryTransientErrors: true,
-  maxRetryAttempts: 100,
-  maxRetryAttemptsPerAccount: 5,
-  recoveryTimeoutMs: 600_000,
-  retryIntervalMs: 5_000,
+  maxRetryAttempts: DEFAULT_MAX_RETRY_ATTEMPTS,
+  maxRetryAttemptsPerAccount: DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
+  recoveryTimeoutMs: DEFAULT_RECOVERY_TIMEOUT_MS,
+  retryIntervalMs: DEFAULT_RETRY_INTERVAL_MS,
 };
 const direction = {
   jsonlFilesScanned: 0,

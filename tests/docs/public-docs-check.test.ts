@@ -38,10 +38,14 @@ if (
 const { checkPublicDocs, markdownAnchors } = imported as DocsChecker;
 const languages = ["en", "ru", "zh-Hans", "es", "de", "fr", "pt-BR", "hi", "ja", "ko"];
 const readmes = languages.map((language) =>
-  language === "en" ? "README.md" : `README.${language}.md`,
+  language === "en" ? "README.md" : `docs/readme/${language}.md`,
 );
 const guides = languages.map((language) => `docs/guides/${language}.md`);
 const temporaryRoots: string[] = [];
+
+function relativeLink(source: string, target: string): string {
+  return path.posix.relative(path.posix.dirname(source), target);
+}
 
 async function put(root: string, file: string, contents: string): Promise<void> {
   const target = path.join(root, file);
@@ -52,18 +56,17 @@ async function put(root: string, file: string, contents: string): Promise<void> 
 async function fixture(): Promise<string> {
   const root = await mkdtemp(path.join(os.tmpdir(), "codex-public-docs-test-"));
   temporaryRoots.push(root);
-  for (const language of languages) {
-    const readme = language === "en" ? "README.md" : `README.${language}.md`;
-    const guide = `docs/guides/${language}.md`;
+  for (const [index, readme] of readmes.entries()) {
+    const guide = guides[index]!;
     await put(
       root,
       readme,
-      `# Project\n\n${readmes.map((file) => `[${file}](${file})`).join(" · ")}\n\n[Full guide](${guide})\n`,
+      `# Project\n\n${readmes.map((file) => `[${file}](${relativeLink(readme, file)})`).join(" · ")}\n\n[Full guide](${relativeLink(readme, guide)})\n`,
     );
     await put(
       root,
       guide,
-      `# Guide ${language}\n\n${guides.map((file) => `[Guide](${path.posix.basename(file)})`).join(" · ")}\n\n${readmes.map((file) => `[README](../../${file})`).join(" · ")}\n`,
+      `# Guide ${languages[index]}\n\n${guides.map((file) => `[Guide](${relativeLink(guide, file)})`).join(" · ")}\n\n${readmes.map((file) => `[README](${relativeLink(guide, file)})`).join(" · ")}\n`,
     );
   }
   return root;
@@ -361,33 +364,33 @@ describe("offline public documentation gate", () => {
   it("fails the language matrix for a missing guide, mismatched guide, or incomplete switcher", async () => {
     const root = await fixture();
     await rm(path.join(root, "docs/guides/ko.md"));
-    const readme = await readFile(path.join(root, "README.ru.md"), "utf8");
+    const readme = await readFile(path.join(root, "docs/readme/ru.md"), "utf8");
     await put(
       root,
-      "README.ru.md",
+      "docs/readme/ru.md",
       readme
-        .replace("docs/guides/ru.md", "docs/guides/en.md")
-        .replace("[README.fr.md](README.fr.md)", ""),
+        .replace("../guides/ru.md", "../guides/en.md")
+        .replace("[docs/readme/fr.md](fr.md)", ""),
     );
     const guide = await readFile(path.join(root, "docs/guides/ja.md"), "utf8");
     await put(
       root,
       "docs/guides/ja.md",
-      guide.replace("[Guide](ru.md)", "").replace("[README](../../README.de.md)", ""),
+      guide.replace("[Guide](ru.md)", "").replace("[README](../readme/de.md)", ""),
     );
     const report = checkPublicDocs(root);
     expect(report.issues).toContainEqual(
       expect.objectContaining({ code: "language-file", file: "docs/guides/ko.md" }),
     );
     expect(report.issues).toContainEqual(
-      expect.objectContaining({ code: "language-guide", file: "README.ru.md" }),
+      expect.objectContaining({ code: "language-guide", file: "docs/readme/ru.md" }),
     );
     expect(
       report.issues.some(
         (issue) =>
           issue.code === "language-switcher" &&
-          issue.file === "README.ru.md" &&
-          issue.message.includes("README.fr.md"),
+          issue.file === "docs/readme/ru.md" &&
+          issue.message.includes("docs/readme/fr.md"),
       ),
     ).toBe(true);
     expect(
@@ -396,7 +399,7 @@ describe("offline public documentation gate", () => {
         .map((issue) => issue.message),
     ).toEqual(
       expect.arrayContaining([
-        expect.stringContaining("README.de.md"),
+        expect.stringContaining("docs/readme/de.md"),
         expect.stringContaining("docs/guides/ru.md"),
       ]),
     );
@@ -404,17 +407,17 @@ describe("offline public documentation gate", () => {
 
   it("does not mistake unused reference definitions or images for language navigation", async () => {
     const root = await fixture();
-    const readme = await readFile(path.join(root, "README.ru.md"), "utf8");
+    const readme = await readFile(path.join(root, "docs/readme/ru.md"), "utf8");
     await put(
       root,
-      "README.ru.md",
+      "docs/readme/ru.md",
       readme.replace(
-        "[Full guide](docs/guides/ru.md)",
-        "![Guide](docs/guides/ru.md)\n[unused]: docs/guides/ru.md",
+        "[Full guide](../guides/ru.md)",
+        "![Guide](../guides/ru.md)\n[unused]: ../guides/ru.md",
       ),
     );
     expect(checkPublicDocs(root).issues).toContainEqual(
-      expect.objectContaining({ code: "language-guide", file: "README.ru.md" }),
+      expect.objectContaining({ code: "language-guide", file: "docs/readme/ru.md" }),
     );
   });
 

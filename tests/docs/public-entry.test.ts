@@ -8,15 +8,15 @@ const root = path.resolve(import.meta.dirname, "../..");
 const publicFiles = [
   "LICENSE",
   "README.md",
-  "README.ru.md",
-  "README.zh-Hans.md",
-  "README.es.md",
-  "README.de.md",
-  "README.fr.md",
-  "README.pt-BR.md",
-  "README.hi.md",
-  "README.ja.md",
-  "README.ko.md",
+  "docs/readme/ru.md",
+  "docs/readme/zh-Hans.md",
+  "docs/readme/es.md",
+  "docs/readme/de.md",
+  "docs/readme/fr.md",
+  "docs/readme/pt-BR.md",
+  "docs/readme/hi.md",
+  "docs/readme/ja.md",
+  "docs/readme/ko.md",
   "SECURITY.md",
   "PRIVACY.md",
   "CONTRIBUTING.md",
@@ -28,6 +28,7 @@ const publicFiles = [
   "docs/development-diagnostics.md",
   "docs/updates.md",
   "docs/uninstall-and-recovery.md",
+  "docs/recovery.ru.md",
   "docs/release-notes-template.md",
 ] as const;
 
@@ -41,7 +42,7 @@ async function contents(): Promise<Record<(typeof publicFiles)[number], string>>
 describe("public repository entry", () => {
   it("publishes exactly one canonical README and every required English guide", async () => {
     const rootEntries = await readdir(root);
-    expect(rootEntries.filter((entry) => entry.toLowerCase() === "readme.md")).toEqual([
+    expect(rootEntries.filter((entry) => /^readme(?:\..+)?\.md$/iu.test(entry))).toEqual([
       "README.md",
     ]);
     await Promise.all(publicFiles.map((file) => access(path.join(root, file))));
@@ -63,7 +64,7 @@ describe("public repository entry", () => {
       expect(next, `${marker} must appear in README.md`).toBeGreaterThan(previous);
       previous = next;
     }
-    expect(readme).toContain("brew install --cask codex-multi-account-auto-switcher");
+    expect(readme).toMatch(/If the release lists a Homebrew tap/);
     expect(readme).toContain("macos-arm64.dmg");
     expect(readme).toContain("macos-x64.dmg");
     expect(readme).toContain("windows-x64-setup.exe");
@@ -82,7 +83,7 @@ describe("public repository entry", () => {
     expect(files["SECURITY.md"]).toMatch(/private security report/i);
     expect(files["SECURITY.md"]).toMatch(/renderer IPC/i);
     expect(files["docs/updates.md"]).toMatch(
-      /never downloads or installs an update automatically/i,
+      /(?:never downloads or installs an update|does not download or install updates) automatically/i,
     );
     expect(files["docs/uninstall-and-recovery.md"]).toContain("codex-routerctl doctor");
     expect(files["docs/uninstall-and-recovery.md"]).toContain("codex-routerctl disconnect");
@@ -159,47 +160,54 @@ describe("public repository entry", () => {
     expect(guide).toContain("separate initial-connect");
   });
 
-  it("presents read-only diagnosis before intentional recovery mutation in README summaries", async () => {
+  it("puts Russian recovery steps before advanced commands and uses real installation paths", async () => {
     const files = await contents();
-    for (const file of [
-      "README.md",
-      "README.ru.md",
-      "README.de.md",
-      "README.zh-Hans.md",
-      "README.es.md",
-      "README.fr.md",
-      "README.pt-BR.md",
-    ] as const) {
-      const text = files[file];
-      const status = text.indexOf("`codex-routerctl status`");
-      const doctor = text.indexOf("`codex-routerctl doctor`");
-      const disconnect = text.indexOf("`codex-routerctl disconnect`");
-      expect(status, `${file}: begin with read-only status`).toBeGreaterThanOrEqual(0);
-      expect(doctor, `${file}: doctor follows status`).toBeGreaterThan(status);
-      expect(disconnect, `${file}: disconnect follows read-only diagnosis`).toBeGreaterThan(doctor);
+    const readme = files["docs/readme/ru.md"];
+    expect(readme).toContain("**Использовать и перезапустить Codex**");
+    expect(readme).toContain("(../recovery.ru.md)");
+    expect(readme).not.toContain("codex-routerctl");
+    const recovery = files["docs/recovery.ru.md"];
+    const doctor = recovery.indexOf('codex-routerctl" doctor');
+    const disconnect = recovery.indexOf('codex-routerctl" disconnect');
+    expect(doctor).toBeGreaterThan(recovery.indexOf("**Отключить и восстановить**"));
+    expect(disconnect).toBeGreaterThan(doctor);
+    expect(recovery).toContain(".\\codex-routerctl.cmd doctor");
+  });
+
+  it("shows a real demo screenshot and folds secondary images on both entry pages", async () => {
+    const files = await contents();
+    for (const file of ["README.md", "docs/readme/ru.md"] as const) {
+      const readme = files[file];
+      const dashboard = readme.indexOf("screenshots/dashboard.png");
+      const secondary = readme.indexOf("<details>");
+      expect(dashboard).toBeGreaterThan(0);
+      expect(secondary).toBeGreaterThan(dashboard);
+      expect(readme.indexOf("screenshots/automatic-routing.png")).toBeGreaterThan(secondary);
+      expect(readme.indexOf("screenshots/settings.png")).toBeGreaterThan(secondary);
     }
   });
 
   it("keeps the README language switcher complete", async () => {
     const readmes = [
       ["README.md", "en"],
-      ["README.ru.md", "ru"],
-      ["README.zh-Hans.md", "zh-Hans"],
-      ["README.es.md", "es"],
-      ["README.de.md", "de"],
-      ["README.fr.md", "fr"],
-      ["README.pt-BR.md", "pt-BR"],
-      ["README.hi.md", "hi"],
-      ["README.ja.md", "ja"],
-      ["README.ko.md", "ko"],
+      ["docs/readme/ru.md", "ru"],
+      ["docs/readme/zh-Hans.md", "zh-Hans"],
+      ["docs/readme/es.md", "es"],
+      ["docs/readme/de.md", "de"],
+      ["docs/readme/fr.md", "fr"],
+      ["docs/readme/pt-BR.md", "pt-BR"],
+      ["docs/readme/hi.md", "hi"],
+      ["docs/readme/ja.md", "ja"],
+      ["docs/readme/ko.md", "ko"],
     ] as const;
     const files = await contents();
     for (const [source, language] of readmes) {
       for (const [target] of readmes) {
-        expect(files[source]).toContain(`(${target})`);
+        const href = path.posix.relative(path.posix.dirname(source), target);
+        expect(files[source]).toContain(`(${href})`);
       }
-      expect(files[source]).toContain("brew install --cask codex-multi-account-auto-switcher");
-      expect(files[source]).toContain(`(docs/guides/${language}.md)`);
+      const guide = path.posix.relative(path.posix.dirname(source), `docs/guides/${language}.md`);
+      expect(files[source]).toContain(`(${guide})`);
       await access(path.join(root, `docs/guides/${language}.md`));
     }
   });

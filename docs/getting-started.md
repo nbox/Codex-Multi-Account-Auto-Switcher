@@ -257,14 +257,13 @@ backward-compatible and is no longer required for normal development or packaged
 
 ## Stop using the router
 
-Open **Integration** and choose **Disconnect / restore native**. When product-tagged chat metadata
-exists, the same action is labeled **Restore native configuration and chats** and reverses those
-tags before restoring the native configuration. Confirm that the status becomes **Not connected**
-before quitting or uninstalling the application.
+1. Open **Integration → Disconnect / restore native**.
+2. If the account picker opens, choose an account and click **Use and restart Codex**. If Switcher restores the configuration without restarting, fully quit and reopen Codex.
+3. Send a short message in Codex before quitting or uninstalling Switcher. If older chats are hidden, use the separate **Restore native chats** action under **Chat visibility**, if shown.
 
 Automatic routing and the sign-in shown by native Codex have separate roles. Both a managed
 automatic interface sign-in and a native-manual switch can transfer a complete native credential
 while Codex is stopped, retaining an encrypted rollback value. Disconnecting restores the original
 native baseline through the guarded procedure; it does not delete the other saved accounts.
 
-If the UI cannot start, follow [Uninstall and recovery](uninstall-and-recovery.md).
+If Switcher will not open, follow [the steps for your installation](uninstall-and-recovery.md#if-switcher-wont-open).

@@ -1,40 +1,122 @@
 # Uninstall and recovery
 
-## Before uninstalling
+[Инструкция по восстановлению на русском](recovery.ru.md)
 
-Open **Integration** and choose **Disconnect**. This restores the Codex configuration that existed
-before the application connected it and reverses any chat-provider migration. If the desktop UI
-cannot start, fully quit Codex Desktop and every Codex CLI process, then run:
+## If Codex stops responding
+
+1. Open Switcher. If its window is closed, click the Switcher icon in the menu bar or system tray.
+2. Open **Codex integration**. If it says the router is stopped, quit Switcher from the menu bar
+   or system tray and open it again.
+3. If you see **Repair binding**, tick the consent box and click **Repair binding**. To keep using
+   Switcher, connect Codex again if the screen now says **Not connected**.
+4. Open Codex and send a short message. To use Codex without Switcher, follow the steps below.
+
+If the chat list looks empty but Codex can send messages, use the **Chat visibility** section on
+the same screen. **Migrate chats and restart** makes existing chats visible while connected.
+**Restore native chats**, when shown, returns previously migrated chats to the native provider.
+Save active work before choosing either action.
+
+## Return to Codex without Switcher
+
+1. Finish or pause active tasks. If Codex is part of ChatGPT, restarting Codex closes ChatGPT too.
+2. In Switcher, open **Codex integration → Native manual**. **Disconnect / restore native** opens
+   the same account picker when connected.
+3. Choose an account and click **Use and restart Codex**. If Codex does not reopen, start it yourself
+   from Applications on Mac or from the Start menu on Windows.
+4. Send a short message in Codex. If Codex asks you to sign in, do it in Codex.
+
+If you see **Open Codex without Switcher** instead of the account picker, use that button. If
+previously migrated chats are missing, click **Restore native chats** in **Chat visibility** when
+that action is offered. After Codex works without Switcher, quit Switcher before uninstalling.
+
+## If Switcher won't open
+
+The recovery tool is included with the installer. You don't need npm, Node.js, or the source code.
+Start with `doctor`, which reports the state without changing the Codex configuration. Use
+`disconnect` only if you want to restore the previous Codex configuration.
+
+**Before running `disconnect`:** save your work, fully quit ChatGPT/Codex and Switcher, and stop
+any Codex commands or VS Code Codex sessions. Open Terminal or PowerShell **outside Codex**.
+
+<details>
+<summary>Mac — installed from a DMG</summary>
+
+Open **Terminal** from **Applications → Utilities**. If you installed Switcher outside
+Applications, replace the path up to `.app` with the actual location. Check the connection:
 
 ```sh
-codex-routerctl history-status
-codex-routerctl history-reverse --yes
-codex-routerctl disconnect
+"/Applications/Codex Multi-Account Auto-Switcher.app/Contents/Resources/codex-routerctl/codex-routerctl" doctor
+```
+
+Only if you want to disconnect Switcher:
+
+```sh
+"/Applications/Codex Multi-Account Auto-Switcher.app/Contents/Resources/codex-routerctl/codex-routerctl" disconnect
+```
+
+</details>
+
+<details>
+<summary>Mac — installed with Homebrew</summary>
+
+Open **Terminal** from **Applications → Utilities**. If Terminal says `command not found`, use
+the full Mac path above if the app is in Applications. Check the connection:
+
+```sh
 codex-routerctl doctor
 ```
 
-If disconnect reports configuration drift, run the non-destructive doctor first and then use the
-appropriate **Repair** action.
-
-From a source checkout with dependencies installed, the equivalent commands are:
+Only if you want to disconnect Switcher:
 
 ```sh
-corepack pnpm recovery:status
+codex-routerctl disconnect
+```
+
+</details>
+
+<details>
+<summary>Windows — installed from the EXE</summary>
+
+1. Right-click the Switcher shortcut and open **Properties**. Click **Open File Location** to
+   open the folder containing the installed program.
+2. Open **resources**, then **codex-routerctl**. Click the File Explorer address bar, type
+   `powershell`, and press **Enter**.
+3. Check the connection:
+
+   ```powershell
+   .\codex-routerctl.cmd doctor
+   ```
+
+4. Only if you want to disconnect Switcher:
+
+   ```powershell
+   .\codex-routerctl.cmd disconnect
+   ```
+
+</details>
+
+If `disconnect` reports `not-connected`, reopen Codex and send a short message. If it reports
+an error or Codex still cannot connect, keep the error and request help. Do not delete the Codex
+profile, configuration, sign-in files, or chat database. Reinstalling Codex does not undo the
+Switcher settings.
+
+<details>
+<summary>Running from a source checkout</summary>
+
+Only if you cloned this project and installed its dependencies: open an independent terminal at
+the repository root. Check the connection:
+
+```sh
 corepack pnpm recovery:doctor
-corepack pnpm recovery:history:status
-corepack pnpm recovery:history:assess
-corepack pnpm recovery:history:reverse
+```
+
+Only if you want to disconnect Switcher, close Codex and Switcher as described above, then run:
+
+```sh
 corepack pnpm recovery:disconnect
 ```
 
-For a direct macOS installation, replace `codex-routerctl` with:
-
-```text
-/Applications/Codex Multi-Account Auto-Switcher.app/Contents/Resources/codex-routerctl/codex-routerctl
-```
-
-On Windows, the launcher is
-`resources\codex-routerctl\codex-routerctl.cmd` inside the installed application directory.
+</details>
 
 ## macOS
 
@@ -60,15 +142,11 @@ when a complete data removal is intended.
 
 ## Recovery commands
 
-Repair never requires account credentials in the renderer. Use **Integration → Repair** or:
+<details>
+<summary>Advanced commands and what they do</summary>
 
-```sh
-codex-routerctl status
-codex-routerctl doctor
-codex-routerctl repair
-```
-
-Available commands:
+Use the launcher for your platform [above](#if-switcher-wont-open). Keep the launcher path
+and replace `doctor` with the subcommand below:
 
 - `status`: report the managed binding and router state as JSON.
 - `doctor`: add redacted Codex CLI discovery information.
@@ -105,29 +183,22 @@ The CLI `connect` command is intended for a running managed router and requires 
 plus process-environment connection credentials. Prefer **Integration → Connect Codex** for normal
 use.
 
+</details>
+
 ## Common failures
 
 ### Codex keeps reconnecting or the chat list looks empty after connecting
 
-Do not delete `~/.codex`, Codex databases, or session files.
+Follow [If Codex stops responding](#if-codex-stops-responding) first. If Switcher will not launch,
+use the [installed recovery tool](#if-switcher-wont-open). Do not delete the Codex profile or chats.
 
-1. Start Switcher and verify that its router is running. From a source checkout, use
-   `npm run dev`; this starts an independent development process that survives a Codex
-   restart.
-2. If Switcher cannot start or the router remains unavailable, restore the native configuration
-   with `codex-routerctl disconnect` or `corepack pnpm recovery:disconnect`.
-3. Fully quit and reopen Codex.
+<details>
+<summary>When a chat-visibility recovery was interrupted</summary>
 
-A stopped router explains repeated reconnect attempts while the managed provider is active.
-Separately, current Codex Desktop builds can filter the visible chat list by `model_provider`, so
-native-provider chats may look absent while the managed provider is selected. Use the explicit
-**Make existing chats visible and restart Codex** action on the Integration screen. It closes
-Codex gracefully, creates a private backup, changes only the provider metadata, verifies the
-result, and reopens Codex.
-
-To return to the native provider, prefer **Disconnect / restore native configuration and chats**.
-Without the UI, fully close Codex, run `codex-routerctl history-reverse --yes`, then
-`codex-routerctl disconnect`, and reopen Codex.
+If chats still look missing after disconnecting and `history-status` shows records under
+`reverse`, prefer **Restore native chats** in Switcher. If Switcher will not open, fully close
+Codex and use the platform's recovery launcher with `history-reverse --yes` to return the tagged
+chats to the native provider.
 
 If Codex does not finish its graceful shutdown in time, Switcher still restores the native
 configuration atomically but leaves chat metadata unchanged. The Integration screen reports the
@@ -149,15 +220,14 @@ run `codex-routerctl history-adopt --yes`; this preserves chats appended after t
 local history can be replaced. Recheck `history-status` before choosing apply or reverse again. An
 invalid journal or missing referenced backup fails closed instead of guessing another backup.
 
-When the Integration screen reports a recovery failure, keep the displayed support code and save
-the redacted diagnostic bundle from **Diagnostics** before retrying. The expandable manual-recovery
-panel repeats the safe command order. Reinstalling Codex is not a recovery step: Switcher does not
-modify the Codex executable, and reinstalling it does not restore provider metadata or the managed
-configuration.
+When the Integration screen reports a recovery failure, keep the support code. If Switcher opens,
+go to **Diagnostics → Save diagnostic bundle** before requesting help.
 
 If the support code ends in `backup:insufficient-storage`, free disk space and retry. Do not delete
 `~/.codex/sessions`. Old verified Switcher snapshots are pruned automatically before the next
 confirmed history mutation; incomplete product-owned snapshots are also removed automatically.
+
+</details>
 
 ### Protected credential vault is locked on macOS
 
@@ -187,9 +257,8 @@ that requires re-authentication.
 
 ### Codex configuration changed
 
-Run `codex-routerctl doctor`. Do not overwrite a configuration-drift warning blindly. Use
-**Integration → Disconnect / restore native**, inspect the restored Codex configuration, and
-connect again.
+Open **Codex integration**. If **Repair binding** is shown, use it before reconnecting. If repair
+fails, keep the error and [run the installed tool's read-only check](#if-switcher-wont-open).
 
 ### OAuth callback port in use
 

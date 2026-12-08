@@ -2,7 +2,7 @@
 
 Guides: [English](en.md) · [Русский](ru.md) · [简体中文](zh-Hans.md) · [Español](es.md) · [Deutsch](de.md) · [Français](fr.md) · [Português (Brasil)](pt-BR.md) · [हिन्दी](hi.md) · [日本語](ja.md) · [한국어](ko.md)
 
-Project READMEs: [English](../../README.md) · [Русский](../../README.ru.md) · [简体中文](../../README.zh-Hans.md) · [Español](../../README.es.md) · [Deutsch](../../README.de.md) · [Français](../../README.fr.md) · [Português (Brasil)](../../README.pt-BR.md) · [हिन्दी](../../README.hi.md) · [日本語](../../README.ja.md) · [한국어](../../README.ko.md)
+Project READMEs: [English](../../README.md) · [Русский](../readme/ru.md) · [简体中文](../readme/zh-Hans.md) · [Español](../readme/es.md) · [Deutsch](../readme/de.md) · [Français](../readme/fr.md) · [Português (Brasil)](../readme/pt-BR.md) · [हिन्दी](../readme/hi.md) · [日本語](../readme/ja.md) · [한국어](../readme/ko.md)
 
 Quick references: [Capabilities](../capabilities.md) · [FAQ](../faq.md)
 
@@ -178,18 +178,13 @@ The local history budget defaults to 100 MiB; change it under **Settings → Usa
 Retention removes the oldest completed groups first. **Clear statistics** removes local routing
 and token records, not upstream activity, accounts, credentials, quotas, chats, or recovery snapshots.
 
-In **Storage**, analyze before deleting. Active top-level chats and unrecognized records are
-protected. Test cleanup on disposable archived chats or subagents first; deleting an archived
-parent also deletes its descendants. Keep **Create a recovery snapshot** enabled, review the exact
-preview, then confirm **Clean and restart Codex**.
+To free disk space:
 
-A snapshot on the same disk may retain the space until you delete it. **Delete without a snapshot**
-requires additional confirmation and cannot be undone by Switcher. Restoring a verified cleanup
-snapshot restarts Codex and refuses to overwrite a different chat file. History rollback is a
-different operation: an exact integration-history restore can replace chats added after its backup.
-Do not guess between these recovery paths. Active integration recovery artifacts remain protected;
-external cleanup snapshots survive uninstalling. See [storage cleanup](../storage-cleanup.md) and
-the [English recovery reference](../uninstall-and-recovery.md).
+1. Open **Storage → Free up space** and review the selection and estimated size. Active main chats and unrecognized records are protected; archived main chats are not selected by default.
+2. To keep a copy, choose **Save a copy on another disk…**, select a folder, and click **Clean and restart Codex**. Otherwise choose **Delete without recovery**. Switcher cannot undo deletion without a copy.
+3. To restore a copy, open **Storage → Recovery snapshots**, choose the copy, and click **Restore**.
+
+See [storage cleanup](../storage-cleanup.md) for what Switcher can remove and which chats it can back up.
 
 ## Update, disconnect, or uninstall
 
@@ -200,17 +195,9 @@ the application or run its installer. Homebrew users can run `brew update` follo
 Downgrade only when release notes confirm database compatibility; do not delete data to bypass
 a newer-schema warning. See [manual updates](../updates.md).
 
-Before uninstalling, choose **Integration → Disconnect / restore native**, or **Restore native
-configuration and chats** when shown, and wait for **Not connected**. This guarded workflow restores
-the protected native baseline and binding; refreshed credentials need not match old token bytes.
-Returning to automatic mode can then install a different interface account. If the UI cannot start,
-use the recovery reference and read-only `codex-routerctl status` / `codex-routerctl doctor` first.
-Fully close Codex and its CLI before mutation commands.
+Before uninstalling, open **Integration → Disconnect / restore native**. If Switcher opens an account picker, choose an account and click **Use and restart Codex**. Open Codex and send a short message to check that it works without Switcher, then uninstall Switcher normally.
 
-A normal uninstall preserves application data. Homebrew `--zap` or separately deleting the data
-directory permanently removes the saved vault, settings, logs, history, and default snapshots.
-Disconnect first and keep needed backups; do not delete Codex databases or session files to repair
-a connection problem.
+If Switcher will not open, follow [the recovery guide for your installation](../uninstall-and-recovery.md#if-switcher-wont-open). A normal uninstall keeps Switcher data. Do not delete Codex files to fix a connection problem.
 
 ## Privacy and safe support
 

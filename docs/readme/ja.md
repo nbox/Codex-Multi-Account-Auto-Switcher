@@ -1,15 +1,15 @@
-[English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-Hans.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português (Brasil)](README.pt-BR.md) · [हिन्दी](README.hi.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
+[English](../../README.md) · [Русский](ru.md) · [简体中文](zh-Hans.md) · [Español](es.md) · [Deutsch](de.md) · [Français](fr.md) · [Português (Brasil)](pt-BR.md) · [हिन्दी](hi.md) · [日本語](ja.md) · [한국어](ko.md)
 
-<p align="center"><img src="apps/desktop/build/icon.png" width="112" alt="Codex Multi-Account Auto-Switcher アイコン" /></p>
+<p align="center"><img src="../../apps/desktop/build/icon.png" width="112" alt="Codex Multi-Account Auto-Switcher アイコン" /></p>
 <h1 align="center">Codex Multi-Account Auto-Switcher</h1>
 <p align="center">OpenAI Codex 向けのローカルデスクトップ・アカウント管理とクォータールーター。</p>
 
 <p align="center">
-  <a href="../../releases/latest"><img src="https://img.shields.io/badge/download-latest%20release-2563eb" alt="最新リリース" /></a>
+  <a href="https://github.com/nbox/Codex-Multi-Account-Auto-Switcher/releases/latest"><img src="https://img.shields.io/badge/download-latest%20release-2563eb" alt="最新リリース" /></a>
   <img src="https://img.shields.io/badge/macOS-26%20Tahoe-111827" alt="macOS 26 Tahoe" />
   <img src="https://img.shields.io/badge/Windows-11-0078d4" alt="Windows 11" />
   <img src="https://img.shields.io/badge/local--only-no%20telemetry-16a34a" alt="ローカルのみ" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-6b7280" alt="GNU GPL v3 またはそれ以降" /></a>
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-6b7280" alt="GNU GPL v3 またはそれ以降" /></a>
 </p>
 
 Codex Multi-Account Auto-Switcher は、複数の ChatGPT アカウントで OpenAI Codex を使うための
@@ -22,7 +22,7 @@ Codex のローカルストレージ整理を macOS と Windows で一つにま�
 自分のコンピューター上で動作します。本アプリは Codex に特化した独立プロジェクトであり、
 Sub2API そのものではありません。
 
-[最新リリース](../../releases/latest) · [ユーザーガイド](docs/guides/ja.md) · [インストール詳細（英語）](docs/installation.md) · [復旧詳細（英語）](docs/uninstall-and-recovery.md)
+[最新リリース](https://github.com/nbox/Codex-Multi-Account-Auto-Switcher/releases/latest) · [ユーザーガイド](../guides/ja.md) · [インストール詳細（英語）](../installation.md) · [復旧詳細（英語）](../uninstall-and-recovery.md)
 
 > 本プロジェクトは独立したコミュニティプロジェクトです。OpenAI との提携、承認、サポートはありません。インストール前にセキュリティと配布について確認してください。
 
@@ -47,7 +47,7 @@ Sub2API そのものではありません。
 
 ## ダウンロードとインストール
 
-[最新リリース](../../releases/latest) を開き、環境に合うファイルをダウンロードして、起動前に `SHA256SUMS.txt` を確認してください。
+[最新リリース](https://github.com/nbox/Codex-Multi-Account-Auto-Switcher/releases/latest) を開き、環境に合うファイルをダウンロードして、起動前に `SHA256SUMS.txt` を確認してください。
 
 | プラットフォーム    | ファイル                                                            |
 | ------------------- | ------------------------------------------------------------------- |
@@ -69,13 +69,13 @@ brew install --cask codex-multi-account-auto-switcher
 brew uninstall --cask codex-multi-account-auto-switcher
 ```
 
-先に統合を切断してください。`--zap` を付けると保存済み保管庫、設定、ログ、既定の復旧データを永久に削除するため、意図する場合だけ使用し、必要なバックアップを残します。[ユーザーガイド](docs/guides/ja.md)を確認してください。
+先に統合を切断してください。`--zap` を付けると保存済み保管庫、設定、ログ、既定の復旧データを永久に削除するため、意図する場合だけ使用し、必要なバックアップを残します。[ユーザーガイド](../guides/ja.md)を確認してください。
 
 Homebrew には `codex-routerctl` 復旧コマンドも含まれます。Cask はインストールしたアプリの quarantine を外すだけで、信頼済み署名は作りません。
 
 ### 署名と初回起動
 
-リリースには信頼済み発行者証明書がなく、notarization も行いません。macOS バンドルは ad-hoc 整合性署名のみです。まず checksum を確認してください。macOS では Gatekeeper、Windows では SmartScreen が表示される場合があります。詳しくは[ユーザーガイド](docs/guides/ja.md)と[インストール詳細（英語）](docs/installation.md)を参照してください。
+リリースには信頼済み発行者証明書がなく、notarization も行いません。macOS バンドルは ad-hoc 整合性署名のみです。まず checksum を確認してください。macOS では Gatekeeper、Windows では SmartScreen が表示される場合があります。詳しくは[ユーザーガイド](../guides/ja.md)と[インストール詳細（英語）](../installation.md)を参照してください。
 
 ## はじめに
 
@@ -86,7 +86,7 @@ Homebrew には `codex-routerctl` 復旧コマンドも含まれます。Cask �
 5. **Integration** で **Automatic switching** または **Native manual** を選びます。
 6. Codex を起動し、Switcher をトレイで動かしたままにします。
 
-1 つのアカウントに固定するには Dashboard の **Use only this account** を使います。Native manual の **Use and restart Codex** は Codex 停止中に資格情報を変更します。モード変更は元に戻せ、他の Codex 設定を保持します。再起動前に重要な作業を終了または一時停止してください。Codex が ChatGPT 内にある場合、ChatGPT 全体が終了することがあります。インターフェース用アカウントの余裕、ログイン競合、復旧は[ユーザーガイド](docs/guides/ja.md)に説明しています。
+1 つのアカウントに固定するには Dashboard の **Use only this account** を使います。Native manual の **Use and restart Codex** は Codex 停止中に資格情報を変更します。モード変更は元に戻せ、他の Codex 設定を保持します。再起動前に重要な作業を終了または一時停止してください。Codex が ChatGPT 内にある場合、ChatGPT 全体が終了することがあります。インターフェース用アカウントの余裕、ログイン競合、復旧は[ユーザーガイド](../guides/ja.md)に説明しています。
 
 ## 自動切り替えの仕組み
 
@@ -104,7 +104,7 @@ Homebrew には `codex-routerctl` 復旧コマンドも含まれます。Cask �
 モデルは各アカウントのライブ Codex カタログから取得します。取得できない場合、モデル選択欄は Codex のローカルキャッシュ、次に GPT-6.1 Sol を含む同梱の緊急リストを使います。代替リストはアクセス権の証明ではなく、設定されたモデルも変更しません。GPT-6.1 Sol の代替情報は Codex CLI 0.159.2 のクライアントメタデータであり、公開 API のコンテキスト上限ではありません。
 
 復旧には上限があります。既定値はリクエスト 100 回、アカウント 5 回、8 時間、基本 5 秒間隔です。設定では最大 5,000 回、アカウントごとに連続 10 回、より短い復旧時間枠、1〜15 秒間隔を選べます。一部の復旧経路では小さな時間差を加え、制限付き `Retry-After` で個別の待機が延びる場合がありますが、全体の期限は越えません。ネットワーク、timeout、5xx、capacity は再試行します。確認済みクォータ切れ、未対応モデル、無効なままの認証情報は除外します。401 の後は、対応する Switcher 管理セッションで一度トークンを更新し、新しいトークンで安全に再試行する場合があります。Codex 管理のネイティブトークンを Switcher が独自に更新することはありません。出力やツールイベントが表示された後は別アカウントで replay しません。
-長時間の復旧には元の接続が必要です。キャンセル、切断、再起動で終了し、完了したターンは再開しません。[復旧設定（英語）](docs/getting-started.md#priorities-ownership-and-recovery)を参照してください。
+長時間の復旧には元の接続が必要です。キャンセル、切断、再起動で終了し、完了したターンは再開しません。[復旧設定（英語）](../getting-started.md#priorities-ownership-and-recovery)を参照してください。
 
 ## クォータと使用量
 
@@ -117,7 +117,7 @@ Usage では 2 つのデータを分けています。
 
 ## ストレージ整理と復旧
 
-**Storage** はアクティブチャット、subagent セッション、アーカイブ、統合バックアップ、復旧スナップショットを計測します。アクティブなトップレベルチャットと不明なレコードは保護されます。整理前に検証済みスナップショットを作成できます。UI が起動しない場合は、まず読み取り専用の `codex-routerctl doctor` で確認します。[ユーザーガイド](docs/guides/ja.md)と[復旧詳細（英語）](docs/uninstall-and-recovery.md)で切断手順を確認してください。
+**Storage** はアクティブチャット、subagent セッション、アーカイブ、統合バックアップ、復旧スナップショットを計測します。アクティブなトップレベルチャットと不明なレコードは保護されます。整理前に検証済みスナップショットを作成できます。UI が起動しない場合は、まず読み取り専用の `codex-routerctl doctor` で確認します。[ユーザーガイド](../guides/ja.md)と[復旧詳細（英語）](../uninstall-and-recovery.md)で切断手順を確認してください。
 
 ## 復旧
 
@@ -131,7 +131,7 @@ Usage では 2 つのデータを分けています。
 - 分析、telemetry、広告 SDK、クラウド DB、自動 crash アップロードはありません。
 - 自動 failover は表示済み出力や副作用の境界を越えません。
 
-実際のアカウントを使う前に[ユーザーガイド](docs/guides/ja.md)のプライバシー説明と [PRIVACY.md（英語）](PRIVACY.md)、[SECURITY.md（英語）](SECURITY.md) を読んでください。
+実際のアカウントを使う前に[ユーザーガイド](../guides/ja.md)のプライバシー説明と [PRIVACY.md（英語）](../../PRIVACY.md)、[SECURITY.md（英語）](../../SECURITY.md) を読んでください。
 
 ## 対応プラットフォーム
 
@@ -143,15 +143,15 @@ Linux と Windows arm64 は version 1 の対象外です。Codex の各ビルド
 
 ## ドキュメント
 
-- [ユーザーガイド：アカウント、利用枠、プライバシー、復旧](docs/guides/ja.md)
-- [インストールと checksum（英語）](docs/installation.md)
-- [初回設定の詳細（英語）](docs/getting-started.md)
-- [手動更新（英語）](docs/updates.md)
-- [Codex ストレージ整理（英語）](docs/storage-cleanup.md)
-- [アンインストールと復旧（英語）](docs/uninstall-and-recovery.md)
-- [開発診断（英語）](docs/development-diagnostics.md)
-- [コントリビューション（英語）](CONTRIBUTING.md)
-- [変更履歴（英語）](CHANGELOG.md)
+- [ユーザーガイド：アカウント、利用枠、プライバシー、復旧](../guides/ja.md)
+- [インストールと checksum（英語）](../installation.md)
+- [初回設定の詳細（英語）](../getting-started.md)
+- [手動更新（英語）](../updates.md)
+- [Codex ストレージ整理（英語）](../storage-cleanup.md)
+- [アンインストールと復旧（英語）](../uninstall-and-recovery.md)
+- [開発診断（英語）](../development-diagnostics.md)
+- [コントリビューション（英語）](../../CONTRIBUTING.md)
+- [変更履歴（英語）](../../CHANGELOG.md)
 
 ## 開発
 
@@ -174,8 +174,8 @@ npm test
 npm run build
 ```
 
-パッケージ、smoke test、診断、リリースについては [CONTRIBUTING.md（英語）](CONTRIBUTING.md) を参照してください。
+パッケージ、smoke test、診断、リリースについては [CONTRIBUTING.md（英語）](../../CONTRIBUTING.md) を参照してください。
 
 ## ライセンスと非提携
 
-このプロジェクトは [GNU GPL v3 またはそれ以降](LICENSE) で公開されています。Codex、ChatGPT、OpenAI は各所有者の商標です。本プロジェクトは OpenAI と提携、承認、支援されていません。
+このプロジェクトは [GNU GPL v3 またはそれ以降](../../LICENSE) で公開されています。Codex、ChatGPT、OpenAI は各所有者の商標です。本プロジェクトは OpenAI と提携、承認、支援されていません。

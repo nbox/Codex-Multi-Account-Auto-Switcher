@@ -1,15 +1,15 @@
-[English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-Hans.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Português (Brasil)](README.pt-BR.md) · [हिन्दी](README.hi.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
+[English](../../README.md) · [Русский](ru.md) · [简体中文](zh-Hans.md) · [Español](es.md) · [Deutsch](de.md) · [Français](fr.md) · [Português (Brasil)](pt-BR.md) · [हिन्दी](hi.md) · [日本語](ja.md) · [한국어](ko.md)
 
-<p align="center"><img src="apps/desktop/build/icon.png" width="112" alt="Codex Multi-Account Auto-Switcher 图标" /></p>
+<p align="center"><img src="../../apps/desktop/build/icon.png" width="112" alt="Codex Multi-Account Auto-Switcher 图标" /></p>
 <h1 align="center">Codex Multi-Account Auto-Switcher</h1>
 <p align="center">面向 OpenAI Codex 的本地桌面账户管理器和配额路由器。</p>
 
 <p align="center">
-  <a href="../../releases/latest"><img src="https://img.shields.io/badge/download-latest%20release-2563eb" alt="最新版本" /></a>
+  <a href="https://github.com/nbox/Codex-Multi-Account-Auto-Switcher/releases/latest"><img src="https://img.shields.io/badge/download-latest%20release-2563eb" alt="最新版本" /></a>
   <img src="https://img.shields.io/badge/macOS-26%20Tahoe-111827" alt="macOS 26 Tahoe" />
   <img src="https://img.shields.io/badge/Windows-11-0078d4" alt="Windows 11" />
   <img src="https://img.shields.io/badge/local--only-no%20telemetry-16a34a" alt="仅本地运行" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-6b7280" alt="GNU GPL v3 或更高版本" /></a>
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-6b7280" alt="GNU GPL v3 或更高版本" /></a>
 </p>
 
 Codex Multi-Account Auto-Switcher 是一款开源桌面应用，适合使用多个 ChatGPT 账户运行 OpenAI
@@ -18,7 +18,7 @@ Codex 的用户。它在 macOS 和 Windows 上集中提供账户管理、提供�
 
 从功能定位看，它是面向 Codex 的本地 Sub2API 风格账户路由器：账户池、配额路由和故障转移都在你的电脑上运行，而不是依赖外部 gateway。它是独立的 Codex 专用应用，并非 Sub2API 项目本身。
 
-[最新版本](../../releases/latest) · [用户指南](docs/guides/zh-Hans.md) · [安装（English）](docs/installation.md) · [恢复（English）](docs/uninstall-and-recovery.md)
+[最新版本](https://github.com/nbox/Codex-Multi-Account-Auto-Switcher/releases/latest) · [用户指南](../guides/zh-Hans.md) · [安装（English）](../installation.md) · [恢复（English）](../uninstall-and-recovery.md)
 
 > 这是独立的社区项目，与 OpenAI 无关联、未获 OpenAI 认可或支持。安装前请阅读安全和分发说明。
 
@@ -48,7 +48,7 @@ Codex 通常一次只使用一个原生登录。此应用将多个属于用户�
 
 ## 下载与安装
 
-打开[最新版本](../../releases/latest)，下载对应平台的文件，并在运行前验证 `SHA256SUMS.txt`。
+打开[最新版本](https://github.com/nbox/Codex-Multi-Account-Auto-Switcher/releases/latest)，下载对应平台的文件，并在运行前验证 `SHA256SUMS.txt`。
 
 | 平台                | 文件                                                                |
 | ------------------- | ------------------------------------------------------------------- |
@@ -71,7 +71,7 @@ brew uninstall --cask codex-multi-account-auto-switcher
 ```
 
 卸载前先断开集成。只有明确要永久删除保管库、设置、日志和默认恢复数据时才添加
-`--zap`，并保留所需备份。安全卸载方法见[用户指南](docs/guides/zh-Hans.md)。
+`--zap`，并保留所需备份。安全卸载方法见[用户指南](../guides/zh-Hans.md)。
 
 Homebrew 会提供内置的 `codex-routerctl` 恢复命令。Cask 只会移除已安装应用的下载隔离属性，
 不会创建受信任的签名。
@@ -79,7 +79,7 @@ Homebrew 会提供内置的 `codex-routerctl` 恢复命令。Cask 只会移除�
 ### 签名和首次启动
 
 发布文件没有受信任的发布者证书，也未进行 notarization。macOS 文件只有 ad-hoc 完整性签名。
-请先验证 checksum；macOS 可能显示 Gatekeeper，Windows 可能显示 SmartScreen。完整步骤请参阅[英文安装指南](docs/installation.md)。
+请先验证 checksum；macOS 可能显示 Gatekeeper，Windows 可能显示 SmartScreen。完整步骤请参阅[英文安装指南](../installation.md)。
 
 ## 首次使用
 
@@ -93,7 +93,7 @@ Homebrew 会提供内置的 `codex-routerctl` 恢复命令。Cask 只会移除�
 在 Dashboard 使用 **Use only this account** 可锁定一个账户。Native manual 模式中的
 **Use and restart Codex** 会在 Codex 停止时切换凭据。模式切换可逆，不会覆盖其他 Codex 设置。
 重启前请完成或暂停重要任务：如果 Codex 在 ChatGPT 内运行，重启可能关闭整个 ChatGPT
-应用。界面账户储备、令牌冲突及恢复规则详见[用户指南](docs/guides/zh-Hans.md)。
+应用。界面账户储备、令牌冲突及恢复规则详见[用户指南](../guides/zh-Hans.md)。
 
 ## 自动切换方式
 
@@ -117,7 +117,7 @@ Homebrew 会提供内置的 `codex-routerctl` 恢复命令。Cask 只会移除�
 的上下文限制。
 
 恢复有明确上限：默认每个请求 100 次、每个账户 5 次、总计 8 小时，基础间隔为 5 秒；设置中最高可到 5,000 次、每个账户连续 10 次、更短的恢复时限和 1–15 秒基础间隔。部分重试路径会对等待时间施加小幅随机变化；提供方返回的受限 `Retry-After` 可以延长单次等待，但不能突破总截止时间。网络、timeout、5xx 和 capacity 错误会重试；确认失效的凭据、配额耗尽或不支持的模型会排除该账户。对于支持的 401 恢复路径，只有由 Switcher 管理令牌轮换时，才会尝试一次刷新，并使用不同的新令牌安全重试。由 Codex 管理的原生令牌不会由 Switcher 这样刷新。输出或工具事件可见后不会跨账户重放请求。
-长时间恢复要求原始连接仍有效：取消、断开或重启即结束，不会重新启动已结束的回合。详见[恢复设置（English）](docs/getting-started.md#priorities-ownership-and-recovery)。
+长时间恢复要求原始连接仍有效：取消、断开或重启即结束，不会重新启动已结束的回合。详见[恢复设置（English）](../getting-started.md#priorities-ownership-and-recovery)。
 
 ## 配额与使用统计
 
@@ -130,7 +130,7 @@ Usage 将两种数据分开：
 
 ## 存储清理与恢复
 
-**Storage** 测量活动聊天、子代理会话、归档、集成备份和恢复快照。活动顶级聊天及无法识别的记录受到保护。清理前可以创建已验证快照；如果界面无法启动，请先运行只读检查 `codex-routerctl status` 和 `codex-routerctl doctor`。仅在明确要断开集成时，完全退出 ChatGPT/Codex 并结束所有 Codex CLI 进程后，在 ChatGPT/Codex 之外的独立终端运行 `codex-routerctl disconnect`。详情见[卸载与恢复（English）](docs/uninstall-and-recovery.md)。
+**Storage** 测量活动聊天、子代理会话、归档、集成备份和恢复快照。活动顶级聊天及无法识别的记录受到保护。清理前可以创建已验证快照；如果界面无法启动，请先运行只读检查 `codex-routerctl status` 和 `codex-routerctl doctor`。仅在明确要断开集成时，完全退出 ChatGPT/Codex 并结束所有 Codex CLI 进程后，在 ChatGPT/Codex 之外的独立终端运行 `codex-routerctl disconnect`。详情见[卸载与恢复（English）](../uninstall-and-recovery.md)。
 
 ## 恢复
 
@@ -144,8 +144,8 @@ Usage 将两种数据分开：
 - 没有分析服务、telemetry、广告 SDK、云数据库或自动崩溃上传。
 - 自动故障转移不会越过可见输出或副作用边界。
 
-使用真实账户前请阅读[英文隐私政策](PRIVACY.md)和[英文安全政策](SECURITY.md)。
-主要规则也在[简体中文用户指南](docs/guides/zh-Hans.md)中完整说明。
+使用真实账户前请阅读[英文隐私政策](../../PRIVACY.md)和[英文安全政策](../../SECURITY.md)。
+主要规则也在[简体中文用户指南](../guides/zh-Hans.md)中完整说明。
 
 ## 支持的平台
 
@@ -157,15 +157,15 @@ Linux 和 Windows arm64 不属于版本 1。具体 Codex 构建的兼容性请�
 
 ## 文档
 
-- [用户指南：账户、配额、隐私与安全恢复](docs/guides/zh-Hans.md)
-- [安装与校验和（English）](docs/installation.md)
-- [开始使用（English）](docs/getting-started.md)
-- [手动更新（English）](docs/updates.md)
-- [Codex 存储清理（English）](docs/storage-cleanup.md)
-- [卸载与恢复（English）](docs/uninstall-and-recovery.md)
-- [开发诊断（English）](docs/development-diagnostics.md)
-- [参与贡献（English）](CONTRIBUTING.md)
-- [变更记录（English）](CHANGELOG.md)
+- [用户指南：账户、配额、隐私与安全恢复](../guides/zh-Hans.md)
+- [安装与校验和（English）](../installation.md)
+- [开始使用（English）](../getting-started.md)
+- [手动更新（English）](../updates.md)
+- [Codex 存储清理（English）](../storage-cleanup.md)
+- [卸载与恢复（English）](../uninstall-and-recovery.md)
+- [开发诊断（English）](../development-diagnostics.md)
+- [参与贡献（English）](../../CONTRIBUTING.md)
+- [变更记录（English）](../../CHANGELOG.md)
 
 ## 开发
 
@@ -188,9 +188,9 @@ npm test
 npm run build
 ```
 
-打包、smoke 测试和发布流程见 [CONTRIBUTING.md（English）](CONTRIBUTING.md)。
+打包、smoke 测试和发布流程见 [CONTRIBUTING.md（English）](../../CONTRIBUTING.md)。
 
 ## 许可证与非隶属声明
 
-本项目采用 [GNU GPL v3 或更高版本](LICENSE)。Codex、ChatGPT 和 OpenAI 是其各自所有者的商标。本项目与
+本项目采用 [GNU GPL v3 或更高版本](../../LICENSE)。Codex、ChatGPT 和 OpenAI 是其各自所有者的商标。本项目与
 OpenAI 无关联、未获 OpenAI 认可或支持。

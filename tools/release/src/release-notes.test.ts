@@ -2,11 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { planAssets } from "./assets.js";
 import { validateReleaseMetadata } from "./metadata.js";
-import {
-  homebrewInstallTarget,
-  renderReleaseNotes,
-  validateReleaseNotes,
-} from "./release-notes.js";
+import { renderReleaseNotes, validateReleaseNotes } from "./release-notes.js";
 
 const metadata = validateReleaseMetadata({
   schemaVersion: 1,
@@ -39,7 +35,7 @@ const metadata = validateReleaseMetadata({
 });
 
 describe("release note renderer", () => {
-  it("renders exact downloads, Homebrew target, documentation, and unsigned guidance", () => {
+  it("renders download and install notes without advertising an unsynced Cask", () => {
     const template = `# \${version}
 \${releaseMarker}
 \${summary}
@@ -47,7 +43,6 @@ describe("release note renderer", () => {
 \${macosX64Url}
 \${windowsX64Url}
 \${checksumsUrl}
-brew install --cask \${homebrewCask}
 \${documentationUrl}
 Unsigned first use.
 \${changes}
@@ -59,10 +54,9 @@ Unsigned first use.
     });
     validateReleaseNotes(notes, metadata, assets);
     expect(notes).toContain("/releases/download/v1.2.3/codex-switcher-1.2.3-macos-arm64.dmg");
-    expect(notes).toContain("brew install --cask fixture-owner/fixture-tap/codex-switcher");
+    expect(notes).not.toContain("brew install");
     expect(notes).toContain("/blob/main/docs/getting-started.md");
     expect(notes).toContain("release-owner:com.codexswitcher.desktop");
-    expect(homebrewInstallTarget(metadata)).toBe("fixture-owner/fixture-tap/codex-switcher");
   });
 
   it("rejects unresolved or incomplete templates", () => {

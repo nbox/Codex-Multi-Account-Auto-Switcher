@@ -78,6 +78,7 @@ async function main(args: readonly string[]): Promise<void> {
       stagedDirectory,
       outputDirectory,
       templatePath: path.resolve(root, metadata.releaseNotes.templatePath),
+      includeCask: args.includes("--include-cask"),
     });
     process.stdout.write(`${JSON.stringify(prepared, null, 2)}\n`);
     return;

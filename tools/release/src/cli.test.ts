@@ -4,12 +4,11 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 describe("release planner CLI", () => {
-  it("keeps the workflow in fixture-only dry-run mode", async () => {
+  it("uses the explicit publication gate before creating and publishing a draft", async () => {
     const workflow = await readFile(
       path.resolve(import.meta.dirname, "../../../.github/workflows/release.yml"),
       "utf8",
     );
-    expect(workflow).toContain("Release (dry-run until public enablement)");
     expect(workflow).toContain("publication gate");
     expect(workflow).toContain("cancel-in-progress: false");
     expect(workflow).toContain("github.event.before");
@@ -32,8 +31,26 @@ describe("release planner CLI", () => {
     expect(workflow).not.toContain("linux");
     expect(workflow).toContain("gh release create");
     expect(workflow).toContain("needs.plan.outputs.should_publish == 'true'");
-    expect(workflow).toContain("HOMEBREW_TAP_TOKEN");
     expect(workflow).toContain("gh release edit");
     expect(workflow).toContain("--draft=false");
+  });
+
+  it("publishes installers independently of manual Homebrew synchronization", async () => {
+    const workflow = await readFile(
+      path.resolve(import.meta.dirname, "../../../.github/workflows/release.yml"),
+      "utf8",
+    );
+    const publication = workflow.split("\n  publish-release:\n")[1]?.split("\n  sync-cask:\n")[0];
+    expect(publication).toContain("- create-or-recover-draft");
+    expect(publication).not.toMatch(/HOMEBREW_TAP_TOKEN|\n\s+- (?:sync|update)-cask/u);
+    const [normal, sync] = workflow.split("\n  sync-cask:\n");
+    expect(normal).not.toContain("--include-cask");
+    expect(normal).not.toContain("  update-cask:");
+    expect(normal).toMatch(
+      /Preflight narrowly scoped Homebrew tap access\n\s+if: needs\.plan\.outputs\.workflow_mode == 'sync-cask'/u,
+    );
+    expect(sync).toContain("workflow_mode == 'sync-cask'");
+    expect(sync).toContain("--include-cask");
+    expect(sync).toContain("HOMEBREW_TAP_TOKEN");
   });
 });

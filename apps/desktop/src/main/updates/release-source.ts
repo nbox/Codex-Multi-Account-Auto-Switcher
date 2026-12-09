@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 
 const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/u;
-const REPOSITORY = /^[a-z0-9][a-z0-9-]{0,99}$/u;
+const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9-]{0,99}$/u;
 
 export interface ManualUpgradeSource {
   readonly enabled: boolean;

@@ -13,14 +13,6 @@ function releaseBaseUrl(metadata: ReleaseMetadata, version: string): string {
   return `https://github.com/${metadata.github.owner}/${metadata.github.repository}/releases/download/v${version}`;
 }
 
-function tapName(repository: string): string {
-  return repository.startsWith("homebrew-") ? repository.slice("homebrew-".length) : repository;
-}
-
-export function homebrewInstallTarget(metadata: ReleaseMetadata): string {
-  return `${metadata.homebrew.tapOwner}/${tapName(metadata.homebrew.tapRepository)}/${metadata.homebrew.caskSlug}`;
-}
-
 export function renderReleaseNotes(
   template: string,
   metadata: ReleaseMetadata,
@@ -43,7 +35,6 @@ export function renderReleaseNotes(
     macosX64Url: assetUrl("macos-x64"),
     windowsX64Url: assetUrl("windows-x64"),
     checksumsUrl: `${baseUrl}/${assets.checksumsName}`,
-    homebrewCask: homebrewInstallTarget(metadata),
     documentationUrl,
     changes: values.changes,
   };
@@ -67,7 +58,6 @@ export function validateReleaseNotes(
   const required = [
     ...assets.assets.map(({ name }) => name),
     assets.checksumsName,
-    `brew install --cask ${homebrewInstallTarget(metadata)}`,
     metadata.releaseNotes.documentationPath,
     releaseOwnershipMarker(metadata),
   ];

@@ -14,11 +14,7 @@ ${summary}
 ## Install and first use
 
 On Mac, verify the checksum and drag Switcher from the DMG into **Applications**. On Windows,
-verify the checksum and run the EXE. For Homebrew on macOS, use:
-
-```sh
-brew install --cask ${homebrewCask}
-```
+verify the checksum and run the EXE.
 
 Open Switcher, choose **Dashboard → Add account**, and sign in through your browser. Open
 **Codex integration** to connect. On Windows, **Set up and connect** also configures file-based

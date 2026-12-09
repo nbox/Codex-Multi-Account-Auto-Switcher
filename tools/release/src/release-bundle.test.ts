@@ -46,7 +46,7 @@ afterEach(async () => {
 });
 
 describe("prepared release bundle", () => {
-  it("verifies staged bytes and renders a Cask plus release notes", async () => {
+  it("verifies staged bytes and only renders a Cask when explicitly requested", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "codex-switcher-release-bundle-"));
     temporaryDirectories.push(root);
     const staged = path.join(root, "staged");
@@ -70,7 +70,6 @@ describe("prepared release bundle", () => {
 \${macosX64Url}
 \${windowsX64Url}
 \${checksumsUrl}
-brew install --cask \${homebrewCask}
 \${documentationUrl}
 Unsigned first use.
 \${changes}
@@ -78,17 +77,30 @@ Unsigned first use.
       "utf8",
     );
 
-    const result = await prepareReleaseBundle({
+    const input = {
       metadata,
       version: "1.2.3",
       stagedDirectory: staged,
       outputDirectory: path.join(root, "prepared"),
       templatePath,
-    });
+    };
+    const result = await prepareReleaseBundle(input);
 
     expect(await readFile(result.releaseNotesPath, "utf8")).toContain("Unsigned");
-    expect(await readFile(result.caskPath, "utf8")).toContain('version "1.2.3"');
+    expect(await readFile(result.releaseNotesPath, "utf8")).not.toContain("brew install");
+    expect(result.caskPath).toBeUndefined();
+    expect(
+      await readFile(path.join(result.outputDirectory, "release-plan.json"), "utf8"),
+    ).not.toContain('"cask"');
     expect(Object.keys(result.hashes)).toHaveLength(3);
+
+    const sync = await prepareReleaseBundle({
+      ...input,
+      outputDirectory: path.join(root, "sync"),
+      includeCask: true,
+    });
+    if (sync.caskPath === undefined) throw new Error("Requested Cask was not prepared");
+    expect(await readFile(sync.caskPath, "utf8")).toContain('version "1.2.3"');
   });
 
   it("rejects duplicate, missing, and malformed checksum rows", () => {

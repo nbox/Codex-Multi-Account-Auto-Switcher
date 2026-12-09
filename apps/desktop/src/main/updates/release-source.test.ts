@@ -31,10 +31,14 @@ describe("manual-upgrade release source", () => {
       filePath,
       JSON.stringify({
         mode: "production",
-        github: { owner: "product-owner", repository: "codex-switcher" },
+        github: { owner: "nbox", repository: "Codex-Multi-Account-Auto-Switcher" },
         distribution: { publicReleaseEnabled: true },
       }),
     );
-    await expect(readManualUpgradeSource(filePath)).resolves.toMatchObject({ enabled: true });
+    await expect(readManualUpgradeSource(filePath)).resolves.toEqual({
+      enabled: true,
+      owner: "nbox",
+      repository: "Codex-Multi-Account-Auto-Switcher",
+    });
   });
 });

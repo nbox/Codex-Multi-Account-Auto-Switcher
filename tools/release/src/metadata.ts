@@ -4,6 +4,7 @@ import { parsePlainSemVer } from "./semver.js";
 import type { ReleaseMetadata } from "./types.js";
 
 const SAFE_SLUG = /^[a-z0-9][a-z0-9-]{0,99}$/u;
+const GITHUB_REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9-]{0,99}$/u;
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/u;
 const APPLICATION_ID = /^[A-Za-z0-9]+(?:\.[A-Za-z0-9-]+)+$/u;
 const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/u;
@@ -37,7 +38,7 @@ export function validateReleaseMetadata(input: unknown): ReleaseMetadata {
   const owner = requiredString(github["owner"], "github.owner");
   const repository = requiredString(github["repository"], "github.repository");
   if (!GITHUB_LOGIN.test(owner)) throw new TypeError("github.owner is invalid");
-  if (!SAFE_SLUG.test(repository)) throw new TypeError("github.repository is invalid");
+  if (!GITHUB_REPOSITORY.test(repository)) throw new TypeError("github.repository is invalid");
   exact(github["defaultBranch"], "main", "github.defaultBranch");
   const homebrew = record(root["homebrew"], "homebrew");
   const tapOwner = requiredString(homebrew["tapOwner"], "homebrew.tapOwner");

@@ -31,7 +31,6 @@ export {
   type PreparedReleaseBundle,
 } from "./release-bundle.js";
 export {
-  homebrewInstallTarget,
   releaseOwnershipMarker,
   renderReleaseNotes,
   validateReleaseNotes,

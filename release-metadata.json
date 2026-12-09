@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "mode": "fixture",
+  "mode": "production",
   "github": {
-    "owner": "fixture-owner",
-    "repository": "fixture-repository",
+    "owner": "nbox",
+    "repository": "Codex-Multi-Account-Auto-Switcher",
     "defaultBranch": "main"
   },
   "homebrew": {
-    "tapOwner": "fixture-owner",
-    "tapRepository": "fixture-homebrew-tap",
+    "tapOwner": "nbox",
+    "tapRepository": "homebrew-tap",
     "tapBranch": "main",
     "caskSlug": "codex-multi-account-auto-switcher"
   },

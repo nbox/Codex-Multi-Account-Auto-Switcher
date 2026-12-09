@@ -47,7 +47,6 @@ const templateTokens = new Set([
   "macosX64Url",
   "windowsX64Url",
   "checksumsUrl",
-  "homebrewCask",
   "documentationUrl",
   "changes",
 ]);

@@ -11,7 +11,7 @@ const CHECKSUM_ROW = /^([a-f0-9]{64}) {2}([A-Za-z0-9][A-Za-z0-9._-]{0,199})$/u;
 export interface PreparedReleaseBundle {
   readonly outputDirectory: string;
   readonly releaseNotesPath: string;
-  readonly caskPath: string;
+  readonly caskPath?: string;
   readonly hashes: Readonly<Record<string, string>>;
 }
 
@@ -43,6 +43,7 @@ export async function prepareReleaseBundle(input: {
   readonly stagedDirectory: string;
   readonly outputDirectory: string;
   readonly templatePath: string;
+  readonly includeCask?: boolean;
 }): Promise<PreparedReleaseBundle> {
   const assets = planAssets(input.metadata, input.version);
   const expectedStagedNames = [
@@ -71,14 +72,21 @@ export async function prepareReleaseBundle(input: {
     }
   }
 
-  const arm64Name = assets.assets.find(({ kind }) => kind === "macos-arm64")?.name;
-  const x64Name = assets.assets.find(({ kind }) => kind === "macos-x64")?.name;
-  if (arm64Name === undefined || x64Name === undefined) {
-    throw new Error("Both macOS architectures are required");
+  let caskPath: string | undefined;
+  if (input.includeCask === true) {
+    const arm64Name = assets.assets.find(({ kind }) => kind === "macos-arm64")?.name;
+    const x64Name = assets.assets.find(({ kind }) => kind === "macos-x64")?.name;
+    if (arm64Name === undefined || x64Name === undefined) {
+      throw new Error("Both macOS architectures are required");
+    }
+    const caskHashes = { arm64: hashes[arm64Name] ?? "", x64: hashes[x64Name] ?? "" };
+    const cask = renderCask(input.metadata, input.version, caskHashes);
+    validateCask(cask, input.metadata, caskHashes);
+    const caskDirectory = path.join(input.outputDirectory, "Casks");
+    await mkdir(caskDirectory, { recursive: true });
+    caskPath = path.join(caskDirectory, `${input.metadata.homebrew.caskSlug}.rb`);
+    await writeFile(caskPath, cask, "utf8");
   }
-  const caskHashes = { arm64: hashes[arm64Name] ?? "", x64: hashes[x64Name] ?? "" };
-  const cask = renderCask(input.metadata, input.version, caskHashes);
-  validateCask(cask, input.metadata, caskHashes);
   const notes = renderReleaseNotes(
     await readFile(input.templatePath, "utf8"),
     input.metadata,
@@ -89,13 +97,10 @@ export async function prepareReleaseBundle(input: {
     },
   );
 
-  const caskDirectory = path.join(input.outputDirectory, "Casks");
-  await mkdir(caskDirectory, { recursive: true });
+  await mkdir(input.outputDirectory, { recursive: true });
   const releaseNotesPath = path.join(input.outputDirectory, "release-notes.md");
-  const caskPath = path.join(caskDirectory, `${input.metadata.homebrew.caskSlug}.rb`);
   await Promise.all([
     writeFile(releaseNotesPath, notes, "utf8"),
-    writeFile(caskPath, cask, "utf8"),
     writeFile(
       path.join(input.outputDirectory, "release-plan.json"),
       `${JSON.stringify(
@@ -105,7 +110,7 @@ export async function prepareReleaseBundle(input: {
           assets: expectedStagedNames,
           hashes,
           releaseNotes: path.basename(releaseNotesPath),
-          cask: `Casks/${path.basename(caskPath)}`,
+          ...(caskPath === undefined ? {} : { cask: `Casks/${path.basename(caskPath)}` }),
           publicReleaseEnabled: input.metadata.distribution.publicReleaseEnabled,
         },
         null,
@@ -114,5 +119,10 @@ export async function prepareReleaseBundle(input: {
       "utf8",
     ),
   ]);
-  return { outputDirectory: input.outputDirectory, releaseNotesPath, caskPath, hashes };
+  return {
+    outputDirectory: input.outputDirectory,
+    releaseNotesPath,
+    hashes,
+    ...(caskPath === undefined ? {} : { caskPath }),
+  };
 }

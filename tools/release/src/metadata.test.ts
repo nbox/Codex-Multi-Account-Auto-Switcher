@@ -37,16 +37,18 @@ function metadata(mode: "fixture" | "production", publicReleaseEnabled: boolean)
 }
 
 describe("release metadata", () => {
-  it("validates canonical metadata without requiring a local fixture mode", async () => {
+  it("validates the public repository and its canonical casing", async () => {
     const canonical = validateReleaseMetadata(
       JSON.parse(await readFile(path.join(root, "release-metadata.json"), "utf8")) as unknown,
     );
-    expect(["fixture", "production"]).toContain(canonical.mode);
+    expect(canonical.mode).toBe("production");
+    expect(canonical.github).toEqual({
+      owner: "nbox",
+      repository: "Codex-Multi-Account-Auto-Switcher",
+      defaultBranch: "main",
+    });
     expect(canonical.distribution).toMatchObject({ unsigned: true, automaticUpdater: false });
     expect(typeof canonical.distribution.publicReleaseEnabled).toBe("boolean");
-    if (canonical.mode === "fixture") {
-      expect(canonical.distribution.publicReleaseEnabled).toBe(false);
-    }
     expect(canonical.product.applicationId).toBe("com.codexswitcher.desktop");
   });
 

@@ -80,6 +80,10 @@ npm run test:desktop:smoke
 For a real manual session, use the compact local trace and analyzer described in
 [Development diagnostics](docs/development-diagnostics.md).
 
+The desktop icon source is `apps/desktop/build/icon.svg`. After editing it, run
+`node apps/desktop/scripts/build-icons.mjs` on macOS and commit the regenerated PNG, ICNS,
+and ICO together. Packaging uses the checked-in assets; CI does not need to regenerate them.
+
 ## Engineering rules
 
 - Keep domain code independent of Electron, React, filesystem, database, and network details.

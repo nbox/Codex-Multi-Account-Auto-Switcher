@@ -14,6 +14,8 @@ if (releaseMetadata.distribution?.automaticUpdater !== false) {
 }
 
 const { product, artifacts } = releaseMetadata;
+const macIcon = "build/icon.icns";
+const windowsIcon = "build/icon.ico";
 const macosArtifactName = artifacts.macosArm64Dmg.replace("arm64", "${arch}");
 if (
   macosArtifactName.replace("${arch}", "arm64") !== artifacts.macosArm64Dmg ||
@@ -57,22 +59,25 @@ export default {
   mac: {
     category: "public.app-category.developer-tools",
     executableName: product.bundleName,
-    icon: "build/icon.icns",
+    icon: macIcon,
     hardenedRuntime: false,
     identity: null,
     target: [{ target: "dmg", arch: ["arm64", "x64"] }],
     artifactName: macosArtifactName,
   },
   dmg: {
+    icon: macIcon,
     writeUpdateInfo: false,
   },
   win: {
     executableName: product.executableName,
-    icon: "build/icon.ico",
+    icon: windowsIcon,
     target: [{ target: "nsis", arch: ["x64"] }],
     artifactName: artifacts.windowsX64Installer,
   },
   nsis: {
+    installerIcon: windowsIcon,
+    uninstallerIcon: windowsIcon,
     oneClick: false,
     allowToChangeInstallationDirectory: true,
     perMachine: false,

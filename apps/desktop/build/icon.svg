@@ -1,0 +1,246 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+  width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="icon-title">
+  <title id="icon-title">Codex Switcher</title>
+  <defs>
+    <clipPath id="tile-clip">
+      <rect x="66" y="66" width="892" height="892" rx="216"/>
+    </clipPath>
+    <linearGradient id="graphite" x1="120" y1="66" x2="907" y2="949" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#242b37"/>
+      <stop offset=".39" stop-color="#171c26"/>
+      <stop offset=".79" stop-color="#111720"/>
+      <stop offset="1" stop-color="#1b2533"/>
+    </linearGradient>
+    <radialGradient id="top-light" cx=".2" cy="0" r=".69" gradientTransform="matrix(1 0 0 .58 0 0)">
+      <stop stop-color="#7e8dae" stop-opacity=".24"/>
+      <stop offset="1" stop-color="#738199" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="graphite-reflection" cx=".97" cy=".85" r=".61">
+      <stop stop-color="#7186ac" stop-opacity=".085"/>
+      <stop offset="1" stop-color="#7186ac" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="graphite-depth" cx=".43" cy=".54" r=".48">
+      <stop offset=".18" stop-color="#080c17" stop-opacity=".38"/>
+      <stop offset=".62" stop-color="#080c17" stop-opacity=".19"/>
+      <stop offset="1" stop-color="#080c17" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="240" y1="66" x2="803" y2="1001" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a1afca"/>
+      <stop offset=".21" stop-color="#596780"/>
+      <stop offset=".63" stop-color="#293246"/>
+      <stop offset="1" stop-color="#62718d"/>
+    </linearGradient>
+    <linearGradient id="fold-front" x1="692" y1="294" x2="934" y2="85" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a44af4"/>
+      <stop offset=".32" stop-color="#913de3"/>
+      <stop offset=".71" stop-color="#6934b1"/>
+      <stop offset="1" stop-color="#4c3083"/>
+    </linearGradient>
+    <linearGradient id="fold-sheen" x1="578" y1="66" x2="958" y2="446" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#e7b6ff" stop-opacity=".48"/>
+      <stop offset=".48" stop-color="#e7b6ff" stop-opacity=".24"/>
+      <stop offset="1" stop-color="#cd9bff" stop-opacity="0"/>
+    </linearGradient>
+
+    <radialGradient id="active-rim-light">
+      <stop offset=".74" stop-color="#7828ff" stop-opacity=".31"/>
+      <stop offset=".81" stop-color="#7828ff" stop-opacity=".20"/>
+      <stop offset=".91" stop-color="#7828ff" stop-opacity=".072"/>
+      <stop offset="1" stop-color="#7828ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="medallion-contact">
+      <stop stop-color="#040610" stop-opacity=".38"/>
+      <stop offset=".53" stop-color="#040610" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#040610" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="metal" x1="0" y1="-112" x2="0" y2="112" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f8f8ff"/>
+      <stop offset=".17" stop-color="#bfc6d7"/>
+      <stop offset=".49" stop-color="#788397"/>
+      <stop offset=".83" stop-color="#515b6d"/>
+      <stop offset="1" stop-color="#485568"/>
+    </linearGradient>
+    <linearGradient id="metal-active" x1="-65" y1="-104" x2="49" y2="107" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f2d5ff"/>
+      <stop offset=".34" stop-color="#bf84fb"/>
+      <stop offset=".83" stop-color="#8e45ea"/>
+      <stop offset="1" stop-color="#7938d4"/>
+    </linearGradient>
+    <radialGradient id="metal-well" cx="-.38" cy="-.72" r="1.85" gradientUnits="userSpaceOnUse"
+      gradientTransform="scale(100)">
+      <stop stop-color="#656d7d"/>
+      <stop offset=".43" stop-color="#39414f"/>
+      <stop offset=".77" stop-color="#222837"/>
+      <stop offset="1" stop-color="#131926"/>
+    </radialGradient>
+    <radialGradient id="active-well" cx="-.33" cy="-.76" r="1.81" gradientUnits="userSpaceOnUse"
+      gradientTransform="scale(100)">
+      <stop stop-color="#9e53ff"/>
+      <stop offset=".44" stop-color="#702cf1"/>
+      <stop offset=".79" stop-color="#4918b0"/>
+      <stop offset="1" stop-color="#2a0f70"/>
+    </radialGradient>
+    <radialGradient id="silver" cx=".31" cy=".12" r="1">
+      <stop stop-color="#f5f7fc"/>
+      <stop offset=".46" stop-color="#dce3f0"/>
+      <stop offset=".83" stop-color="#aebad0"/>
+      <stop offset="1" stop-color="#929fb6"/>
+    </radialGradient>
+    <radialGradient id="lilac" cx=".31" cy=".12" r="1">
+      <stop stop-color="#fff5ff"/>
+      <stop offset=".44" stop-color="#eddbff"/>
+      <stop offset=".83" stop-color="#c3a5f1"/>
+      <stop offset="1" stop-color="#b395e6"/>
+    </radialGradient>
+    <linearGradient id="slot-empty" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#99a4bb" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#7986a0" stop-opacity=".25"/>
+    </linearGradient>
+    <linearGradient id="slot-green" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#79e7a6"/>
+      <stop offset="1" stop-color="#3bb97d"/>
+    </linearGradient>
+    <linearGradient id="slot-purple" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#d188ff"/>
+      <stop offset="1" stop-color="#9850ed"/>
+    </linearGradient>
+    <linearGradient id="slot-red" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#ff94a0"/>
+      <stop offset="1" stop-color="#e75576"/>
+    </linearGradient>
+
+    <linearGradient id="ribbon-color" x1="5" y1="-29" x2="125" y2="142" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6431c0"/>
+      <stop offset=".41" stop-color="#9550ee"/>
+      <stop offset=".72" stop-color="#d69eff"/>
+      <stop offset="1" stop-color="#e5b9ff"/>
+    </linearGradient>
+    <linearGradient id="ribbon-glint" x1="0" y1="-18" x2="130" y2="72" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#edd0ff" stop-opacity=".08"/>
+      <stop offset=".7" stop-color="#edd0ff" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#edd0ff" stop-opacity=".08"/>
+    </linearGradient>
+    <linearGradient id="return-color" x1="207" y1="400" x2="589" y2="758" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#c6a9f1"/>
+      <stop offset=".47" stop-color="#8b6dbd"/>
+      <stop offset="1" stop-color="#554671"/>
+    </linearGradient>
+    <linearGradient id="lower-ribbon-color" x1="426" y1="575" x2="548" y2="710" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#582bc5" stop-opacity="0"/>
+      <stop offset=".22" stop-color="#6630d0" stop-opacity=".59"/>
+      <stop offset=".50" stop-color="#9751f1"/>
+      <stop offset=".76" stop-color="#b975fa"/>
+      <stop offset="1" stop-color="#ddb1ff"/>
+    </linearGradient>
+    <linearGradient id="ribbon-bend-light" x1="400" y1="653" x2="488" y2="703" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#d8abff" stop-opacity="0"/>
+      <stop offset=".52" stop-color="#f1c2ff" stop-opacity=".40"/>
+      <stop offset="1" stop-color="#f1c2ff" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Each profile and each status group uses the same geometry. -->
+    <circle id="medallion-rim" r="112"/>
+    <circle id="medallion-well" r="102"/>
+    <circle id="well-edge" r="101.5" fill="none" stroke="#f3edff" stroke-opacity=".16"/>
+    <g id="portrait">
+      <circle id="portrait-head" cy="-32" r="31"/>
+      <path id="portrait-body" d="M-58 52c5-26 27-44 58-44s53 18 58 44c2 11-9 16-58 16s-60-5-58-16Z"/>
+    </g>
+    <ellipse id="medallion-shadow" cy="108" rx="95" ry="23" fill="url(#medallion-contact)"/>
+    <rect id="slot" width="64" height="23" rx="9"/>
+    <path id="slot-shine" d="M9 1h46" stroke="#f6edff" stroke-opacity=".34" stroke-linecap="round"/>
+    <path id="slot-empty-shine" d="M9 1h46" stroke="#d8dff4" stroke-opacity=".13" stroke-linecap="round"/>
+    <path id="lower-ribbon" d="M420 576Q424 577 429 589C406 636 454 665 522 678L527 659Q528 655 532 658L587 700Q592 704 586 707L515 731Q510 732 511 727L516 711C428 694 374 653 389 609C395 592 408 582 420 576Z"/>
+    <path id="ribbon" d="M0-18A137 137 0 0 1 129 72l14-5q4-1 3 3l-11 65q-1 5-5 2L83 95q-4-3 1-5l11-5A101 101 0 0 0 0 18Z"/>
+    <path id="ribbon-edge" d="M1-16a135 135 0 0 1 125 82" fill="none" stroke="url(#ribbon-glint)"
+      stroke-width="1.8" stroke-linecap="round"/>
+  </defs>
+
+  <rect x="69" y="73" width="886" height="896" rx="216" fill="#05060c" opacity=".17"/>
+  <rect x="66" y="66" width="892" height="892" rx="216" fill="url(#graphite)"/>
+  <g clip-path="url(#tile-clip)">
+    <rect x="66" y="66" width="892" height="892" fill="url(#top-light)"/>
+    <rect x="66" y="66" width="892" height="892" fill="url(#graphite-reflection)"/>
+    <rect x="66" y="66" width="892" height="892" fill="url(#graphite-depth)"/>
+    <rect x="75" y="75" width="874" height="874" rx="206" fill="none" stroke="url(#rim)" stroke-width="15" opacity=".045"/>
+    <rect x="69" y="69" width="886" height="886" rx="213" fill="none" stroke="url(#rim)" stroke-width="4"/>
+
+    <!-- A single 45-degree face, clipped by the tile silhouette. No underside flap. -->
+    <path d="M578 66H742A216 216 0 0 1 958 282V446Z"
+      fill="url(#fold-front)"/>
+    <path d="M583 68H742A214 214 0 0 1 956 282V440" fill="none" stroke="url(#fold-sheen)" stroke-width="2"/>
+    <path d="M579 67 957 445" fill="none" stroke="#d7a8ff" stroke-opacity=".19" stroke-width="1.4"/>
+
+    <g transform="translate(-36 0)">
+      <circle cx="508" cy="488" r="144" fill="url(#active-rim-light)"/>
+
+      <!-- The first dash shares the local axis of the symmetric return arrow. -->
+      <path d="M219.1 472C213.5 525 245 588 288 639C356 720 461 766 588 758"
+        fill="none" stroke="url(#return-color)" stroke-width="17" stroke-linecap="round"
+        stroke-dasharray="23 27"/>
+      <path d="M-8.5 0V-18H-20Q-24-18-22-22L-2.7-54Q0-58 2.7-54L22-22Q24-18 20-18H8.5V0A8.5 8.5 0 0 1-8.5 0Z"
+        transform="translate(222 444) rotate(6)" fill="#c6a9f1"
+        stroke="#eddbff" stroke-opacity=".25" stroke-width="1.2"/>
+      <g transform="translate(516 258)">
+        <use xlink:href="#ribbon" fill="url(#ribbon-color)" stroke="#d8adfc" stroke-opacity=".25" stroke-width="1.5" stroke-linejoin="round"/>
+        <use xlink:href="#ribbon-edge"/>
+      </g>
+      <!-- Taper follows the active rim without touching it; no squared-off tail. -->
+      <use xlink:href="#lower-ribbon" fill="url(#lower-ribbon-color)"/>
+      <path d="M399.8 653C415.5 673.3 446.4 690.8 487.6 702.5" fill="none"
+        stroke="url(#ribbon-bend-light)" stroke-width="1.8" stroke-linecap="round"/>
+
+      <g transform="translate(302 261)">
+        <use xlink:href="#medallion-shadow"/>
+        <use xlink:href="#medallion-rim" fill="url(#metal)"/>
+        <use xlink:href="#medallion-well" fill="url(#metal-well)"/>
+        <use xlink:href="#well-edge"/>
+        <use xlink:href="#portrait" y="4" fill="#080b13" opacity=".42"/>
+        <use xlink:href="#portrait-head" fill="url(#silver)" stroke="#f4f3fa" stroke-opacity=".20"/>
+        <use xlink:href="#portrait-body" fill="url(#silver)" stroke="#f4f3fa" stroke-opacity=".20"/>
+        <g transform="translate(128 0)">
+          <use xlink:href="#slot" y="-49.5" fill="url(#slot-red)"/>
+          <use xlink:href="#slot" y="-11.5" fill="url(#slot-empty)"/>
+          <use xlink:href="#slot" y="26.5" fill="url(#slot-empty)"/>
+          <use xlink:href="#slot-shine" y="-49.5"/>
+          <use xlink:href="#slot-empty-shine" y="-11.5"/>
+          <use xlink:href="#slot-empty-shine" y="26.5"/>
+        </g>
+      </g>
+      <g transform="translate(512 498)">
+        <use xlink:href="#medallion-shadow"/>
+        <use xlink:href="#medallion-rim" fill="url(#metal-active)"/>
+        <use xlink:href="#medallion-well" fill="url(#active-well)"/>
+        <use xlink:href="#well-edge"/>
+        <use xlink:href="#portrait" y="4" fill="#210d56" opacity=".49"/>
+        <use xlink:href="#portrait-head" fill="url(#lilac)" stroke="#fff4ff" stroke-opacity=".26"/>
+        <use xlink:href="#portrait-body" fill="url(#lilac)" stroke="#fff4ff" stroke-opacity=".26"/>
+        <g transform="translate(128 0)">
+          <use xlink:href="#slot" y="-49.5" fill="url(#slot-purple)"/>
+          <use xlink:href="#slot" y="-11.5" fill="url(#slot-purple)"/>
+          <use xlink:href="#slot" y="26.5" fill="url(#slot-empty)"/>
+          <use xlink:href="#slot-shine" y="-49.5"/>
+          <use xlink:href="#slot-shine" y="-11.5"/>
+          <use xlink:href="#slot-empty-shine" y="26.5"/>
+        </g>
+      </g>
+      <g transform="translate(722 735)">
+        <use xlink:href="#medallion-shadow"/>
+        <use xlink:href="#medallion-rim" fill="url(#metal)"/>
+        <use xlink:href="#medallion-well" fill="url(#metal-well)"/>
+        <use xlink:href="#well-edge"/>
+        <use xlink:href="#portrait" y="4" fill="#080b13" opacity=".42"/>
+        <use xlink:href="#portrait-head" fill="url(#silver)" stroke="#f4f3fa" stroke-opacity=".20"/>
+        <use xlink:href="#portrait-body" fill="url(#silver)" stroke="#f4f3fa" stroke-opacity=".20"/>
+        <g transform="translate(128 0)">
+          <use xlink:href="#slot" y="-49.5" fill="url(#slot-green)"/>
+          <use xlink:href="#slot" y="-11.5" fill="url(#slot-green)"/>
+          <use xlink:href="#slot" y="26.5" fill="url(#slot-green)"/>
+          <use xlink:href="#slot-shine" y="-49.5"/>
+          <use xlink:href="#slot-shine" y="-11.5"/>
+          <use xlink:href="#slot-shine" y="26.5"/>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

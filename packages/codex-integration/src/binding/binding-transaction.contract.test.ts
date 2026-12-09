@@ -111,6 +111,39 @@ afterEach(async () => {
 });
 
 describe("profile ownership boundary", () => {
+  it("rolls back only its own file store setup, including a previously absent file", async () => {
+    const { paths } = await fixture();
+    const integration = service(paths);
+    const undo = await integration.prepareFileCredentialStore();
+    await expect(readFile(paths.configPath, "utf8")).resolves.toBe(
+      'cli_auth_credentials_store = "file"\n',
+    );
+    await undo();
+    expect(await exists(paths.configPath)).toBe(false);
+    const undoAgain = await integration.prepareFileCredentialStore();
+    const manualEdit = 'cli_auth_credentials_store = "file"\nmodel = "test"\n';
+    await writeFile(paths.configPath, manualEdit);
+    await expect(undoAgain()).rejects.toMatchObject({ code: "configuration-conflict" });
+    await expect(readFile(paths.configPath, "utf8")).resolves.toBe(manualEdit);
+  });
+
+  it("keeps a config with explicit keyring unchanged and rejects writes that cannot complete", async () => {
+    const { paths } = await fixture();
+    await mkdir(dirname(paths.configPath));
+    const original = 'cli_auth_credentials_store = "keyring"\n';
+    await writeFile(paths.configPath, original);
+    await expect(service(paths).prepareFileCredentialStore()).rejects.toMatchObject({
+      code: "configuration-conflict",
+    });
+    await expect(readFile(paths.configPath, "utf8")).resolves.toBe(original);
+    await writeFile(paths.configPath, "# user config\n");
+    const denied = Object.assign(new Error("Denied"), { code: "EACCES" });
+    const integration = service(paths, {
+      fileSystem: { writeFile: vi.fn().mockRejectedValue(denied) },
+    });
+    await expect(integration.prepareFileCredentialStore()).rejects.toBe(denied);
+    await expect(readFile(paths.configPath, "utf8")).resolves.toBe("# user config\n");
+  });
   it.each([false, true])(
     "detaches a verified binding after a device-only mismatch (native provider: %s)",
     async (nativeProviderDiagnostic) => {

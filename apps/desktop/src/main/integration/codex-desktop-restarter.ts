@@ -188,8 +188,9 @@ export class CodexDesktopRestarter {
 
   public restartWithCodexStopped(
     action?: () => Promise<void>,
+    rollbackUnlaunched?: () => Promise<void>,
   ): Promise<CodexDesktopRestartOutcome> {
-    return this.#beginRestart(action);
+    return this.#beginRestart(action, rollbackUnlaunched);
   }
 
   public async preflightStoppedAction(): Promise<CodexDesktopStoppedActionPreflightOutcome> {
@@ -200,14 +201,17 @@ export class CodexDesktopRestarter {
     return "error" in inventory ? inventory.error : "ready";
   }
 
-  #beginRestart(action?: () => Promise<void>): Promise<CodexDesktopRestartOutcome> {
+  #beginRestart(
+    action?: () => Promise<void>,
+    rollbackUnlaunched?: () => Promise<void>,
+  ): Promise<CodexDesktopRestartOutcome> {
     if (this.#activeRestart !== null) {
       return action === undefined && !this.#activeRestartHasAction
         ? this.#activeRestart
         : Promise.resolve("busy");
     }
     this.#activeRestartHasAction = action !== undefined;
-    const operation = this.#restart(action).finally(() => {
+    const operation = this.#restart(action, rollbackUnlaunched).finally(() => {
       if (this.#activeRestart === operation) {
         this.#activeRestart = null;
         this.#activeRestartHasAction = false;
@@ -217,7 +221,10 @@ export class CodexDesktopRestarter {
     return operation;
   }
 
-  async #restart(action?: () => Promise<void>): Promise<CodexDesktopRestartOutcome> {
+  async #restart(
+    action?: () => Promise<void>,
+    rollbackUnlaunched?: () => Promise<void>,
+  ): Promise<CodexDesktopRestartOutcome> {
     const discovery = this.#options.discover();
     const resolved = this.#resolveTarget(discovery);
     if ("error" in resolved) return resolved.error;
@@ -275,7 +282,15 @@ export class CodexDesktopRestarter {
     }
 
     const launchFailure = await this.#launchAndWait(resolved.target);
-    if (launchFailure !== null) return launchFailure;
+    if (launchFailure !== null) {
+      // If spawn was rejected, undo the stopped action only after rechecking
+      // that neither the app nor its CLI is running. A timeout is not proof.
+      if (launchFailure === "launch-failed" && rollbackUnlaunched !== undefined) {
+        const after = await this.#processInventory(discovery, resolved.target, true);
+        if (!("error" in after) && after.running.length === 0) await rollbackUnlaunched();
+      }
+      return launchFailure;
+    }
     return wasRunning ? "restarted" : "started";
   }
 

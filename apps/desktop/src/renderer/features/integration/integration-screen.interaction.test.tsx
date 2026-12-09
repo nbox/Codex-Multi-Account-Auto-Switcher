@@ -174,6 +174,39 @@ describe("IntegrationPanel interactions", () => {
     expect(onConnect).toHaveBeenCalledOnce();
   });
 
+  it("sends separate file-store consent only after the user confirms first setup", async () => {
+    const connectIntegration = vi.fn<RendererApi["connectIntegration"]>().mockResolvedValue({
+      apiVersion: 1,
+      changed: false,
+      errorCode: "file-store-policy-blocked",
+      status: NOT_CONNECTED,
+    });
+    installRendererApi({
+      connectIntegration,
+      getIntegrationStatus: vi.fn().mockResolvedValue(NOT_CONNECTED),
+      getIntegrationMode: vi.fn().mockResolvedValue({
+        ...modeStatus("automatic-router", null),
+        available: false,
+        errorCode: "credential-store-unsupported",
+        fileStoreSetupAvailable: true,
+      }),
+      getSessionHistoryStatus: vi.fn().mockResolvedValue(HISTORY),
+      getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+      listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: ACCOUNTS }),
+    });
+    render(<IntegrationScreen />);
+    const button = await screen.findByRole<HTMLButtonElement>("button", {
+      name: "Set up and connect",
+    });
+    expect(button.disabled).toBe(true);
+    expect(connectIntegration).not.toHaveBeenCalled();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("checkbox", { name: /local auth.json file/u }));
+    await user.click(button);
+    expect(connectIntegration).toHaveBeenCalledWith(true, true);
+    expect(await screen.findByText(/organization's Codex settings/u)).toBeTruthy();
+  });
+
   it("exposes disconnect directly for a healthy managed binding", async () => {
     const onDisconnect = vi.fn();
     render(
@@ -719,7 +752,7 @@ describe("IntegrationPanel interactions", () => {
 
     expect(
       await screen.findByText(
-        'Windows native manual mode requires Codex to store credentials in auth.json. Add cli_auth_credentials_store = "file" to config.toml, then restart Codex and try again.',
+        "Codex isn't using a supported sign-in store for switching. Check the profile settings or contact your administrator.",
       ),
     ).toBeInstanceOf(HTMLElement);
   });

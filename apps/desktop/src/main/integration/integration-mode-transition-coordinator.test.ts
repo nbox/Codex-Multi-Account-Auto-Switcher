@@ -5,6 +5,7 @@ import type {
   CodexSessionRetagService,
   CodexSessionRetagStatus,
 } from "@codex-switcher/codex-integration";
+import { CodexIntegrationError } from "@codex-switcher/codex-integration";
 import { accountId } from "@codex-switcher/core";
 import { describe, expect, it, vi } from "vitest";
 
@@ -14,6 +15,7 @@ import {
   type IntegrationModeTransitionFailureDiagnostic,
   type IntegrationModeTransitionStepDiagnostic,
   type IntegrationModeTransitionResult,
+  type WindowsFileStoreSetup,
 } from "./integration-mode-transition-coordinator.js";
 import {
   NativeAuthModeError,
@@ -65,6 +67,7 @@ function harness(
     readonly previousMode?: NativeAuthModeStatus;
     readonly repairRequired?: boolean;
     readonly routerStopped?: boolean;
+    readonly windowsFileStoreSetup?: WindowsFileStoreSetup;
   } = {},
 ) {
   const order: string[] = [];
@@ -184,6 +187,9 @@ function harness(
     router: { connection: () => (options.routerStopped === true ? null : CONNECTION) },
     desktopRestarter,
     nativeAuthMode,
+    ...(options.windowsFileStoreSetup === undefined
+      ? {}
+      : { windowsFileStoreSetup: options.windowsFileStoreSetup }),
     ...(options.onFailure === undefined ? {} : { onFailure: options.onFailure }),
     ...(options.onStep === undefined ? {} : { onStep: options.onStep }),
   });
@@ -199,6 +205,145 @@ function expectSuccess(result: IntegrationModeTransitionResult): void {
 }
 
 describe("IntegrationModeTransitionCoordinator", () => {
+  function fileStoreHarness(configure = true) {
+    const undo = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    const prepare = vi.fn<WindowsFileStoreSetup["prepare"]>().mockResolvedValue(undo);
+    const assertPolicy = vi
+      .fn<WindowsFileStoreSetup["assertPolicy"]>()
+      .mockResolvedValue(undefined);
+    const verify = vi.fn<WindowsFileStoreSetup["verify"]>().mockResolvedValue(undefined);
+    const state = harness({
+      windowsFileStoreSetup: { assertPolicy, prepare, verify },
+    });
+    vi.mocked(state.service.inspect).mockResolvedValue({
+      ...integrationStatus,
+      code: "not-connected",
+      managed: false,
+      bound: false,
+    });
+    vi.mocked(state.nativeAuthMode.status).mockImplementation(() =>
+      Promise.resolve(
+        state.order.includes("interface-install")
+          ? {
+              mode: "automatic-router",
+              activeAccountId: accountId("00000000-0000-4000-8000-000000000071"),
+              observedAccount: null,
+              available: true,
+              errorCode: null,
+            }
+          : {
+              mode: "automatic-router",
+              activeAccountId: null,
+              observedAccount: null,
+              available: false,
+              errorCode: configure ? "credential-store-unsupported" : "native-auth-missing",
+              ...(configure ? { fileStoreSetupAvailable: true as const } : {}),
+            },
+      ),
+    );
+    return { ...state, assertPolicy, prepare, verify, undo };
+  }
+
+  it("does not stop Codex or write its config without file-store consent", async () => {
+    const state = fileStoreHarness();
+    await expect(state.coordinator.activateAutomaticIntegration()).resolves.toMatchObject({
+      errorCode: "credential-store-unsupported",
+      outcome: null,
+    });
+    expect(state.desktopRestarter.restartWithCodexStopped).not.toHaveBeenCalled();
+    expect(state.prepare).not.toHaveBeenCalled();
+  });
+
+  it("prepares and verifies Windows sign-in before connecting or reopening Codex", async () => {
+    const state = fileStoreHarness();
+    state.prepare.mockImplementation(() => {
+      state.order.push("prepare");
+      return Promise.resolve(state.undo);
+    });
+    state.verify.mockImplementation(() => {
+      state.order.push("verify");
+      return Promise.resolve();
+    });
+    expectSuccess(await state.coordinator.activateAutomaticIntegration(true));
+    expect(state.order).toEqual([
+      "codex-stopped",
+      "prepare",
+      "native-restore",
+      "interface-install",
+      "verify",
+      "connect",
+      "codex-launched",
+    ]);
+    expect(state.undo).not.toHaveBeenCalled();
+  });
+
+  it("does not change sign-in or bind the router when managed policy rejects setup", async () => {
+    const state = fileStoreHarness();
+    state.assertPolicy.mockRejectedValue(
+      new NativeAuthModeError("file-store-policy-blocked", "restricted"),
+    );
+    await expect(state.coordinator.activateAutomaticIntegration(true)).resolves.toMatchObject({
+      errorCode: "file-store-policy-blocked",
+    });
+    expect(state.service.connect).not.toHaveBeenCalled();
+    expect(state.prepare).not.toHaveBeenCalled();
+    expect(state.nativeAuthMode.activateInterfaceAccountWhileStopped).not.toHaveBeenCalled();
+  });
+
+  it("rolls back the sign-in and file store if verification fails", async () => {
+    const state = fileStoreHarness();
+    state.verify.mockRejectedValue(
+      new NativeAuthModeError("file-store-setup-failed", "unverified"),
+    );
+    state.undo.mockImplementation(() => {
+      state.order.push("config-rollback");
+      return Promise.resolve();
+    });
+    await expect(state.coordinator.activateAutomaticIntegration(true)).resolves.toMatchObject({
+      errorCode: "file-store-setup-failed",
+    });
+    expect(state.service.connect).not.toHaveBeenCalled();
+    expect(state.nativeAuthMode.restoreAutomaticBaselineWhileStopped).toHaveBeenCalledWith(true);
+    expect(state.order.slice(-3)).toEqual([
+      "interface-rollback",
+      "config-rollback",
+      "codex-launched",
+    ]);
+  });
+
+  it("verifies an existing file setting without editing it and leaves Codex closed if binding needs repair", async () => {
+    const state = fileStoreHarness(false);
+    vi.mocked(state.service.connect).mockRejectedValue(
+      new CodexIntegrationError("repair-required", "binding drifted"),
+    );
+    await expect(state.coordinator.activateAutomaticIntegration()).resolves.toMatchObject({
+      outcome: "stopped-action-failed",
+      errorCode: "integration-repair-required",
+    });
+    expect(state.prepare).not.toHaveBeenCalled();
+    expect(state.verify).toHaveBeenCalledOnce();
+    expect(state.order.at(-1)).toBe("codex-left-stopped");
+  });
+
+  it("restores binding, sign-in and config in order after a confirmed launch rejection", async () => {
+    const state = fileStoreHarness();
+    state.undo.mockImplementation(() => {
+      state.order.push("config-rollback");
+      return Promise.resolve();
+    });
+    vi.mocked(state.desktopRestarter.restartWithCodexStopped).mockImplementation(
+      async (run, rollback) => {
+        await run?.();
+        await rollback?.();
+        return "launch-failed";
+      },
+    );
+    await expect(state.coordinator.activateAutomaticIntegration(true)).resolves.toMatchObject({
+      outcome: "launch-failed",
+      errorCode: "operation-failed",
+    });
+    expect(state.order.slice(-3)).toEqual(["disconnect", "interface-rollback", "config-rollback"]);
+  });
   it("can leave automatic mode when the router is stopped", async () => {
     const state = harness({ routerStopped: true });
     expectSuccess(await state.coordinator.activateNativeAccount(ACCOUNT));

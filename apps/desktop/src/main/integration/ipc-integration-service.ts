@@ -40,7 +40,7 @@ import type { LifecycleService } from "../bootstrap/service-lifecycle.js";
 
 export interface IntegrationActions {
   status(): Promise<IntegrationStatusResponse>;
-  connect(): Promise<IntegrationMutationResponse>;
+  connect(allowFileStoreSetup?: true): Promise<IntegrationMutationResponse>;
   disconnect(restoreChats: boolean): Promise<IntegrationMutationResponse>;
   repair(strategy: IntegrationRepairStrategy): Promise<IntegrationMutationResponse>;
   historyStatus(): Promise<SessionHistoryStatusResponse>;
@@ -82,8 +82,10 @@ export class IpcIntegrationService implements LifecycleService {
       return integrationStatusResponseSchema.parse(await this.actions.status());
     });
     this.endpoint.register(ipcChannels.connectIntegration, async (request) => {
-      connectIntegrationRequestSchema.parse(request);
-      return integrationMutationResponseSchema.parse(await this.actions.connect());
+      const { allowFileStoreSetup } = connectIntegrationRequestSchema.parse(request);
+      return integrationMutationResponseSchema.parse(
+        await (allowFileStoreSetup === true ? this.actions.connect(true) : this.actions.connect()),
+      );
     });
     this.endpoint.register(ipcChannels.disconnectIntegration, async (request) => {
       const parsed = disconnectIntegrationRequestSchema.parse(request);

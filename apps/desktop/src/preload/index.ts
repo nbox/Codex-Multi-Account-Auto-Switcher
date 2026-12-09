@@ -327,10 +327,11 @@ const rendererApi: RendererApi = Object.freeze({
     const response: unknown = await ipcRenderer.invoke(ipcChannels.getIntegrationStatus, request);
     return integrationStatusResponseSchema.parse(response);
   },
-  async connectIntegration(consent: true) {
+  async connectIntegration(consent: true, allowFileStoreSetup?: true) {
     const request = connectIntegrationRequestSchema.parse({
       apiVersion: IPC_API_VERSION,
       consent,
+      ...(allowFileStoreSetup === undefined ? {} : { allowFileStoreSetup }),
     });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.connectIntegration, request);
     return integrationMutationResponseSchema.parse(response);

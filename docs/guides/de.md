@@ -47,16 +47,7 @@ brew install --cask codex-multi-account-auto-switcher
 
 Das Cask entfernt die Quarantäne nur vom installierten Bundle. Es erzeugt keine vertrauenswürdige Signatur.
 
-Unter Windows benötigen sowohl der native manuelle Kontowechsel als auch die Oberflächenanmeldung
-im automatischen Modus folgende Einstellung in `%USERPROFILE%\.codex\config.toml`:
-
-```toml
-cli_auth_credentials_store = "file"
-```
-
-Bewahre andere Einstellungen und vermeide doppelte Zuweisungen. Speichere die Datei und starte
-ChatGPT/Codex neu, sobald keine wichtige Aufgabe mehr läuft. Nicht unterstützte Anmeldedaten im
-Systemschlüsselbund werden nicht stillschweigend ersetzt.
+Wenn unter Windows **Einrichten und verbinden** angezeigt wird, bestätigen Sie die lokale Dateispeicherung und klicken Sie auf die Schaltfläche. Switcher richtet das Codex-Profil ein und öffnet Codex erneut. Verwaltete Einstellungen werden nicht geändert.
 
 ## Konten hinzufügen und einen Modus wählen
 

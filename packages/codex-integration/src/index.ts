@@ -151,6 +151,7 @@ export {
   type CodexConfigBindingOptions,
   type CodexConfigMutationPlan,
 } from "./config/toml-binding.js";
+export { planFileCredentialStore } from "./config/file-credential-store.js";
 export {
   DEFAULT_QUOTA_PROBE_MODELS,
   QuotaProbeError,

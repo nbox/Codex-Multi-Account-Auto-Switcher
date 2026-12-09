@@ -3462,7 +3462,7 @@ describe("NativeAuthModeManager", () => {
     await expect(fs.readFile(path.join(codexHome, "auth.json"), "utf8")).resolves.toBe(original);
   });
 
-  it.each([undefined, "auto"])(
+  it.each([undefined, "auto", "keyring", "ephemeral"])(
     "fails closed for the Windows %s credential-store setting",
     async (store) => {
       const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-auth-windows-store-"));
@@ -3504,6 +3504,9 @@ describe("NativeAuthModeManager", () => {
         available: false,
         errorCode: "credential-store-unsupported",
       });
+      expect((await manager.status({ readOnly: true })).fileStoreSetupAvailable).toBe(
+        store === undefined || store === "auto" ? true : undefined,
+      );
       await expect(manager.activateAccountWhileStopped(ACCOUNT_A)).rejects.toMatchObject({
         code: "credential-store-unsupported",
       });

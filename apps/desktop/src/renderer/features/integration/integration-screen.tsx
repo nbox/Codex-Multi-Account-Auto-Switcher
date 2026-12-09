@@ -93,6 +93,12 @@ function modeActionError(
       return translate("renderer:integration.mode.nativeAuthDrift");
     case "native-profile-changed":
       return translate("renderer:integration.mode.nativeProfileChanged");
+    case "credential-store-unsupported":
+      return translate("renderer:integration.mode.windowsFileCredentialStoreRequired");
+    case "file-store-policy-blocked":
+      return translate("renderer:integration.mode.windowsFileStorePolicyBlocked");
+    case "file-store-setup-failed":
+      return translate("renderer:integration.mode.windowsFileStoreSetupFailed");
     case null:
       return "";
     default:
@@ -256,6 +262,7 @@ export interface IntegrationPanelProps {
   readonly error: string | null;
   readonly recoveryFailure?: IntegrationRecoveryFailure | null;
   readonly message: string | null;
+  readonly fileStoreSetupAvailable?: boolean;
   readonly onConnect: () => void;
   readonly onDisconnect: (restoreChats: boolean) => void;
   readonly onRepair: (strategy: "restore-native" | "reconnect") => void;
@@ -352,6 +359,7 @@ export function IntegrationPanel({
   error,
   recoveryFailure = null,
   message,
+  fileStoreSetupAvailable = false,
   onConnect,
   onDisconnect,
   onRepair,
@@ -481,7 +489,13 @@ export function IntegrationPanel({
               onChange={(event) => setConsent(event.target.checked)}
               type="checkbox"
             />
-            <span>{t("renderer:integration.consent")}</span>
+            <span>
+              {t(
+                canConnect && fileStoreSetupAvailable
+                  ? "renderer:integration.mode.windowsFileStoreConsent"
+                  : "renderer:integration.consent",
+              )}
+            </span>
           </label>
         )}
         <HistoryRecoveryCard
@@ -543,7 +557,11 @@ export function IntegrationPanel({
               {pending === "connect" ? <ActivityIndicator /> : null}
               {pending === "connect"
                 ? t("renderer:integration.connecting")
-                : t("renderer:integration.connect")}
+                : t(
+                    fileStoreSetupAvailable
+                      ? "renderer:integration.mode.windowsFileStoreConnect"
+                      : "renderer:integration.connect",
+                  )}
             </button>
           ) : null}
           {connected || (needsRepair && canDisconnect) ? (
@@ -1261,7 +1279,13 @@ export function IntegrationScreen() {
     </section>
   );
   const nativeStatusNotice =
-    mode.errorCode === "native-auth-drift" || mode.errorCode === "native-auth-missing" ? (
+    mode.errorCode === "native-auth-drift" ||
+    (mode.errorCode === "native-auth-missing" &&
+      !(
+        platform === "win32" &&
+        status.code === "not-connected" &&
+        selectedMode === "automatic-router"
+      )) ? (
       <div className="notice notice--warning" role="alert">
         {t(
           mode.errorCode === "native-auth-drift"
@@ -1393,7 +1417,11 @@ export function IntegrationScreen() {
         !mode.available &&
         mode.errorCode === "credential-store-unsupported" ? (
           <div className="notice notice--warning" role="alert">
-            {t("renderer:integration.mode.windowsFileCredentialStoreRequired")}
+            {t(
+              mode.fileStoreSetupAvailable === true
+                ? "renderer:integration.mode.windowsFileStoreConnectFirst"
+                : "renderer:integration.mode.windowsFileCredentialStoreRequired",
+            )}
           </div>
         ) : null}
         {leavingAutomaticMode ? (
@@ -1522,7 +1550,9 @@ export function IntegrationScreen() {
           />
         ) : null}
         <IntegrationPanel
+          key={mode.fileStoreSetupAvailable === true ? "file-store-setup" : "standard-connect"}
           error={error}
+          fileStoreSetupAvailable={mode.fileStoreSetupAvailable === true}
           recoveryFailure={recoveryFailure}
           history={history}
           historyError={historyError}
@@ -1531,7 +1561,10 @@ export function IntegrationScreen() {
           onConnect={() =>
             void mutate(
               "connect",
-              () => window.codexSwitcher.connectIntegration(true),
+              () =>
+                mode.fileStoreSetupAvailable === true
+                  ? window.codexSwitcher.connectIntegration(true, true)
+                  : window.codexSwitcher.connectIntegration(true),
               t("renderer:integration.connected"),
             )
           }

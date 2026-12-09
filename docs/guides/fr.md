@@ -47,16 +47,7 @@ brew install --cask codex-multi-account-auto-switcher
 
 Le Cask retire la quarantaine uniquement de l’application installée ; il ne crée pas de signature de confiance.
 
-Sous Windows, le changement manuel natif et la connexion du compte d’interface en mode automatique
-nécessitent tous deux ce réglage dans `%USERPROFILE%\.codex\config.toml` :
-
-```toml
-cli_auth_credentials_store = "file"
-```
-
-Conservez les autres réglages et évitez les affectations en double. Enregistrez, puis redémarrez
-ChatGPT/Codex lorsqu’aucune tâche importante n’est en cours. Les identifiants d’un trousseau non
-pris en charge ne sont pas remplacés silencieusement.
+Sous Windows, si **Configurer et connecter** s’affiche, confirmez le stockage dans un fichier local et cliquez sur le bouton. Switcher configure le profil et rouvre Codex sans modifier les paramètres administrés.
 
 ## Ajouter des comptes et choisir un mode
 

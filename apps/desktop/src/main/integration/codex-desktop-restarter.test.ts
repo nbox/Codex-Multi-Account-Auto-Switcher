@@ -414,6 +414,24 @@ describe("Codex desktop restart", () => {
     expect(onDiagnosticError).toHaveBeenCalledWith(failure, "stopped-action");
   });
 
+  it("rolls back a rejected launch only when fresh process observation confirms Codex is stopped", async () => {
+    const closed = setup([[], []]);
+    closed.launch.mockRejectedValueOnce(new Error("spawn refused"));
+    const rollback = vi.fn().mockResolvedValue(undefined);
+    await expect(
+      closed.restarter.restartWithCodexStopped(() => Promise.resolve(), rollback),
+    ).resolves.toBe("launch-failed");
+    expect(rollback).toHaveBeenCalledOnce();
+
+    const opened = setup([[], [1234]]);
+    opened.launch.mockRejectedValueOnce(new Error("launch uncertain"));
+    const unsafeRollback = vi.fn().mockResolvedValue(undefined);
+    await expect(
+      opened.restarter.restartWithCodexStopped(() => Promise.resolve(), unsafeRollback),
+    ).resolves.toBe("launch-failed");
+    expect(unsafeRollback).not.toHaveBeenCalled();
+  });
+
   it("refuses session mutations before closing Codex while an independent CLI process is active", async () => {
     const state = setup([[]]);
     state.listProcessIds.mockResolvedValue([]);

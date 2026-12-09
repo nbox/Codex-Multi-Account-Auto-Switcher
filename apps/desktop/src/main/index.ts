@@ -46,6 +46,7 @@ import { ElectronTrayService } from "./tray/electron-tray-service.js";
 import { isTrustedExternalUrl, shouldHideWindowOnClose } from "./window-policy.js";
 import {
   assertNoPendingNativeProfileRepair,
+  CodexAppServerClient,
   CodexIntegrationService,
   CodexSessionRetagService,
   CodexStorageCleanerService,
@@ -62,6 +63,7 @@ import { createLocalizationInstance, type TranslationKey } from "@codex-switcher
 import { IPC_API_VERSION, ipcChannels } from "@codex-switcher/shared-ipc";
 import { effectiveQuotaRemainingPercent } from "@codex-switcher/core";
 import { DesktopIntegrationActions } from "./integration/desktop-integration-actions.js";
+import { NativeAuthModeError } from "./integration/native-auth-mode.js";
 import {
   CodexDesktopRestarter,
   NodeCodexDesktopProcessRuntime,
@@ -794,12 +796,69 @@ async function startDesktopApplication(): Promise<void> {
     platform: process.platform,
     leaseManager: integrationLease,
   });
+  const inspectWindowsCodexAuth = async (
+    inspect: (client: CodexAppServerClient) => Promise<boolean>,
+  ): Promise<boolean> => {
+    const discovery = discoverInstalledCodex();
+    if (discovery.status !== "found" || discovery.candidate.source !== "desktop-bundle") {
+      throw new NativeAuthModeError(
+        "file-store-setup-failed",
+        "The installed Codex app-server could not be identified",
+      );
+    }
+    const client = new CodexAppServerClient({
+      candidate: discovery.candidate,
+      codexHome: codexHome.codexHome,
+      requestTimeoutMs: 8_000,
+    });
+    try {
+      await client.start();
+      return await inspect(client);
+    } catch {
+      // App-server errors may include config or account data. Never forward raw output.
+      throw new NativeAuthModeError(
+        "file-store-setup-failed",
+        "Codex could not confirm the profile settings",
+      );
+    } finally {
+      await client.close();
+    }
+  };
   const integrationActions = new DesktopIntegrationActions({
     service: integration,
     discover: discoverInstalledCodex,
     router,
     sessionRetag,
     nativeAuthMode: accounts.nativeAuthMode,
+    ...(process.platform !== "win32"
+      ? {}
+      : {
+          windowsFileStoreSetup: {
+            assertPolicy: async () => {
+              if (!(await inspectWindowsCodexAuth((client) => client.allowsFileChatGptSignIn()))) {
+                throw new NativeAuthModeError(
+                  "file-store-policy-blocked",
+                  "Codex policy disallows file-based ChatGPT sign-in",
+                );
+              }
+            },
+            prepare: () => integration.prepareFileCredentialStore(),
+            verify: async (email) => {
+              if (
+                !(await inspectWindowsCodexAuth(
+                  async (client) =>
+                    (await client.allowsFileChatGptSignIn()) &&
+                    (await client.hasFileChatGptSignIn(email)),
+                ))
+              ) {
+                throw new NativeAuthModeError(
+                  "file-store-setup-failed",
+                  "Codex did not confirm the configured sign-in",
+                );
+              }
+            },
+          },
+        }),
     nativeSwitchGuardStatus: () =>
       nativeSwitchGuardStatus({
         barrierState: accounts.refreshTransitionBarrierState,

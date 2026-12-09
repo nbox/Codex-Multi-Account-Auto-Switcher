@@ -36,13 +36,7 @@ brew install --cask codex-multi-account-auto-switcher
 
 Cask는 설치된 번들의 quarantine 속성만 제거하며 신뢰된 서명을 만들지 않습니다.
 
-Windows에서는 네이티브 수동 전환과 자동 모드의 인터페이스 계정 로그인 모두 `%USERPROFILE%\.codex\config.toml`의 다음 설정이 필요합니다.
-
-```toml
-cli_auth_credentials_store = "file"
-```
-
-다른 설정은 유지하고 동일한 키를 중복해서 넣지 마세요. 저장 후 중요한 작업이 실행 중이 아닐 때 ChatGPT/Codex를 재시작합니다. 지원하지 않는 keyring 자격 증명을 몰래 대체하지 않습니다.
+Windows에서 **설정 및 연결**이 표시되면 로컬 파일 저장에 동의하고 버튼을 누르세요. Switcher가 프로필을 설정하고 Codex를 다시 엽니다. 관리되는 설정은 변경하지 않습니다.
 
 ## 계정 추가 및 모드 선택
 

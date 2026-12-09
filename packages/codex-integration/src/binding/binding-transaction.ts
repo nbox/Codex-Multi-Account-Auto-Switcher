@@ -5,6 +5,7 @@ import path from "node:path";
 import { atomicWriteFile, withFileOperationRetry } from "@codex-switcher/platform-node";
 
 import { CodexBackupRotation, type CodexBackupRotationStore } from "./backup-rotation.js";
+import { planFileCredentialStore } from "../config/file-credential-store.js";
 import { assertNoPendingNativeProfileRepair } from "./native-profile-repair-guard.js";
 import type {
   ConfigurationMutationLeaseManager,
@@ -628,6 +629,69 @@ export class CodexIntegrationService {
 
   public async disconnect(signal?: AbortSignal): Promise<CodexIntegrationResult> {
     return this.runWithLease("disconnect", signal, (lease) => this.disconnectLocked(lease, signal));
+  }
+
+  /** Called by the desktop only after consent and after Codex has stopped. */
+  public async prepareFileCredentialStore(): Promise<() => Promise<void>> {
+    return this.runWithLease("connect", undefined, async (lease) => {
+      const configPath = this.paths.configPath;
+      const assertSafeFile = async () => {
+        const stat = await fs.lstat(configPath).catch((error: unknown) => {
+          if (errorCode(error) === "ENOENT") return null;
+          throw error;
+        });
+        if (
+          stat !== null &&
+          (!stat.isFile() || stat.isSymbolicLink() || stat.size > 4 * 1024 * 1024)
+        ) {
+          throw new CodexIntegrationError("invalid-paths", "Unsafe Codex configuration file");
+        }
+      };
+      await assertSafeFile();
+      const before = await this.readArtifacts();
+      this.assertArtifactsUsableForConnect(before);
+      if (
+        before.state !== null ||
+        before.backup !== null ||
+        hasCodexSwitcherBinding(before.config.content)
+      ) {
+        throw new CodexIntegrationError(
+          "configuration-conflict",
+          "File-store setup is only available before connecting",
+        );
+      }
+      const next = planFileCredentialStore(before.config.content);
+      if (next === null) {
+        throw new CodexIntegrationError(
+          "configuration-conflict",
+          "Codex credential storage could not be changed safely",
+        );
+      }
+      if (next === before.config.content) return () => Promise.resolve();
+      const applied = { exists: true, content: next };
+      const restore = async (owned: ConfigurationMutationLease) => {
+        await assertSafeFile();
+        const current = await this.readSnapshot(configPath);
+        if (current.exists === before.config.exists && current.content === before.config.content)
+          return;
+        await this.assertConfigUnchanged(applied);
+        await owned.assertOwned();
+        if (before.config.exists)
+          await this.fileSystem.writeFile(configPath, before.config.content);
+        else await this.fileSystem.unlink(configPath);
+      };
+      await assertSafeFile();
+      await this.assertConfigUnchanged(before.config);
+      await lease.assertOwned();
+      try {
+        await this.fileSystem.writeFile(configPath, next);
+        await this.assertConfigUnchanged(applied);
+      } catch (error) {
+        await restore(lease);
+        throw error;
+      }
+      return () => this.runWithLease("repair", undefined, restore);
+    });
   }
 
   /**

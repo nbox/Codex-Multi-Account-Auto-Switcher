@@ -13,6 +13,9 @@ Notable user-visible changes are recorded here.
 
 ### Added
 
+- On Windows, first-time Codex integration can configure the file sign-in store after confirmation,
+  without editing TOML by hand. Switcher checks Codex policy and the local sign-in before proceeding.
+
 - macOS arm64/x64 and Windows x64 desktop packaging.
 - Browser-based multi-account authorization with encrypted local credential storage.
 - Automatic quota-aware routing and explicit manual account pins.

@@ -32,6 +32,12 @@ export interface IntegrationModeTransitionResult {
   readonly failurePhase: IntegrationModeTransitionFailurePhase | null;
 }
 
+export interface WindowsFileStoreSetup {
+  assertPolicy(): Promise<void>;
+  prepare(): Promise<() => Promise<void>>;
+  verify(expectedEmail: string | null): Promise<void>;
+}
+
 export interface IntegrationModeTransitionFailureDiagnostic {
   readonly transitionId: string;
   readonly operation: "activate-automatic" | "activate-native" | "remove-active-native";
@@ -140,6 +146,7 @@ export class IntegrationModeTransitionCoordinator {
         Partial<Pick<CodexIntegrationService, "adoptUnverifiedProfile">>;
       readonly router: { connection(): CodexRouterConnection | null };
       readonly desktopRestarter: Pick<CodexDesktopRestarter, "restartWithCodexStopped">;
+      readonly windowsFileStoreSetup?: WindowsFileStoreSetup;
       readonly nativeAuthMode: Pick<
         NativeAuthModeManager,
         | "status"
@@ -440,7 +447,9 @@ export class IntegrationModeTransitionCoordinator {
     return this.#finish(transitionId, operation, result, workflowFailure.current?.error);
   }
 
-  public async activateAutomaticIntegration(): Promise<IntegrationModeTransitionResult> {
+  public async activateAutomaticIntegration(
+    allowFileStoreSetup = false,
+  ): Promise<IntegrationModeTransitionResult> {
     const transitionId = randomUUID();
     const operation = "activate-automatic" as const;
     this.#trace({ transitionId, operation, step: "transition", state: "started" });
@@ -457,6 +466,8 @@ export class IntegrationModeTransitionCoordinator {
       ReturnType<NativeAuthModeManager["selectInterfaceAccount"]>
     >;
     let integration: Awaited<ReturnType<CodexIntegrationService["inspect"]>>;
+    let setup: WindowsFileStoreSetup | undefined;
+    let configureFileStore = false;
     const previousInterfaceAccount = this.options.nativeAuthMode.interfaceAccountId();
     try {
       previousMode = await this.#step(transitionId, operation, "native-preflight", async () => {
@@ -469,6 +480,38 @@ export class IntegrationModeTransitionCoordinator {
       integration = await this.#step(transitionId, operation, "integration-preflight", () =>
         this.options.service.inspect(),
       );
+      if (previousMode.fileStoreSetupAvailable === true) {
+        if (!allowFileStoreSetup || this.options.windowsFileStoreSetup === undefined) {
+          throw new NativeAuthModeError(
+            "credential-store-unsupported",
+            "File-store setup was not confirmed",
+          );
+        }
+        if (integration.code !== "not-connected") {
+          throw new CodexIntegrationError(
+            "configuration-conflict",
+            "File-store setup requires an unbound profile",
+          );
+        }
+        configureFileStore = true;
+      }
+      if (
+        integration.code === "not-connected" &&
+        previousMode.mode === "automatic-router" &&
+        previousInterfaceAccount === null
+      ) {
+        setup = this.options.windowsFileStoreSetup;
+        if (
+          setup !== undefined &&
+          !configureFileStore &&
+          previousMode.errorCode === "credential-store-unsupported"
+        ) {
+          throw new NativeAuthModeError(
+            "credential-store-unsupported",
+            "The current credential store cannot be changed safely",
+          );
+        }
+      }
     } catch (error) {
       const preflight = failure(error, "preflight", "operation-failed");
       this.#reportFailure(transitionId, operation, preflight);
@@ -483,105 +526,161 @@ export class IntegrationModeTransitionCoordinator {
     let nativeRestored = false;
     let interfaceInstalled = false;
     let bindingConnected = false;
+    let rollbackFileStore: (() => Promise<void>) | undefined;
+    const rollbackSetup = async () => {
+      if (bindingConnected) {
+        await this.options.service.disconnect();
+        bindingConnected = false;
+      }
+      if (interfaceInstalled) {
+        await this.options.nativeAuthMode.restoreAutomaticBaselineWhileStopped(true);
+        interfaceInstalled = false;
+      }
+      await rollbackFileStore?.();
+      rollbackFileStore = undefined;
+    };
+    const rollbackUnlaunched = async () => {
+      try {
+        await rollbackSetup();
+      } catch (error) {
+        workflowFailure.current = compensationFailure(
+          failure(new Error("Codex did not open"), "preflight", "operation-failed"),
+          error,
+        );
+      }
+    };
     const outcome = await this.#step(transitionId, operation, "restart-codex", () =>
-      this.options.desktopRestarter.restartWithCodexStopped(async () => {
-        try {
-          if (integration.code === "repair-required") {
-            if (
-              this.options.service.adoptUnverifiedProfile === undefined ||
-              this.options.nativeAuthMode.adoptCurrentNativeProfile === undefined
-            ) {
-              throw new CodexIntegrationError(
-                "repair-required",
-                "Codex profile binding requires explicit reconciliation",
-              );
-            }
-            await this.#step(transitionId, operation, "binding-profile-adopt", () =>
-              this.options.service.adoptUnverifiedProfile!(),
-            );
-            await this.#step(transitionId, operation, "native-profile-adopt", () =>
-              this.options.nativeAuthMode.adoptCurrentNativeProfile!({
-                allowManagedBinding: true,
-              }),
-            );
-          }
+      this.options.desktopRestarter.restartWithCodexStopped(
+        async () => {
           try {
-            await this.#step(transitionId, operation, "native-automatic-restore", () =>
-              this.options.nativeAuthMode.restoreAutomaticWhileStopped({ transitionId, operation }),
-            );
-            nativeRestored = true;
-          } catch (error) {
-            throw failure(error, "credential", "operation-failed");
-          }
-          try {
-            await this.#step(transitionId, operation, "interface-account-install", () =>
-              this.options.nativeAuthMode.activateInterfaceAccountWhileStopped(
-                selectedInterfaceAccount,
-              ),
-            );
-            interfaceInstalled = true;
-          } catch (error) {
-            throw failure(error, "credential", "operation-failed");
-          }
-          try {
-            await this.#step(transitionId, operation, "binding-connect", () =>
-              this.options.service.connect({ consent: true, connection }),
-            );
-            bindingConnected = true;
-          } catch (error) {
-            throw failure(error, "binding", "integration-connect-failed");
-          }
-        } catch (caught) {
-          const primary =
-            caught instanceof TransitionFailureError
-              ? caught
-              : failure(caught, "preflight", "operation-failed");
-          workflowFailure.current = primary;
-          if (
-            primary.error instanceof NativeAuthModeError &&
-            primary.error.code === "recovery-required"
-          ) {
-            throw primary;
-          }
-          try {
-            if (bindingConnected) {
-              await this.#step(transitionId, operation, "compensation-binding-disconnect", () =>
-                this.options.service.disconnect(),
-              );
-            }
-            if (interfaceInstalled && previousMode.mode === "automatic-router") {
-              if (previousInterfaceAccount === null) {
-                await this.options.nativeAuthMode.restoreAutomaticBaselineWhileStopped();
-              } else {
-                await this.options.nativeAuthMode.activateInterfaceAccountWhileStopped(
-                  previousInterfaceAccount,
-                );
+            if (setup !== undefined) {
+              try {
+                await setup.assertPolicy();
+                if (configureFileStore) rollbackFileStore = await setup.prepare();
+              } catch (error) {
+                throw failure(error, "credential", "file-store-setup-failed");
               }
             }
-            if (
-              nativeRestored &&
-              previousMode.mode === "native-manual" &&
-              previousMode.activeAccountId !== null
-            ) {
-              await this.#step(
-                transitionId,
-                operation,
-                "compensation-native-account-activate",
-                () =>
-                  this.options.nativeAuthMode.activateAccountWhileStopped(
-                    previousMode.activeAccountId!,
-                    { transitionId, operation },
-                  ),
+            if (integration.code === "repair-required") {
+              if (
+                this.options.service.adoptUnverifiedProfile === undefined ||
+                this.options.nativeAuthMode.adoptCurrentNativeProfile === undefined
+              ) {
+                throw new CodexIntegrationError(
+                  "repair-required",
+                  "Codex profile binding requires explicit reconciliation",
+                );
+              }
+              await this.#step(transitionId, operation, "binding-profile-adopt", () =>
+                this.options.service.adoptUnverifiedProfile!(),
+              );
+              await this.#step(transitionId, operation, "native-profile-adopt", () =>
+                this.options.nativeAuthMode.adoptCurrentNativeProfile!({
+                  allowManagedBinding: true,
+                }),
               );
             }
-          } catch (error) {
-            const compensated = compensationFailure(primary, error);
-            workflowFailure.current = compensated;
-            throw compensated;
+            try {
+              await this.#step(transitionId, operation, "native-automatic-restore", () =>
+                this.options.nativeAuthMode.restoreAutomaticWhileStopped({
+                  transitionId,
+                  operation,
+                }),
+              );
+              nativeRestored = true;
+            } catch (error) {
+              throw failure(error, "credential", "operation-failed");
+            }
+            try {
+              await this.#step(transitionId, operation, "interface-account-install", () =>
+                this.options.nativeAuthMode.activateInterfaceAccountWhileStopped(
+                  selectedInterfaceAccount,
+                ),
+              );
+              interfaceInstalled = true;
+              if (setup !== undefined) {
+                const status = await this.options.nativeAuthMode.status({ readOnly: true });
+                if (!status.available || status.activeAccountId !== selectedInterfaceAccount) {
+                  throw new NativeAuthModeError(
+                    "native-auth-drift",
+                    "Installed Codex sign-in could not be verified",
+                  );
+                }
+                await setup.verify(status.observedAccount?.email ?? null);
+              }
+            } catch (error) {
+              throw failure(
+                error,
+                "credential",
+                setup === undefined ? "operation-failed" : "file-store-setup-failed",
+              );
+            }
+            try {
+              await this.#step(transitionId, operation, "binding-connect", () =>
+                this.options.service.connect({ consent: true, connection }),
+              );
+              bindingConnected = true;
+            } catch (error) {
+              throw failure(error, "binding", "integration-connect-failed");
+            }
+          } catch (caught) {
+            const primary =
+              caught instanceof TransitionFailureError
+                ? caught
+                : failure(caught, "preflight", "operation-failed");
+            workflowFailure.current = primary;
+            if (
+              (primary.error instanceof NativeAuthModeError &&
+                primary.error.code === "recovery-required") ||
+              (setup !== undefined && subsystemRecoveryRequired(primary))
+            ) {
+              throw primary;
+            }
+            try {
+              if (setup !== undefined) {
+                await rollbackSetup();
+                return;
+              }
+              if (bindingConnected) {
+                await this.#step(transitionId, operation, "compensation-binding-disconnect", () =>
+                  this.options.service.disconnect(),
+                );
+              }
+              if (interfaceInstalled && previousMode.mode === "automatic-router") {
+                if (previousInterfaceAccount === null) {
+                  await this.options.nativeAuthMode.restoreAutomaticBaselineWhileStopped();
+                } else {
+                  await this.options.nativeAuthMode.activateInterfaceAccountWhileStopped(
+                    previousInterfaceAccount,
+                  );
+                }
+              }
+              if (
+                nativeRestored &&
+                previousMode.mode === "native-manual" &&
+                previousMode.activeAccountId !== null
+              ) {
+                await this.#step(
+                  transitionId,
+                  operation,
+                  "compensation-native-account-activate",
+                  () =>
+                    this.options.nativeAuthMode.activateAccountWhileStopped(
+                      previousMode.activeAccountId!,
+                      { transitionId, operation },
+                    ),
+                );
+              }
+            } catch (error) {
+              const compensated = compensationFailure(primary, error);
+              workflowFailure.current = compensated;
+              throw compensated;
+            }
+            if (subsystemRecoveryRequired(primary)) throw primary;
           }
-          if (subsystemRecoveryRequired(primary)) throw primary;
-        }
-      }),
+        },
+        setup === undefined ? undefined : rollbackUnlaunched,
+      ),
     );
 
     if (workflowFailure.current !== null) {

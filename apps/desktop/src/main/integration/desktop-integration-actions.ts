@@ -34,6 +34,7 @@ import { IntegrationModeTransitionCoordinator } from "./integration-mode-transit
 import type {
   IntegrationModeTransitionFailureDiagnostic,
   IntegrationModeTransitionStepDiagnostic,
+  WindowsFileStoreSetup,
 } from "./integration-mode-transition-coordinator.js";
 
 export interface DesktopIntegrationActionsOptions {
@@ -86,6 +87,7 @@ export interface DesktopIntegrationActionsOptions {
   readonly onModeTransitionFailure?: (failure: IntegrationModeTransitionFailureDiagnostic) => void;
   readonly onModeTransitionStep?: (event: IntegrationModeTransitionStepDiagnostic) => void;
   readonly nativeSwitchGuardStatus?: () => Promise<NativeSwitchGuardStatusResponse>;
+  readonly windowsFileStoreSetup?: WindowsFileStoreSetup;
 }
 
 function cliStatus(result: CodexCliDiscoveryResult): IntegrationStatusResponse["cli"] {
@@ -189,6 +191,9 @@ export class DesktopIntegrationActions implements IntegrationActions {
             router: options.router,
             desktopRestarter: options.desktopRestarter,
             nativeAuthMode: options.nativeAuthMode,
+            ...(options.windowsFileStoreSetup === undefined
+              ? {}
+              : { windowsFileStoreSetup: options.windowsFileStoreSetup }),
             ...(options.onModeTransitionFailure === undefined
               ? {}
               : { onFailure: options.onModeTransitionFailure }),
@@ -269,9 +274,9 @@ export class DesktopIntegrationActions implements IntegrationActions {
     );
   }
 
-  public connect(): Promise<IntegrationMutationResponse> {
+  public connect(allowFileStoreSetup?: true): Promise<IntegrationMutationResponse> {
     return this.#runMutation(
-      () => this.#connect(),
+      () => this.#connect(allowFileStoreSetup),
       () => this.#busyIntegrationResult(),
     );
   }
@@ -694,7 +699,9 @@ export class DesktopIntegrationActions implements IntegrationActions {
     }
   }
 
-  async #activateAutomaticIntegration(): Promise<IntegrationModeMutationResponse> {
+  async #activateAutomaticIntegration(
+    allowFileStoreSetup?: true,
+  ): Promise<IntegrationModeMutationResponse> {
     if (this.#modeTransitions === null) {
       return {
         apiVersion: IPC_API_VERSION,
@@ -704,7 +711,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
         failurePhase: "preflight",
       };
     }
-    const result = await this.#modeTransitions.activateAutomaticIntegration();
+    const result = await this.#modeTransitions.activateAutomaticIntegration(allowFileStoreSetup);
     this.#modeRead = null;
     const status = await this.modeStatus();
     const statusError =
@@ -721,9 +728,9 @@ export class DesktopIntegrationActions implements IntegrationActions {
     };
   }
 
-  async #connect(): Promise<IntegrationMutationResponse> {
+  async #connect(allowFileStoreSetup?: true): Promise<IntegrationMutationResponse> {
     if (this.#modeTransitions !== null) {
-      const transition = await this.#activateAutomaticIntegration();
+      const transition = await this.#activateAutomaticIntegration(allowFileStoreSetup);
       return {
         apiVersion: IPC_API_VERSION,
         changed: transition.errorCode === null && restartSucceeded(transition.outcome!),

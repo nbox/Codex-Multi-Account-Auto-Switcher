@@ -271,6 +271,43 @@ export class CodexAppServerClient {
     return threads;
   }
 
+  /** Fail closed on an unknown policy response; do not expose raw config or account data. */
+  public async allowsFileChatGptSignIn(): Promise<boolean> {
+    const result = record(await this.#request("configRequirements/read", {}));
+    if (result === null || !Object.hasOwn(result, "requirements")) {
+      throw new CodexAppServerError(
+        "protocol-error",
+        "Codex did not identify its managed requirements",
+      );
+    }
+    if (result["requirements"] === null) return true;
+    const requirements = record(result["requirements"]);
+    if (requirements === null) {
+      throw new CodexAppServerError(
+        "protocol-error",
+        "Codex returned invalid managed requirements",
+      );
+    }
+    const store = requirements["cliAuthCredentialsStore"];
+    const methods = requirements["allowedLoginMethods"];
+    return (
+      (store == null || store === "file") &&
+      (methods == null || (Array.isArray(methods) && methods.includes("chatgpt")))
+    );
+  }
+
+  public async hasFileChatGptSignIn(expectedEmail: string | null): Promise<boolean> {
+    const result = record(await this.#request("config/read", { includeLayers: false }));
+    if (record(result?.["config"])?.["cli_auth_credentials_store"] !== "file") return false;
+    const response = record(await this.#request("account/read", { refreshToken: false }));
+    const account = record(response?.["account"]);
+    if (account?.["type"] !== "chatgpt") return false;
+    return (
+      expectedEmail === null ||
+      nullableString(account["email"])?.toLowerCase() === expectedEmail.toLowerCase()
+    );
+  }
+
   public async listDescendants(threadId: string): Promise<readonly CodexStoredThread[]> {
     const lists = await Promise.all(
       [false, true].map((archived) => this.listThreads(archived, { ancestorThreadId: threadId })),

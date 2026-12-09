@@ -47,16 +47,7 @@ brew install --cask codex-multi-account-auto-switcher
 
 El Cask elimina la cuarentena únicamente de la aplicación instalada; no crea una firma de confianza.
 
-En Windows, tanto el cambio manual nativo como el inicio de sesión de la cuenta de interfaz del
-modo automático requieren este ajuste en `%USERPROFILE%\.codex\config.toml`:
-
-```toml
-cli_auth_credentials_store = "file"
-```
-
-Conserva los demás ajustes y evita asignaciones duplicadas. Guarda y reinicia ChatGPT/Codex cuando
-no haya ninguna tarea importante en ejecución. Las credenciales de un almacén de claves no
-compatible no se sustituyen en silencio.
+Si Windows muestra **Configurar y conectar**, confirma el almacenamiento en un archivo local y pulsa el botón. Switcher configura el perfil y vuelve a abrir Codex. No cambia la configuración administrada.
 
 ## Añadir cuentas y elegir un modo
 

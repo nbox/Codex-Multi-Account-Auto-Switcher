@@ -614,6 +614,8 @@ const integrationModeErrorCodeSchema = z
     "account-not-found",
     "credential-incomplete",
     "credential-store-unsupported",
+    "file-store-policy-blocked",
+    "file-store-setup-failed",
     "native-auth-missing",
     "native-auth-drift",
     "native-profile-changed",
@@ -680,7 +682,11 @@ export const integrationStatusResponseSchema = z
   .strict();
 export const integrationStatusRequestSchema = appStatusRequestSchema;
 export const connectIntegrationRequestSchema = z
-  .object({ apiVersion: z.literal(IPC_API_VERSION), consent: z.literal(true) })
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    consent: z.literal(true),
+    allowFileStoreSetup: z.literal(true).optional(),
+  })
   .strict();
 export const disconnectIntegrationRequestSchema = z
   .object({
@@ -1143,6 +1149,7 @@ export const integrationModeStatusResponseSchema = z
     available: z.boolean(),
     errorCode: integrationModeErrorCodeSchema,
     profileAdoptionAvailable: z.literal(true).optional(),
+    fileStoreSetupAvailable: z.literal(true).optional(),
   })
   .strict();
 export const importNativeAccountRequestSchema = z
@@ -1752,7 +1759,10 @@ export interface RendererApi {
     preferences: AutomaticRoutingPreferences,
   ): Promise<RoutingStatusResponse>;
   getIntegrationStatus(): Promise<IntegrationStatusResponse>;
-  connectIntegration(consent: true): Promise<IntegrationMutationResponse>;
+  connectIntegration(
+    consent: true,
+    allowFileStoreSetup?: true,
+  ): Promise<IntegrationMutationResponse>;
   disconnectIntegration(restoreChats?: boolean): Promise<IntegrationMutationResponse>;
   repairIntegration(strategy: IntegrationRepairStrategy): Promise<IntegrationMutationResponse>;
   getSessionHistoryStatus(): Promise<SessionHistoryStatusResponse>;

@@ -44,15 +44,7 @@ brew install --cask codex-multi-account-auto-switcher
 
 Cask 只移除已安装应用包的隔离属性，不会生成受信任的签名。
 
-在 Windows 上，原生手动切换与自动模式的界面登录都需要在
-`%USERPROFILE%\.codex\config.toml` 中设置：
-
-```toml
-cli_auth_credentials_store = "file"
-```
-
-保留其他设置，避免重复赋值。保存后，在没有重要任务运行时重启 ChatGPT/Codex。
-应用不会默默替换不受支持的系统密钥环凭据。
+在 Windows 上，如果看到**配置并连接**，请确认保存到本地文件并点击按钮。Switcher 将配置 Codex 并重新打开应用，不会修改组织管理的设置。
 
 ## 添加账户并选择模式
 

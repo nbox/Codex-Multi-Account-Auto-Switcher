@@ -81,27 +81,20 @@ protection.
 
 1. Open the verified `windows-x64-setup.exe`.
 2. Follow the installer and open Switcher from the Start menu.
-3. Before connecting Codex, follow the sign-in setup below.
+3. Add an account. If Switcher offers **Set up and connect**, confirm local file storage and click
+   the button. Switcher configures the Codex profile and reopens Codex.
 
 If Windows shows **Windows protected your PC**, the installer has no publisher signature. Only
 after verifying its checksum, choose **More info → Run anyway** if available.
 
 <details>
-<summary>Windows: set up the Codex credential store</summary>
+<summary>Windows: what changes during sign-in setup</summary>
 
-On Windows, both **Native manual** switching and an automatic-mode interface sign-in need this
-setting. Set it before connecting Switcher.
-
-1. Close ChatGPT/Codex.
-2. Press **Win + R**, enter `notepad "%USERPROFILE%\.codex\config.toml"`, and press **Enter**.
-3. Add the line below **above the first line beginning with `[`**. If
-   `cli_auth_credentials_store` is already set at the top of the file, replace that setting
-   instead of adding it twice.
-4. Save the file, open Codex, and sign in again if asked.
-
-```toml
-cli_auth_credentials_store = "file"
-```
+On Windows, both **Native manual** switching and an automatic-mode interface sign-in use the
+Codex file credential store. With your consent, Switcher sets `cli_auth_credentials_store = "file"`
+in your user profile. This setting stays in the user profile after successful setup.
+Codex stores its sign-in in `auth.json` without encryption; treat that file like a password.
+Switcher does not copy data out of Windows Credential Manager or override an administrator-enforced store.
 
 </details>
 

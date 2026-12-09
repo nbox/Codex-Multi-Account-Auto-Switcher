@@ -3,6 +3,7 @@ import {
   sameCodexProfile,
   isCodexProfileIdentity,
   hasCodexSwitcherBinding,
+  planFileCredentialStore,
   type CodexProfileIdentity,
   assertNoPendingNativeProfileRepair,
 } from "@codex-switcher/codex-integration";
@@ -42,6 +43,8 @@ export type NativeAuthModeErrorCode =
   | "account-not-found"
   | "credential-incomplete"
   | "credential-store-unsupported"
+  | "file-store-policy-blocked"
+  | "file-store-setup-failed"
   | "native-auth-missing"
   | "native-auth-drift"
   | "native-profile-changed"
@@ -73,6 +76,7 @@ export interface NativeAuthModeStatus {
   readonly available: boolean;
   readonly errorCode: NativeAuthModeErrorCode | null;
   readonly profileAdoptionAvailable?: true;
+  readonly fileStoreSetupAvailable?: true;
 }
 
 export interface NativeCredentialConflict {
@@ -1017,6 +1021,9 @@ export class NativeAuthModeManager {
         observedAccount: null,
         available: false,
         errorCode: "credential-store-unsupported",
+        ...(secureStorageAvailable && (await this.#canPrepareFileStore())
+          ? { fileStoreSetupAvailable: true as const }
+          : {}),
       };
     }
     if (this.#state.mode !== "native-manual") {
@@ -1067,7 +1074,11 @@ export class NativeAuthModeManager {
         activeAccountId: null,
         observedAccount: null,
         available: storeSupported,
-        errorCode: storeSupported ? null : "credential-store-unsupported",
+        errorCode: storeSupported
+          ? null
+          : this.options.platform === "win32"
+            ? "native-auth-missing"
+            : "credential-store-unsupported",
       };
     }
     let observed: ObservedNativeCredential | undefined;
@@ -2163,13 +2174,13 @@ export class NativeAuthModeManager {
     }
   }
 
-  public restoreAutomaticBaselineWhileStopped(): Promise<void> {
+  public restoreAutomaticBaselineWhileStopped(exactUnlaunched = false): Promise<void> {
     return this.#interfaceTransitionMutex.runExclusive(() =>
-      this.#restoreAutomaticBaselineWhileStopped(),
+      this.#restoreAutomaticBaselineWhileStopped(exactUnlaunched),
     );
   }
 
-  async #restoreAutomaticBaselineWhileStopped(): Promise<void> {
+  async #restoreAutomaticBaselineWhileStopped(exactUnlaunched: boolean): Promise<void> {
     if (this.#state.mode !== "automatic-router" || this.#state.operation !== null) {
       throw new NativeAuthModeError("recovery-required", "Automatic mode is not ready");
     }
@@ -2180,7 +2191,9 @@ export class NativeAuthModeManager {
     // Refresh while the automatic-mode scheduler still admits work; pause()
     // then drains any accepted rotation before auth.json is changed.
     const originalAccountId =
-      originalBefore === null ? null : await this.#prepareFreshOriginalCredential(originalBefore);
+      originalBefore === null || exactUnlaunched
+        ? null
+        : await this.#prepareFreshOriginalCredential(originalBefore);
     await this.#pauseBackground();
     try {
       await this.#credentialMutex.runExclusive(async () => {
@@ -2200,10 +2213,17 @@ export class NativeAuthModeManager {
         try {
           beforeAuth = await this.#readAuthForReplacement();
           const interfaceId = this.interfaceAccountId();
-          if (interfaceId !== null) await this.#interfaceCredential(interfaceId);
+          if (exactUnlaunched) {
+            if (beforeAuth === null || sha256(beforeAuth) !== beforeState.installedAuthSha256) {
+              throw new NativeAuthModeError(
+                "native-auth-drift",
+                "Codex sign-in changed during setup",
+              );
+            }
+          } else if (interfaceId !== null) await this.#interfaceCredential(interfaceId);
           const freshOriginal =
-            original === null
-              ? null
+            original === null || exactUnlaunched
+              ? original
               : await this.#readPreparedOriginalCredential(original, originalAccountId);
           await this.#writeState({
             ...this.#state,
@@ -2805,6 +2825,24 @@ export class NativeAuthModeManager {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  async #canPrepareFileStore(): Promise<boolean> {
+    if (
+      this.options.platform !== "win32" ||
+      this.#state.mode !== "automatic-router" ||
+      hasProfileOwnership(this.#state)
+    )
+      return false;
+    try {
+      const stat = await fs.lstat(this.options.configPath);
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 4 * 1024 * 1024) return false;
+      const config = await fs.readFile(this.options.configPath, "utf8");
+      const plan = planFileCredentialStore(config);
+      return plan !== null && plan !== config;
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === "ENOENT";
     }
   }
 

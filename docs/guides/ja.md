@@ -36,13 +36,7 @@ brew install --cask codex-multi-account-auto-switcher
 
 Cask が解除するのはインストールしたバンドルの quarantine 属性だけであり、信頼済み署名を作成するわけではありません。
 
-Windows では、ネイティブ手動切り替えと自動モードのインターフェース用サインインの両方に、`%USERPROFILE%\.codex\config.toml` の次の設定が必要です。
-
-```toml
-cli_auth_credentials_store = "file"
-```
-
-他の設定を保持し、同じキーを重複して追加しないでください。保存後、重要な作業が実行されていないときに ChatGPT/Codex を再起動します。未対応の keyring 資格情報を黙って置き換えることはありません。
+Windows で **設定して接続** が表示された場合は、ローカルファイルへの保存を確認し、ボタンを押します。Switcher がプロファイルを設定し、Codex を開き直します。管理対象の設定は変更しません。
 
 ## アカウントの追加とモードの選択
 

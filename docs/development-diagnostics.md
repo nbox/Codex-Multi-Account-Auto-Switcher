@@ -1,5 +1,8 @@
 # Development diagnostics
 
+Use this page when testing a source build. If you installed Switcher from a release and Codex
+won't connect, start with [Uninstall and recovery](uninstall-and-recovery.md#if-codex-stops-responding).
+
 Development runs record a compact, secret-redacted trace for manual smoke testing. Packaged
 releases do not record UI actions or renderer performance. They retain only the existing local
 operational and error log needed for recovery; no diagnostic data is uploaded.

@@ -1,7 +1,7 @@
 # Codex storage cleanup
 
-Use **Storage → Free up space** to remove old subagent chats and cache that can be downloaded
-again. Switcher protects active main chats. [Помощь на русском](recovery.ru.md)
+Use **Storage → Free up space** to remove finished subagent chats and stale plugin catalog
+cache. Switcher leaves unarchived main chats in place. [Помощь на русском](recovery.ru.md)
 
 ## Safe cleanup
 

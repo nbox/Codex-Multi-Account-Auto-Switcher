@@ -28,7 +28,8 @@ requested and safe.
 
 ## Security design
 
-- OAuth credentials are encrypted at rest with operating-system secure storage.
+- Switcher's vault encrypts saved OAuth credentials using operating-system secure storage.
+  Codex's own `auth.json` is a separate, unencrypted file. Don't share it.
 - Decrypted credentials remain in the desktop main process and never cross renderer IPC.
 - Native-manual switching is file-store-only, requires Codex to be stopped, uses atomic replacement
   plus an OS-encrypted rollback value, pauses Switcher refresh ownership, and fails closed on
@@ -43,8 +44,7 @@ requested and safe.
   or ambiguous recovery state.
 - Logs and diagnostic exports redact credential-like values and do not include prompts or
   responses.
-- Telemetry, automatic crash uploads, automatic updates, trusted publisher signing, and
-  notarization are not used in version 1. macOS bundles receive only an ad-hoc integrity signature.
+- No telemetry or automatic crash uploads. Updates are manual.
 
 ## ChatGPT pool-limit overlay
 

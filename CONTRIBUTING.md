@@ -110,6 +110,10 @@ For a real manual session, use the compact local trace and analyzer described in
 4. Update public documentation and `CHANGELOG.md` when user-visible behavior changes.
 5. Describe risk, compatibility impact, and manual verification in the pull request.
 
+In user guides, start with what the reader wants to do. Name buttons as they appear in the app,
+say where commands run, and put warnings before the action they affect. Link to detailed
+references instead of repeating them in the README.
+
 Keep maintenance changes separate from architecture experiments. Start with the existing
 implementation, identify the smallest behavior change, and record a focused commit before
 moving to the next task. If a fix needs a new client fork, storage layer, recovery mechanism,

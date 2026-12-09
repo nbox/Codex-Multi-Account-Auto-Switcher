@@ -4,6 +4,8 @@ Open **Settings → Updates → Check**. If a newer version is available, click 
 Switcher does not download or install updates automatically. If you installed with Homebrew,
 use [the Homebrew steps](#upgrade-with-homebrew) instead.
 
+To check or download a version of **Codex itself**, open **Codex versions** in Switcher.
+
 ## Upgrade from a direct download
 
 1. Finish or pause Codex work that uses Switcher. Quit Switcher from the menu bar or system tray.
@@ -36,8 +38,8 @@ Only follow these steps if you already installed Switcher from the project's Hom
 ## Rollback after a failed upgrade
 
 1. Quit the new version.
-2. Reinstall the previously working artifact only if its release notes confirm that it supports
-   the current local database schema.
+2. Check the release notes before reinstalling the previous version. If they don't confirm
+   that it can read your current Switcher data, stop and use the recovery guide below.
 3. Open the previous version. If Codex no longer connects or Switcher cannot open, follow
    [Recovery](uninstall-and-recovery.md) or [восстановление на русском](recovery.ru.md).
 

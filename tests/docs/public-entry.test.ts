@@ -49,14 +49,16 @@ describe("public repository entry", () => {
   });
 
   it("keeps download, Homebrew, first-use, signing, and non-affiliation guidance visible", async () => {
-    const readme = (await contents())["README.md"];
+    const files = await contents();
+    const readme = files["README.md"];
     const orderedMarkers = [
       "[Latest Release]",
+      "## What you can do",
       "## Download and install",
       "### Homebrew",
       "## First use",
-      "## Supported platforms",
-      "## License and non-affiliation",
+      "## Keep long tasks running",
+      "## Recovery",
     ];
     let previous = -1;
     for (const marker of orderedMarkers) {
@@ -68,11 +70,11 @@ describe("public repository entry", () => {
     expect(readme).toContain("macos-arm64.dmg");
     expect(readme).toContain("macos-x64.dmg");
     expect(readme).toContain("windows-x64-setup.exe");
-    expect(readme).toMatch(/ad-hoc integrity signature/i);
-    expect(readme).toMatch(/trusted publisher certificate or notarization/i);
+    expect(readme).toMatch(/lack a trusted publisher signature/i);
+    expect(files["docs/installation.md"]).toMatch(/not notarized and its ad-hoc signature/i);
     expect(readme).toMatch(/Gatekeeper/);
     expect(readme).toMatch(/SmartScreen/);
-    expect(readme).toMatch(/not affiliated with,\s+endorsed by,\s+or\s+supported by\s+OpenAI/i);
+    expect(readme.match(/not affiliated with OpenAI/gi)).toHaveLength(1);
   });
 
   it("documents the implemented privacy, security, update, and recovery boundaries", async () => {
@@ -174,16 +176,21 @@ describe("public repository entry", () => {
     expect(recovery).toContain(".\\codex-routerctl.cmd doctor");
   });
 
-  it("shows a real demo screenshot and folds secondary images on both entry pages", async () => {
+  it("shows a demo screenshot and folds secondary images in every README", async () => {
     const files = await contents();
-    for (const file of ["README.md", "docs/readme/ru.md"] as const) {
+    for (const file of publicFiles.filter(
+      (file) => file === "README.md" || file.startsWith("docs/readme/"),
+    )) {
       const readme = files[file];
       const dashboard = readme.indexOf("screenshots/dashboard.png");
-      const secondary = readme.indexOf("<details>");
       expect(dashboard).toBeGreaterThan(0);
-      expect(secondary).toBeGreaterThan(dashboard);
-      expect(readme.indexOf("screenshots/automatic-routing.png")).toBeGreaterThan(secondary);
-      expect(readme.indexOf("screenshots/settings.png")).toBeGreaterThan(secondary);
+      for (const imagePath of ["screenshots/automatic-routing.png", "screenshots/settings.png"]) {
+        const imageOffset = readme.indexOf(imagePath);
+        expect(imageOffset, `${file} must show ${imagePath}`).toBeGreaterThan(dashboard);
+        expect(readme.lastIndexOf("<details>", imageOffset)).toBeGreaterThan(
+          readme.lastIndexOf("</details>", imageOffset),
+        );
+      }
     }
   });
 

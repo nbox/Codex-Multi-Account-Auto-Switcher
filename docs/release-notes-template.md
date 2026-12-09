@@ -13,19 +13,23 @@ ${summary}
 
 ## Install and first use
 
-Install with Homebrew:
+On Mac, verify the checksum and drag Switcher from the DMG into **Applications**. On Windows,
+verify the checksum and run the EXE. For Homebrew on macOS, use:
 
 ```sh
 brew install --cask ${homebrewCask}
 ```
 
-Launch the application, add your accounts through the browser flow, review routing, and connect Codex from the Integration screen.
+Open Switcher, choose **Dashboard → Add account**, and sign in through your browser. Open
+**Codex integration** to connect. On Windows, **Set up and connect** also configures file-based
+sign-in after you consent.
 
-See the [English installation and usage guide](${documentationUrl}).
+[Get started with Switcher](${documentationUrl}).
 
 ## Important
 
-These artifacts have no trusted publisher signature. macOS bundles use an ad-hoc integrity signature but are not notarized, so direct downloads may require the documented Gatekeeper confirmation. The Windows installer is unsigned and may show SmartScreen. See the installation and recovery documentation before troubleshooting.
+The macOS build has an ad-hoc signature and is not notarized. The Windows installer is unsigned.
+Verify `SHA256SUMS.txt` before following any Gatekeeper or SmartScreen prompt.
 
 ## Changes
 

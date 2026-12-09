@@ -1,28 +1,25 @@
 # Getting started
 
-This guide starts after
-[Codex Multi-Account Auto-Switcher is installed](installation.md). Install Codex CLI separately and
-confirm that it can start normally before connecting it to the local router.
+First [install Switcher and sign in to Codex](installation.md). If Switcher cannot find the
+Codex CLI, install the CLI for your system before connecting.
 
 ## 1. Add accounts
 
-1. Start **Codex Multi-Account Auto-Switcher**.
-2. Open **Dashboard**.
-3. Choose **Add account**.
-4. Complete authorization in the system browser.
-5. Return to the application and wait for **Account added**.
-6. Repeat for each ChatGPT/Codex account you own.
+1. In Switcher, open **Dashboard → Add account**.
+2. Sign in through your browser and return to Switcher.
+3. Repeat for each account you want to use.
 
-The application opens only the expected authorization origin and receives the result through a
-temporary loopback callback. Credentials are encrypted locally and never sent to the renderer.
-Use **Test** to verify an account, **Refresh quota** to update its normalized capacity state, or
-**Re-authenticate** when the account requires a new login.
+Use **Test** to check an account, **Refresh quota** to see its current limits, or
+**Re-authenticate** when it needs a new sign-in.
+
+Already have a saved sign-in? Click **Import credential file** and choose a Codex `auth.json`
+or a Sub2API OAuth export. Don't share either file: it contains credentials.
 
 ## Language
 
 The UI uses the first supported language reported by the operating system. Choose **Settings →
 Language** to select a manual language or return to **System default**; the change applies to the
-window, tray, notifications, and later native dialogs immediately. Version 1 includes English,
+window, tray, notifications, and later native dialogs immediately. Switcher includes English,
 Russian, Simplified Chinese, Spanish, German, French, Brazilian Portuguese, Hindi, Japanese, and
 Korean. The README and [core user guide](guides/en.md) are available in each of these languages;
 use their language switchers to choose yours. This page is the detailed English routing reference.
@@ -31,12 +28,10 @@ for stable support and automation.
 
 ## 2. Choose a Codex integration mode
 
-At the top of **Integration**, choose:
+At the top of **Codex integration**, choose:
 
-- **Automatic switching** for seamless background routing and failover. This uses the managed
-  loopback provider described below.
-- **Native manual** to use one selected account through Codex's native authentication. Codex is
-  stopped before an atomic account switch and restarted afterward.
+- **Automatic switching:** Switcher chooses an account for new work from your pool.
+- **Native manual:** choose one account for Codex and confirm the restart.
 
 Automatic mode keeps account-selection behavior on the same screen:
 
@@ -189,6 +184,9 @@ For an initial connection when **Connect Codex** is shown:
 4. Choose **Connect Codex**.
 5. Wait for **Connected and healthy**.
 
+On Windows, **Set up and connect** replaces **Connect Codex** when the profile needs file-based
+sign-in. Confirm local file storage and click the button. [What changes in your Windows profile](installation.md#windows).
+
 Then choose the automatic account pool. **Compatible accounts** is the safe default. **Free accounts
 first, paid fallback** uses a compatible Free account for new work when one is available and falls
 back to a compatible paid account only after the Free stage is unavailable. Paid-only and
@@ -197,6 +195,10 @@ accounts** creates an explicit allowlist. Keep **Require confirmed model access*
 tasks so every routed account must advertise the exact model selected in Codex. Reliability
 settings bound pre-output retries; they never authorize a silent model change or a replay after
 text or a tool event has become visible.
+
+Switcher normally gets the model list from OpenAI. If it can't fetch it, the list may come from
+Codex's local cache or Switcher's built-in fallback. A model appearing on that list doesn't prove
+that a particular account can use it.
 
 Accounts with the same email are kept separate when their provider workspace or entitlement scope
 differs. This is what allows a personal subscription and a Team, education, or other workspace to

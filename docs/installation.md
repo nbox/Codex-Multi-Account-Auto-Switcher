@@ -81,8 +81,9 @@ protection.
 
 1. Open the verified `windows-x64-setup.exe`.
 2. Follow the installer and open Switcher from the Start menu.
-3. Add an account. If Switcher offers **Set up and connect**, confirm local file storage and click
-   the button. Switcher configures the Codex profile and reopens Codex.
+3. Add an account and open **Codex integration**. When the Windows profile needs one-time setup,
+   confirm local file storage and click **Set up and connect**. Switcher sets up the profile and
+   reopens Codex. For a profile already set up, use **Connect Codex**.
 
 If Windows shows **Windows protected your PC**, the installer has no publisher signature. Only
 after verifying its checksum, choose **More info → Run anyway** if available.

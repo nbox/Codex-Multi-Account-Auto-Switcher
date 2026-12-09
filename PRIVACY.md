@@ -42,6 +42,9 @@ or the folder explicitly selected by the user.
 
 In native-manual mode and when an automatic-mode interface account is managed, the application
 reads the local Codex file credential to identify its native sign-in and coordinate token ownership.
+Codex's `auth.json` is separate from the Switcher vault and is not encrypted by Codex. On Windows,
+Switcher offers to enable file-based sign-in when connecting; it does not change Windows Credential
+Manager or your organization's Codex settings. Treat `auth.json` like a password.
 An expected token rotation can be synchronized into the encrypted vault. In native-manual mode,
 if an independently created Codex session conflicts with the saved session, Switcher asks which
 sign-in to keep rather than silently replacing its saved tokens. Unexpected automatic-mode

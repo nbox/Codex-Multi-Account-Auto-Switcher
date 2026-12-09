@@ -4,16 +4,14 @@ Guías: [English](en.md) · [Русский](ru.md) · [简体中文](zh-Hans.md
 
 README del proyecto: [English](../../README.md) · [Русский](../readme/ru.md) · [简体中文](../readme/zh-Hans.md) · [Español](../readme/es.md) · [Deutsch](../readme/de.md) · [Français](../readme/fr.md) · [Português (Brasil)](../readme/pt-BR.md) · [हिन्दी](../readme/hi.md) · [日本語](../readme/ja.md) · [한국어](../readme/ko.md)
 
-Codex Multi-Account Auto-Switcher es un gestor local de cuentas y un router que tiene en cuenta las
-cuotas de Codex. Usa cuentas que te pertenezcan, cambia entre ellas explícitamente o dirige el
-trabajo nuevo a un grupo de cuentas compatibles. Es independiente de OpenAI: no elude las cuotas,
-no concede acceso a modelos y no ejecuta modelos sin conexión.
+Añade tus cuentas de ChatGPT. Elige una para Codex o deja que Switcher use una cuenta
+con acceso al modelo y cuota disponible para cada tarea nueva.
 
 ## Instalar y verificar la descarga
 
 Instala primero una aplicación ChatGPT/Codex compatible y la CLI de Codex. Descarga Switcher desde
 la página de versiones enlazada en el [README del proyecto](../readme/es.md#descarga-e-instalación),
-junto con `SHA256SUMS.txt`. La versión 1 está destinada a macOS 26 Tahoe y Windows 11 x64; consulta
+junto con `SHA256SUMS.txt`. Switcher funciona en macOS 26 y Windows 11 x64; consulta
 las notas de compatibilidad de cada versión.
 
 | Equipo                | Descarga                                                            |
@@ -186,21 +184,11 @@ El presupuesto del historial local es de 100 MiB por defecto; cámbialo en
 antiguos. **Clear statistics** elimina registros locales de enrutamiento y tokens, no actividad del
 proveedor, cuentas, credenciales, cuotas, chats ni copias de recuperación.
 
-En **Storage**, analiza antes de borrar. Los chats principales activos y los registros no
-reconocidos están protegidos. Prueba primero la limpieza con chats archivados o subagentes
-prescindibles; borrar un padre archivado también borra sus descendientes. Mantén activado
-**Create a recovery snapshot**, revisa la previsualización exacta y confirma
-**Clean and restart Codex**.
+1. Abre **Almacenamiento → Liberar espacio** y revisa la selección. Los chats principales sin archivar se conservan.
+2. Para conservar una copia, pulsa **Guardar una copia en otro disco…**, selecciona la carpeta y confirma con **Limpiar y reiniciar Codex**. Switcher no puede deshacer **Eliminar sin recuperación**.
+3. Para recuperar la copia, abre **Almacenamiento → Instantáneas de recuperación → Restaurar**.
 
-Una copia en el mismo disco puede seguir ocupando espacio hasta que la borres.
-**Delete without a snapshot** pide otra confirmación y Switcher no puede deshacerlo. Restaurar
-una copia de limpieza verificada reinicia Codex y se niega a sobrescribir un archivo de chat
-distinto. Revertir el historial es otra operación: una restauración exacta del historial de
-integración puede reemplazar chats añadidos después de su copia de seguridad. No elijas entre
-estas vías de recuperación a ciegas. Los archivos activos de recuperación de la integración
-siguen protegidos; las copias de limpieza externas sobreviven a la desinstalación. Consulta
-[limpieza del almacenamiento en inglés](../storage-cleanup.md) y la
-[referencia de recuperación en inglés](../uninstall-and-recovery.md).
+[Almacenamiento (English)](../storage-cleanup.md)
 
 ## Actualizar, desconectar o desinstalar
 
@@ -212,13 +200,9 @@ normales conservan los datos locales. Vuelve a una versión anterior solo si sus
 la compatibilidad de la base de datos; no borres datos para eludir una advertencia de esquema más
 nuevo. Consulta [actualizaciones manuales en inglés](../updates.md).
 
-Antes de desinstalar, elige **Integration → Disconnect / restore native** o
-**Restore native configuration and chats** cuando aparezca, y espera a **Not connected**. Este
-proceso protegido restaura la configuración nativa de referencia y la vinculación; las credenciales
-actualizadas no tienen por qué coincidir byte a byte con los tokens antiguos. Volver al modo
-automático puede instalar después otra cuenta de interfaz. Si la interfaz no arranca, consulta
-la referencia de recuperación y empieza por `codex-routerctl status` y `codex-routerctl doctor`,
-que son de solo lectura. Cierra por completo Codex y su CLI antes de ejecutar comandos que cambien datos.
+Antes de desinstalar, abre **Integración con Codex → Desconectar y restaurar**. Si aparece el selector de cuentas, elige una y pulsa **Usar y reiniciar Codex**. Envía un mensaje desde Codex antes de quitar Switcher.
+
+Si Switcher no abre, [sigue las instrucciones para tu instalación](../uninstall-and-recovery.md#if-switcher-wont-open) (en inglés).
 
 Una desinstalación normal conserva los datos de la aplicación. `--zap` de Homebrew o borrar por
 separado el directorio de datos elimina permanentemente el almacén guardado, los ajustes, los
@@ -250,5 +234,4 @@ protege el almacén para resolver una solicitud de acceso.
 Consulta [Privacidad en inglés](../../PRIVACY.md) y [Seguridad en inglés](../../SECURITY.md).
 Comunica las vulnerabilidades por el canal privado de seguridad del repositorio; nunca publiques
 tokens, chats privados ni diagnósticos sin depurar en una incidencia pública. Si ese canal no está
-disponible, usa la alternativa de contacto segura indicada en Seguridad. Este proyecto comunitario
-no está afiliado a OpenAI ni cuenta con su aprobación o respaldo.
+disponible, usa la alternativa de contacto segura indicada en Seguridad.

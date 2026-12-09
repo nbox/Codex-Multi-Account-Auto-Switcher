@@ -19,8 +19,8 @@ Save active work before choosing either action.
 ## Return to Codex without Switcher
 
 1. Finish or pause active tasks. If Codex is part of ChatGPT, restarting Codex closes ChatGPT too.
-2. In Switcher, open **Codex integration → Native manual**. **Disconnect / restore native** opens
-   the same account picker when connected.
+2. In Switcher, open **Codex integration** and click **Disconnect / restore native**. If Switcher
+   is already disconnected and you want to change accounts, choose **Native manual** instead.
 3. Choose an account and click **Use and restart Codex**. If Codex does not reopen, start it yourself
    from Applications on Mac or from the Start menu on Windows.
 4. Send a short message in Codex. If Codex asks you to sign in, do it in Codex.

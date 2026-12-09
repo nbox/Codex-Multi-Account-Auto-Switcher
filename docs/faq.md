@@ -1,63 +1,35 @@
 # Frequently asked questions
 
-## Is this an official OpenAI application?
+## Can I use several accounts in the same Codex app?
 
-No. Codex Multi-Account Auto-Switcher is an independent open-source desktop application. It is not
-affiliated with, endorsed by, or supported by OpenAI.
-
-## Does it bypass ChatGPT or Codex limits?
-
-No. It only routes requests across accounts that you own and have authorized. Provider limits,
-subscription rules, model access, and account policy still apply.
-
-## Is this a replacement for ChatGPT or Codex?
-
-No. It keeps the native Codex Desktop/CLI experience and adds local account management, quota
-visibility, automatic routing, and recovery around it.
-
-## What changes in Automatic switching?
-
-New Codex work can be sent through an eligible local account pool. The native interface account,
-ChatGPT projects, chats, files, tools, dictation, and voice remain part of the Codex application.
+Yes. Add each account you own to Switcher. In **Automatic switching**, Switcher can pick an account for new work. In **Native manual**, Codex uses the account you choose until you switch it again. The profile menu in Codex shows its own sign-in; Switcher shows the account selected for routing.
 
 ## What happens when an account reaches a limit?
 
-Before visible output, Switcher can mark the account unavailable, retry within the configured budget,
-and continue on another eligible account. It does not silently change the selected model.
+Switcher can send a retryable request to another account with quota and access to the selected model. If the request depends on server context from one account, it stays with that account. If quota checks are on and no eligible account has capacity, a request that can switch accounts can wait for quota to return. Switcher does not increase any account's limits or change the model.
 
-## Can it replay a request after a tool call?
+## Why didn't Switcher retry?
 
-No. Once output, a tool event, or another side effect has been delivered, automatic replay is blocked
-to prevent duplicate work or duplicate external actions.
+Switcher does not repeat a request after Codex starts responding or an action may already have run. It also stops when you click Stop, Codex restarts, or the connection between Codex and Switcher is lost. For time and attempt limits, see [Recovery settings](getting-started.md#priorities-ownership-and-recovery).
 
-## Does it move chats between accounts?
+## Why are some chats missing after I changed modes?
 
-No. Switcher does not merge, copy, or rewrite account chat histories. The Storage page can inspect
-and clean local Codex records through explicit, protected operations.
+Codex can hide chats from a different provider. Switcher doesn't move chats between accounts. In Switcher, open **Codex integration → Chat visibility**. Use **Migrate chats and restart** to see existing chats while connected. After disconnecting, use **Restore native chats** to bring back chats previously migrated by Switcher. [What to do if the list is still empty](uninstall-and-recovery.md#codex-keeps-reconnecting-or-the-chat-list-looks-empty-after-connecting).
 
-## Does it support Voice or dictation?
+## Does voice still work?
 
-Codex's native voice and dictation remain available through the native Codex path when the account,
-plan, workspace, and rollout provide them. Switcher does not proxy an active Voice/Realtime session
-or fail it over between accounts.
+Codex handles voice and dictation. Those features depend on the account signed in to Codex, not the account chosen for each request. Switcher doesn't move a voice session between accounts.
 
-## Are prompts, responses, or credentials uploaded to Switcher?
+## What stays on my computer?
 
-No. Credentials stay in operating-system secure storage. Local router history stores request metadata
-and token categories, not prompt or response content. Diagnostic exports are redacted by default.
+Switcher saves account settings and encrypted sign-in data locally. Its usage history and diagnostic exports do not include prompts or replies. A chat backup you choose to create contains the selected chats. [What Switcher stores, including temporary request files](../PRIVACY.md).
 
-## Which platforms are supported?
+## Which computers are supported?
 
-Version 1 supports macOS 26 Tahoe on Apple Silicon and Intel, and Windows 11 x64. Linux is not part
-of the published version 1 packages.
+macOS 26 Tahoe on Apple Silicon or Intel, and Windows 11 x64. There are no Linux or Windows ARM64 installers.
 
 ## How do I restore native Codex?
 
-Open **Integration → Disconnect / restore native**. If Switcher shows the account picker, choose
-an account and click **Use and restart Codex**. Send a short message in Codex to check that it works.
-If Switcher will not open, follow [the steps for your installation](uninstall-and-recovery.md#if-switcher-wont-open).
+Open **Codex integration → Disconnect / restore native**. If Switcher shows the account picker, choose an account and click **Use and restart Codex**. Send a short message in Codex to check that it works. If Switcher won't open, follow [the steps for your installer](uninstall-and-recovery.md#if-switcher-wont-open).
 
-## Where should I start?
-
-Read [Getting started](getting-started.md), then choose **Automatic switching** or **Native manual**
-from the Integration screen.
+[Quick start](../README.md#first-use) · [User guide](guides/en.md)

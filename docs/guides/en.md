@@ -6,16 +6,14 @@ Project READMEs: [English](../../README.md) · [Русский](../readme/ru.md)
 
 Quick references: [Capabilities](../capabilities.md) · [FAQ](../faq.md)
 
-Codex Multi-Account Auto-Switcher is a local account manager and quota-aware router for Codex.
-Use accounts you own, switch them explicitly, or route new work through a compatible pool.
-It is independent of OpenAI and does not bypass quotas, grant model access, or run models offline.
+Add your own ChatGPT accounts to Switcher. You can choose an account for Codex or let Switcher
+pick a compatible account for new work.
 
 ## Install and verify the download
 
 Install a supported ChatGPT/Codex application and Codex CLI first. Download Switcher from the
 release page linked in the [project README](../../README.md#download-and-install), together with
-`SHA256SUMS.txt`. Version 1 targets macOS 26 Tahoe and Windows 11 x64; check each release's
-compatibility notes.
+`SHA256SUMS.txt`. Use macOS 26 or Windows 11 x64 and check the release notes for changes to compatibility.
 
 | Computer          | Download                                                            |
 | ----------------- | ------------------------------------------------------------------- |
@@ -23,8 +21,9 @@ compatibility notes.
 | Intel Mac         | `codex-multi-account-auto-switcher-<version>-macos-x64.dmg`         |
 | Windows x64       | `codex-multi-account-auto-switcher-<version>-windows-x64-setup.exe` |
 
-Calculate the downloaded file's SHA-256 and compare it with its entry in `SHA256SUMS.txt`.
-Replace `<version>` and, on Mac, the architecture as appropriate:
+Save the installer and `SHA256SUMS.txt` in the same folder. Open that folder in Terminal on Mac
+or PowerShell on Windows. Use your installer's exact filename in the command, and compare the
+result with the line for that file in `SHA256SUMS.txt`. If they don't match, don't run the installer.
 
 ```sh
 shasum -a 256 "codex-multi-account-auto-switcher-<version>-macos-arm64.dmg"
@@ -47,14 +46,13 @@ brew install --cask codex-multi-account-auto-switcher
 
 The Cask removes quarantine only from the installed bundle; it does not create a trusted signature.
 
-On Windows, if you see **Set up and connect**, confirm local file storage and click the button. Switcher configures the Codex profile and reopens Codex. It does not override managed settings.
+When a Windows profile needs one-time setup, confirm local file storage and click **Set up and connect**. Switcher sets up the profile and reopens Codex. For a profile already set up, click **Connect Codex**. Switcher does not override settings managed by your organization.
 
 ## Add accounts and choose a mode
 
-Open **Dashboard → Add account**, authorize in your system browser, and return to Switcher.
-Browser OAuth stores session credentials in an encrypted local vault; Switcher is not a password
-or two-factor-code manager. **Import credential file** explicitly enrolls an existing `auth.json`.
-Keep that file private. Use **Test**, **Refresh quota**, or **Re-authenticate** when needed.
+Open **Dashboard → Add account**, sign in through your browser, and return to Switcher.
+To use a saved sign-in, choose **Import credential file** and open a Codex `auth.json` or a Sub2API
+OAuth export. Keep the file private. Use **Test**, **Refresh quota**, or **Re-authenticate** when needed.
 Accounts sharing an email can remain separate when their workspace or entitlement differs.
 Choose **Settings → Language** for your interface language or **System default**.
 
@@ -212,4 +210,4 @@ item to resolve an access prompt.
 Read [Privacy](../../PRIVACY.md) and [Security](../../SECURITY.md) for details. Report vulnerabilities
 through the repository's private security channel, never with tokens, private chats, or unredacted
 diagnostics in a public issue. Use the safe contact fallback in Security if private reporting is
-unavailable. This community project is not affiliated with, endorsed by, or supported by OpenAI.
+unavailable.

@@ -15,11 +15,10 @@ Notable user-visible changes are recorded here.
 
 - On Windows, first-time Codex integration can configure the file sign-in store after confirmation,
   without editing TOML by hand. Switcher checks Codex policy and the local sign-in before proceeding.
-
 - macOS arm64/x64 and Windows x64 desktop packaging.
 - Browser-based multi-account authorization with encrypted local credential storage.
 - Automatic quota-aware routing and explicit manual account pins.
-- Local HTTP and WebSocket Responses routing with bounded failover and replay protection.
+- HTTP routing by default. Local WebSocket requests fall back to HTTP in the default configuration.
 - Reversible Codex configuration connection, disconnect, and repair.
 - Dashboard, account, routing, usage, integration, diagnostics, settings, tray, notification, and
   onboarding interfaces.
@@ -115,9 +114,9 @@ Notable user-visible changes are recorded here.
 - Pre-visible response inspection now treats complete provider control/keepalive events as
   activity, preventing healthy long-starting streams from being retried after a fixed ten-second
   total timer while retaining the shared recovery deadline.
-- Automatic routing can opt into a bounded long-recovery profile. Waiting retries release active
-  admission capacity, honor provider `Retry-After` within the selected deadline, and remain
-  cancellable without replaying visible output or tool effects.
+- The default recovery window is eight hours. A separate attempt limit still applies. While
+  waiting, a retry frees its active slot and can be cancelled. Provider `Retry-After` cannot
+  extend the recovery deadline.
 
 - Bounded account-token statistics loading with partial results and retry, and moved large local
   usage summaries to a read-only background worker with a bounded refresh queue.
@@ -145,9 +144,8 @@ Notable user-visible changes are recorded here.
   lease, preventing an interleaving recovery journal from being overwritten.
 - Interrupted native-auth transitions now pause automatic binding reconciliation and expose an
   explicit recovery action in the integration screen.
-- Automatic recovery now uses a configurable base retry interval and longer bounded budgets (100
-  attempts per request, 5 per account, and a 10-minute default window); provider `Retry-After` is
-  capped and cannot bypass the overall deadline.
+- The default retry interval is five seconds. The default limits are 100 attempts per request
+  and five consecutive attempts per account. Change them in **Configure selection → Reliability**.
 - Native prewarm telemetry events are accepted without advancing response sequence numbers, and a
   stream that ends after response progress without a terminal event is recorded as failed.
 
@@ -157,9 +155,8 @@ Notable user-visible changes are recorded here.
 - Secret-free renderer contracts, redacted logs/diagnostics, and local-only crash reporting.
 - Fail-closed configuration mutation, replay barriers, parser bounds, supply-chain checks, fuzzing,
   and deterministic chaos tests.
-- Updated Undici to 7.29.1 and Electron to the supported 42.11.10 runtime.
-- Updated affected build and test dependencies to compatible patch versions, keeping Vitest and
-  its coverage provider aligned and preserving the existing desktop runtime pins.
+- Updated the bundled Electron runtime, Undici, and development dependencies. The release
+  inventory lists exact versions.
 - The CI registry audit covers production dependencies and Electron separately from build-tool
   findings; it fails closed on incomplete reports or mismatched installed versions.
 

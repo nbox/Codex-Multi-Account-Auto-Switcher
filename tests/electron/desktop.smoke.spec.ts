@@ -100,7 +100,7 @@ test("opens the desktop shell, keeps the service alive when hidden, and shuts do
       },
     });
     await page.locator('nav a[href="#/storage"]').click();
-    await expect(page.locator(".storage-panel")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Codex storage summary" })).toBeVisible();
     await page.locator('nav a[href="#/integration"]').click();
     await expect(page.locator("#integration-mode-title")).toBeVisible();
     const automaticModeTab = page.getByRole("tab", { name: "Automatic switching" });

@@ -163,7 +163,7 @@ export function sourceNotice(metadata, version) {
     typeof owner !== "string" ||
     typeof repository !== "string" ||
     !/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/u.test(owner) ||
-    !/^[a-z0-9][a-z0-9-]{0,99}$/u.test(repository)
+    !/^[A-Za-z0-9][A-Za-z0-9-]{0,99}$/u.test(repository)
   ) {
     throw new Error("Invalid source repository metadata");
   }

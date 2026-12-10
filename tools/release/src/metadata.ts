@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { parsePlainSemVer } from "./semver.js";
 import type { ReleaseMetadata } from "./types.js";
 
-const SAFE_SLUG = /^[a-z0-9][a-z0-9-]{0,99}$/u;
+const SAFE_SLUG = /^[A-Za-z0-9][A-Za-z0-9-]{0,99}$/u;
 const GITHUB_REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9-]{0,99}$/u;
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/u;
 const APPLICATION_ID = /^[A-Za-z0-9]+(?:\.[A-Za-z0-9-]+)+$/u;

@@ -327,25 +327,39 @@ describe("LoopbackWebSocketServer", () => {
 
   it("spools a fragmented message once its aggregate size exceeds the memory threshold", async () => {
     const source = JSON.stringify({ model: "gpt-test", input: "y".repeat(1_024) });
-    let observed = "";
+    let observed: string | undefined;
     const { port } = await start({
       maxFrameBytes: 4 * 1_024,
       maxBufferedBytes: 512,
       onMessage: async (_connection, payload) => {
         expect(isReplayableJsonBody(payload)).toBe(true);
         if (!isReplayableJsonBody(payload)) return;
-        observed = await payload.readText(4 * 1_024);
+        const text = await payload.readText(4 * 1_024);
         await payload.dispose();
+        observed = text;
       },
     });
     const { socket } = await handshake(port, { token: TOKEN });
-    socket.write(clientFrame(source.slice(0, 400), { fin: false }));
-    await new Promise<void>((resolve) => setTimeout(resolve, 5));
-    socket.write(clientFrame(source.slice(400, 800), { fin: false, opcode: 0x0 }));
-    await new Promise<void>((resolve) => setTimeout(resolve, 5));
+    for (const [offset, opcode] of [
+      [0, 0x1],
+      [400, 0x0],
+    ] as const) {
+      // Wait until the server has consumed each fragment instead of relying on
+      // timed writes to arrive in separate socket reads.
+      const pong = readChunk(socket);
+      socket.write(
+        Buffer.concat([
+          clientFrame(source.slice(offset, offset + 400), { fin: false, opcode }),
+          clientFrame("fragment", { opcode: 0x9 }),
+        ]),
+      );
+      expect(serverFramePayload(await pong)).toEqual({
+        opcode: 0xa,
+        payload: Buffer.from("fragment"),
+      });
+    }
     socket.write(clientFrame(source.slice(800), { opcode: 0x0 }));
-    await waitUntil(() => observed.length > 0);
-    expect(observed).toBe(source);
+    await vi.waitFor(() => expect(observed).toBe(source));
     socket.destroy();
   });
 

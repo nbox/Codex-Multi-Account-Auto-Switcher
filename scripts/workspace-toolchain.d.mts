@@ -37,6 +37,11 @@ export function resolveCorepackExecutable(
   nodeExecutable: string,
   platform: NodeJS.Platform,
 ): string;
+export function resolvePinnedPnpmCommand(
+  nodeExecutable: string,
+  platform: NodeJS.Platform,
+  arguments_: readonly string[],
+): readonly [string, string[]];
 export function createToolchainEnvironment(input: ToolchainEnvironmentInput): NodeJS.ProcessEnv;
 export function createPnpmShim(input: CreatePnpmShimInput): string;
 export function inspectWorkspaceToolchain(input: WorkspaceToolchainInput): WorkspaceToolchain;

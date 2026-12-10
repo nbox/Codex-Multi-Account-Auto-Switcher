@@ -37,6 +37,22 @@ export function resolveCorepackExecutable(nodeExecutable, platform) {
   );
 }
 
+export function resolvePinnedPnpmCommand(nodeExecutable, platform, arguments_) {
+  const corepackExecutable = resolveCorepackExecutable(nodeExecutable, platform);
+  if (platform !== "win32") return [corepackExecutable, ["pnpm", ...arguments_]];
+
+  // Node does not directly spawn a .cmd file on Windows. Use the same Corepack
+  // entry point as the pinned Node distribution's shim, without a shell.
+  const entryPoint = path.win32.join(
+    path.win32.dirname(corepackExecutable),
+    "node_modules",
+    "corepack",
+    "dist",
+    "corepack.js",
+  );
+  return [nodeExecutable, [entryPoint, "pnpm", ...arguments_]];
+}
+
 export function createToolchainEnvironment({ environment, nodeExecutable, platform }) {
   const result = {
     ...environment,
@@ -132,7 +148,8 @@ export function runPinnedPnpm(
     platform,
     workspaceRoot: cwd,
   });
-  const result = spawnSync(toolchain.corepackExecutable, ["pnpm", ...arguments_], {
+  const [command, args] = resolvePinnedPnpmCommand(nodeExecutable, platform, arguments_);
+  const result = spawnSync(command, args, {
     cwd,
     env: createToolchainEnvironment({ environment, nodeExecutable, platform }),
     stdio: "inherit",

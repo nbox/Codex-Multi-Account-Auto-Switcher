@@ -10,6 +10,8 @@ import { ConfigurationMutationLeaseManager } from "../binding/mutation-lease.js"
 import { CodexStorageCleanerService, codexStorageCleanerInternals } from "./storage-cleaner.js";
 
 const roots: string[] = [];
+// Linux CI exercises the same POSIX path implementation as the macOS app.
+const storagePlatform = process.platform === "win32" ? "win32" : "darwin";
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -218,7 +220,7 @@ describe("CodexStorageCleanerService", () => {
     const cleaner = new CodexStorageCleanerService({
       codexHome,
       applicationDataDirectory: applicationData,
-      platform: process.platform,
+      platform: storagePlatform,
       discover: () => ({
         status: "found",
         candidate: { path: cli, source: "override", launchMode: "node" },
@@ -327,9 +329,9 @@ describe("CodexStorageCleanerService", () => {
     const disk = path.join(root, "external");
     await mkdir(disk);
     await expect(cleaner.moveBackup(cleaned.backupId!, disk)).resolves.toEqual({
-      sourceRemoved: process.platform !== "win32",
+      sourceRemoved: storagePlatform !== "win32",
     });
-    if (process.platform !== "win32") {
+    if (storagePlatform !== "win32") {
       await expect(
         readFile(path.join(original.locationPath, "manifest.json")),
       ).rejects.toMatchObject({ code: "ENOENT" });
@@ -338,7 +340,7 @@ describe("CodexStorageCleanerService", () => {
     await rename(disk, newMount);
     expect(
       (await cleaner.listBackups()).find((backup) => backup.id === cleaned.backupId)?.available,
-    ).toBe(process.platform === "win32");
+    ).toBe(storagePlatform === "win32");
     const relocated = path.join(newMount, "codex-switcher-cleanup", cleaned.backupId!);
     await expect(cleaner.locateBackup(relocated)).resolves.toBe(cleaned.backupId);
     const conflicting = path.join(codexHome, "archived_sessions", "already-there.jsonl");
@@ -394,7 +396,7 @@ describe("CodexStorageCleanerService", () => {
     const cleaner = new CodexStorageCleanerService({
       codexHome,
       applicationDataDirectory,
-      platform: process.platform,
+      platform: storagePlatform,
       discover: () => ({
         status: "found",
         candidate: {
@@ -495,7 +497,7 @@ describe("CodexStorageCleanerService", () => {
     const cleaner = new CodexStorageCleanerService({
       codexHome,
       applicationDataDirectory: applicationData,
-      platform: process.platform,
+      platform: storagePlatform,
       discover: () => ({
         status: "found",
         candidate: { path: cli, source: "override", launchMode: "node" },

@@ -59,7 +59,7 @@ jobs:
         run: corepack pnpm install --frozen-lockfile
 
       - name: Build release planner
-        run: corepack pnpm --filter codex-switcher-release-tools build
+        run: corepack pnpm build:release-tools
 
       - name: Read current and previous desktop versions
         id: versions
@@ -269,7 +269,7 @@ jobs:
         run: corepack pnpm --dir apps/desktop dist:win
 
       - name: Build release inspection tools
-        run: corepack pnpm --filter codex-switcher-release-tools build
+        run: corepack pnpm build:release-tools
 
       - name: Inspect unsigned PE files
         shell: pwsh
@@ -363,7 +363,7 @@ jobs:
 
       - name: Stage the exact public asset set
         run: |
-          corepack pnpm --filter codex-switcher-release-tools build
+          corepack pnpm build:release-tools
           node tools/release/dist/cli.js stage-assets \
             --version "${{ needs.plan.outputs.version }}" \
             --input release/input \
@@ -417,7 +417,7 @@ jobs:
         run: corepack pnpm install --frozen-lockfile
 
       - name: Build release planner
-        run: corepack pnpm --filter codex-switcher-release-tools build
+        run: corepack pnpm build:release-tools
 
       - name: Verify canonical source repository
         shell: bash
@@ -608,7 +608,7 @@ jobs:
         working-directory: source
         run: |
           corepack pnpm install --frozen-lockfile
-          corepack pnpm --filter codex-switcher-release-tools build
+          corepack pnpm build:release-tools
 
       - name: Download exact published assets
         shell: bash

@@ -10,6 +10,7 @@ describe("release planner CLI", () => {
       "utf8",
     );
     expect(workflow).toContain("publication gate");
+    expect(workflow).toContain("run: corepack pnpm build:release-tools");
     expect(workflow).toContain("cancel-in-progress: false");
     expect(workflow).toContain("github.event.before");
     expect(workflow).toContain("should_build");

@@ -10,6 +10,7 @@ import {
   createToolchainEnvironment,
   nodeVersionSatisfiesEngine,
   resolveCorepackExecutable,
+  resolvePinnedPnpmCommand,
 } from "../scripts/workspace-toolchain.mjs";
 
 describe("workspace toolchain", () => {
@@ -34,6 +35,19 @@ describe("workspace toolchain", () => {
       "/opt/node/bin/corepack",
     );
     expect(resolveCorepackExecutable("C:\\Node\\node.exe", "win32")).toBe("C:\\Node\\corepack.cmd");
+  });
+
+  it("uses Node to run the bundled Corepack script on Windows, with literal arguments", () => {
+    const node = "C:\\Program Files\\nodejs\\node.exe";
+    const args = ["install", "--frozen-lockfile", "--dir", "C:\\Project & Tests"];
+    expect(resolvePinnedPnpmCommand(node, "win32", args)).toEqual([
+      node,
+      ["C:\\Program Files\\nodejs\\node_modules\\corepack\\dist\\corepack.js", "pnpm", ...args],
+    ]);
+    expect(resolvePinnedPnpmCommand("/opt/node/bin/node", "linux", args)).toEqual([
+      "/opt/node/bin/corepack",
+      ["pnpm", ...args],
+    ]);
   });
 
   it("places the active Node.js installation first and disables latest-version fallback", () => {

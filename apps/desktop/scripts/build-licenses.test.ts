@@ -263,10 +263,10 @@ describe("packaged component license resources", () => {
   it("links production source only to the configured versioned repository", () => {
     expect(
       sourceNotice(
-        { mode: "production", github: { owner: "contributors", repository: "codex-switcher" } },
+        { mode: "production", github: { owner: "contributors", repository: "Codex-Switcher" } },
         "1.0.0",
       ).source,
-    ).toBe("https://github.com/contributors/codex-switcher/tree/v1.0.0");
+    ).toBe("https://github.com/contributors/Codex-Switcher/tree/v1.0.0");
     expect(() =>
       sourceNotice(
         { mode: "production", github: { owner: "../private", repository: "x" } },

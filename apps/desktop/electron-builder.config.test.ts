@@ -123,8 +123,15 @@ describe("desktop packaging configuration", () => {
     expect(source).toContain('target: "nsis"');
     expect(source).toContain("executableName: product.bundleName");
     expect(source).toContain("executableName: product.executableName");
-    expect(source).toContain('icon: "build/icon.icns"');
-    expect(source).toContain('icon: "build/icon.ico"');
+    const { default: configuration } = (await import(
+      pathToFileURL(path.join(projectRoot, "apps/desktop/electron-builder.config.mjs")).href
+    )) as { readonly default: unknown };
+    expect(configuration).toMatchObject({
+      mac: { icon: "build/icon.icns" },
+      dmg: { icon: "build/icon.icns" },
+      win: { icon: "build/icon.ico" },
+      nsis: { installerIcon: "build/icon.ico", uninstallerIcon: "build/icon.ico" },
+    });
     expect(source).toContain("identity: null");
     expect(source).toContain('afterPack: "scripts/after-pack.cjs"');
     expect(source).toContain("writeUpdateInfo: false");

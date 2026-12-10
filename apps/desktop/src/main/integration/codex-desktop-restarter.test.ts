@@ -423,7 +423,7 @@ describe("Codex desktop restart", () => {
     ).resolves.toBe("launch-failed");
     expect(rollback).toHaveBeenCalledOnce();
 
-    const opened = setup([[], [1234]]);
+    const opened = setup([[], [], [1234]]);
     opened.launch.mockRejectedValueOnce(new Error("launch uncertain"));
     const unsafeRollback = vi.fn().mockResolvedValue(undefined);
     await expect(
@@ -493,7 +493,7 @@ describe("Codex desktop restart", () => {
       .fn()
       .mockResolvedValueOnce([81])
       .mockResolvedValueOnce([81])
-      .mockResolvedValueOnce([]);
+      .mockResolvedValue([]);
     const action = vi.fn().mockResolvedValue(undefined);
     const restarter = new CodexDesktopRestarter({
       discover: () => DISCOVERY,
@@ -594,7 +594,7 @@ describe("Codex desktop restart", () => {
   });
 
   it("refuses to coalesce two distinct stopped-state transactions", async () => {
-    const state = setup([[], [72]]);
+    const state = setup([[], [], [72]]);
     let releaseAction!: () => void;
     let markStarted!: () => void;
     const actionGate = new Promise<void>((resolve) => {
@@ -615,6 +615,31 @@ describe("Codex desktop restart", () => {
     expect(secondAction).not.toHaveBeenCalled();
     releaseAction();
     await expect(first).resolves.toBe("started");
+  });
+
+  it("rechecks an independent CLI that appears during graceful quit before any write", async () => {
+    const state = setup([[41], [], []]);
+    const action = vi.fn().mockResolvedValue(undefined);
+    const restarter = new CodexDesktopRestarter({
+      discover: () => DISCOVERY,
+      discoverDesktop: discoverMacDesktop,
+      platform: "darwin",
+      runtime: {
+        listProcessIds: state.listProcessIds,
+        listAuxiliaryProcessIds: vi.fn().mockResolvedValueOnce([]).mockResolvedValue([81]),
+        listProcessParents: vi.fn().mockResolvedValue([{ processId: 81, parentProcessId: 1 }]),
+        isCurrentProcessDescendantOf: state.isCurrentProcessDescendantOf,
+        requestGracefulQuit: state.requestGracefulQuit,
+        launch: state.launch,
+      },
+      delay: vi.fn().mockResolvedValue(undefined),
+      settleDelayMs: 0,
+    });
+
+    await expect(restarter.restartWithCodexStopped(action)).resolves.toBe("codex-cli-running");
+    expect(state.requestGracefulQuit).toHaveBeenCalledOnce();
+    expect(action).not.toHaveBeenCalled();
+    expect(state.launch).not.toHaveBeenCalled();
   });
 
   it("recognizes direct, transitive and unrelated process ancestry", () => {

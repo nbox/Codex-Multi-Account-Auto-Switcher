@@ -16,6 +16,15 @@ the same screen. **Migrate chats and restart** makes existing chats visible whil
 **Restore native chats**, when shown, returns previously migrated chats to the native provider.
 Save active work before choosing either action.
 
+If Switcher says a separate Codex session is still running, finish or close that session in
+Terminal or your editor, then click **Check processes again**. Choose the account or mode again
+after the warning clears. This check does not change accounts.
+
+If a chat move ran out of disk space, free up space and click **Check recovery options** in the
+chat history warning. The check can take a few minutes. If **Repair and continue** is offered,
+it keeps the verified current history. Only restore an older backup if you understand that it
+can replace newer chats. Checking recovery options doesn't switch accounts.
+
 ## Return to Codex without Switcher
 
 1. Finish or pause active tasks. If Codex is part of ChatGPT, restarting Codex closes ChatGPT too.

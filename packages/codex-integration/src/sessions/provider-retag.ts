@@ -96,6 +96,7 @@ export interface CodexSessionRetagStatus {
   readonly reverse: CodexSessionRetagPreview;
   readonly repairRequired: boolean;
   readonly backupAvailable: boolean;
+  readonly failureCause?: CodexSessionRetagFailureCause | null;
 }
 
 function emptyRetagPreview(
@@ -845,19 +846,31 @@ export class CodexSessionRetagService {
    */
   public async statusNonBlocking(): Promise<CodexSessionRetagStatus> {
     const cached = this.#statusCache;
+    const journal = await this.#journalState();
+    const incident = {
+      repairRequired: journal.exists,
+      failureCause: journal.exists
+        ? journal.journal === null
+          ? ("invalid-journal" as const)
+          : (journal.journal.failureCause ?? null)
+        : null,
+    };
     if (cached !== null) {
-      void this.status().catch(() => undefined);
-      return cached.value;
+      if (!journal.exists) void this.status().catch(() => undefined);
+      return { ...cached.value, ...incident };
     }
-    const [repairRequired, backupAvailable] = await Promise.all([
-      this.#journalState().then(({ exists }) => exists),
-      this.#latestBackup().then((value) => value !== null),
-    ]);
-    void this.status().catch(() => undefined);
+    // A broken or inaccessible backup must not hide an existing recovery marker.
+    const backupAvailable = await this.#latestBackup(
+      journal.exists ? journal.journal?.backupId : undefined,
+    ).then(
+      (backup) => backup !== null,
+      () => false,
+    );
+    if (!journal.exists) void this.status().catch(() => undefined);
     return {
       forward: emptyRetagPreview("openai", CODEX_SWITCHER_PROVIDER_ID),
       reverse: emptyRetagPreview(CODEX_SWITCHER_PROVIDER_ID, "openai"),
-      repairRequired,
+      ...incident,
       backupAvailable,
     };
   }
@@ -1248,7 +1261,18 @@ export class CodexSessionRetagService {
       stage = "backup";
       await this.#prepareBackupRoot();
       await this.#assertBackupCapacity(scan);
-      backup = await this.#createBackup(scan, sourceProvider, targetProvider);
+      const prepared = await this.#createBackup(scan, sourceProvider, targetProvider);
+      try {
+        // Verify the rewrite/rollback working space again after the snapshot was written.
+        // No live file or journal has changed yet, so there is nothing to roll back.
+        await this.#assertBackupCapacity(scan);
+      } catch (error) {
+        await this.#retryFileOperation(() =>
+          fs.rm(prepared.directory, { recursive: true, force: true }),
+        ).catch(() => undefined);
+        throw error;
+      }
+      backup = prepared;
       stage = "journal";
       await this.#writeJournal({
         schemaVersion: 1,
@@ -1855,10 +1879,12 @@ export class CodexSessionRetagService {
       0,
       scan.preview.targetProvider.length - scan.preview.sourceProvider.length,
     );
-    const jsonlRewritePeak = scan.jsonl.reduce(
-      (largest, entry) => Math.max(largest, entry.size + entry.matchedRecords * growthPerRecord),
-      0,
-    );
+    let rewrittenJsonlBytes = 0;
+    let largestOriginal = 0;
+    for (const entry of scan.jsonl) {
+      rewrittenJsonlBytes += entry.size + entry.matchedRecords * growthPerRecord;
+      largestOriginal = Math.max(largestOriginal, entry.size);
+    }
     let copiedDatabaseBytes = 0;
     for (const database of scan.sqlite) {
       for (const relativePath of [
@@ -1874,7 +1900,10 @@ export class CodexSessionRetagService {
         }
       }
     }
-    const required = MIN_FREE_STORAGE_RESERVE_BYTES + jsonlRewritePeak + copiedDatabaseBytes;
+    // The snapshots can retain the original inodes, so each replacement adds bytes.
+    // Leave room for one atomic restore as well as the new copies and SQLite work.
+    const required =
+      MIN_FREE_STORAGE_RESERVE_BYTES + rewrittenJsonlBytes + largestOriginal + copiedDatabaseBytes;
     const available = await this.#availableStorageBytes(this.#codexHome);
     if (!Number.isFinite(available) || available < 0) {
       throw new CodexSessionRetagError(
@@ -2114,6 +2143,20 @@ export class CodexSessionRetagService {
         throw new CodexSessionRetagError("invalid-backup", "Backup checksum verification failed");
       }
       await this.#assertSafeDestination(destination);
+      // Rewriting an unchanged file consumes the same temporary space as a real restore.
+      // In particular, a failed atomic rewrite normally leaves its original in place.
+      const existing = await fs.lstat(destination).catch((error: unknown) => {
+        if (isMissing(error)) return null;
+        throw error;
+      });
+      if (
+        existing?.isFile() &&
+        (this.#platform === "win32" ||
+          entry.mode === null ||
+          (existing.mode & 0o777) === entry.mode) &&
+        (await hashFile(destination)) === entry.sha256
+      )
+        continue;
       const restoredChecksum = await this.#atomicCopyWithHash(
         source,
         destination,

@@ -128,9 +128,10 @@ function historyStatusDto(
     apiVersion: IPC_API_VERSION,
     forward: { ...status.forward, methods: [...status.forward.methods] },
     reverse: { ...status.reverse, methods: [...status.reverse.methods] },
-    repairRequired: status.repairRequired,
+    repairRequired: recovery?.repairRequired ?? status.repairRequired,
     backupAvailable: status.backupAvailable,
     recovery,
+    ...(status.failureCause === undefined ? {} : { failureCause: status.failureCause }),
   };
 }
 
@@ -181,6 +182,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
   readonly #modeTransitions: IntegrationModeTransitionCoordinator | null;
   readonly #mutationMutex = createAsyncMutex();
   #modeRead: Promise<IntegrationModeStatusResponse> | null = null;
+  #historyAssessment: Promise<CodexSessionRecoveryAssessment> | null = null;
 
   public constructor(private readonly options: DesktopIntegrationActionsOptions) {
     this.#modeTransitions =
@@ -397,7 +399,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
     return result.changed ? "updated" : "unchanged";
   }
 
-  public async status(): Promise<IntegrationStatusResponse> {
+  public async status(checkStoppedAction?: true): Promise<IntegrationStatusResponse> {
     const discovery = this.options.discover();
     let status = await this.options.service.inspect();
     const connection = this.options.router.connection();
@@ -411,10 +413,14 @@ export class DesktopIntegrationActions implements IntegrationActions {
         bearerToken: connection.bearerToken,
       });
     }
-    const desktopState = await this.options.desktopRestarter.inspect?.();
+    const [desktopState, stoppedActionPreflight] = await Promise.all([
+      this.options.desktopRestarter.inspect?.(),
+      checkStoppedAction ? this.options.desktopRestarter.preflightStoppedAction() : undefined,
+    ]);
     return {
       ...statusDto(status, discovery),
       ...(desktopState === undefined ? {} : { desktopState }),
+      ...(stoppedActionPreflight === undefined ? {} : { stoppedActionPreflight }),
       operationInProgress: this.#mutationMutex.isLocked(),
     };
   }
@@ -814,6 +820,46 @@ export class DesktopIntegrationActions implements IntegrationActions {
         };
       }
     }
+    if (this.#modeTransitions !== null) {
+      // Modern mode transitions are explicit. Returning migrated chats to the native provider
+      // must not disconnect a managed profile or silently pick a different account.
+      const current = await this.status();
+      if (current.code !== "not-connected" || current.managed || current.bound) {
+        return {
+          apiVersion: IPC_API_VERSION,
+          changed: false,
+          status: current,
+          errorCode: "configuration-conflict",
+        };
+      }
+      let changed = false;
+      let historyError: unknown;
+      const outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
+        try {
+          const stopped = await this.options.service.inspect();
+          if (stopped.code !== "not-connected" || stopped.managed || stopped.bound) {
+            throw new CodexIntegrationError(
+              "configuration-conflict",
+              "Codex configuration changed before chat restoration",
+            );
+          }
+          changed = (
+            await this.options.sessionRetag.reverse({ confirmed: true, codexClosed: true })
+          ).changed;
+        } catch (error) {
+          historyError = error;
+          throw error;
+        }
+      });
+      return {
+        apiVersion: IPC_API_VERSION,
+        changed,
+        status: await this.status(),
+        errorCode: restartSucceeded(outcome) ? null : errorCode(historyError),
+        desktopOutcome: outcome,
+        ...mutationFailure(historyError),
+      };
+    }
     let history: CodexSessionRetagStatus;
     try {
       history = await this.options.sessionRetag.status();
@@ -1160,12 +1206,16 @@ export class DesktopIntegrationActions implements IntegrationActions {
     };
   }
 
-  public async historyStatus(): Promise<SessionHistoryStatusResponse> {
+  public async historyStatus(assessRecovery?: true): Promise<SessionHistoryStatusResponse> {
     const status = await (this.options.sessionRetag.statusNonBlocking?.() ??
       this.options.sessionRetag.status());
-    const recovery = status.repairRequired
-      ? await this.options.sessionRetag.recoveryAssessment()
-      : null;
+    let recovery: CodexSessionRecoveryAssessment | null = null;
+    if (assessRecovery && status.repairRequired) {
+      this.#historyAssessment ??= this.options.sessionRetag.recoveryAssessment().finally(() => {
+        this.#historyAssessment = null;
+      });
+      recovery = await this.#historyAssessment;
+    }
     return historyStatusDto(status, recovery);
   }
 

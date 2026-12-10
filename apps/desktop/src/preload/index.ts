@@ -322,8 +322,11 @@ const rendererApi: RendererApi = Object.freeze({
     );
     return routingStatusResponseSchema.parse(response);
   },
-  async getIntegrationStatus() {
-    const request = integrationStatusRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+  async getIntegrationStatus(checkStoppedAction?: true) {
+    const request = integrationStatusRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      ...(checkStoppedAction === undefined ? {} : { checkStoppedAction }),
+    });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.getIntegrationStatus, request);
     return integrationStatusResponseSchema.parse(response);
   },
@@ -353,8 +356,11 @@ const rendererApi: RendererApi = Object.freeze({
     const response: unknown = await ipcRenderer.invoke(ipcChannels.repairIntegration, request);
     return integrationMutationResponseSchema.parse(response);
   },
-  async getSessionHistoryStatus() {
-    const request = sessionHistoryStatusRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+  async getSessionHistoryStatus(assessRecovery?: true) {
+    const request = sessionHistoryStatusRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      ...(assessRecovery === undefined ? {} : { assessRecovery }),
+    });
     const response: unknown = await ipcRenderer.invoke(
       ipcChannels.getSessionHistoryStatus,
       request,

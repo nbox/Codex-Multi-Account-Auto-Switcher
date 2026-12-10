@@ -3,6 +3,7 @@ import { CodexIntegrationError, CodexSessionRetagError } from "@codex-switcher/c
 import { accountId } from "@codex-switcher/core";
 
 import { DesktopIntegrationActions } from "./desktop-integration-actions.js";
+import type { CodexDesktopRestarter } from "./codex-desktop-restarter.js";
 import { NativeAuthModeError } from "./native-auth-mode.js";
 
 const status = {
@@ -70,7 +71,9 @@ function sessionRetag() {
 }
 function restarter(restart = vi.fn().mockResolvedValue("restarted" as const)) {
   return {
-    preflightStoppedAction: vi.fn().mockResolvedValue("ready" as const),
+    preflightStoppedAction: vi
+      .fn<CodexDesktopRestarter["preflightStoppedAction"]>()
+      .mockResolvedValue("ready"),
     restart,
     restartWithCodexStopped: vi.fn().mockImplementation(async (action: () => Promise<void>) => {
       await action();
@@ -80,6 +83,56 @@ function restarter(restart = vi.fn().mockResolvedValue("restarted" as const)) {
 }
 
 describe("DesktopIntegrationActions", () => {
+  it("returns the journal and current process blocker without running a full recovery assessment", async () => {
+    const retag = sessionRetag();
+    const summary = {
+      ...historyStatus,
+      repairRequired: true,
+      backupAvailable: true,
+      failureCause: "insufficient-storage" as const,
+    };
+    const statusNonBlocking = vi.fn().mockResolvedValue(summary);
+    const desktopRestarter = restarter();
+    desktopRestarter.preflightStoppedAction.mockResolvedValueOnce("codex-cli-running");
+    const actions = new DesktopIntegrationActions({
+      service: {
+        inspect: vi.fn().mockResolvedValue(status),
+        verify: vi.fn(),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+        repair: vi.fn(),
+      },
+      discover: () => ({ status: "not-found", searchedPaths: [] }),
+      router: { connection: () => null },
+      desktopRestarter,
+      sessionRetag: { ...retag, statusNonBlocking },
+    });
+    await expect(actions.status()).resolves.not.toHaveProperty("stoppedActionPreflight");
+    await expect(actions.status(true)).resolves.toMatchObject({
+      stoppedActionPreflight: "codex-cli-running",
+    });
+    await expect(actions.historyStatus()).resolves.toMatchObject({
+      repairRequired: true,
+      failureCause: "insufficient-storage",
+      recovery: null,
+    });
+    expect(retag.recoveryAssessment).not.toHaveBeenCalled();
+    let finishAssessment!: () => void;
+    const assessment = new Promise((resolve) => {
+      finishAssessment = () => resolve({ repairRequired: true, backupState: "valid" });
+    });
+    retag.recoveryAssessment.mockReturnValueOnce(assessment);
+    const a = actions.historyStatus(true);
+    const b = actions.historyStatus(true);
+    await Promise.resolve();
+    await expect(actions.historyStatus()).resolves.toMatchObject({
+      repairRequired: true,
+      recovery: null,
+    });
+    expect(retag.recoveryAssessment).toHaveBeenCalledOnce();
+    finishAssessment();
+    await Promise.all([a, b]);
+  });
   it("does not stop Codex on a known profile mismatch except for the explicit config-only exit", async () => {
     const desktopRestarter = restarter();
     const retag = sessionRetag();
@@ -140,6 +193,26 @@ describe("DesktopIntegrationActions", () => {
     expect(service.connect).not.toHaveBeenCalled();
     expect(retag.apply).not.toHaveBeenCalled();
     expect(retag.reverse).not.toHaveBeenCalled();
+    await expect(actions.disconnect(true)).resolves.toMatchObject({
+      changed: false,
+      errorCode: "configuration-conflict",
+    });
+    expect(service.disconnect).not.toHaveBeenCalled();
+    expect(retag.reverse).not.toHaveBeenCalled();
+    service.inspect.mockResolvedValue({
+      ...status,
+      code: "not-connected",
+      managed: false,
+      bound: false,
+    });
+    retag.reverse.mockResolvedValue({ ...historyStatus.reverse, changed: true });
+    await expect(actions.disconnect(true)).resolves.toMatchObject({
+      changed: true,
+      errorCode: null,
+    });
+    expect(service.disconnect).not.toHaveBeenCalled();
+    expect(retag.reverse).toHaveBeenCalledOnce();
+    expect(activateInterfaceAccountWhileStopped).not.toHaveBeenCalled();
   });
 
   it("disconnects without scanning or restoring history unless separately requested", async () => {

@@ -195,7 +195,7 @@ describe("IntegrationPanel", () => {
     expect(markup).toContain("Chat visibility");
     expect(markup).toContain("Changing chat visibility is a separate action");
     expect(markup).toContain("Migrate chats and restart");
-    expect(markup).toContain("Restore native chats");
+    expect(markup).not.toContain("Restore native chats");
     expect(markup).toContain("Disconnect / restore native");
     expect(markup).not.toContain("thread-");
   });
@@ -316,9 +316,9 @@ describe("IntegrationPanel", () => {
       />,
     );
 
-    expect(markup).toContain('aria-busy="true"');
-    expect(markup).toContain("activity-indicator");
-    expect(markup).toContain("Analyzing local chat history…");
+    expect(markup).not.toContain('aria-busy="true"');
+    expect(markup).not.toContain("activity-indicator");
+    expect(markup).not.toContain("Analyzing local chat history…");
     expect(markup).not.toMatch(/<input[^>]*disabled=""[^>]*type="checkbox"/u);
     expect(markup).toMatch(
       /<button[^>]*class="button button--primary"[^>]*disabled=""[^>]*>Connect Codex<\/button>/u,
@@ -378,7 +378,7 @@ describe("IntegrationPanel", () => {
     );
 
     expect(markup).toContain("Not connected");
-    expect(markup).toContain("Local chat history could not be analyzed.");
+    expect(markup).not.toContain("Local chat history could not be analyzed.");
     expect(markup).toContain('type="checkbox"');
     expect(markup).toContain(">Connect Codex</button>");
     expect(markup).not.toContain("activity-indicator");

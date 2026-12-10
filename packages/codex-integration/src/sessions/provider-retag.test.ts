@@ -12,7 +12,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ConfigurationMutationLeaseManager } from "../binding/mutation-lease.js";
 import {
@@ -434,6 +434,23 @@ describe("CodexSessionRetagService", () => {
     expect(await readdir(backupRoot)).toEqual([]);
   });
 
+  it("budgets for all replacements retained alongside their hard-linked originals", async () => {
+    const codexHome = await fixtureRoot();
+    const record = { model_provider: "openai", id: "thread-1", padding: "a".repeat(1_000) };
+    const first = await writeSession(codexHome, [record]);
+    await writeFile(path.join(path.dirname(first), "second.jsonl"), `${JSON.stringify(record)}\n`);
+    const retag = service(codexHome, undefined, {
+      availableStorageBytes: () => Promise.resolve(512 * 1024 ** 2 + 2_500),
+    });
+    await expect(retag.apply({ confirmed: true, codexClosed: true })).rejects.toMatchObject({
+      stage: "backup",
+      causeCode: "insufficient-storage",
+    });
+    expect(
+      await readdir(path.join(codexHome, "backups", "codex-switcher", "provider-retag")),
+    ).toEqual([]);
+  });
+
   it("normalizes filesystem exhaustion to the bounded storage failure cause", async () => {
     const codexHome = await fixtureRoot();
     await writeSession(codexHome, [{ model_provider: "openai", id: "thread-1" }]);
@@ -447,6 +464,30 @@ describe("CodexSessionRetagService", () => {
       stage: "backup",
       causeCode: "insufficient-storage",
     });
+  });
+
+  it("does not start rewriting history when storage runs low while the backup is written", async () => {
+    const codexHome = await fixtureRoot();
+    const sessionPath = await writeSession(codexHome, [
+      { model_provider: "openai", id: "thread-1" },
+    ]);
+    const before = await readFile(sessionPath);
+    const availableStorageBytes = vi
+      .fn()
+      .mockResolvedValueOnce(10 * 1024 ** 3)
+      .mockResolvedValue(0);
+    const retag = service(codexHome, undefined, { availableStorageBytes });
+
+    await expect(retag.apply({ confirmed: true, codexClosed: true })).rejects.toMatchObject({
+      code: "operation-failed",
+      stage: "backup",
+      causeCode: "insufficient-storage",
+    });
+    expect(availableStorageBytes).toHaveBeenCalledTimes(2);
+    expect(await readFile(sessionPath)).toEqual(before);
+    expect(
+      await readdir(path.join(codexHome, "backups", "codex-switcher", "provider-retag")),
+    ).toEqual([]);
   });
 
   it("removes a partial backup when the scanned session changes before snapshotting", async () => {

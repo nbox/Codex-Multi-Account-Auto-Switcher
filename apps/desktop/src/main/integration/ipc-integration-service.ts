@@ -39,11 +39,11 @@ import type { IpcEndpoint } from "../bootstrap/ipc-endpoint.js";
 import type { LifecycleService } from "../bootstrap/service-lifecycle.js";
 
 export interface IntegrationActions {
-  status(): Promise<IntegrationStatusResponse>;
+  status(checkStoppedAction?: true): Promise<IntegrationStatusResponse>;
   connect(allowFileStoreSetup?: true): Promise<IntegrationMutationResponse>;
   disconnect(restoreChats: boolean): Promise<IntegrationMutationResponse>;
   repair(strategy: IntegrationRepairStrategy): Promise<IntegrationMutationResponse>;
-  historyStatus(): Promise<SessionHistoryStatusResponse>;
+  historyStatus(assessRecovery?: true): Promise<SessionHistoryStatusResponse>;
   adoptSessionHistory(): Promise<RestartCodexResponse>;
   restoreSessionHistory(): Promise<RestartCodexResponse>;
   restartCodex(migrateChats: boolean): Promise<RestartCodexResponse>;
@@ -78,8 +78,10 @@ export class IpcIntegrationService implements LifecycleService {
 
   public start(): void {
     this.endpoint.register(ipcChannels.getIntegrationStatus, async (request) => {
-      integrationStatusRequestSchema.parse(request);
-      return integrationStatusResponseSchema.parse(await this.actions.status());
+      const { checkStoppedAction } = integrationStatusRequestSchema.parse(request);
+      return integrationStatusResponseSchema.parse(
+        await (checkStoppedAction ? this.actions.status(true) : this.actions.status()),
+      );
     });
     this.endpoint.register(ipcChannels.connectIntegration, async (request) => {
       const { allowFileStoreSetup } = connectIntegrationRequestSchema.parse(request);
@@ -98,8 +100,10 @@ export class IpcIntegrationService implements LifecycleService {
       return integrationMutationResponseSchema.parse(await this.actions.repair(parsed.strategy));
     });
     this.endpoint.register(ipcChannels.getSessionHistoryStatus, async (request) => {
-      sessionHistoryStatusRequestSchema.parse(request);
-      return sessionHistoryStatusResponseSchema.parse(await this.actions.historyStatus());
+      const { assessRecovery } = sessionHistoryStatusRequestSchema.parse(request);
+      return sessionHistoryStatusResponseSchema.parse(
+        await (assessRecovery ? this.actions.historyStatus(true) : this.actions.historyStatus()),
+      );
     });
     this.endpoint.register(ipcChannels.adoptSessionHistory, async (request) => {
       adoptSessionHistoryRequestSchema.parse(request);

@@ -678,9 +678,22 @@ export const integrationStatusResponseSchema = z
       ])
       .optional(),
     operationInProgress: z.boolean().optional(),
+    stoppedActionPreflight: z
+      .enum([
+        "ready",
+        "codex-cli-running",
+        "switcher-dependent",
+        "not-found",
+        "ambiguous",
+        "unsupported",
+        "process-check-failed",
+      ])
+      .optional(),
   })
   .strict();
-export const integrationStatusRequestSchema = appStatusRequestSchema;
+export const integrationStatusRequestSchema = appStatusRequestSchema.extend({
+  checkStoppedAction: z.literal(true).optional(),
+});
 export const connectIntegrationRequestSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
@@ -726,7 +739,9 @@ export const sessionRetagPreviewSchema = z
     methods: z.array(z.enum(["jsonl", "sqlite"])).max(2),
   })
   .strict();
-export const sessionHistoryStatusRequestSchema = appStatusRequestSchema;
+export const sessionHistoryStatusRequestSchema = appStatusRequestSchema.extend({
+  assessRecovery: z.literal(true).optional(),
+});
 export const sessionRetagStageSchema = z.enum([
   "preflight",
   "scan",
@@ -789,6 +804,7 @@ export const sessionHistoryStatusResponseSchema = z
     repairRequired: z.boolean(),
     backupAvailable: z.boolean(),
     recovery: sessionRecoveryAssessmentSchema.nullable(),
+    failureCause: sessionRetagFailureCauseSchema.nullable().optional(),
   })
   .strict();
 export const adoptSessionHistoryRequestSchema = appStatusRequestSchema;
@@ -1758,14 +1774,14 @@ export interface RendererApi {
   setAutomaticRoutingPreferences(
     preferences: AutomaticRoutingPreferences,
   ): Promise<RoutingStatusResponse>;
-  getIntegrationStatus(): Promise<IntegrationStatusResponse>;
+  getIntegrationStatus(checkStoppedAction?: true): Promise<IntegrationStatusResponse>;
   connectIntegration(
     consent: true,
     allowFileStoreSetup?: true,
   ): Promise<IntegrationMutationResponse>;
   disconnectIntegration(restoreChats?: boolean): Promise<IntegrationMutationResponse>;
   repairIntegration(strategy: IntegrationRepairStrategy): Promise<IntegrationMutationResponse>;
-  getSessionHistoryStatus(): Promise<SessionHistoryStatusResponse>;
+  getSessionHistoryStatus(assessRecovery?: true): Promise<SessionHistoryStatusResponse>;
   adoptSessionHistory(): Promise<RestartCodexResponse>;
   restoreSessionHistory(): Promise<RestartCodexResponse>;
   restartCodex(migrateChats: boolean): Promise<RestartCodexResponse>;

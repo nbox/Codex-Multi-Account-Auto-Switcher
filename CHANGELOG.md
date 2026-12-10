@@ -47,6 +47,11 @@ Notable user-visible changes are recorded here.
 
 ### Fixed
 
+- Manual and automatic switching explain when a separate Codex process is blocking the change
+  and let you check again without changing accounts. An interrupted chat move has its own recovery
+  action; checking a backup does not block account switching.
+- Moving chat history reserves space for the rewritten files and rollback, then checks again after
+  creating the backup. If the disk fills up, Switcher shows the reason and keeps recovery separate.
 - Switcher checks the actual growth of temporary request files instead of requiring space for
   the maximum possible request. It still protects a disk reserve and distinguishes low disk
   space from a busy temporary-storage budget.

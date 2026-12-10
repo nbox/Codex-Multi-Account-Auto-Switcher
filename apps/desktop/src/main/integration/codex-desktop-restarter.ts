@@ -26,6 +26,7 @@ export type CodexDesktopRestartOutcome =
 
 export type CodexDesktopStoppedActionPreflightOutcome =
   | "ready"
+  | "switcher-dependent"
   | "codex-cli-running"
   | "not-found"
   | "ambiguous"
@@ -198,7 +199,16 @@ export class CodexDesktopRestarter {
     const resolved = this.#resolveTarget(discovery);
     if ("error" in resolved) return resolved.error;
     const inventory = await this.#processInventory(discovery, resolved.target, true);
-    return "error" in inventory ? inventory.error : "ready";
+    if ("error" in inventory) return inventory.error;
+    try {
+      return inventory.running.length > 0 &&
+        (await this.#options.runtime.isCurrentProcessDescendantOf(inventory.running))
+        ? "switcher-dependent"
+        : "ready";
+    } catch (error) {
+      this.#report(error, "descendant-check");
+      return "process-check-failed";
+    }
   }
 
   #beginRestart(
@@ -273,6 +283,10 @@ export class CodexDesktopRestarter {
     }
 
     if (action !== undefined) {
+      // The graceful quit can take seconds. An independent process may have started meanwhile.
+      const current = await this.#processInventory(discovery, resolved.target, true);
+      if ("error" in current) return current.error;
+      if (current.running.length > 0) return "quit-timeout";
       try {
         await action();
       } catch (error) {

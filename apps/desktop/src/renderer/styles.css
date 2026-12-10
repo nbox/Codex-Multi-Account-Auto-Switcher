@@ -478,6 +478,13 @@ h1 {
   font-weight: 700;
 }
 
+.integration-mode__state {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
 .integration-mode__tabs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -970,22 +977,6 @@ h1 {
   line-height: 1.6;
 }
 
-.integration-mode-transition__history {
-  display: grid;
-  gap: 9px;
-  max-width: 760px;
-  padding: 16px;
-  border: 1px solid rgb(74 145 120 / 42%);
-  border-radius: 11px;
-  background: rgb(32 87 69 / 18%);
-}
-
-.integration-mode-transition__history small {
-  color: #7f9e93;
-  font-size: 0.72rem;
-  line-height: 1.5;
-}
-
 .integration-mode-transition__actions {
   display: flex;
   flex-wrap: wrap;
@@ -994,7 +985,19 @@ h1 {
 
 .integration-mode-error {
   display: grid;
-  gap: 7px;
+  gap: 10px;
+}
+
+.integration-mode-error > .button,
+.integration-history > .button {
+  justify-self: start;
+}
+
+.integration-mode-error__details {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
 }
 
 .integration-mode-error small {

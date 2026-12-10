@@ -324,20 +324,24 @@ describe("IntegrationPanel interactions", () => {
       const getSessionHistoryStatus = vi.fn<RendererApi["getSessionHistoryStatus"]>((explicit) =>
         explicit ? assess : Promise.resolve(incident),
       );
-      const getIntegrationStatus = vi.fn<RendererApi["getIntegrationStatus"]>(async () => ({
-        ...NOT_CONNECTED,
-        stoppedActionPreflight: blocked ? "codex-cli-running" : "ready",
-      }));
+      const getIntegrationStatus = vi.fn<RendererApi["getIntegrationStatus"]>(() =>
+        Promise.resolve({
+          ...NOT_CONNECTED,
+          stoppedActionPreflight: blocked ? "codex-cli-running" : "ready",
+        }),
+      );
       let mode = modeStatus("native-manual", FIRST_ACCOUNT_ID);
-      const activateNativeAccount = vi.fn<RendererApi["activateNativeAccount"]>(async () => ({
-        apiVersion: 1,
-        errorCode: null,
-        failurePhase: null,
-        outcome: "restarted",
-        status: (mode = modeStatus("native-manual", SECOND_ACCOUNT_ID)),
-      }));
-      const activateAutomaticIntegration = vi.fn<RendererApi["activateAutomaticIntegration"]>(
-        async () => ({
+      const activateNativeAccount = vi.fn<RendererApi["activateNativeAccount"]>(() =>
+        Promise.resolve({
+          apiVersion: 1,
+          errorCode: null,
+          failurePhase: null,
+          outcome: "restarted",
+          status: (mode = modeStatus("native-manual", SECOND_ACCOUNT_ID)),
+        }),
+      );
+      const activateAutomaticIntegration = vi.fn<RendererApi["activateAutomaticIntegration"]>(() =>
+        Promise.resolve({
           apiVersion: 1,
           errorCode: null,
           failurePhase: null,
@@ -349,7 +353,7 @@ describe("IntegrationPanel interactions", () => {
       installRendererApi({
         getIntegrationStatus,
         getSessionHistoryStatus,
-        getIntegrationMode: vi.fn(async () => mode),
+        getIntegrationMode: vi.fn(() => Promise.resolve(mode)),
         getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
         listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: ACCOUNTS }),
         activateNativeAccount,
@@ -394,7 +398,10 @@ describe("IntegrationPanel interactions", () => {
       }
       expect(restoreSessionHistory).not.toHaveBeenCalled();
       expect(await screen.findByText(/disk ran out of space/)).toBeTruthy();
-      await act(async () => finishAssessment(incident));
+      await act(async () => {
+        finishAssessment(incident);
+        await assess;
+      });
     },
   );
 

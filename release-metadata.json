@@ -35,6 +35,6 @@
   "distribution": {
     "unsigned": true,
     "automaticUpdater": false,
-    "publicReleaseEnabled": false
+    "publicReleaseEnabled": true
   }
 }

@@ -93,7 +93,7 @@ export async function prepareReleaseBundle(input: {
     assets,
     {
       summary: "Unsigned desktop builds for macOS and Windows.",
-      changes: "- Initial release candidate.",
+      changes: `[See the changelog for this version](https://github.com/${input.metadata.github.owner}/${input.metadata.github.repository}/blob/v${input.version}/CHANGELOG.md).`,
     },
   );
 

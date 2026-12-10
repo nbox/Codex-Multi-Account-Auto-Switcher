@@ -126,10 +126,11 @@ the task. Source checks alone do not establish that a live integration works.
 
 ### Native-provider diagnostic candidate
 
-This branch's desktop candidate binds the built-in `openai` provider to the existing loopback
-router. The existing custom-provider table remains an ownership marker and control-plane
-capability, not an override of built-in provider retries. Only the current trusted interface
-account bearer is admitted; pool credentials and selection rules are unchanged.
+Development builds can test the built-in `openai` provider against the existing loopback
+router. Public installers use the managed custom provider. In the diagnostic build, the
+custom-provider table remains an ownership marker and control-plane capability, not an
+override of built-in provider retries. Only the current trusted interface account bearer
+is admitted; pool credentials and selection rules are unchanged.
 
 This is not a production-ready audio fix. Built-in Codex retries differ from the custom
 provider's `request_max_retries = 0`. Any separately approved live trial must use dictation into

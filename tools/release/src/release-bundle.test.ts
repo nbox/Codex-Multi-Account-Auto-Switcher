@@ -86,8 +86,10 @@ Unsigned first use.
     };
     const result = await prepareReleaseBundle(input);
 
-    expect(await readFile(result.releaseNotesPath, "utf8")).toContain("Unsigned");
-    expect(await readFile(result.releaseNotesPath, "utf8")).not.toContain("brew install");
+    const notes = await readFile(result.releaseNotesPath, "utf8");
+    expect(notes).toContain("Unsigned");
+    expect(notes).toContain("/blob/v1.2.3/CHANGELOG.md");
+    expect(notes).not.toContain("brew install");
     expect(result.caskPath).toBeUndefined();
     expect(
       await readFile(path.join(result.outputDirectory, "release-plan.json"), "utf8"),

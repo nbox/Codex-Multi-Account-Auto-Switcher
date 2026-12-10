@@ -10,6 +10,7 @@ export interface RuntimeConfig {
   readonly developmentTraceEnabled: boolean;
   readonly devToolsEnabled: boolean;
   readonly mode: RuntimeMode;
+  readonly nativeProviderDiagnostic?: true;
   readonly dataDirectoryOverride?: string;
   readonly renderer: RendererSource;
   readonly router: {
@@ -101,6 +102,7 @@ export function loadRuntimeConfig(input: RuntimeConfigInput): RuntimeConfig {
       input.environment["CODEX_SWITCHER_DEV_TRACE"] !== "false",
     devToolsEnabled: true,
     mode: "development",
+    nativeProviderDiagnostic: true,
     ...(dataDirectoryOverride === undefined ? {} : { dataDirectoryOverride }),
     renderer: parseDevelopmentRendererUrl(input.environment["DESKTOP_RENDERER_URL"]),
     router: {

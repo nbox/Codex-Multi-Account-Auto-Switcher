@@ -569,8 +569,12 @@ async function startDesktopApplication(): Promise<void> {
     host: runtimeConfig.router.host,
     port: runtimeConfig.router.port,
     localToken: identity.token,
-    // Limited native-provider diagnostic candidate; no account selection changes.
-    verifyNativeBearer: (token) => accounts.nativeAuthMode.verifyInterfaceBearer(token),
+    ...(runtimeConfig.nativeProviderDiagnostic === true
+      ? {
+          verifyNativeBearer: (token: string) =>
+            accounts.nativeAuthMode.verifyInterfaceBearer(token),
+        }
+      : {}),
     selector: accounts.routerPorts.selector,
     credentials: accounts.routerPorts.credentials,
     events: new DevelopmentRoutingEventSink(usageEvents, developmentTrace),

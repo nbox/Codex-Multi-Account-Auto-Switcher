@@ -79,6 +79,7 @@ describe("loadRuntimeConfig", () => {
     });
 
     expect(config.mode).toBe("development");
+    expect(config.nativeProviderDiagnostic).toBe(true);
     expect(config.dataDirectoryOverride).toBe("/tmp/codex-switcher-test");
     expect(config.developmentTraceEnabled).toBe(true);
     expect(config.renderer).toEqual({ kind: "url", url: "http://localhost:5173/" });

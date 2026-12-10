@@ -54,9 +54,19 @@ test("opens the desktop shell, keeps the service alive when hidden, and shuts do
     await expect(page.getByRole("region", { name: "Current status" })).toBeVisible();
     await expect(page.locator("#accounts-list-title")).toBeVisible();
     await expect(page.locator(".account-list, .accounts-empty")).toBeVisible();
-    const accountsToolbarBounds = await page.locator(".accounts-toolbar").boundingBox();
-    expect(accountsToolbarBounds).not.toBeNull();
-    expect(accountsToolbarBounds?.height).toBeLessThan(240);
+    const accountsToolbar = page.locator(".accounts-toolbar");
+    // Hosted runners can open a narrower window than a local desktop.
+    // Verify both layouts at explicit widths rather than assuming one height.
+    for (const [width, direction] of [
+      [960, "column"],
+      [1_400, "row"],
+    ] as const) {
+      await page.setViewportSize({ width, height: 820 });
+      await expect(accountsToolbar).toHaveCSS("flex-direction", direction);
+      expect(
+        await accountsToolbar.evaluate((node) => node.scrollWidth - node.clientWidth),
+      ).toBeLessThanOrEqual(1);
+    }
     await page.locator('nav a[href="#/usage"]').click();
     await expect(page.locator("#usage-title")).toBeVisible();
     await expect(page.locator(".usage-panel")).toHaveAttribute("aria-busy", "false");
@@ -90,7 +100,7 @@ test("opens the desktop shell, keeps the service alive when hidden, and shuts do
       },
     });
     await page.locator('nav a[href="#/storage"]').click();
-    await expect(page.locator(".storage-panel")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Codex storage summary" })).toBeVisible();
     await page.locator('nav a[href="#/integration"]').click();
     await expect(page.locator("#integration-mode-title")).toBeVisible();
     const automaticModeTab = page.getByRole("tab", { name: "Automatic switching" });

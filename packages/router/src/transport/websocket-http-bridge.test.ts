@@ -226,7 +226,9 @@ describe("createWebSocketHttpBridge", () => {
           model: "gpt-test",
           input,
           ...(anchor === undefined ? {} : { previous_response_id: anchor }),
-          ...(bodyMode === "file" ? { padding: "x".repeat(4 * 1024 * 1024) } : {}),
+          // Exercise the file path via the explicit memory threshold below,
+          // without making each recovery turn scan megabytes under coverage.
+          ...(bodyMode === "file" ? { padding: "x".repeat(1_024) } : {}),
         });
         if (bodyMode === "string") await bridge(state.value, payload);
         else {

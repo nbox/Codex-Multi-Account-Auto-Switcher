@@ -67,6 +67,19 @@ export default {
   },
   dmg: {
     icon: macIcon,
+    title: "Install Codex Switcher ${shortVersion}${arch}",
+    background: "build/dmg-background.png",
+    contents: [
+      { x: 138, y: 195, type: "file" },
+      { x: 422, y: 195, type: "link", path: "/Applications" },
+      {
+        x: 280,
+        y: 258,
+        type: "file",
+        path: path.join(import.meta.dirname, "build", "First Launch Help.webloc"),
+      },
+    ],
+    iconSize: 64,
     writeUpdateInfo: false,
   },
   win: {

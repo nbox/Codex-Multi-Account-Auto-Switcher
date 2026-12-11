@@ -58,6 +58,37 @@ describe("desktop packaging configuration", () => {
     ]);
   });
 
+  it("ships macOS first-launch help in the DMG without adding an executable", async () => {
+    const desktopRoot = path.join(projectRoot, "apps/desktop");
+    const { default: configuration } = (await import(
+      pathToFileURL(path.join(desktopRoot, "electron-builder.config.mjs")).href
+    )) as { readonly default: unknown };
+    const shortcut = path.join(desktopRoot, "build", "First Launch Help.webloc");
+    expect(configuration).toMatchObject({
+      dmg: {
+        title: "Install Codex Switcher ${shortVersion}${arch}",
+        background: "build/dmg-background.png",
+        contents: [
+          { type: "file", y: 195 },
+          { type: "link", path: "/Applications", y: 195 },
+          { type: "file", path: shortcut, y: 258 },
+        ],
+      },
+    });
+    const shortcutSource = await readFile(shortcut, "utf8");
+    expect(shortcutSource).toMatch(
+      /<key>URL<\/key>\s*<string>https:\/\/support\.apple\.com\/en-nz\/102445#openanyway<\/string>/u,
+    );
+    for (const [fileName, width, height] of [
+      ["dmg-background.png", 560, 384],
+      ["dmg-background@2x.png", 1120, 768],
+    ] as const) {
+      const png = await readFile(path.join(desktopRoot, "build", fileName));
+      expect(png.toString("ascii", 12, 16)).toBe("IHDR");
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([width, height]);
+    }
+  });
+
   it("defines ad-hoc-signed macOS and unsigned Windows targets from canonical metadata", async () => {
     const metadata = JSON.parse(
       await readFile(path.join(projectRoot, "release-metadata.json"), "utf8"),

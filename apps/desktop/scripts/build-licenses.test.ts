@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -67,22 +67,20 @@ async function fixture(electronVersion = "42.11.10") {
 }
 
 describe("packaged component license resources", () => {
-  it("bundles the verified source references alongside the pinned Electron runtime notices", async () => {
+  it("packages only the original notices for the pinned Electron runtime", async () => {
     const data = await fixture("42.11.16");
-    const notice = "# FFmpeg source references\n";
-    await mkdir(path.join(data.root, "docs"));
-    await writeFile(path.join(data.root, "docs/ffmpeg-source.md"), notice);
+    const originals = ["LICENSE", "LICENSES.chromium.html"];
     await generateLicenseResources({
       workspaceRoot: data.root,
       outputDirectory: data.output,
       recoveryMetafile: emptyRecovery,
     });
-    expect(await readFile(path.join(data.output, "electron/FFMPEG-SOURCE.md"), "utf8")).toBe(
-      notice,
-    );
-    expect(await readFile(path.join(data.output, "inventory.json"), "utf8")).toContain(
-      "electron/FFMPEG-SOURCE.md",
-    );
+    expect((await readdir(path.join(data.output, "electron"))).sort()).toEqual(originals);
+    for (const name of originals) {
+      expect(await readFile(path.join(data.output, "electron", name))).toEqual(
+        await readFile(path.join(data.electron, "dist", name)),
+      );
+    }
   });
 
   it("copies original texts and emits a path-free inventory without inventing a fixture repository", async () => {

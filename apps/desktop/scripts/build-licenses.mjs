@@ -275,14 +275,6 @@ export async function generateLicenseResources({
     if (content.length === 0) throw new Error(`Electron ${name} is empty`);
     electronNotices.push(addResource(`electron/${name}`, content));
   }
-  if (electron.manifest.version === "42.11.16") {
-    electronNotices.push(
-      addResource(
-        "electron/FFMPEG-SOURCE.md",
-        await readFile(path.join(workspaceRoot, "docs/ffmpeg-source.md")),
-      ),
-    );
-  }
   inventory.push({
     name: "electron",
     version: electron.manifest.version,

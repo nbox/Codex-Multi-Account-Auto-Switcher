@@ -22,7 +22,11 @@ macOS と Windows の Codex で複数の ChatGPT アカウントを使えます�
 
 ### Homebrew (macOS)
 
-[Homebrew でインストールする（英語）](../installation.md#homebrew)。
+[Homebrew](https://brew.sh/) がインストール済みなら、ターミナルで次のコマンドを実行し、「アプリケーション」から Switcher を開きます。
+
+```bash
+brew install --cask nbox/tap/codex-multi-account-auto-switcher
+```
 
 ## はじめに
 

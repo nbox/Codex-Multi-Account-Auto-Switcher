@@ -48,7 +48,6 @@ const templateTokens = new Set([
   "windowsX64Url",
   "checksumsUrl",
   "sourceUrl",
-  "ffmpegSourceUrl",
   "documentationUrl",
   "homebrewInstructionsUrl",
   "changes",
@@ -59,7 +58,6 @@ const templateLinkTokens = new Set([
   "${windowsX64Url}",
   "${checksumsUrl}",
   "${sourceUrl}",
-  "${ffmpegSourceUrl}",
   "${documentationUrl}",
   "${homebrewInstructionsUrl}",
 ]);

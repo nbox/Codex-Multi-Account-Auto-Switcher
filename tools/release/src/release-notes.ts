@@ -37,7 +37,6 @@ export function renderReleaseNotes(
     windowsX64Url: assetUrl("windows-x64"),
     checksumsUrl: `${baseUrl}/${assets.checksumsName}`,
     sourceUrl,
-    ffmpegSourceUrl: `https://github.com/${metadata.github.owner}/${metadata.github.repository}/blob/v${assets.version}/docs/ffmpeg-source.md`,
     documentationUrl,
     homebrewInstructionsUrl: `https://github.com/${metadata.homebrew.tapOwner}/${metadata.homebrew.tapRepository}#codex-multi-account-auto-switcher`,
     changes: values.changes,

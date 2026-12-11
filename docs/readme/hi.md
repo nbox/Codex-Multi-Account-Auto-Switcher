@@ -22,7 +22,11 @@ macOS और Windows पर एक ही Codex ऐप में अपने �
 
 ### Homebrew (macOS)
 
-[Homebrew से इंस्टॉल करें (अंग्रेज़ी गाइड)](../installation.md#homebrew)।
+अगर [Homebrew](https://brew.sh/) इंस्टॉल है, तो Terminal में यह कमांड चलाएँ। फिर **Applications** से Switcher खोलें:
+
+```bash
+brew install --cask nbox/tap/codex-multi-account-auto-switcher
+```
 
 ## पहली बार उपयोग
 

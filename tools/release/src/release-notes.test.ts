@@ -44,7 +44,6 @@ describe("release note renderer", () => {
 \${windowsX64Url}
 \${checksumsUrl}
 \${sourceUrl}
-\${ffmpegSourceUrl}
 \${documentationUrl}
 \${homebrewInstructionsUrl}
 Unsigned first use.
@@ -59,7 +58,6 @@ Unsigned first use.
     expect(notes).toContain("/releases/download/v1.2.3/codex-switcher-1.2.3-macos-arm64.dmg");
     expect(notes).not.toContain("brew install");
     expect(notes).toContain("/tree/v1.2.3");
-    expect(notes).toContain("/blob/v1.2.3/docs/ffmpeg-source.md");
     expect(notes).toContain("/blob/main/docs/getting-started.md");
     expect(notes).toContain(
       "/fixture-owner/homebrew-fixture-tap#codex-multi-account-auto-switcher",

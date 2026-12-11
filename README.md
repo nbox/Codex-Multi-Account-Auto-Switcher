@@ -31,7 +31,11 @@ On Mac, open the DMG and drag Switcher into **Applications**. On Windows, run th
 
 ### Homebrew (macOS)
 
-Install from [the Switcher Homebrew tap](docs/installation.md#homebrew).
+If [Homebrew](https://brew.sh/) is installed, run this in Terminal, then open Switcher from **Applications**:
+
+```bash
+brew install --cask nbox/tap/codex-multi-account-auto-switcher
+```
 
 ## First use
 

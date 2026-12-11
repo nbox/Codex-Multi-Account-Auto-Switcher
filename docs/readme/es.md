@@ -22,7 +22,11 @@ En la página de la versión, elige el DMG para Apple Silicon o Intel (**macOS 2
 
 ### Homebrew (macOS)
 
-[Instalar con Homebrew (guía en inglés)](../installation.md#homebrew).
+Si ya tienes [Homebrew](https://brew.sh/), ejecuta este comando en Terminal y abre Switcher desde **Aplicaciones**:
+
+```bash
+brew install --cask nbox/tap/codex-multi-account-auto-switcher
+```
 
 ## Primeros pasos
 

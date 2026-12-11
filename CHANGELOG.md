@@ -11,6 +11,11 @@ Notable user-visible changes are recorded here.
   Live audio is unverified; native client retries differ from the custom-provider path.
   See the trial restrictions in [Contributing](.github/CONTRIBUTING.md#native-provider-diagnostic-candidate).
 
+## 0.1.8
+
+- Added the Homebrew install command to every README and to release notes.
+- Simplified the release download notes and kept the original runtime license files.
+
 ## 0.1.7
 
 - Large requests can retry eligible accounts in a new round after temporary failures.

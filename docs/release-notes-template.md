@@ -11,7 +11,6 @@ ${summary}
 - [Windows x64](${windowsX64Url})
 - [SHA256SUMS.txt](${checksumsUrl})
 - [Source code for this release](${sourceUrl})
-- [FFmpeg source and build references](${ffmpegSourceUrl})
 
 ## Install and first use
 
@@ -24,7 +23,13 @@ sign-in after you consent.
 
 [Get started with Switcher](${documentationUrl}).
 
-On macOS, you can also [install from Homebrew](${homebrewInstructionsUrl}).
+### Homebrew (macOS)
+
+If Homebrew is installed, run this in Terminal to install the version available in the [Switcher tap](${homebrewInstructionsUrl}):
+
+```bash
+brew install --cask nbox/tap/codex-multi-account-auto-switcher
+```
 
 ## Important
 

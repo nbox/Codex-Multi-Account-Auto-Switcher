@@ -22,7 +22,11 @@
 
 ### Homebrew (macOS)
 
-[通过 Homebrew 安装（英文指南）](../installation.md#homebrew)。
+如果已安装 [Homebrew](https://brew.sh/)，请在「终端」中运行以下命令，然后从「应用程序」打开 Switcher。
+
+```bash
+brew install --cask nbox/tap/codex-multi-account-auto-switcher
+```
 
 ## 首次使用
 

@@ -933,11 +933,20 @@ h1 {
   color: #7f9e93;
 }
 
-.integration-history__loading {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 20px;
+.integration-history--help {
+  display: block;
+  border-color: var(--border);
+  background: transparent;
+}
+
+.integration-history--help summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.integration-history--help p {
+  margin: 8px 0;
 }
 
 .integration-history--warning {
@@ -947,10 +956,6 @@ h1 {
 
 .integration-history--warning strong {
   color: #edcc8b;
-}
-
-.integration-history__choice {
-  margin-top: 8px;
 }
 
 .integration-history__action {

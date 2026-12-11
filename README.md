@@ -62,7 +62,7 @@ Pause or finish important tasks before restarting. If you use Codex inside ChatG
 ## Recovery
 
 1. If Codex stops responding, open Switcher and try sending a message again.
-2. If that did not help, save your work. Open **Codex integration → Disconnect / restore native**.
+2. If that did not help, save your work. Open **Codex integration → Turn off automatic switching**.
 3. If prompted, choose your Codex account and click **Use and restart Codex**. Send a short message to check that Codex works without Switcher.
 
 If Switcher will not open, [follow the recovery steps for your installer](docs/uninstall-and-recovery.md#if-switcher-wont-open). You don't need to reinstall Codex or delete its files.

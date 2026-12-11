@@ -45,6 +45,7 @@ const historyStatus = {
 function sessionRetag() {
   return {
     status: vi.fn().mockResolvedValue(historyStatus),
+    statusNonBlocking: vi.fn().mockResolvedValue(historyStatus),
     recoveryAssessment: vi.fn().mockResolvedValue({
       repairRequired: false,
       journalState: "absent",
@@ -204,14 +205,19 @@ describe("DesktopIntegrationActions", () => {
       code: "not-connected",
       managed: false,
       bound: false,
+      chatHistoryTarget: "openai",
     });
-    retag.reverse.mockResolvedValue({ ...historyStatus.reverse, changed: true });
     await expect(actions.disconnect(true)).resolves.toMatchObject({
-      changed: true,
-      errorCode: null,
+      changed: false,
+      errorCode: "configuration-conflict",
     });
     expect(service.disconnect).not.toHaveBeenCalled();
-    expect(retag.reverse).toHaveBeenCalledOnce();
+    expect(retag.reverse).not.toHaveBeenCalled();
+    expect(desktopRestarter.restartWithCodexStopped).toHaveBeenCalledOnce();
+    await expect(actions.restoreSessionHistory()).resolves.toMatchObject({
+      errorCode: "native-profile-changed",
+    });
+    expect(retag.restoreLatest).not.toHaveBeenCalled();
     expect(activateInterfaceAccountWhileStopped).not.toHaveBeenCalled();
   });
 
@@ -1134,7 +1140,11 @@ describe("DesktopIntegrationActions", () => {
     const desktopRestarter = restarter();
     const actions = new DesktopIntegrationActions({
       service: {
-        inspect: vi.fn(),
+        inspect: vi.fn().mockResolvedValue({
+          ...status,
+          code: "connected-and-healthy",
+          chatHistoryTarget: "codex-switcher",
+        }),
         verify: vi.fn(),
         connect: vi.fn(),
         disconnect: vi.fn(),
@@ -1154,6 +1164,37 @@ describe("DesktopIntegrationActions", () => {
     expect(desktopRestarter.restart).not.toHaveBeenCalled();
     expect(desktopRestarter.restartWithCodexStopped).toHaveBeenCalledOnce();
     expect(retag.apply).toHaveBeenCalledWith({ confirmed: true, codexClosed: true });
+  });
+
+  it("does not stop Codex or migrate chats in the OpenAI diagnostic binding", async () => {
+    const retag = sessionRetag();
+    const desktopRestarter = restarter();
+    const service = {
+      inspect: vi.fn().mockResolvedValue({
+        ...status,
+        code: "connected-and-healthy",
+        chatHistoryTarget: "openai",
+      }),
+      verify: vi.fn(),
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      repair: vi.fn(),
+    };
+    const actions = new DesktopIntegrationActions({
+      service,
+      discover: () => ({ status: "not-found", searchedPaths: [] }),
+      router: { connection: () => null },
+      desktopRestarter,
+      sessionRetag: retag,
+    });
+
+    await expect(actions.restartCodex(true)).resolves.toMatchObject({
+      errorCode: "configuration-conflict",
+      historyOutcome: "failed",
+    });
+    expect(desktopRestarter.restartWithCodexStopped).not.toHaveBeenCalled();
+    expect(service.connect).not.toHaveBeenCalled();
+    expect(retag.apply).not.toHaveBeenCalled();
   });
 
   it("restores the journal-selected history backup only inside the stopped-Codex window", async () => {
@@ -1182,6 +1223,7 @@ describe("DesktopIntegrationActions", () => {
     expect(retag.restoreLatest).toHaveBeenCalledWith({
       confirmed: true,
       codexClosed: true,
+      requireActiveTransaction: true,
     });
   });
 
@@ -1213,192 +1255,97 @@ describe("DesktopIntegrationActions", () => {
     });
   });
 
-  it("reverses migrated chats and disconnects as one stopped-Codex workflow", async () => {
-    const disconnectedStatus = {
-      ...status,
-      code: "not-connected" as const,
-      managed: false,
-      bound: false,
-      restartRequired: true,
-    };
-    const service = {
-      inspect: vi.fn().mockResolvedValue(status),
-      verify: vi.fn(),
-      connect: vi.fn(),
-      disconnect: vi.fn().mockResolvedValue({ changed: true, status: disconnectedStatus }),
-      repair: vi.fn(),
-    };
-    const retag = sessionRetag();
-    retag.status.mockResolvedValue({
-      ...historyStatus,
-      reverse: {
-        ...historyStatus.reverse,
-        jsonlFilesScanned: 1,
-        jsonlFilesMatched: 1,
-        jsonlRecordsMatched: 1,
-      },
-    });
-    const order: string[] = [];
-    retag.reverse.mockImplementation(() => {
-      order.push("reverse");
-      return Promise.resolve({ ...historyStatus.reverse, changed: true });
-    });
-    service.disconnect.mockImplementation(() => {
-      order.push("disconnect");
-      return Promise.resolve({ changed: true, status: disconnectedStatus });
-    });
-    const actions = new DesktopIntegrationActions({
-      service,
-      discover: () => ({ status: "not-found", searchedPaths: [] }),
-      router: { connection: () => null },
-      desktopRestarter: restarter(),
-      sessionRetag: retag,
-    });
+  const nativeStatus = {
+    ...status,
+    code: "not-connected" as const,
+    managed: false,
+    bound: false,
+    chatHistoryTarget: "openai" as const,
+  };
 
-    await expect(actions.disconnect(true)).resolves.toMatchObject({
-      changed: true,
-      errorCode: null,
-      status: { code: "not-connected", restartRequired: false },
-    });
-    expect(order).toEqual(["reverse", "disconnect"]);
-    expect(retag.reverse).toHaveBeenCalledWith({ confirmed: true, codexClosed: true });
-  });
-
-  it("preserves the typed chat-history failure returned from a stopped workflow", async () => {
+  function nativeHistoryActions(inspection = nativeStatus, desktopRestarter = restarter()) {
     const service = {
-      inspect: vi.fn().mockResolvedValue(status),
+      inspect: vi.fn().mockResolvedValue(inspection),
       verify: vi.fn(),
       connect: vi.fn(),
       disconnect: vi.fn(),
       repair: vi.fn(),
     };
     const retag = sessionRetag();
-    retag.status.mockResolvedValue({
-      ...historyStatus,
-      reverse: {
-        ...historyStatus.reverse,
-        jsonlFilesScanned: 1,
-        jsonlFilesMatched: 1,
-        jsonlRecordsMatched: 1,
-      },
-    });
-    retag.reverse.mockRejectedValue(
-      new CodexSessionRetagError(
-        "operation-failed",
-        "Insufficient storage for a reversible chat-history update",
-        { stage: "backup", causeCode: "insufficient-storage" },
-      ),
-    );
     const actions = new DesktopIntegrationActions({
       service,
       discover: () => ({ status: "not-found", searchedPaths: [] }),
       router: { connection: () => null },
-      desktopRestarter: restarter(),
+      desktopRestarter,
       sessionRetag: retag,
     });
+    return { actions, service, retag, desktopRestarter };
+  }
 
+  it("returns migrated chats with Codex stopped without touching the native binding", async () => {
+    const { actions, service, retag } = nativeHistoryActions();
+    retag.reverse.mockResolvedValue({ ...historyStatus.reverse, changed: true });
+    await expect(actions.disconnect(true)).resolves.toMatchObject({
+      changed: true,
+      errorCode: null,
+      status: { code: "not-connected" },
+    });
+    expect(retag.reverse).toHaveBeenCalledWith({ confirmed: true, codexClosed: true });
+    expect(retag.status).not.toHaveBeenCalled();
+    expect(service.disconnect).not.toHaveBeenCalled();
+  });
+
+  it("preserves the typed storage failure and lets Codex reopen if no repair is needed", async () => {
+    const { actions, service, retag } = nativeHistoryActions();
+    retag.reverse.mockRejectedValue(
+      new CodexSessionRetagError("operation-failed", "Insufficient space", {
+        stage: "backup",
+        causeCode: "insufficient-storage",
+      }),
+    );
     await expect(actions.disconnect(true)).resolves.toMatchObject({
       changed: false,
       errorCode: "history-operation-failed",
-      desktopOutcome: "stopped-action-failed",
+      desktopOutcome: "restarted",
       failureStage: "backup",
       failureCause: "insufficient-storage",
     });
     expect(service.disconnect).not.toHaveBeenCalled();
   });
 
-  it("restores the native binding even when another Codex process defers chat restoration", async () => {
-    const disconnectedStatus = {
-      ...status,
-      code: "not-connected" as const,
-      managed: false,
-      bound: false,
-      restartRequired: true,
-    };
-    const service = {
-      inspect: vi.fn().mockResolvedValue(status),
-      verify: vi.fn(),
-      connect: vi.fn(),
-      disconnect: vi.fn().mockResolvedValue({ changed: true, status: disconnectedStatus }),
-      repair: vi.fn(),
-    };
-    const retag = sessionRetag();
-    retag.status.mockResolvedValue({
-      ...historyStatus,
-      reverse: {
-        ...historyStatus.reverse,
-        jsonlFilesScanned: 1,
-        jsonlFilesMatched: 1,
-        jsonlRecordsMatched: 1,
-      },
-    });
-    const desktopRestarter = {
-      preflightStoppedAction: vi.fn().mockResolvedValue("ready" as const),
-      restart: vi.fn(),
-      restartWithCodexStopped: vi.fn().mockResolvedValue("codex-cli-running" as const),
-    };
-    const actions = new DesktopIntegrationActions({
-      service,
-      discover: () => ({ status: "not-found", searchedPaths: [] }),
-      router: { connection: () => null },
-      desktopRestarter,
-      sessionRetag: retag,
-    });
-
+  it.each([
+    ["codex-cli-running", "history-processes-running"],
+    ["quit-timeout", "history-stop-failed"],
+  ])("defers a history move on %s without disconnecting", async (desktopOutcome, errorCode) => {
+    const desktopRestarter = restarter();
+    desktopRestarter.restartWithCodexStopped.mockResolvedValue(desktopOutcome);
+    const { actions, service, retag } = nativeHistoryActions(nativeStatus, desktopRestarter);
     await expect(actions.disconnect(true)).resolves.toMatchObject({
-      changed: true,
-      errorCode: "history-processes-running",
-      status: { code: "not-connected", restartRequired: true },
+      changed: false,
+      errorCode,
+      desktopOutcome,
+      status: { code: "not-connected" },
     });
     expect(retag.reverse).not.toHaveBeenCalled();
-    expect(service.disconnect).toHaveBeenCalledOnce();
+    expect(service.disconnect).not.toHaveBeenCalled();
   });
 
-  it("restores the native binding when Codex misses the graceful quit deadline", async () => {
-    const disconnectedStatus = {
-      ...status,
-      code: "not-connected" as const,
-      managed: false,
-      bound: false,
-      restartRequired: true,
-    };
-    const service = {
-      inspect: vi.fn().mockResolvedValue(status),
-      verify: vi.fn(),
-      connect: vi.fn(),
-      disconnect: vi.fn().mockResolvedValue({ changed: true, status: disconnectedStatus }),
-      repair: vi.fn(),
-    };
-    const retag = sessionRetag();
-    retag.status.mockResolvedValue({
-      ...historyStatus,
-      reverse: {
-        ...historyStatus.reverse,
-        jsonlFilesScanned: 25,
-        jsonlFilesMatched: 25,
-        jsonlRecordsMatched: 25,
-      },
-    });
-    const desktopRestarter = {
-      preflightStoppedAction: vi.fn().mockResolvedValue("ready" as const),
-      restart: vi.fn(),
-      restartWithCodexStopped: vi.fn().mockResolvedValue("quit-timeout" as const),
-    };
-    const actions = new DesktopIntegrationActions({
-      service,
-      discover: () => ({ status: "not-found", searchedPaths: [] }),
-      router: { connection: () => null },
-      desktopRestarter,
-      sessionRetag: retag,
-    });
-
+  it("does not retag history for unrecognized providers or an already automatic profile", async () => {
+    const { actions, service, retag, desktopRestarter } = nativeHistoryActions();
+    service.inspect
+      .mockResolvedValueOnce({
+        ...nativeStatus,
+        chatHistoryTarget: undefined,
+      })
+      .mockResolvedValueOnce(status);
     await expect(actions.disconnect(true)).resolves.toMatchObject({
-      changed: true,
-      errorCode: "history-stop-failed",
-      desktopOutcome: "quit-timeout",
-      status: { code: "not-connected", restartRequired: true },
+      errorCode: "configuration-conflict",
     });
+    await expect(actions.disconnect(true)).resolves.toMatchObject({
+      errorCode: "configuration-conflict",
+    });
+    expect(desktopRestarter.restartWithCodexStopped).not.toHaveBeenCalled();
     expect(retag.reverse).not.toHaveBeenCalled();
-    expect(service.disconnect).toHaveBeenCalledOnce();
+    expect(service.disconnect).not.toHaveBeenCalled();
   });
 });

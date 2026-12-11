@@ -166,7 +166,7 @@ os dados locais. Volte a uma versão anterior somente se as notas confirmarem co
 com o banco de dados; não exclua dados para contornar um aviso de esquema mais novo. Consulte
 [atualizações manuais em inglês](../updates.md).
 
-Antes de desinstalar, abra **Integração com o Codex → Desconectar / restaurar configuração nativa**. Se aparecer uma lista de contas, escolha uma e clique em **Usar e reiniciar o Codex**. Envie uma mensagem pelo Codex antes de remover o Switcher.
+Antes de desinstalar, abra **Integração com o Codex → Desativar a troca automática**. Se aparecer uma lista de contas, escolha uma e clique em **Usar e reiniciar o Codex**. Envie uma mensagem pelo Codex antes de remover o Switcher.
 
 Se o Switcher não abrir, [siga as instruções para seu tipo de instalação](../uninstall-and-recovery.md#if-switcher-wont-open) (em inglês).
 

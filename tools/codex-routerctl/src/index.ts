@@ -86,6 +86,7 @@ export interface ParsedRouterCtlArguments {
   readonly command: RouterCtlCommand;
   readonly consent: boolean;
   readonly confirmed: boolean;
+  readonly keepBackup?: true;
   readonly outputPath?: string;
   readonly baseUrl?: string;
   readonly bearerToken?: string;
@@ -131,6 +132,7 @@ export function parseRouterCtlArguments(args: readonly string[]): ParsedRouterCt
   if (!commands.has(command as RouterCtlCommand)) throw new RouterCtlUsageError("Unknown command");
   let consent = false;
   let confirmed = false;
+  let keepBackup: true | undefined;
   let outputPath: string | undefined;
   let baseUrl: string | undefined;
   let bearerToken: string | undefined;
@@ -142,6 +144,9 @@ export function parseRouterCtlArguments(args: readonly string[]): ParsedRouterCt
       index += 1;
     } else if (flag === "--yes") {
       confirmed = true;
+      index += 1;
+    } else if (flag === "--keep-backup") {
+      keepBackup = true;
       index += 1;
     } else if (flag === "--output") {
       const result = takeValue(args, index, flag);
@@ -183,10 +188,16 @@ export function parseRouterCtlArguments(args: readonly string[]): ParsedRouterCt
   if (command !== "export" && outputPath !== undefined) {
     throw new RouterCtlUsageError("--output is valid only for export");
   }
+  if (keepBackup && command !== "history-apply" && command !== "history-reverse") {
+    throw new RouterCtlUsageError(
+      "--keep-backup is valid only for history-apply or history-reverse",
+    );
+  }
   return {
     command: command as RouterCtlCommand,
     consent,
     confirmed,
+    ...(keepBackup === undefined ? {} : { keepBackup }),
     ...(outputPath === undefined ? {} : { outputPath }),
     ...(baseUrl === undefined ? {} : { baseUrl }),
     ...(bearerToken === undefined ? {} : { bearerToken }),
@@ -322,10 +333,15 @@ export async function runRouterCtl(
       io.write(JSON.stringify(adopted));
       return 0;
     }
+    const options = {
+      confirmed: true,
+      codexClosed: true,
+      ...(parsed.keepBackup === undefined ? {} : { keepBackup: parsed.keepBackup }),
+    } as const;
     const result =
       parsed.command === "history-apply"
-        ? await dependencies.sessionRetag.apply({ confirmed: true, codexClosed: true })
-        : await dependencies.sessionRetag.reverse({ confirmed: true, codexClosed: true });
+        ? await dependencies.sessionRetag.apply(options)
+        : await dependencies.sessionRetag.reverse(options);
     io.write(historyResultJson(result));
     return 0;
   }

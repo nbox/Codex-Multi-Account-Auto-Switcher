@@ -249,9 +249,9 @@ describe("codex-routerctl filesystem contract", () => {
     expect(io.output.at(-1)).toContain('"jsonlRecordsMatched":1');
     expect(await readFile(sessionPath, "utf8")).toContain('"model_provider":"openai"');
 
-    await expect(runRouterCtl(["history-apply", "--yes"], state.dependencies, io.io)).resolves.toBe(
-      0,
-    );
+    await expect(
+      runRouterCtl(["history-apply", "--yes", "--keep-backup"], state.dependencies, io.io),
+    ).resolves.toBe(0);
     expect(await readFile(sessionPath, "utf8")).toContain('"model_provider":"codex-switcher"');
     await expect(runRouterCtl(["history-status"], state.dependencies, io.io)).resolves.toBe(0);
     expect(io.output.at(-1)).toContain('"backupAvailable":true');
@@ -264,6 +264,7 @@ describe("codex-routerctl filesystem contract", () => {
     await expect(runRouterCtl(["history-apply", "--yes"], state.dependencies, io.io)).resolves.toBe(
       0,
     );
+    expect(io.output.at(-1)).toContain('"backupCreated":false');
     await writeFile(sessionPath, '{"model_provider":"corrupt"}\n');
     await expect(
       runRouterCtl(["history-restore", "--yes"], state.dependencies, io.io),

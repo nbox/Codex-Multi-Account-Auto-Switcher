@@ -19,6 +19,7 @@ import {
   planEmergencyCodexDetach,
   recoverCodexConfigWithoutBackup,
   restoreCodexConfig,
+  standardHistoryProvider,
   type CodexConfigBindingOptions,
 } from "../config/toml-binding.js";
 
@@ -87,6 +88,7 @@ export interface CodexIntegrationStatus {
   readonly router: CodexRouterHealth;
   readonly restartRequired: boolean;
   readonly emergencyDetachAvailable?: true;
+  readonly chatHistoryTarget?: "openai" | "codex-switcher";
   readonly paths: CodexBindingPaths;
 }
 
@@ -1135,10 +1137,16 @@ export class CodexIntegrationService {
 
   private async profileStatus(artifacts: ArtifactSet): Promise<CodexIntegrationStatus> {
     const status = this.statusFromArtifacts(artifacts, "not-checked");
-    if (artifacts.state === null && artifacts.backup === null) return status;
+    const target = standardHistoryProvider(artifacts.config.content);
+    const verifiedStatus =
+      target !== undefined &&
+      (status.code === "not-connected" || status.code === "connected-router-stopped")
+        ? { ...status, chatHistoryTarget: target }
+        : status;
+    if (artifacts.state === null && artifacts.backup === null) return verifiedStatus;
     try {
       await this.assertProfileArtifacts(artifacts);
-      return status;
+      return verifiedStatus;
     } catch {
       let emergencyDetachAvailable = false;
       try {

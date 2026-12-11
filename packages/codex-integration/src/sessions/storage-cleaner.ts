@@ -14,6 +14,7 @@ import { parseCodexBindingBackup } from "../binding/binding-transaction.js";
 import type { ConfigurationMutationLeaseManager } from "../binding/mutation-lease.js";
 import type { CodexCliCandidate, CodexCliDiscoveryResult } from "../cli/discovery.js";
 import { CodexAppServerClient, type CodexStoredThread } from "./app-server-client.js";
+import { parseSessionRetagBackupManifest } from "./provider-retag.js";
 
 const CLEANUP_MANIFEST_VERSION = 1;
 const CLEANUP_MANIFEST_KIND = "codex-switcher-storage-cleanup";
@@ -29,7 +30,6 @@ const BACKUP_ID_PATTERN =
 const CONFIG_BACKUP_FILE_PATTERN =
   /^codex-config-(\d{1,16})-([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.json$/iu;
 const CONFIG_BACKUP_ID_PREFIX = "integration-config:";
-const PROVIDER_RETAG_MANIFEST_KIND = "codex-switcher-session-retag-backup";
 
 export type CodexStorageThreadKind = "root" | "subagent" | "unknown";
 export type CodexStorageSubagentType =
@@ -141,7 +141,7 @@ export interface CodexStorageCleanerServiceOptions {
   readonly leaseManager: ConfigurationMutationLeaseManager;
   readonly now?: () => Date;
   readonly randomId?: () => string;
-  readonly discardProviderRetagBackup?: () => Promise<boolean>;
+  readonly discardProviderRetagBackup?: (backupId: string) => Promise<boolean>;
   readonly providerRetagBackupDeletable?: () => Promise<boolean>;
 }
 
@@ -377,7 +377,10 @@ async function syncPath(target: string, mode: "r" | "r+"): Promise<void> {
   }
 }
 
-async function directoryBytes(directory: string): Promise<number> {
+async function directoryBytes(
+  directory: string,
+  skipAtRoot?: ReadonlySet<string>,
+): Promise<number> {
   let total = 0;
   const pending = [directory];
   while (pending.length > 0) {
@@ -390,6 +393,7 @@ async function directoryBytes(directory: string): Promise<number> {
       throw error;
     }
     for (const entry of entries) {
+      if (current === directory && skipAtRoot?.has(entry.name) === true) continue;
       const target = path.join(current, entry.name);
       if (entry.isDirectory()) pending.push(target);
       else if (entry.isFile()) total += (await fs.stat(target)).size;
@@ -542,34 +546,6 @@ function parseBackupIndex(source: string): BackupIndex {
   }
 }
 
-function parseProviderRetagManifest(source: string): {
-  readonly backupId: string;
-  readonly createdAt: string;
-  readonly itemCount: number;
-} | null {
-  try {
-    const value = record(JSON.parse(source) as unknown);
-    const backupId = nonEmptyString(value?.["backupId"]);
-    const createdAt = nonEmptyString(value?.["createdAt"]);
-    const entries = value?.["entries"];
-    if (
-      value?.["schemaVersion"] !== 1 ||
-      value?.["kind"] !== PROVIDER_RETAG_MANIFEST_KIND ||
-      backupId === null ||
-      createdAt === null ||
-      !Number.isFinite(Date.parse(createdAt)) ||
-      !BACKUP_ID_PATTERN.test(backupId) ||
-      !Array.isArray(entries) ||
-      entries.length > MAX_ROLLOUT_FILES + 16
-    ) {
-      return null;
-    }
-    return { backupId, createdAt, itemCount: entries.length };
-  } catch {
-    return null;
-  }
-}
-
 function configBackupFileName(backupId: string): string | null {
   if (!backupId.startsWith(CONFIG_BACKUP_ID_PREFIX)) return null;
   const fileName = backupId.slice(CONFIG_BACKUP_ID_PREFIX.length);
@@ -588,7 +564,7 @@ export class CodexStorageCleanerService {
   readonly #defaultBackupRoot: string;
   readonly #backupIndexPath: string;
   readonly #integrationBackupDirectory: string;
-  readonly #discardProviderRetagBackup: (() => Promise<boolean>) | undefined;
+  readonly #discardProviderRetagBackup: ((backupId: string) => Promise<boolean>) | undefined;
   readonly #providerRetagBackupDeletable: (() => Promise<boolean>) | undefined;
 
   public constructor(options: CodexStorageCleanerServiceOptions) {
@@ -892,10 +868,9 @@ export class CodexStorageCleanerService {
       "codex-switcher",
       "provider-retag",
     );
-    const providerBytes = await directoryBytes(providerRoot).catch(() => 0);
-    if (providerBytes > 0) {
-      const latest = await this.#latestProviderRetagBackup(providerRoot);
-      let deletable = latest !== null && this.#discardProviderRetagBackup !== undefined;
+    {
+      const snapshots = await this.#listProviderRetagBackups(providerRoot).catch(() => []);
+      let deletable = snapshots.length > 0 && this.#discardProviderRetagBackup !== undefined;
       if (deletable && this.#providerRetagBackupDeletable !== undefined) {
         try {
           deletable = await this.#providerRetagBackupDeletable();
@@ -903,20 +878,39 @@ export class CodexStorageCleanerService {
           deletable = false;
         }
       }
-      const deletionBlocked =
-        latest !== null && this.#providerRetagBackupDeletable !== undefined && !deletable;
-      result.push({
-        id: "provider-retag",
-        kind: "provider-retag",
-        createdAt: latest?.createdAt ?? safeTimestamp((await fs.stat(providerRoot)).mtimeMs),
-        bytes: providerBytes,
-        itemCount: latest?.itemCount ?? 0,
-        locationPath: latest?.directory ?? providerRoot,
-        available: latest !== null,
-        restorable: false,
-        deletable,
-        ...(deletionBlocked ? { deleteBlockedReason: "active-operation" as const } : {}),
-      });
+      for (const snapshot of snapshots) {
+        result.push({
+          id: `provider-retag:${snapshot.backupId}`,
+          kind: "provider-retag",
+          createdAt: snapshot.createdAt,
+          bytes: snapshot.bytes,
+          itemCount: snapshot.itemCount,
+          locationPath: snapshot.directory,
+          available: true,
+          restorable: false,
+          deletable,
+          ...(!deletable && this.#providerRetagBackupDeletable !== undefined
+            ? { deleteBlockedReason: "active-operation" as const }
+            : {}),
+        });
+      }
+      const unrecognizedBytes = await directoryBytes(
+        providerRoot,
+        new Set(["active-transaction.json", ...snapshots.map(({ backupId }) => backupId)]),
+      ).catch(() => 0);
+      if (unrecognizedBytes > 0) {
+        result.push({
+          id: "provider-retag-unrecognized",
+          kind: "provider-retag",
+          createdAt: "1970-01-01T00:00:00.000Z",
+          bytes: unrecognizedBytes,
+          itemCount: 0,
+          locationPath: providerRoot,
+          available: false,
+          restorable: false,
+          deletable: false,
+        });
+      }
     }
     result.push(...(await this.#listIntegrationConfigBackups()));
     return result.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
@@ -1067,10 +1061,12 @@ export class CodexStorageCleanerService {
         "Backup deletion requires explicit confirmation",
       );
     }
-    if (backupId === "provider-retag") {
+    if (backupId.startsWith("provider-retag:")) {
+      const snapshotId = backupId.slice("provider-retag:".length);
       if (
+        !BACKUP_ID_PATTERN.test(snapshotId) ||
         this.#discardProviderRetagBackup === undefined ||
-        !(await this.#discardProviderRetagBackup())
+        !(await this.#discardProviderRetagBackup(snapshotId))
       ) {
         throw new CodexStorageCleanerError(
           "backup-missing",
@@ -1963,16 +1959,21 @@ export class CodexStorageCleanerService {
     }
   }
 
-  async #latestProviderRetagBackup(providerRoot: string): Promise<{
-    readonly directory: string;
-    readonly createdAt: string;
-    readonly itemCount: number;
-  } | null> {
+  async #listProviderRetagBackups(providerRoot: string): Promise<
+    readonly {
+      readonly backupId: string;
+      readonly directory: string;
+      readonly createdAt: string;
+      readonly itemCount: number;
+      readonly bytes: number;
+    }[]
+  > {
+    const snapshots = [];
     let entries: Dirent[];
     try {
       entries = await fs.readdir(providerRoot, { withFileTypes: true });
     } catch (error) {
-      if (errnoCode(error) === "ENOENT") return null;
+      if (errnoCode(error) === "ENOENT") return [];
       throw error;
     }
     for (const entry of entries
@@ -1987,20 +1988,22 @@ export class CodexStorageCleanerService {
       try {
         const stat = await fs.lstat(directory);
         if (!stat.isDirectory() || stat.isSymbolicLink()) continue;
-        const manifest = parseProviderRetagManifest(
-          await fs.readFile(this.#pathApi.join(directory, "manifest.json"), "utf8"),
-        );
+        const manifestPath = this.#pathApi.join(directory, "manifest.json");
+        if (!(await fs.lstat(manifestPath)).isFile()) continue;
+        const manifest = parseSessionRetagBackupManifest(await fs.readFile(manifestPath, "utf8"));
         if (manifest === null || manifest.backupId !== entry.name) continue;
-        return {
+        snapshots.push({
+          backupId: entry.name,
           directory,
           createdAt: new Date(Date.parse(manifest.createdAt)).toISOString(),
-          itemCount: manifest.itemCount,
-        };
+          itemCount: manifest.entries.length,
+          bytes: await directoryBytes(directory),
+        });
       } catch {
         continue;
       }
     }
-    return null;
+    return snapshots;
   }
 
   async #listIntegrationConfigBackups(): Promise<readonly CodexStorageBackup[]> {

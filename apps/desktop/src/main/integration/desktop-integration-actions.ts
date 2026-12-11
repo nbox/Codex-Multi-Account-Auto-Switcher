@@ -58,8 +58,8 @@ export interface DesktopIntegrationActionsOptions {
     | "restoreLatest"
     | "recoveryAssessment"
     | "adoptVerifiedCurrentState"
-  > &
-    Partial<Pick<CodexSessionRetagService, "statusNonBlocking">>;
+    | "statusNonBlocking"
+  >;
   readonly nativeAuthMode?: Pick<
     NativeAuthModeManager,
     | "status"
@@ -157,25 +157,15 @@ function mutationFailure(
     : {};
 }
 
-function matchedHistoryCount(status: CodexSessionRetagStatus["reverse"]): number {
-  return status.jsonlRecordsMatched + status.sqliteRowsMatched;
-}
-
 function restartSucceeded(outcome: CodexDesktopRestartOutcome): boolean {
   return outcome === "restarted" || outcome === "started";
 }
 
-function historyMutationWasDeferred(outcome: CodexDesktopRestartOutcome): boolean {
-  return (
-    outcome === "switcher-dependent" ||
-    outcome === "not-found" ||
-    outcome === "ambiguous" ||
-    outcome === "unsupported" ||
-    outcome === "process-check-failed" ||
-    outcome === "quit-failed" ||
-    outcome === "quit-timeout" ||
-    outcome === "codex-cli-running"
-  );
+function canRelaunchAfterHistoryFailure(error: unknown): boolean {
+  // History writes either never start, roll back and verify, or leave a pending journal.
+  return error instanceof CodexSessionRetagError
+    ? error.code !== "repair-required"
+    : error instanceof CodexIntegrationError && error.code === "configuration-conflict";
 }
 
 export class DesktopIntegrationActions implements IntegrationActions {
@@ -419,6 +409,9 @@ export class DesktopIntegrationActions implements IntegrationActions {
     ]);
     return {
       ...statusDto(status, discovery),
+      ...(status.chatHistoryTarget === undefined
+        ? {}
+        : { chatHistoryTarget: status.chatHistoryTarget }),
       ...(desktopState === undefined ? {} : { desktopState }),
       ...(stoppedActionPreflight === undefined ? {} : { stoppedActionPreflight }),
       operationInProgress: this.#mutationMutex.isLocked(),
@@ -820,27 +813,35 @@ export class DesktopIntegrationActions implements IntegrationActions {
         };
       }
     }
-    if (this.#modeTransitions !== null) {
-      // Modern mode transitions are explicit. Returning migrated chats to the native provider
-      // must not disconnect a managed profile or silently pick a different account.
-      const current = await this.status();
-      if (current.code !== "not-connected" || current.managed || current.bound) {
-        return {
-          apiVersion: IPC_API_VERSION,
-          changed: false,
-          status: current,
-          errorCode: "configuration-conflict",
-        };
-      }
-      let changed = false;
-      let historyError: unknown;
-      const outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
+    // Returning chats is a history-only action, even for direct IPC callers.
+    const current = await this.status();
+    if (
+      current.code !== "not-connected" ||
+      current.chatHistoryTarget !== "openai" ||
+      (await this.#historyProfileChanged())
+    ) {
+      return {
+        apiVersion: IPC_API_VERSION,
+        changed: false,
+        status: current,
+        errorCode: "configuration-conflict",
+      };
+    }
+    let changed = false;
+    let historyError: unknown;
+    let outcome: CodexDesktopRestartOutcome;
+    try {
+      outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
         try {
           const stopped = await this.options.service.inspect();
-          if (stopped.code !== "not-connected" || stopped.managed || stopped.bound) {
+          if (
+            stopped.code !== "not-connected" ||
+            stopped.chatHistoryTarget !== "openai" ||
+            (await this.#historyProfileChanged())
+          ) {
             throw new CodexIntegrationError(
               "configuration-conflict",
-              "Codex configuration changed before chat restoration",
+              "Codex configuration changed before returning chats",
             );
           }
           changed = (
@@ -848,145 +849,28 @@ export class DesktopIntegrationActions implements IntegrationActions {
           ).changed;
         } catch (error) {
           historyError = error;
-          throw error;
+          if (!canRelaunchAfterHistoryFailure(error)) throw error;
         }
       });
-      return {
-        apiVersion: IPC_API_VERSION,
-        changed,
-        status: await this.status(),
-        errorCode: restartSucceeded(outcome) ? null : errorCode(historyError),
-        desktopOutcome: outcome,
-        ...mutationFailure(historyError),
-      };
-    }
-    let history: CodexSessionRetagStatus;
-    try {
-      history = await this.options.sessionRetag.status();
     } catch (error) {
-      return {
-        apiVersion: IPC_API_VERSION,
-        changed: false,
-        status: await this.status(),
-        errorCode: errorCode(error),
-        ...mutationFailure(error),
-      };
+      historyError ??= error;
+      outcome = "stopped-action-failed";
     }
-    if (history.repairRequired) {
-      return {
-        apiVersion: IPC_API_VERSION,
-        changed: false,
-        status: await this.status(),
-        errorCode: "repair-required",
-      };
-    }
-    if (matchedHistoryCount(history.reverse) > 0) {
-      const resultHolder: {
-        current: Awaited<ReturnType<CodexIntegrationService["disconnect"]>> | null;
-      } = { current: null };
-      let workflowError: unknown;
-      let outcome: CodexDesktopRestartOutcome;
-      try {
-        outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
-          try {
-            await this.options.sessionRetag.reverse({
-              confirmed: true,
-              codexClosed: true,
-            });
-          } catch (error) {
-            workflowError = error;
-            throw error;
-          }
-          try {
-            resultHolder.current = await this.options.service.disconnect();
-          } catch (error) {
-            try {
-              await this.options.sessionRetag.apply({
-                confirmed: true,
-                codexClosed: true,
-              });
-            } catch (compensationError) {
-              workflowError = new AggregateError(
-                [
-                  error instanceof Error ? error : new Error("Integration disconnect failed"),
-                  compensationError instanceof Error
-                    ? compensationError
-                    : new Error("Session retag compensation failed"),
-                ],
-                "Integration disconnect and compensation failed",
-              );
-              throw workflowError;
-            }
-            workflowError = error;
-            throw error;
-          }
-        });
-      } catch (error) {
-        workflowError = error;
-        outcome = "stopped-action-failed";
-      }
-      const result = resultHolder.current;
-      if (result !== null) {
-        return {
-          apiVersion: IPC_API_VERSION,
-          changed: result.changed,
-          status: {
-            ...statusDto(result.status, this.options.discover()),
-            restartRequired: !restartSucceeded(outcome),
-          },
-          errorCode: restartSucceeded(outcome) ? null : "unknown",
-          desktopOutcome: outcome,
-        };
-      }
-      if (workflowError === undefined && historyMutationWasDeferred(outcome)) {
-        try {
-          const disconnected = await this.options.service.disconnect();
-          return {
-            apiVersion: IPC_API_VERSION,
-            changed: disconnected.changed,
-            status: statusDto(disconnected.status, this.options.discover()),
-            errorCode:
-              outcome === "codex-cli-running" || outcome === "switcher-dependent"
-                ? "history-processes-running"
-                : "history-stop-failed",
-            desktopOutcome: outcome,
-          };
-        } catch (error) {
-          return {
-            apiVersion: IPC_API_VERSION,
-            changed: false,
-            status: await this.status(),
-            errorCode: errorCode(error),
-            ...mutationFailure(error),
-          };
-        }
-      }
-      return {
-        apiVersion: IPC_API_VERSION,
-        changed: false,
-        status: await this.status(),
-        errorCode: workflowError === undefined ? "unknown" : errorCode(workflowError),
-        desktopOutcome: outcome,
-        ...mutationFailure(workflowError),
-      };
-    }
-    try {
-      const result = await this.options.service.disconnect();
-      return {
-        apiVersion: IPC_API_VERSION,
-        changed: result.changed,
-        status: statusDto(result.status, this.options.discover()),
-        errorCode: null,
-      };
-    } catch (error) {
-      return {
-        apiVersion: IPC_API_VERSION,
-        changed: false,
-        status: await this.status(),
-        errorCode: errorCode(error),
-        ...mutationFailure(error),
-      };
-    }
+    return {
+      apiVersion: IPC_API_VERSION,
+      changed,
+      status: await this.status(),
+      errorCode:
+        historyError !== undefined
+          ? errorCode(historyError)
+          : restartSucceeded(outcome)
+            ? null
+            : outcome === "codex-cli-running" || outcome === "switcher-dependent"
+              ? "history-processes-running"
+              : "history-stop-failed",
+      desktopOutcome: outcome,
+      ...mutationFailure(historyError),
+    };
   }
 
   async #openWithoutSwitcher(): Promise<IntegrationMutationResponse> {
@@ -1207,8 +1091,10 @@ export class DesktopIntegrationActions implements IntegrationActions {
   }
 
   public async historyStatus(assessRecovery?: true): Promise<SessionHistoryStatusResponse> {
-    const status = await (this.options.sessionRetag.statusNonBlocking?.() ??
-      this.options.sessionRetag.status());
+    const status = await this.options.sessionRetag.statusNonBlocking();
+    if (assessRecovery && !status.repairRequired) {
+      return historyStatusDto(await this.options.sessionRetag.status(), null);
+    }
     let recovery: CodexSessionRecoveryAssessment | null = null;
     if (assessRecovery && status.repairRequired) {
       this.#historyAssessment ??= this.options.sessionRetag.recoveryAssessment().finally(() => {
@@ -1220,12 +1106,16 @@ export class DesktopIntegrationActions implements IntegrationActions {
   }
 
   async #adoptSessionHistory(): Promise<RestartCodexResponse> {
+    if (await this.#historyProfileChanged()) return this.#historyProfileFailure();
     let historyOutcome: RestartCodexResponse["historyOutcome"] = "not-requested";
     let historyError: unknown;
     let outcome: CodexDesktopRestartOutcome;
     try {
       outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
         try {
+          if (await this.#historyProfileChanged()) {
+            throw new CodexIntegrationError("configuration-conflict", "Codex profile changed");
+          }
           const result = await this.options.sessionRetag.adoptVerifiedCurrentState({
             confirmed: true,
             codexClosed: true,
@@ -1254,15 +1144,20 @@ export class DesktopIntegrationActions implements IntegrationActions {
   }
 
   async #restoreSessionHistory(): Promise<RestartCodexResponse> {
+    if (await this.#historyProfileChanged()) return this.#historyProfileFailure();
     let historyOutcome: RestartCodexResponse["historyOutcome"] = "not-requested";
     let historyError: unknown;
     let outcome: CodexDesktopRestartOutcome;
     try {
       outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
         try {
+          if (await this.#historyProfileChanged()) {
+            throw new CodexIntegrationError("configuration-conflict", "Codex profile changed");
+          }
           const result = await this.options.sessionRetag.restoreLatest({
             confirmed: true,
             codexClosed: true,
+            requireActiveTransaction: true,
           });
           historyOutcome = result.restored ? "restored" : "no-backup";
         } catch (error) {
@@ -1288,8 +1183,10 @@ export class DesktopIntegrationActions implements IntegrationActions {
   }
 
   async #restartCodex(migrateChats: boolean): Promise<RestartCodexResponse> {
+    // History-only actions never update the interface account or router binding.
+    if (migrateChats) return this.#moveChatsToSwitcher();
     let outcome: CodexDesktopRestartOutcome;
-    let historyOutcome: RestartCodexResponse["historyOutcome"] = "not-requested";
+    const historyOutcome = "not-requested";
     let operationError: unknown;
     const failure: { phase: NonNullable<IntegrationModeMutationResponse["failurePhase"]> } = {
       phase: "preflight",
@@ -1307,7 +1204,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
         };
       }
       const automaticMode = mode?.mode === "automatic-router";
-      if (!migrateChats && !automaticMode) {
+      if (!automaticMode) {
         outcome = await this.options.desktopRestarter.restart();
       } else {
         outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
@@ -1336,14 +1233,6 @@ export class DesktopIntegrationActions implements IntegrationActions {
                 );
               }
             }
-            if (migrateChats) {
-              failure.phase = "history";
-              const result = await this.options.sessionRetag.apply({
-                confirmed: true,
-                codexClosed: true,
-              });
-              historyOutcome = result.changed ? "migrated" : "unchanged";
-            }
           } catch (error) {
             operationError = error;
             throw error;
@@ -1365,25 +1254,88 @@ export class DesktopIntegrationActions implements IntegrationActions {
       failureCode =
         operationError instanceof NativeAuthModeError
           ? operationError.code
-          : operationError instanceof CodexSessionRetagError
+          : operationError instanceof CodexIntegrationError
             ? operationError.code === "repair-required"
-              ? "history-repair-required"
-              : "history-operation-failed"
-            : operationError instanceof CodexIntegrationError
-              ? operationError.code === "repair-required"
-                ? "integration-repair-required"
-                : operationError.code
-              : "operation-failed";
-      if (failure.phase === "history") {
-        historyOutcome = failureCode === "history-repair-required" ? "repair-required" : "failed";
-      }
+              ? "integration-repair-required"
+              : operationError.code
+            : "operation-failed";
     }
     return {
       apiVersion: IPC_API_VERSION,
       outcome,
       historyOutcome,
       ...(failureCode === null ? {} : { errorCode: failureCode, failurePhase: failure.phase }),
-      ...historyFailure(operationError),
+    };
+  }
+
+  async #moveChatsToSwitcher(): Promise<RestartCodexResponse> {
+    const assertTarget = async () => {
+      const current = await this.status();
+      if (
+        current.code !== "connected-and-healthy" ||
+        current.chatHistoryTarget !== "codex-switcher" ||
+        (await this.#historyProfileChanged())
+      ) {
+        throw new CodexIntegrationError(
+          "configuration-conflict",
+          "Codex is not using the Switcher chat provider",
+        );
+      }
+    };
+    let historyError: unknown;
+    let outcome: CodexDesktopRestartOutcome;
+    let historyOutcome: RestartCodexResponse["historyOutcome"] = "not-requested";
+    try {
+      await assertTarget();
+      outcome = await this.options.desktopRestarter.restartWithCodexStopped(async () => {
+        try {
+          await assertTarget();
+          const result = await this.options.sessionRetag.apply({
+            confirmed: true,
+            codexClosed: true,
+          });
+          historyOutcome = result.changed ? "migrated" : "unchanged";
+        } catch (error) {
+          historyError = error;
+          if (!canRelaunchAfterHistoryFailure(error)) throw error;
+        }
+      });
+    } catch (error) {
+      historyError = error;
+      outcome = "stopped-action-failed";
+    }
+    if (historyError !== undefined) {
+      historyOutcome =
+        historyError instanceof CodexSessionRetagError && historyError.code === "repair-required"
+          ? "repair-required"
+          : "failed";
+    }
+    return {
+      apiVersion: IPC_API_VERSION,
+      outcome,
+      historyOutcome,
+      ...(historyError instanceof CodexIntegrationError &&
+      historyError.code === "configuration-conflict"
+        ? { errorCode: "configuration-conflict" as const }
+        : {}),
+      ...historyFailure(historyError),
+    };
+  }
+
+  async #historyProfileChanged(): Promise<boolean> {
+    return (
+      (await this.options.nativeAuthMode?.status({ readOnly: true }))?.errorCode ===
+      "native-profile-changed"
+    );
+  }
+
+  #historyProfileFailure(): RestartCodexResponse {
+    return {
+      apiVersion: IPC_API_VERSION,
+      outcome: "stopped-action-failed",
+      historyOutcome: "failed",
+      errorCode: "native-profile-changed",
+      failurePhase: "preflight",
     };
   }
 }

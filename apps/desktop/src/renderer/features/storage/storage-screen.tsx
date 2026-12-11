@@ -421,12 +421,18 @@ export function StorageScreen() {
                 )}{" "}
                 · {formatBytes(backup.bytes, locale.formatLocale)}
               </small>
+            ) : backup.kind === "provider-retag" ? (
+              <small>
+                {formatBytes(backup.bytes, locale.formatLocale)} · {t("renderer:storage.unknown")}
+              </small>
             ) : null}
             <details>
               <summary>{backup.locationPath.split(/[\\/]/u).filter(Boolean).at(-1)}</summary>
               <code>{backup.locationPath}</code>
             </details>
-            {!backup.available ? <small>{t("renderer:storage.externalUnavailable")}</small> : null}
+            {!backup.available && backup.kind === "cleanup-recovery" ? (
+              <small>{t("renderer:storage.externalUnavailable")}</small>
+            ) : null}
           </div>
           <div className="storage-backup-actions">
             {backup.restorable && backup.available ? (

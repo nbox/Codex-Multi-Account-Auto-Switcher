@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { zstdCompressSync } from "node:zlib";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ConfigurationMutationLeaseManager } from "../binding/mutation-lease.js";
 import { CodexStorageCleanerService, codexStorageCleanerInternals } from "./storage-cleaner.js";
@@ -456,6 +456,7 @@ describe("CodexStorageCleanerService", () => {
     const configFileName = "codex-config-1785093142131-d2cd5b42-9841-4ad3-8d3b-c26994408d36.json";
     const configBackupPath = path.join(configDirectory, configFileName);
     const providerId = "2026-07-26T01-17-33-517Z-0b02ccb3-84ee-481c-8bb1-19789df3232e";
+    const olderId = providerId.replace("2026-07-26", "2026-07-25");
     const providerDirectory = path.join(
       codexHome,
       "backups",
@@ -483,17 +484,37 @@ describe("CodexStorageCleanerService", () => {
     );
     await mkdir(path.join(providerDirectory, "data"), { recursive: true });
     await writeFile(path.join(providerDirectory, "data", "fixture.jsonl"), "{}\n", "utf8");
+    const providerManifest = {
+      schemaVersion: 1,
+      kind: "codex-switcher-session-retag-backup",
+      backupId: providerId,
+      createdAt: "2026-07-26T01:17:33.517Z",
+      sourceProvider: "openai",
+      targetProvider: "codex-switcher",
+      state: "complete",
+      entries: [
+        {
+          relativePath: "sessions/fixture.jsonl",
+          backupRelativePath: "data/fixture.jsonl",
+          existed: true,
+          sha256: createHash("sha256").update("{}\n").digest("hex"),
+          mode: 0o600,
+        },
+      ],
+    };
+    const manifestText = `${JSON.stringify(providerManifest)}\n`;
+    await writeFile(path.join(providerDirectory, "manifest.json"), manifestText, "utf8");
+    const olderDirectory = path.join(path.dirname(providerDirectory), olderId);
+    await mkdir(olderDirectory);
     await writeFile(
-      path.join(providerDirectory, "manifest.json"),
-      `${JSON.stringify({
-        schemaVersion: 1,
-        kind: "codex-switcher-session-retag-backup",
-        backupId: providerId,
-        createdAt: "2026-07-26T01:17:33.517Z",
-        entries: [{}],
-      })}\n`,
-      "utf8",
+      path.join(olderDirectory, "manifest.json"),
+      JSON.stringify({
+        ...providerManifest,
+        backupId: olderId,
+        createdAt: "2026-07-25T01:17:33.517Z",
+      }),
     );
+    const discardProviderRetagBackup = vi.fn().mockResolvedValue(true);
     const cleaner = new CodexStorageCleanerService({
       codexHome,
       applicationDataDirectory: applicationData,
@@ -506,7 +527,7 @@ describe("CodexStorageCleanerService", () => {
         leasePath: path.join(applicationData, "mutation.lock"),
         owner: "desktop",
       }),
-      discardProviderRetagBackup: () => Promise.resolve(true),
+      discardProviderRetagBackup,
       providerRetagBackupDeletable: () => Promise.resolve(false),
     });
 
@@ -521,14 +542,28 @@ describe("CodexStorageCleanerService", () => {
       }),
     ]);
     expect(inventory.backups.find((backup) => backup.kind === "provider-retag")).toMatchObject({
+      id: `provider-retag:${providerId}`,
       locationPath: providerDirectory,
       itemCount: 1,
+      bytes: Buffer.byteLength(manifestText) + 3,
       deletable: false,
       deleteBlockedReason: "active-operation",
     });
     expect(inventory.backupBytes).toBe(
       inventory.backups.reduce((total, backup) => total + backup.bytes, 0),
     );
+    expect(inventory.backups).toContainEqual(
+      expect.objectContaining({
+        id: `provider-retag:${olderId}`,
+        locationPath: olderDirectory,
+      }),
+    );
+    await expect(cleaner.deleteBackup("provider-retag", true)).rejects.toMatchObject({
+      code: "backup-missing",
+    });
+    expect(discardProviderRetagBackup).not.toHaveBeenCalled();
+    await cleaner.deleteBackup(`provider-retag:${olderId}`, true);
+    expect(discardProviderRetagBackup).toHaveBeenCalledWith(olderId);
 
     await cleaner.deleteBackup(`integration-config:${configFileName}`, true);
     await expect(readFile(configBackupPath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });

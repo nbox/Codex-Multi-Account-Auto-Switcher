@@ -173,14 +173,14 @@ and weekly quotas (when reported), reset times and quota freshness. Compare the 
 the chooser does not automatically select a different paid account or restart Codex. Account
 management, authorization and detailed actions remain on **Dashboard**.
 
-**Disconnect / restore native** opens that same native-account chooser; it does not detach a
+**Turn off automatic switching** opens that same native-account chooser; it does not detach a
 running Codex from the router before you choose an account and confirm the restart.
 
 For an initial connection when **Connect Codex** is shown:
 
 1. Open **Integration**.
 2. Confirm that **Codex CLI** is detected and **Router** is healthy.
-3. Select the configuration-change consent checkbox. Chat visibility is managed separately.
+3. Select the configuration-change consent checkbox. Connecting does not move your chats.
 4. Choose **Connect Codex**.
 5. Wait for **Connected and healthy**.
 
@@ -259,9 +259,9 @@ backward-compatible and is no longer required for normal development or packaged
 
 ## Stop using the router
 
-1. Open **Integration → Disconnect / restore native**.
+1. Open **Integration → Turn off automatic switching**.
 2. If the account picker opens, choose an account and click **Use and restart Codex**. If Switcher restores the configuration without restarting, fully quit and reopen Codex.
-3. Send a short message in Codex before quitting or uninstalling Switcher. If older chats are hidden, use the separate **Restore native chats** action under **Chat visibility**, if shown.
+3. Send a short message in Codex before quitting or uninstalling Switcher. If older chats are hidden, open **Can't see older chats?**, choose **Check for chats to move**, and select **Return chats to standard mode** if offered.
 
 Automatic routing and the sign-in shown by native Codex have separate roles. Both a managed
 automatic interface sign-in and a native-manual switch can transfer a complete native credential

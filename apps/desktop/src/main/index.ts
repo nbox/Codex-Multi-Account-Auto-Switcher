@@ -927,9 +927,9 @@ async function startDesktopApplication(): Promise<void> {
     platform: process.platform,
     discover: discoverInstalledCodex,
     leaseManager: integrationLease,
-    discardProviderRetagBackup: async () =>
-      (await sessionRetag.discardLatestBackup({ confirmed: true })).discarded,
-    providerRetagBackupDeletable: () => sessionRetag.canDiscardLatestBackup(),
+    discardProviderRetagBackup: async (id) =>
+      (await sessionRetag.discardBackup(id, { confirmed: true })).discarded,
+    providerRetagBackupDeletable: () => sessionRetag.canDiscardBackup(),
   });
   const storageActions = new DesktopStorageActions({
     cleaner: storageCleaner,

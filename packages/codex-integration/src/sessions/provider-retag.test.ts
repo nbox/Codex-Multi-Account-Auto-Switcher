@@ -305,7 +305,7 @@ describe("CodexSessionRetagService", () => {
     const retag = service(codexHome, sqlite);
     const originalSessionStat = await stat(sessionPath);
 
-    const applied = await retag.apply({ confirmed: true, codexClosed: true });
+    const applied = await retag.apply({ confirmed: true, codexClosed: true, keepBackup: true });
     expect(applied).toMatchObject({
       changed: true,
       jsonlFilesUpdated: 1,
@@ -366,21 +366,27 @@ describe("CodexSessionRetagService", () => {
     const codexHome = await fixtureRoot();
     const session = await writeSession(codexHome, [{ model_provider: "openai", id: "thread-1" }]);
     const retag = service(codexHome);
-    await retag.apply({ confirmed: true, codexClosed: true });
+    await retag.apply({ confirmed: true, codexClosed: true, keepBackup: true });
     const backupRoot = path.join(codexHome, "backups", "codex-switcher", "provider-retag");
     const [backupId] = await readdir(backupRoot);
     const directory = path.join(backupRoot, backupId!);
+    const newer = await retag.reverse({ confirmed: true, codexClosed: true, keepBackup: true });
     const manifest = JSON.parse(await readFile(path.join(directory, "manifest.json"), "utf8")) as {
       entries: Array<{ backupRelativePath: string }>;
     };
     // Missing/corrupt payloads must not make obsolete snapshots undeletable.
     await writeFile(path.join(directory, manifest.entries[0]!.backupRelativePath), "changed");
     const current = await readFile(session);
-    await expect(retag.canDiscardLatestBackup()).resolves.toBe(true);
-    await expect(retag.discardLatestBackup({ confirmed: true })).resolves.toMatchObject({
+    await expect(retag.canDiscardBackup()).resolves.toBe(true);
+    await expect(retag.discardBackup(backupId!, { confirmed: true })).resolves.toMatchObject({
       discarded: true,
     });
     await expect(stat(directory)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(retag.discardBackup(backupId!, { confirmed: true })).resolves.toEqual({
+      discarded: false,
+      backupId: null,
+    });
+    expect(await readdir(backupRoot)).toEqual([newer.backupId]);
     expect(await readFile(session)).toEqual(current);
   });
 
@@ -388,18 +394,18 @@ describe("CodexSessionRetagService", () => {
     const codexHome = await fixtureRoot();
     await writeSession(codexHome, [{ model_provider: "openai", id: "thread-1" }]);
     const retag = service(codexHome);
-    await retag.apply({ confirmed: true, codexClosed: true });
+    await retag.apply({ confirmed: true, codexClosed: true, keepBackup: true });
     const backupRoot = path.join(codexHome, "backups", "codex-switcher", "provider-retag");
     const before = await readdir(backupRoot);
     await writeFile(path.join(backupRoot, "active-transaction.json"), "invalid-but-active");
-    await expect(retag.canDiscardLatestBackup()).resolves.toBe(false);
-    await expect(retag.discardLatestBackup({ confirmed: true })).rejects.toMatchObject({
+    await expect(retag.canDiscardBackup()).resolves.toBe(false);
+    await expect(retag.discardBackup(before[0]!, { confirmed: true })).rejects.toMatchObject({
       code: "repair-required",
     });
     expect(await readdir(backupRoot)).toEqual(expect.arrayContaining(before));
   });
 
-  it("removes owned incomplete backups and retains one valid rollback snapshot", async () => {
+  it("removes only the current temporary snapshot after a successful move", async () => {
     const codexHome = await fixtureRoot();
     await writeSession(codexHome, [{ model_provider: "openai", id: "thread-1" }]);
     const backupRoot = path.join(codexHome, "backups", "codex-switcher", "provider-retag");
@@ -410,12 +416,40 @@ describe("CodexSessionRetagService", () => {
     await mkdir(path.join(incomplete, "data"), { recursive: true });
     await writeFile(path.join(incomplete, "data", "partial"), "incomplete");
 
-    await service(codexHome).apply({ confirmed: true, codexClosed: true });
+    const retag = service(codexHome);
+    await expect(retag.apply({ confirmed: true, codexClosed: true })).resolves.toMatchObject({
+      changed: true,
+      backupId: null,
+    });
+    expect(await readdir(backupRoot)).toEqual([path.basename(incomplete)]);
+    expect(await readFile(path.join(incomplete, "data", "partial"), "utf8")).toBe("incomplete");
+    await expect(retag.restoreLatest({ confirmed: true, codexClosed: true })).resolves.toEqual({
+      restored: false,
+      backupId: null,
+    });
+  });
 
-    const directories = await readdir(backupRoot);
-    expect(directories).toHaveLength(1);
-    expect(directories[0]).not.toContain("000000000099");
-    await expect(stat(incomplete)).rejects.toMatchObject({ code: "ENOENT" });
+  it("reads only the journal on the ordinary status path and estimates space on demand", async () => {
+    const codexHome = await fixtureRoot();
+    const session = await writeSession(codexHome, [{ model_provider: "openai", id: "thread-1" }]);
+    const databasePath = path.join(codexHome, "state_5.sqlite");
+    await writeFile(databasePath, "fixture");
+    const sqlite = new MemorySqliteAdapter();
+    sqlite.providers.set(databasePath, ["openai"]);
+    const retag = service(codexHome, sqlite);
+    await expect(retag.statusNonBlocking()).resolves.toMatchObject({
+      repairRequired: false,
+      forward: { jsonlFilesScanned: 0 },
+    });
+    // Keep resources available through another event-loop turn to catch an eager background scan.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(sqlite.countCalls).toBe(0);
+    const status = await retag.status();
+    expect(status.forward.requiredFreeBytes).toBeGreaterThan(
+      512 * 1024 * 1024 + (await stat(session)).size,
+    );
+    expect(status.reverse.requiredFreeBytes).toBe(0);
+    expect(sqlite.countCalls).toBeGreaterThan(0);
   });
 
   it("fails before backup creation when reversible rewriting would exhaust storage", async () => {
@@ -541,6 +575,51 @@ describe("CodexSessionRetagService", () => {
         ),
       ),
     ).rejects.toMatchObject({ code: "ENOENT" });
+    expect(
+      await readdir(path.join(codexHome, "backups", "codex-switcher", "provider-retag")),
+    ).toEqual([]);
+  });
+
+  it("keeps a temporary snapshot when rollback fails and removes it after exact recovery", async () => {
+    const codexHome = await fixtureRoot();
+    const session = await writeSession(codexHome, [{ model_provider: "openai", id: "thread-1" }]);
+    const original = await readFile(session);
+    const databasePath = path.join(codexHome, "state_5.sqlite");
+    await writeFile(databasePath, "fixture");
+    const sqlite = new MemorySqliteAdapter();
+    sqlite.providers.set(databasePath, ["openai"]);
+    let failNextFileOperation = false;
+    vi.spyOn(sqlite, "updateProviderRows").mockImplementation(() => {
+      failNextFileOperation = true;
+      return Promise.reject(Object.assign(new Error("disk full"), { code: "ENOSPC" }));
+    });
+    const retag = service(codexHome, sqlite, {
+      retryFileOperation: async (operation) => {
+        if (failNextFileOperation) {
+          failNextFileOperation = false;
+          throw Object.assign(new Error("disk still full"), { code: "ENOSPC" });
+        }
+        return operation();
+      },
+    });
+    await expect(retag.apply({ confirmed: true, codexClosed: true })).rejects.toMatchObject({
+      code: "repair-required",
+    });
+    await expect(retag.statusNonBlocking()).resolves.toMatchObject({
+      repairRequired: true,
+      backupAvailable: true,
+      failureCause: "insufficient-storage",
+    });
+    expect(await readFile(session, "utf8")).toContain('"codex-switcher"');
+    await expect(
+      retag.restoreLatest({ confirmed: true, codexClosed: true }),
+    ).resolves.toMatchObject({
+      restored: true,
+    });
+    expect(await readFile(session)).toEqual(original);
+    expect(
+      await readdir(path.join(codexHome, "backups", "codex-switcher", "provider-retag")),
+    ).toEqual([]);
   });
 
   it("restores the latest checksum-verified backup without account credentials", async () => {
@@ -550,8 +629,13 @@ describe("CodexSessionRetagService", () => {
     ]);
     const original = await readFile(sessionPath);
     const retag = service(codexHome);
-    await retag.apply({ confirmed: true, codexClosed: true });
+    await retag.apply({ confirmed: true, codexClosed: true, keepBackup: true });
     await writeFile(sessionPath, '{"model_provider":"corrupt"}\n');
+
+    await expect(
+      retag.restoreLatest({ confirmed: true, codexClosed: true, requireActiveTransaction: true }),
+    ).resolves.toEqual({ restored: false, backupId: null });
+    expect(await readFile(sessionPath, "utf8")).toContain('"corrupt"');
 
     await expect(
       retag.restoreLatest({ confirmed: true, codexClosed: true }),
@@ -565,13 +649,17 @@ describe("CodexSessionRetagService", () => {
       { type: "session_meta", payload: { id: "thread-1", model_provider: "openai" } },
     ]);
     const first = service(codexHome);
-    await first.apply({ confirmed: true, codexClosed: true });
+    await first.apply({ confirmed: true, codexClosed: true, keepBackup: true });
     const afterFirstMutation = await readFile(sessionPath);
     const second = service(codexHome, undefined, {
       now: () => new Date("2026-07-24T07:00:00.000Z"),
       randomId: () => "00000000-0000-4000-8000-000000000222",
     });
-    const secondResult = await second.reverse({ confirmed: true, codexClosed: true });
+    const secondResult = await second.reverse({
+      confirmed: true,
+      codexClosed: true,
+      keepBackup: true,
+    });
     await writeFile(sessionPath, '{"model_provider":"corrupt"}\n');
     const journalPath = path.join(
       codexHome,
@@ -610,9 +698,23 @@ describe("CodexSessionRetagService", () => {
       "provider-retag",
       "active-transaction.json",
     );
-    await writeFile(journalPath, '{"invalid":true}\n');
+    await writeFile(
+      journalPath,
+      JSON.stringify({
+        schemaVersion: 1,
+        kind: "codex-switcher-session-retag-transaction",
+        backupId: "../outside",
+        sourceProvider: "openai",
+        targetProvider: "codex-switcher",
+        stage: "rollback-required",
+      }),
+    );
 
-    await expect(retag.status()).resolves.toMatchObject({ repairRequired: true });
+    await expect(retag.statusNonBlocking()).resolves.toMatchObject({
+      repairRequired: true,
+      backupAvailable: false,
+      failureCause: "invalid-journal",
+    });
     await expect(retag.restoreLatest({ confirmed: true, codexClosed: true })).rejects.toMatchObject(
       { code: "repair-required" },
     );
@@ -667,7 +769,7 @@ describe("CodexSessionRetagService", () => {
       { type: "session_meta", payload: { id: "thread-1", model_provider: "openai" } },
     ]);
     const retag = service(codexHome);
-    const applied = await retag.apply({ confirmed: true, codexClosed: true });
+    const applied = await retag.apply({ confirmed: true, codexClosed: true, keepBackup: true });
     expect(applied.backupId).not.toBeNull();
     const newerSourceHistory =
       '{"type":"session_meta","payload":{"id":"thread-1","model_provider":"openai"}}\n' +
@@ -718,7 +820,7 @@ describe("CodexSessionRetagService", () => {
     const codexHome = await fixtureRoot();
     await writeSession(codexHome, [{ model_provider: "openai", id: "thread-1" }]);
     const retag = service(codexHome);
-    const applied = await retag.apply({ confirmed: true, codexClosed: true });
+    const applied = await retag.apply({ confirmed: true, codexClosed: true, keepBackup: true });
     const journalPath = path.join(
       codexHome,
       "backups",
@@ -826,6 +928,26 @@ describe("CodexSessionRetagService", () => {
     restored.close();
     expect(row.model_provider).toBe("openai");
   });
+
+  it.skipIf(process.platform === "win32")(
+    "refuses a move when a backup parent is a symbolic link",
+    async () => {
+      const codexHome = await fixtureRoot();
+      const session = await writeSession(codexHome, [{ model_provider: "openai", id: "thread-1" }]);
+      const original = await readFile(session);
+      const elsewhere = path.join(path.dirname(codexHome), "elsewhere");
+      await mkdir(elsewhere);
+      await symlink(elsewhere, path.join(codexHome, "backups"), "dir");
+      await expect(
+        service(codexHome).apply({ confirmed: true, codexClosed: true }),
+      ).rejects.toMatchObject({
+        code: "invalid-path",
+        stage: "backup",
+      });
+      expect(await readFile(session)).toEqual(original);
+      expect(await readdir(elsewhere)).toEqual([]);
+    },
+  );
 
   it("fails closed on symbolic links inside the sessions tree", async () => {
     const codexHome = await fixtureRoot();

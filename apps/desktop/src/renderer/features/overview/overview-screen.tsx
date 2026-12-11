@@ -472,7 +472,6 @@ export function OverviewScreen({
       "restart-automatic-codex",
       async () => {
         const result = await window.codexSwitcher.restartCodex(false);
-        void window.codexSwitcher.getSessionHistoryStatus().catch(() => undefined);
         const [statusResponse, modeResponse, integrationResponse] = await Promise.all([
           window.codexSwitcher.getAppStatus(),
           window.codexSwitcher.getIntegrationMode(),

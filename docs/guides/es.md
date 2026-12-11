@@ -168,7 +168,7 @@ normales conservan los datos locales. Vuelve a una versión anterior solo si sus
 la compatibilidad de la base de datos; no borres datos para eludir una advertencia de esquema más
 nuevo. Consulta [actualizaciones manuales en inglés](../updates.md).
 
-Antes de desinstalar, abre **Integración con Codex → Desconectar y restaurar**. Si aparece el selector de cuentas, elige una y pulsa **Usar y reiniciar Codex**. Envía un mensaje desde Codex antes de quitar Switcher.
+Antes de desinstalar, abre **Integración con Codex → Desactivar el cambio automático**. Si aparece el selector de cuentas, elige una y pulsa **Usar y reiniciar Codex**. Envía un mensaje desde Codex antes de quitar Switcher.
 
 Si Switcher no abre, [sigue las instrucciones para tu instalación](../uninstall-and-recovery.md#if-switcher-wont-open) (en inglés).
 

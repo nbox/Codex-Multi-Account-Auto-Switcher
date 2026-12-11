@@ -4,6 +4,10 @@ Notable user-visible changes are recorded here.
 
 ## Unreleased
 
+- Switching modes, changing accounts, and restarting Codex no longer scan chat history. If older
+  chats are missing, check them separately in **Can't see older chats?** and see the disk space
+  needed before moving them. Rollback copies are temporary unless recovery is still needed.
+
 ### Diagnostic candidate — not release-ready
 
 - A limited built-in `openai` loopback binding for investigating missing Desktop dictation,

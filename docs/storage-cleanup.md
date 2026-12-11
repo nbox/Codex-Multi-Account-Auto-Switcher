@@ -67,10 +67,10 @@ space before deleting. Copies are not offered for compressed or paginated chat f
 moving a copy, Switcher keeps the original if it cannot verify that the destination saved it.
 Restore does not overwrite a different chat and may not restore custom titles or project assignments.
 
-The chat-visibility rollback snapshot belongs to the Integration workflow. Storage can delete it
-after checking its managed path, manifest and operation ownership, without rehashing the entire
-payload. Active or unverifiable operations prevent deletion; they do not by themselves prove that
-history repair is needed. Visibility recovery itself remains under **Integration**.
+A separate chat move in **Integration** makes a temporary rollback copy. Changing modes or accounts
+does not make this copy. Switcher normally removes it after verifying the move or rollback, and
+keeps it if recovery is still needed. Storage shows each recognized copy separately. You can delete
+an inactive copy after confirming; unrecognized files are shown without a delete action.
 
 Storage also lists the small rotating `config.toml` backups created by integration changes. These
 archives are individually removable and count toward the backup total. The active recovery artifact

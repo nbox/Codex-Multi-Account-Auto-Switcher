@@ -290,12 +290,16 @@ describe("CodexIntegrationService transaction contract", () => {
     await writeFile(f.paths.configPath, original);
     const integration = service(f.paths);
     await integration.connect({ consent: true, connection: CONNECTION });
+    expect(await integration.inspect()).toMatchObject({ chatHistoryTarget: "codex-switcher" });
     const backup = await readFile(f.paths.backupPath, "utf8");
     await integration.connect({
       consent: true,
       connection: { ...CONNECTION, nativeProviderDiagnostic: true },
     });
-    expect(await integration.inspect()).toMatchObject({ managed: true });
+    expect(await integration.inspect()).toMatchObject({
+      managed: true,
+      chatHistoryTarget: "openai",
+    });
     const native = await readFile(f.paths.configPath, "utf8");
     expect(native).toContain('model_provider = "openai"');
     expect(native).toContain(`openai_base_url = "${CONNECTION.baseUrl}"`);
@@ -306,6 +310,10 @@ describe("CodexIntegrationService transaction contract", () => {
     expect(custom).toContain('openai_base_url = "https://original.example/v1"');
     expect(await readFile(f.paths.backupPath, "utf8")).toBe(backup);
     await integration.disconnect();
+    expect(await integration.inspect()).toMatchObject({
+      code: "not-connected",
+      chatHistoryTarget: "openai",
+    });
     expect(await readFile(f.paths.configPath, "utf8")).toContain(original);
     expect(await readFile(f.paths.configPath, "utf8")).toContain('model = "later-setting"');
     expect(await readFile(historyPath, "utf8")).toBe(history);

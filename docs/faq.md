@@ -14,7 +14,7 @@ Switcher does not repeat a request after Codex starts responding or an action ma
 
 ## Why are some chats missing after I changed modes?
 
-Codex can hide chats from a different provider. Switcher doesn't move chats between accounts. In Switcher, open **Codex integration → Chat visibility**. Use **Migrate chats and restart** to see existing chats while connected. After disconnecting, use **Restore native chats** to bring back chats previously migrated by Switcher. [What to do if the list is still empty](uninstall-and-recovery.md#codex-keeps-reconnecting-or-the-chat-list-looks-empty-after-connecting).
+First return to the mode where you used those chats. To move them between modes, open **Codex integration → Can't see older chats? → Check for chats to move**. Check the space needed before confirming. This does not move chats between accounts. [What to do if the list is still empty](uninstall-and-recovery.md#codex-keeps-reconnecting-or-the-chat-list-looks-empty-after-connecting).
 
 ## Does voice still work?
 
@@ -30,6 +30,6 @@ macOS 26 Tahoe on Apple Silicon or Intel, and Windows 11 x64. There are no Linux
 
 ## How do I restore native Codex?
 
-Open **Codex integration → Disconnect / restore native**. If Switcher shows the account picker, choose an account and click **Use and restart Codex**. Send a short message in Codex to check that it works. If Switcher won't open, follow [the steps for your installer](uninstall-and-recovery.md#if-switcher-wont-open).
+Open **Codex integration → Turn off automatic switching**. If Switcher shows the account picker, choose an account and click **Use and restart Codex**. Send a short message in Codex to check that it works. If Switcher won't open, follow [the steps for your installer](uninstall-and-recovery.md#if-switcher-wont-open).
 
 [Quick start](../README.md#first-use) · [User guide](guides/en.md)

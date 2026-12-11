@@ -68,12 +68,12 @@ describe("IntegrationPanel", () => {
     );
     expect(markup).toContain("Connected and healthy");
     expect(markup).toContain("Detected");
-    expect(markup).toContain("can hide chats created in native Codex");
+    expect(markup).not.toContain("can hide chats created in native Codex");
     expect(markup).toContain("Codex is connected");
     expect(markup).toContain("Native Codex sign-in stays separate");
     expect(markup).toContain("voice transcription");
     expect(markup).not.toContain("Restart Codex");
-    expect(markup).toContain("Disconnect / restore native");
+    expect(markup).toContain("Turn off automatic switching");
     expect(markup).not.toContain('type="checkbox"');
     expect(markup).not.toContain(">Connect Codex</button>");
   });
@@ -126,7 +126,7 @@ describe("IntegrationPanel", () => {
     );
     expect(markup).toContain('type="checkbox"');
     expect(markup).toContain(">Connect Codex</button>");
-    expect(markup).not.toContain("Disconnect / restore native");
+    expect(markup).not.toContain("Turn off automatic switching");
   });
 
   it("exposes repair guidance for drift without exposing paths or credentials", () => {
@@ -160,7 +160,7 @@ describe("IntegrationPanel", () => {
     expect(markup).not.toContain("Application Support");
   });
 
-  it("offers separate explicit migration and native chat restore when history tags differ", () => {
+  it("does not put chat migration in the connection and restart panel", () => {
     const markup = renderToStaticMarkup(
       <IntegrationPanel
         error={null}
@@ -192,11 +192,10 @@ describe("IntegrationPanel", () => {
         status={HEALTHY}
       />,
     );
-    expect(markup).toContain("Chat visibility");
-    expect(markup).toContain("Changing chat visibility is a separate action");
-    expect(markup).toContain("Migrate chats and restart");
-    expect(markup).not.toContain("Restore native chats");
-    expect(markup).toContain("Disconnect / restore native");
+    expect(markup).not.toContain("Check for chats to move");
+    expect(markup).not.toContain("Migrate chats and restart");
+    expect(markup).not.toContain("Return chats to standard mode");
+    expect(markup).toContain("Turn off automatic switching");
     expect(markup).not.toContain("thread-");
   });
 
@@ -243,7 +242,7 @@ describe("IntegrationPanel", () => {
     expect(markup).not.toContain("Migrate chats and restart");
   });
 
-  it("offers chat-only recovery when the native binding is already restored", () => {
+  it("keeps an explicit chat move out of the disconnected binding panel", () => {
     const markup = renderToStaticMarkup(
       <IntegrationPanel
         error="Native configuration was restored; chat restoration is still pending."
@@ -287,8 +286,8 @@ describe("IntegrationPanel", () => {
       />,
     );
 
-    expect(markup).toContain("Changing chat visibility is a separate action");
-    expect(markup).toContain(">Restore native chats</button>");
+    expect(markup).not.toContain("Check for chats to move");
+    expect(markup).not.toContain(">Return chats to standard mode</button>");
     expect(markup).not.toContain("Migrate chats and restart");
   });
 
@@ -349,7 +348,7 @@ describe("IntegrationPanel", () => {
       /<button[^>]*class="button button--primary integration-restart__button"[^>]*disabled=""[^>]*>Restart Codex<\/button>/u,
     );
     expect(markup).not.toMatch(
-      /<button[^>]*class="button"[^>]*disabled=""[^>]*>Disconnect \/ restore native<\/button>/u,
+      /<button[^>]*class="button"[^>]*disabled=""[^>]*>Turn off automatic switching<\/button>/u,
     );
   });
 

@@ -154,7 +154,7 @@ the application or run its installer. Homebrew users can run `brew update` follo
 Downgrade only when release notes confirm database compatibility; do not delete data to bypass
 a newer-schema warning. See [manual updates](../updates.md).
 
-Before uninstalling, open **Integration → Disconnect / restore native**. If Switcher opens an account picker, choose an account and click **Use and restart Codex**. Open Codex and send a short message to check that it works without Switcher, then uninstall Switcher normally.
+Before uninstalling, open **Integration → Turn off automatic switching**. If Switcher opens an account picker, choose an account and click **Use and restart Codex**. Open Codex and send a short message to check that it works without Switcher, then uninstall Switcher normally.
 
 If Switcher will not open, follow [the recovery guide for your installation](../uninstall-and-recovery.md#if-switcher-wont-open). A normal uninstall keeps Switcher data. Do not delete Codex files to fix a connection problem.
 

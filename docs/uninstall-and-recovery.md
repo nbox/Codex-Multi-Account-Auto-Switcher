@@ -11,10 +11,10 @@
    Switcher, connect Codex again if the screen now says **Not connected**.
 4. Open Codex and send a short message. To use Codex without Switcher, follow the steps below.
 
-If the chat list looks empty but Codex can send messages, use the **Chat visibility** section on
-the same screen. **Migrate chats and restart** makes existing chats visible while connected.
-**Restore native chats**, when shown, returns previously migrated chats to the native provider.
-Save active work before choosing either action.
+If older chats are missing but Codex still sends messages, first return to the mode where you
+used those chats. To move them between modes, open **Can't see older chats?** on the Integration
+screen and click **Check for chats to move**. Switcher shows the disk space needed before you
+confirm. Save active work first: this action restarts Codex.
 
 If Switcher says a separate Codex session is still running, finish or close that session in
 Terminal or your editor, then click **Check processes again**. Choose the account or mode again
@@ -28,15 +28,16 @@ can replace newer chats. Checking recovery options doesn't switch accounts.
 ## Return to Codex without Switcher
 
 1. Finish or pause active tasks. If Codex is part of ChatGPT, restarting Codex closes ChatGPT too.
-2. In Switcher, open **Codex integration** and click **Disconnect / restore native**. If Switcher
+2. In Switcher, open **Codex integration** and click **Turn off automatic switching**. If Switcher
    is already disconnected and you want to change accounts, choose **Native manual** instead.
 3. Choose an account and click **Use and restart Codex**. If Codex does not reopen, start it yourself
    from Applications on Mac or from the Start menu on Windows.
 4. Send a short message in Codex. If Codex asks you to sign in, do it in Codex.
 
 If you see **Open Codex without Switcher** instead of the account picker, use that button. If
-previously migrated chats are missing, click **Restore native chats** in **Chat visibility** when
-that action is offered. After Codex works without Switcher, quit Switcher before uninstalling.
+previously migrated chats are missing, use **Can't see older chats? → Check for chats to move** and
+select **Return chats to standard mode** if offered. After Codex works without Switcher, quit
+Switcher before uninstalling.
 
 ## If Switcher won't open
 
@@ -166,11 +167,11 @@ and replace `doctor` with the subcommand below:
 - `history-status`: report aggregate native/product chat-provider counts and recovery state.
 - `history-assess`: validate the interrupted journal, referenced backup, provider consistency,
   SQLite integrity, and files changed since the backup without writing anything.
-- `history-preview`: preview the native-to-product migration without writing.
+- `history-preview`: preview the native-to-product migration and required free space without writing.
 - `history-apply --yes`: migrate matching chat metadata after Codex is fully closed.
 - `history-reverse --yes`: return product-tagged chat metadata to the native provider.
 - `history-adopt --yes`: when `history-assess` reports `adoptable: true`, keep the verified current
-  history, retain the backup, and remove only the interrupted transaction journal.
+  history and resolve the interrupted transaction without overwriting chats.
 - `history-restore --yes`: restore the exact checksum-verified backup for an interrupted operation,
   or the latest verified backup when no transaction is active. This exact restore can replace
   local chats appended after the backup was created.
@@ -180,13 +181,11 @@ commands refuse to run unless the exact detected Codex Desktop and Codex CLI exe
 closed. They update only `model_provider` metadata, create a private backup first, verify JSONL and
 SQLite results, and roll back automatically on failure.
 
-Switcher retains one verified rollback snapshot because only the latest snapshot can be restored.
-Session JSONL files are snapshotted with filesystem links before their paths are atomically
-replaced, avoiding duplicate multi-gigabyte copies; SQLite files and sidecars are copied because
-SQLite updates them in place. Before a history mutation, Switcher removes only its own strictly
-identified incomplete snapshots, prunes older verified snapshots, and checks that enough space
-remains for the largest rewrite plus a safety reserve. An `insufficient-storage` failure happens
-before chat metadata is changed.
+The rollback copy is normally removed after a verified move or rollback. If recovery is still
+needed, Switcher keeps the copy. Older snapshots are not automatically deleted. Add
+`--keep-backup` to `history-apply` or `history-reverse` to keep that snapshot on purpose.
+Switcher checks free space before and after creating the snapshot. The estimate covers rewritten
+files and rollback; filesystems that cannot use hard links may need more space for the copy.
 
 The CLI `connect` command is intended for a running managed router and requires explicit consent
 plus process-environment connection credentials. Prefer **Integration → Connect Codex** for normal
@@ -205,14 +204,12 @@ use the [installed recovery tool](#if-switcher-wont-open). Do not delete the Cod
 <summary>When a chat-visibility recovery was interrupted</summary>
 
 If chats still look missing after disconnecting and `history-status` shows records under
-`reverse`, prefer **Restore native chats** in Switcher. If Switcher will not open, fully close
+`reverse`, prefer **Return chats to standard mode** in Switcher. If Switcher will not open, fully close
 Codex and use the platform's recovery launcher with `history-reverse --yes` to return the tagged
 chats to the native provider.
 
-If Codex does not finish its graceful shutdown in time, Switcher still restores the native
-configuration atomically but leaves chat metadata unchanged. The Integration screen reports the
-exact desktop outcome and keeps the chat-only recovery action available. Fully close Codex, retry
-that action, and then reopen Codex; Switcher never force-quits the application.
+If Codex does not shut down in time, the chat move does not start. Save your work, close Codex
+and any Codex terminal or editor sessions, then retry. Switcher does not force-quit Codex.
 
 Restoring the native provider from automatic mode does not transfer the currently routed account.
 Managed interface sign-ins and **Native manual** switches install a complete credential while
@@ -266,9 +263,9 @@ a command that writes history. Restoring a backup can replace chats written afte
 When the Integration screen reports a recovery failure, keep the support code. If Switcher opens,
 go to **Diagnostics → Save diagnostic bundle** before requesting help.
 
-If the support code ends in `backup:insufficient-storage`, free disk space and retry. Do not delete
-`~/.codex/sessions`. Old verified Switcher snapshots are pruned automatically before the next
-confirmed history mutation; incomplete product-owned snapshots are also removed automatically.
+If the support code includes `insufficient-storage`, free disk space and retry. Do not delete
+`~/.codex/sessions`. Storage can remove an inactive, recognized Switcher snapshot after you
+confirm. A copy needed for pending recovery cannot be deleted from Storage.
 
 </details>
 

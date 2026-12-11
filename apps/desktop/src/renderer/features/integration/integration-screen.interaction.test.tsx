@@ -227,7 +227,7 @@ describe("IntegrationPanel interactions", () => {
 
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "Disconnect / restore native" }));
+      .click(screen.getByRole("button", { name: "Turn off automatic switching" }));
 
     expect(onDisconnect).toHaveBeenCalledOnce();
     expect(screen.queryByRole("checkbox")).toBeNull();
@@ -272,6 +272,88 @@ describe("IntegrationPanel interactions", () => {
     const status = await screen.findByText("Codex is running.");
     expect(status.closest('[role="note"]')?.textContent).toBe("Codex is running.");
   });
+
+  it.each(["forward", "reverse"] as const)(
+    "requires a separate preview and explicit action for a %s chat move",
+    async (direction) => {
+      const reverse = direction === "reverse";
+      const matches = historyWithMatches(direction);
+      const readHistory = vi
+        .fn<RendererApi["getSessionHistoryStatus"]>()
+        .mockImplementation((detailed) =>
+          Promise.resolve(
+            detailed
+              ? {
+                  ...matches,
+                  [direction]: { ...matches[direction], requiredFreeBytes: 1_234_000_000 },
+                }
+              : HISTORY,
+          ),
+        );
+      const restartCodex = vi.fn<RendererApi["restartCodex"]>().mockResolvedValue({
+        apiVersion: 1,
+        outcome: "restarted",
+        historyOutcome: "migrated",
+      });
+      const integrationStatus: IntegrationStatusResponse = reverse
+        ? { ...NOT_CONNECTED, chatHistoryTarget: "openai" }
+        : {
+            ...NOT_CONNECTED,
+            code: "connected-and-healthy",
+            router: "healthy",
+            managed: true,
+            bound: true,
+            chatHistoryTarget: "codex-switcher",
+          };
+      const disconnectIntegration = vi
+        .fn<RendererApi["disconnectIntegration"]>()
+        .mockResolvedValue({
+          apiVersion: 1,
+          changed: true,
+          status: integrationStatus,
+          errorCode: null,
+          desktopOutcome: "restarted",
+        });
+      installRendererApi({
+        getIntegrationStatus: vi.fn().mockResolvedValue(integrationStatus),
+        getIntegrationMode: vi
+          .fn()
+          .mockResolvedValue(
+            modeStatus(reverse ? "native-manual" : "automatic-router", FIRST_ACCOUNT_ID),
+          ),
+        getRoutingStatus: vi.fn().mockResolvedValue(ROUTING_STATUS),
+        getSessionHistoryStatus: readHistory,
+        listAccounts: vi.fn().mockResolvedValue({ apiVersion: 1, accounts: ACCOUNTS }),
+        restartCodex,
+        disconnectIntegration,
+      });
+      render(<IntegrationScreen />);
+      const user = userEvent.setup();
+      const help = await screen.findByText("Can't see older chats?");
+      expect(help.closest("details")?.open).toBe(false);
+      await user.click(help);
+      expect(readHistory.mock.calls).toEqual([[]]);
+      await user.click(screen.getByRole("button", { name: "Check for chats to move" }));
+      expect(readHistory.mock.calls).toEqual([[], [true]]);
+      expect((await screen.findByText(/1\.24 (GB|gigabytes)/u)).textContent).toContain(
+        "temporary rollback copy",
+      );
+      expect(restartCodex).not.toHaveBeenCalled();
+      expect(disconnectIntegration).not.toHaveBeenCalled();
+      await user.click(
+        screen.getByRole("button", {
+          name: reverse ? "Return chats to standard mode" : "Migrate chats and restart",
+        }),
+      );
+      if (reverse) {
+        expect(disconnectIntegration).toHaveBeenCalledWith(true);
+        expect(restartCodex).not.toHaveBeenCalled();
+      } else {
+        expect(restartCodex).toHaveBeenCalledWith(true);
+        expect(disconnectIntegration).not.toHaveBeenCalled();
+      }
+    },
+  );
 
   it("times out the history summary without blocking the mode or showing a stale warning", async () => {
     let finishExpired!: (value: SessionHistoryStatusResponse) => void;
@@ -536,7 +618,7 @@ describe("IntegrationPanel interactions", () => {
     await waitFor(() => expect(connectIntegration).toHaveBeenCalledWith(true));
     expect(await screen.findByText("Codex connected.")).toBeInstanceOf(HTMLElement);
 
-    await user.click(screen.getByRole("button", { name: "Disconnect / restore native" }));
+    await user.click(screen.getByRole("button", { name: "Turn off automatic switching" }));
 
     expect(await screen.findByText(/The mode has not changed yet/)).toBeTruthy();
     expect(disconnectIntegration).not.toHaveBeenCalled();

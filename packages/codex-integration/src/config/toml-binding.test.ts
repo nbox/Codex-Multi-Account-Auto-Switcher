@@ -9,6 +9,7 @@ import {
   hasCodexSwitcherBinding,
   recoverCodexConfigWithoutBackup,
   restoreCodexConfig,
+  standardHistoryProvider,
   tomlStringLiteral,
 } from "./toml-binding.js";
 
@@ -18,6 +19,17 @@ const options = {
 } as const;
 
 describe("Codex config TOML binding", () => {
+  it.each([
+    ["", "openai"],
+    ['model_provider = "openai" # built-in', "openai"],
+    ['model_provider = "codex-switcher"', "codex-switcher"],
+    [`"model_provider" = 'custom'`, undefined],
+    [`'model_provider' = "openai"`, "openai"],
+    ['profile = "work"', undefined],
+    ['model_provider = "custom"', undefined],
+  ])("recognizes only known history providers in %s", (source, target) => {
+    expect(standardHistoryProvider(source)).toBe(target);
+  });
   it.each([
     "",
     'model_provider = "openai"\n',

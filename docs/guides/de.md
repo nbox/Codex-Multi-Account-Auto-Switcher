@@ -167,7 +167,7 @@ Ein Downgrade ist nur sinnvoll, wenn die Release Notes Datenbankkompatibilität 
 keine Daten, um eine Warnung vor einem neueren Schema zu umgehen. Siehe
 [manuelle Updates auf Englisch](../updates.md).
 
-Vor der Deinstallation öffne **Codex-Integration → Trennen und wiederherstellen**. Wähle im Kontodialog ein Konto und klicke auf **Verwenden und Codex neu starten**. Sende in Codex eine kurze Nachricht, bevor du Switcher entfernst.
+Vor der Deinstallation öffne **Codex-Integration → Automatischen Wechsel ausschalten**. Wähle im Kontodialog ein Konto und klicke auf **Verwenden und Codex neu starten**. Sende in Codex eine kurze Nachricht, bevor du Switcher entfernst.
 
 Wenn Switcher nicht startet, [folge der Anleitung für deine Installationsart](../uninstall-and-recovery.md#if-switcher-wont-open) (Englisch).
 

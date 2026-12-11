@@ -678,6 +678,7 @@ export const integrationStatusResponseSchema = z
       ])
       .optional(),
     operationInProgress: z.boolean().optional(),
+    chatHistoryTarget: z.enum(["openai", "codex-switcher"]).optional(),
     stoppedActionPreflight: z
       .enum([
         "ready",
@@ -737,6 +738,7 @@ export const sessionRetagPreviewSchema = z
     sqliteDatabasesMatched: z.number().int().nonnegative(),
     sqliteRowsMatched: z.number().int().nonnegative(),
     methods: z.array(z.enum(["jsonl", "sqlite"])).max(2),
+    requiredFreeBytes: z.number().int().nonnegative().optional(),
   })
   .strict();
 export const sessionHistoryStatusRequestSchema = appStatusRequestSchema.extend({

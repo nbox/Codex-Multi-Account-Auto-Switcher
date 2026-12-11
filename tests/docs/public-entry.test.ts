@@ -93,7 +93,7 @@ describe("public repository entry", () => {
     );
     expect(files["docs/uninstall-and-recovery.md"]).toContain("codex-routerctl doctor");
     expect(files["docs/uninstall-and-recovery.md"]).toContain("codex-routerctl disconnect");
-    expect(files["docs/getting-started.md"]).toContain("Disconnect / restore native");
+    expect(files["docs/getting-started.md"]).toContain("Turn off automatic switching");
   });
 
   it("excludes fixture identities and unrelated-project disclosures", async () => {
@@ -175,7 +175,7 @@ describe("public repository entry", () => {
     const recovery = files["docs/recovery.ru.md"];
     const doctor = recovery.indexOf('codex-routerctl" doctor');
     const disconnect = recovery.indexOf('codex-routerctl" disconnect');
-    expect(doctor).toBeGreaterThan(recovery.indexOf("**Отключить и восстановить**"));
+    expect(doctor).toBeGreaterThan(recovery.indexOf("**Отключить автопереключение**"));
     expect(disconnect).toBeGreaterThan(doctor);
     expect(recovery).toContain(".\\codex-routerctl.cmd doctor");
   });

@@ -171,7 +171,7 @@ jour normales conservent les données locales. Ne revenez à une ancienne versio
 confirment la compatibilité de la base de données ; ne supprimez pas les données pour contourner
 un avertissement de schéma plus récent. Consultez les [mises à jour manuelles en anglais](../updates.md).
 
-Avant de désinstaller, ouvrez **Intégration Codex → Déconnecter / restaurer la configuration native**. Si une liste de comptes apparaît, choisissez-en un et cliquez sur **Utiliser et redémarrer Codex**. Envoyez un message dans Codex avant de supprimer Switcher.
+Avant de désinstaller, ouvrez **Intégration Codex → Désactiver le changement automatique**. Si une liste de comptes apparaît, choisissez-en un et cliquez sur **Utiliser et redémarrer Codex**. Envoyez un message dans Codex avant de supprimer Switcher.
 
 Si Switcher ne s’ouvre pas, [suivez les étapes pour votre installation](../uninstall-and-recovery.md#if-switcher-wont-open) (en anglais).
 

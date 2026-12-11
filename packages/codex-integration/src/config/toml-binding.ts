@@ -102,6 +102,32 @@ function hasNativeDiagnosticBinding(config: string): boolean {
   );
 }
 
+export function standardHistoryProvider(config: string): "openai" | "codex-switcher" | undefined {
+  const root = splitLines(config);
+  const firstTable = root.findIndex((line) => readTomlTableName(line) !== null);
+  const assignments = root
+    .slice(0, firstTable < 0 ? root.length : firstTable)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith("#"));
+  const providerKey = /^(?:model_provider|"model_provider"|'model_provider')\s*=/u;
+  const providers = assignments.filter((line) => providerKey.test(line));
+  if (
+    providers.length > 1 ||
+    assignments.some(
+      (line) =>
+        /^["'][^=]*\\/u.test(line) ||
+        /^(?:profile|"profile"|'profile')\s*=/u.test(line) ||
+        /(?:"""|''')/u.test(line),
+    )
+  )
+    return undefined;
+  const value = providers[0]?.replace(providerKey, "").trim();
+  if (value === undefined || /^(?:"openai"|'openai')\s*(?:#.*)?$/u.test(value)) return "openai";
+  if (/^(?:"codex-switcher"|'codex-switcher')\s*(?:#.*)?$/u.test(value))
+    return CODEX_SWITCHER_PROVIDER_ID;
+  return undefined;
+}
+
 function removeOwnedProviderTables(config: string): string {
   const ending = lineEndingOf(config);
   const providerTable = ownedProviderTable();

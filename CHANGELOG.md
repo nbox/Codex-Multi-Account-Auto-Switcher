@@ -11,6 +11,13 @@ Notable user-visible changes are recorded here.
   Live audio is unverified; native client retries differ from the custom-provider path.
   See the trial restrictions in [Contributing](.github/CONTRIBUTING.md#native-provider-diagnostic-candidate).
 
+## 0.1.6
+
+- The automatic retry banner explains why a request stopped and what to do next. Request IDs,
+  attempt counts, and timers are available under **Details**.
+- Diagnostics distinguish exhausted attempts, an expired recovery window, and a request that
+  cannot move to another account. Retry rules and limits are unchanged.
+
 ## 0.1.5
 
 - The macOS DMG shows first-launch instructions and links to Apple's illustrated guide.

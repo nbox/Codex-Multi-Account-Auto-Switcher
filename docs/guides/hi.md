@@ -28,11 +28,7 @@ Get-FileHash ".\codex-multi-account-auto-switcher-<version>-windows-x64-setup.ex
 
 macOS बंडल में केवल ad-hoc अखंडता हस्ताक्षर है, विश्वसनीय प्रकाशक का हस्ताक्षर या notarization नहीं। Windows इंस्टॉलर हस्ताक्षरित नहीं है। जाँच के बाद Mac ऐप को `/Applications` में रखें या Windows इंस्टॉलर चलाएँ। रोक लगने पर [इंस्टॉलेशन का विस्तृत संदर्भ (अंग्रेज़ी)](../installation.md) में उसी ऐप के लिए दिए Gatekeeper या SmartScreen के चरण अपनाएँ। पूरे सिस्टम की सुरक्षा बंद न करें।
 
-Homebrew के लिए रिलीज़ पेज पर बताया tap जोड़ें, फिर चलाएँ:
-
-```sh
-brew install --cask codex-multi-account-auto-switcher
-```
+Homebrew के लिए [इंस्टॉलेशन निर्देश (अंग्रेज़ी)](../installation.md#homebrew) देखें।
 
 Cask केवल इंस्टॉल हुए बंडल का quarantine हटाता है; इससे विश्वसनीय हस्ताक्षर नहीं बनता।
 

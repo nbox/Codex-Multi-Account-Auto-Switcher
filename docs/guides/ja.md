@@ -28,11 +28,7 @@ Get-FileHash ".\codex-multi-account-auto-switcher-<version>-windows-x64-setup.ex
 
 macOS バンドルには ad-hoc の整合性署名がありますが、信頼済み発行者の署名や notarization はありません。Windows インストーラーは未署名です。確認後、Mac ではアプリを `/Applications` にコピーし、Windows ではインストーラーを実行します。起動がブロックされた場合は[インストール詳細（英語）](../installation.md)の対象アプリだけに適用する Gatekeeper/SmartScreen 手順を使ってください。システム全体の保護を無効にしないでください。
 
-Homebrew を使う場合はリリースページで指定された tap を追加してから実行します。
-
-```sh
-brew install --cask codex-multi-account-auto-switcher
-```
+Homebrew を使う場合は[インストール手順（英語）](../installation.md#homebrew)に従ってください。
 
 Cask が解除するのはインストールしたバンドルの quarantine 属性だけであり、信頼済み署名を作成するわけではありません。
 

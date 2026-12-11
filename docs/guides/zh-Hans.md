@@ -34,11 +34,7 @@ macOS 应用包只有 ad-hoc 完整性签名，没有受信任的发布者签名
 如果系统阻止启动，请按[英文安装参考](../installation.md)中的定向 Gatekeeper 或
 SmartScreen 操作处理，不要全局关闭系统保护。
 
-使用 Homebrew 时，先添加发布页面指定的 tap，再执行：
-
-```sh
-brew install --cask codex-multi-account-auto-switcher
-```
+使用 Homebrew 时，请按[安装步骤（英文）](../installation.md#homebrew)操作。
 
 Cask 只移除已安装应用包的隔离属性，不会生成受信任的签名。
 

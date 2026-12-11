@@ -37,11 +37,7 @@ copie o aplicativo Mac para `/Applications` ou execute o instalador Windows. Se 
 siga os passos específicos de Gatekeeper ou SmartScreen na
 [referência de instalação em inglês](../installation.md); não desative a proteção do sistema globalmente.
 
-No Homebrew, adicione o tap indicado na página da versão e execute:
-
-```sh
-brew install --cask codex-multi-account-auto-switcher
-```
+Para usar o Homebrew, siga as [instruções de instalação (em inglês)](../installation.md#homebrew).
 
 O Cask remove a quarentena apenas do aplicativo instalado; ele não cria uma assinatura confiável.
 

@@ -37,11 +37,7 @@ nach `/Applications` oder starte den Windows-Installer. Bei einer Sperre helfen 
 Gatekeeper- oder SmartScreen-Schritte in der [englischen Installationsreferenz](../installation.md).
 Deaktiviere den Systemschutz nicht global.
 
-Füge für Homebrew den auf der Release-Seite genannten Tap hinzu und führe dann aus:
-
-```sh
-brew install --cask codex-multi-account-auto-switcher
-```
+Für Homebrew folge der [Installationsanleitung (Englisch)](../installation.md#homebrew).
 
 Das Cask entfernt die Quarantäne nur vom installierten Bundle. Es erzeugt keine vertrauenswürdige Signatur.
 

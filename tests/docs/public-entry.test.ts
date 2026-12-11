@@ -66,7 +66,13 @@ describe("public repository entry", () => {
       expect(next, `${marker} must appear in README.md`).toBeGreaterThan(previous);
       previous = next;
     }
-    expect(readme).toMatch(/If the release lists a Homebrew tap/);
+    expect(readme).toContain("(docs/installation.md#homebrew)");
+    expect(files["docs/installation.md"]).toContain(
+      "brew install --cask nbox/tap/codex-multi-account-auto-switcher",
+    );
+    expect(files["docs/installation.md"]).toContain(
+      "brew trust --cask nbox/tap/codex-multi-account-auto-switcher",
+    );
     expect(readme).toContain("macos-arm64.dmg");
     expect(readme).toContain("macos-x64.dmg");
     expect(readme).toContain("windows-x64-setup.exe");

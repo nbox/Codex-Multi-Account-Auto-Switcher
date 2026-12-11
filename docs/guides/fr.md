@@ -37,11 +37,7 @@ copiez l’application Mac dans `/Applications` ou exécutez l’installateur Wi
 suivez les étapes ciblées de Gatekeeper ou SmartScreen de la
 [référence d’installation en anglais](../installation.md) ; ne désactivez pas globalement la protection.
 
-Pour Homebrew, ajoutez le tap indiqué sur la page de la version, puis lancez :
-
-```sh
-brew install --cask codex-multi-account-auto-switcher
-```
+Pour Homebrew, suivez les [étapes d’installation (en anglais)](../installation.md#homebrew).
 
 Le Cask retire la quarantaine uniquement de l’application installée ; il ne crée pas de signature de confiance.
 

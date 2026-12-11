@@ -28,11 +28,7 @@ Get-FileHash ".\codex-multi-account-auto-switcher-<version>-windows-x64-setup.ex
 
 macOS 번들은 ad-hoc 무결성 서명만 포함하며 신뢰된 발행자 서명이나 공증은 없습니다. Windows 설치 파일은 서명되지 않았습니다. 확인 후 Mac 앱을 `/Applications`에 복사하거나 Windows 설치 파일을 실행하세요. 차단되면 [설치 상세 안내(영어)](../installation.md)의 해당 앱에만 적용하는 Gatekeeper/SmartScreen 절차를 따르세요. 시스템 보호를 전체적으로 끄지 마세요.
 
-Homebrew에서는 릴리스 페이지에 명시된 tap을 추가한 뒤 실행합니다.
-
-```sh
-brew install --cask codex-multi-account-auto-switcher
-```
+Homebrew는 [설치 안내(영어)](../installation.md#homebrew)를 따르세요.
 
 Cask는 설치된 번들의 quarantine 속성만 제거하며 신뢰된 서명을 만들지 않습니다.
 

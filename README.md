@@ -87,4 +87,4 @@ Switcher encrypts the credentials it saves in its own vault and has no telemetry
 
 </details>
 
-[GPL-3.0-or-later](LICENSE). An independent project, not affiliated with OpenAI.
+Copyright © 2026 Codex Switcher Contributors. Licensed under the [GNU GPL](LICENSE), version 3 or any later version (`GPL-3.0-or-later`). An independent project, not affiliated with OpenAI.

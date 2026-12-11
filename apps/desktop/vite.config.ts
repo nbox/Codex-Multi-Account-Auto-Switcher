@@ -28,5 +28,7 @@ export default defineConfig({
   build: {
     emptyOutDir: true,
     outDir: "dist/renderer",
+    // The pinned Electron renderer already supports modulepreload.
+    modulePreload: { polyfill: false },
   },
 });

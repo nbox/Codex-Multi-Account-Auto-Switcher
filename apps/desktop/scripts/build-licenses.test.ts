@@ -18,7 +18,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-async function fixture() {
+async function fixture(electronVersion = "42.11.10") {
   const root = await mkdtemp(path.join(os.tmpdir(), "codex-license-test-"));
   roots.push(root);
   const desktop = path.join(root, "apps/desktop");
@@ -31,7 +31,7 @@ async function fixture() {
       version: "0.1.0",
       license: "GPL-3.0-or-later",
       dependencies: { sample: "1.0.0" },
-      devDependencies: { electron: "42.11.10" },
+      devDependencies: { electron: electronVersion },
     }),
   );
   await writeFile(
@@ -44,7 +44,7 @@ async function fixture() {
   await writeFile(path.join(root, "LICENSE"), "Exact project license\n");
   for (const [name, version] of [
     ["sample", "1.0.0"],
-    ["electron", "42.11.10"],
+    ["electron", electronVersion],
   ]) {
     const directory = path.join(modules, name!);
     await mkdir(directory, { recursive: true });
@@ -57,7 +57,7 @@ async function fixture() {
   }
   const electron = path.join(modules, "electron");
   await mkdir(path.join(electron, "dist"));
-  await writeFile(path.join(electron, "dist/version"), "42.11.10");
+  await writeFile(path.join(electron, "dist/version"), electronVersion);
   await writeFile(path.join(electron, "dist/LICENSE"), "Electron original license\n");
   await writeFile(
     path.join(electron, "dist/LICENSES.chromium.html"),
@@ -67,6 +67,24 @@ async function fixture() {
 }
 
 describe("packaged component license resources", () => {
+  it("bundles the verified source references alongside the pinned Electron runtime notices", async () => {
+    const data = await fixture("42.11.16");
+    const notice = "# FFmpeg source references\n";
+    await mkdir(path.join(data.root, "docs"));
+    await writeFile(path.join(data.root, "docs/ffmpeg-source.md"), notice);
+    await generateLicenseResources({
+      workspaceRoot: data.root,
+      outputDirectory: data.output,
+      recoveryMetafile: emptyRecovery,
+    });
+    expect(await readFile(path.join(data.output, "electron/FFMPEG-SOURCE.md"), "utf8")).toBe(
+      notice,
+    );
+    expect(await readFile(path.join(data.output, "inventory.json"), "utf8")).toContain(
+      "electron/FFMPEG-SOURCE.md",
+    );
+  });
+
   it("copies original texts and emits a path-free inventory without inventing a fixture repository", async () => {
     const data = await fixture();
     await generateLicenseResources({
@@ -89,6 +107,9 @@ describe("packaged component license resources", () => {
     expect(inventory).toContain('"version": "42.11.10"');
     expect(await readFile(path.join(data.output, "SOURCE-CODE.txt"), "utf8")).not.toContain(
       "github.com/fixture-owner",
+    );
+    expect(await readFile(path.join(data.output, "SOURCE-CODE.txt"), "utf8")).toContain(
+      "Copyright (C) 2026 Codex Switcher Contributors",
     );
     await expect(
       generateLicenseResources({

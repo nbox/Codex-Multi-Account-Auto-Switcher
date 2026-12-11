@@ -10,6 +10,8 @@ ${summary}
 - [macOS Intel](${macosX64Url})
 - [Windows x64](${windowsX64Url})
 - [SHA256SUMS.txt](${checksumsUrl})
+- [Source code for this release](${sourceUrl})
+- [FFmpeg source and build references](${ffmpegSourceUrl})
 
 ## Install and first use
 

@@ -27,6 +27,7 @@ export function renderReleaseNotes(
     return `${baseUrl}/${name}`;
   };
   const documentationUrl = `https://github.com/${metadata.github.owner}/${metadata.github.repository}/blob/${metadata.github.defaultBranch}/${metadata.releaseNotes.documentationPath}`;
+  const sourceUrl = `https://github.com/${metadata.github.owner}/${metadata.github.repository}/tree/v${assets.version}`;
   const replacements: Readonly<Record<string, string>> = {
     version: assets.version,
     releaseMarker: releaseOwnershipMarker(metadata),
@@ -35,6 +36,8 @@ export function renderReleaseNotes(
     macosX64Url: assetUrl("macos-x64"),
     windowsX64Url: assetUrl("windows-x64"),
     checksumsUrl: `${baseUrl}/${assets.checksumsName}`,
+    sourceUrl,
+    ffmpegSourceUrl: `https://github.com/${metadata.github.owner}/${metadata.github.repository}/blob/v${assets.version}/docs/ffmpeg-source.md`,
     documentationUrl,
     homebrewInstructionsUrl: `https://github.com/${metadata.homebrew.tapOwner}/${metadata.homebrew.tapRepository}#codex-multi-account-auto-switcher`,
     changes: values.changes,

@@ -173,7 +173,7 @@ export function sourceNotice(metadata, version) {
       : null;
   return {
     source,
-    text: `Codex Multi-Account Auto-Switcher ${version}\nLicense: GPL-3.0-or-later; see LICENSE for the complete terms.\n\n${source === null ? "This is a local fixture build, not configured for public distribution. No public source repository is asserted." : `Corresponding source location for this version: ${source}\nThe publisher must make the corresponding source and build instructions available with the distributed release.`}\n\nThe source repository includes workspace packages, renderer, preload, recovery CLI, lockfile and build instructions. See CONTRIBUTING.md for building from source. Electron and other third-party components retain their respective licenses; see inventory.json and the accompanying original notices.\n`,
+    text: `Codex Multi-Account Auto-Switcher ${version}\nCopyright (C) 2026 Codex Switcher Contributors\nLicense: GPL-3.0-or-later; see LICENSE for the complete terms.\n\n${source === null ? "This is a local fixture build, not configured for public distribution. No public source repository is asserted." : `Corresponding source location for this version: ${source}\nThe publisher must make the corresponding source and build instructions available with the distributed release.`}\n\nThe source repository includes workspace packages, renderer, preload, recovery CLI, lockfile and build instructions. See CONTRIBUTING.md for building from source. Electron and other third-party components retain their respective licenses; see inventory.json and the accompanying original notices.\n`,
   };
 }
 
@@ -274,6 +274,14 @@ export async function generateLicenseResources({
     const content = await readFile(path.join(electron.directory, "dist", name));
     if (content.length === 0) throw new Error(`Electron ${name} is empty`);
     electronNotices.push(addResource(`electron/${name}`, content));
+  }
+  if (electron.manifest.version === "42.11.16") {
+    electronNotices.push(
+      addResource(
+        "electron/FFMPEG-SOURCE.md",
+        await readFile(path.join(workspaceRoot, "docs/ffmpeg-source.md")),
+      ),
+    );
   }
   inventory.push({
     name: "electron",

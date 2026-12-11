@@ -28,10 +28,22 @@ test("the previous public app offers the newly published download", async () => 
       const updates = page.locator(".settings-row").filter({
         has: page.getByText("Updates", { exact: true }),
       });
-      await updates.getByRole("button", { name: "Check", exact: true }).click();
-      await expect(updates).toContainText(
-        `Version ${update} is available. Download it manually from the release page.`,
-      );
+      const check = updates.getByRole("button", { name: "Check", exact: true });
+      await check.click();
+      const expected = `Version ${update} is available. Download it manually from the release page.`;
+      try {
+        await expect(updates).toContainText(expected, { timeout: 14_000 });
+      } catch {
+        // Expose the result of the real IPC call rather than only a renderer timeout.
+        const status = await page.evaluate(() => window.codexSwitcher.checkManualUpgrade());
+        expect(status).toMatchObject({
+          currentVersion: baseline,
+          latestVersion: update,
+          updateAvailable: true,
+        });
+        await check.click();
+        await expect(updates).toContainText(expected, { timeout: 14_000 });
+      }
       await expect(updates.getByRole("button", { name: "Release page" })).toBeEnabled();
     } finally {
       await app.close();

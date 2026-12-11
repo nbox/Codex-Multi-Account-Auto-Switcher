@@ -11,6 +11,11 @@ Notable user-visible changes are recorded here.
   Live audio is unverified; native client retries differ from the custom-provider path.
   See the trial restrictions in [Contributing](CONTRIBUTING.md#native-provider-diagnostic-candidate).
 
+## 0.1.3
+
+- Documented installation from the Homebrew tap and added a check that the previous public
+  app can find the newly published version.
+
 ## 0.1.2
 
 ### Added

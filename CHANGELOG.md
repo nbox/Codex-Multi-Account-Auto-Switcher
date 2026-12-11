@@ -11,7 +11,7 @@ Notable user-visible changes are recorded here.
   Live audio is unverified; native client retries differ from the custom-provider path.
   See the trial restrictions in [Contributing](CONTRIBUTING.md#native-provider-diagnostic-candidate).
 
-## 0.1.1
+## 0.1.2
 
 ### Added
 

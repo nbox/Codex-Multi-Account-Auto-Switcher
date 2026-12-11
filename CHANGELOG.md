@@ -4,16 +4,22 @@ Notable user-visible changes are recorded here.
 
 ## Unreleased
 
-- Large requests can retry eligible accounts in a new round after temporary failures.
-- Automatic recovery supports up to 12 hours and 10,000 attempts per request. Existing settings
-  are preserved.
-
 ### Diagnostic candidate — not release-ready
 
 - A limited built-in `openai` loopback binding for investigating missing Desktop dictation,
   with exact trusted interface-bearer admission on HTTP/WebSocket and reversible configuration.
   Live audio is unverified; native client retries differ from the custom-provider path.
   See the trial restrictions in [Contributing](.github/CONTRIBUTING.md#native-provider-diagnostic-candidate).
+
+## 0.1.7
+
+- Large requests can retry eligible accounts in a new round after temporary failures.
+- Automatic recovery supports up to 12 hours and 10,000 attempts per request. Existing settings
+  are preserved.
+- Settings opens without waiting for usage statistics, shows the running Switcher version, and
+  keeps controls inside the panel on narrow windows.
+- Update checks fall back to the public GitHub release page when GitHub's API rejects the check
+  with HTTP 403 or 429.
 
 ## 0.1.6
 

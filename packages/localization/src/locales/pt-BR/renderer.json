@@ -932,7 +932,7 @@
     "updateDetailedLoggingError": "Não foi possível atualizar o registro detalhado.",
     "updateLanguageError": "Não foi possível atualizar a preferência de idioma.",
     "updateUsageHistoryError": "Não foi possível atualizar o limite de armazenamento do histórico de uso.",
-    "checkUpgradeError": "Não foi possível verificar a página da versão.",
+    "checkUpgradeError": "Não foi possível verificar as atualizações. Abra a página de versões para conferir manualmente.",
     "openUpgradeError": "Não foi possível abrir a página da versão.",
     "kicker": "Preferências",
     "title": "Padrões locais",
@@ -970,6 +970,8 @@
     "notificationsTitle": "Notificações",
     "notificationsDescription": "Oculte as notificações locais de redefinição de cota e troca de conta enquanto o modo silencioso estiver ativo.",
     "updatesTitle": "Atualizações",
+    "appVersion": "Versão do Switcher {{version}}",
+    "upToDate": "Não há uma versão mais recente.",
     "updateAvailable": "A versão {{version}} está disponível. Baixe-a manualmente na página da versão.",
     "updateManual": "As versões são verificadas e baixadas manualmente; o aplicativo nunca se atualiza sozinho."
   }

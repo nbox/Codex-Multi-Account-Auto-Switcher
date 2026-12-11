@@ -174,6 +174,7 @@ describe("DesktopUsageActions", () => {
     } satisfies LocalUsageReadSnapshot);
     const result = await new DesktopUsageActions(routing, undefined, undefined, undefined, {
       read,
+      readStorage: vi.fn(),
     }).summary({
       apiVersion: 1,
       startAt: "2026-09-01T00:00:00.000Z",

@@ -6,6 +6,8 @@ import {
   type LocalUsageReadReply,
   type LocalUsageReadRequest,
   type LocalUsageReadSnapshot,
+  type LocalUsageStorageRequest,
+  type LocalUsageStorageSnapshot,
 } from "./usage-summary-read-worker-protocol.js";
 
 const LOCAL_USAGE_READ_TIMEOUT_MS = 30_000;
@@ -23,18 +25,16 @@ export type LocalUsageReadWorkerFactory = (databasePath: string) => LocalUsageRe
 
 interface PendingRead {
   readonly id: number;
-  readonly request: LocalUsageReadRequest;
-  readonly promise: Promise<LocalUsageReadSnapshot>;
-  readonly resolve: (snapshot: LocalUsageReadSnapshot) => void;
+  readonly request: LocalUsageReadRequest | LocalUsageStorageRequest;
+  readonly promise: Promise<LocalUsageReadSnapshot | LocalUsageStorageSnapshot>;
+  readonly resolve: (snapshot: LocalUsageReadSnapshot | LocalUsageStorageSnapshot) => void;
   readonly reject: (error: Error) => void;
 }
 
-function sameRequest(left: LocalUsageReadRequest, right: LocalUsageReadRequest): boolean {
-  return (
-    left.startAt === right.startAt &&
-    left.endAt === right.endAt &&
-    left.budgetBytes === right.budgetBytes
-  );
+function sameRequest(left: PendingRead["request"], right: PendingRead["request"]): boolean {
+  if (left.budgetBytes !== right.budgetBytes) return false;
+  if (!("startAt" in left)) return !("startAt" in right);
+  return "startAt" in right && left.startAt === right.startAt && left.endAt === right.endAt;
 }
 
 function createWorker(databasePath: string): LocalUsageReadWorkerPort {
@@ -60,6 +60,15 @@ export class LocalUsageReadWorker {
   ) {}
 
   public read(request: LocalUsageReadRequest): Promise<LocalUsageReadSnapshot> {
+    // #receive validates the reply shape against the request kind.
+    return this.#read(request) as Promise<LocalUsageReadSnapshot>;
+  }
+
+  public readStorage(budgetBytes: number): Promise<LocalUsageStorageSnapshot> {
+    return this.#read({ budgetBytes });
+  }
+
+  #read(request: PendingRead["request"]): PendingRead["promise"] {
     if (this.#closed) return Promise.reject(new LocalUsageReadError("CLOSED"));
     if (this.#active !== null && sameRequest(this.#active.request, request)) {
       return this.#active.promise;
@@ -69,10 +78,12 @@ export class LocalUsageReadWorker {
     }
     let resolve!: PendingRead["resolve"];
     let reject!: PendingRead["reject"];
-    const promise = new Promise<LocalUsageReadSnapshot>((resolvePromise, rejectPromise) => {
-      resolve = resolvePromise;
-      reject = rejectPromise;
-    });
+    const promise = new Promise<LocalUsageReadSnapshot | LocalUsageStorageSnapshot>(
+      (resolvePromise, rejectPromise) => {
+        resolve = resolvePromise;
+        reject = rejectPromise;
+      },
+    );
     const pending = { id: ++this.#nextId, request: { ...request }, promise, resolve, reject };
     if (this.#active === null) this.#start(pending);
     else {
@@ -131,8 +142,9 @@ export class LocalUsageReadWorker {
     this.#clearDeadline();
     const pending = this.#active;
     this.#active = null;
-    if ("failed" in reply) pending.reject(new LocalUsageReadError("FAILED"));
-    else pending.resolve(reply.snapshot);
+    if ("failed" in reply || "startAt" in pending.request !== "routingUsage" in reply.snapshot) {
+      pending.reject(new LocalUsageReadError("FAILED"));
+    } else pending.resolve(reply.snapshot);
     const queued = this.#queued;
     this.#queued = null;
     if (queued !== null) this.#start(queued);

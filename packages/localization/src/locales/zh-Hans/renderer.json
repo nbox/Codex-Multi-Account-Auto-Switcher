@@ -904,7 +904,7 @@
     "updateDetailedLoggingError": "无法更新详细日志设置。",
     "updateLanguageError": "无法更新语言设置。",
     "updateUsageHistoryError": "无法更新使用历史存储上限。",
-    "checkUpgradeError": "无法检查发布页面。",
+    "checkUpgradeError": "无法检查更新。请打开发布页面手动查看。",
     "openUpgradeError": "无法打开发布页面。",
     "kicker": "偏好设置",
     "title": "本地默认设置",
@@ -942,6 +942,8 @@
     "notificationsTitle": "通知",
     "notificationsDescription": "启用免打扰后，不显示额度重置和账户切换通知。",
     "updatesTitle": "更新",
+    "appVersion": "Switcher 版本 {{version}}",
+    "upToDate": "没有更新的版本。",
     "updateAvailable": "版本 {{version}} 可用。请从发布页面手动下载。",
     "updateManual": "应用只手动检查和下载版本，不会自动更新。"
   }

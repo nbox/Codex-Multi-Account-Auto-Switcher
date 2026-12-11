@@ -67,6 +67,22 @@ test("opens the desktop shell, keeps the service alive when hidden, and shuts do
         await accountsToolbar.evaluate((node) => node.scrollWidth - node.clientWidth),
       ).toBeLessThanOrEqual(1);
     }
+    await page.locator('nav a[href="#/settings"]').click();
+    const version = await electronApplication.evaluate(({ app }) => app.getVersion());
+    await expect(page.getByText(`Switcher version ${version}`)).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Storage limit" })).toBeEnabled();
+    await page.getByRole("combobox", { name: "Language", exact: true }).selectOption("ru");
+    await expect(page.getByText(`Версия Switcher ${version}`)).toBeVisible();
+    for (const width of [760, 960, 1_400]) {
+      await page.setViewportSize({ width, height: 820 });
+      expect(
+        await page
+          .locator(".settings-row")
+          .evaluateAll((rows) => rows.every((row) => row.scrollWidth <= row.clientWidth + 1)),
+      ).toBe(true);
+    }
+    await page.getByRole("combobox", { name: "Язык", exact: true }).selectOption("en");
+    await expect(page.getByText(`Switcher version ${version}`)).toBeVisible();
     await page.locator('nav a[href="#/usage"]').click();
     await expect(page.locator("#usage-title")).toBeVisible();
     await expect(page.locator(".usage-panel")).toHaveAttribute("aria-busy", "false");

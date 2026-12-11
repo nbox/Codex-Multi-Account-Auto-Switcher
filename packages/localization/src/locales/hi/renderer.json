@@ -918,7 +918,7 @@
     "updateDetailedLoggingError": "विस्तृत लॉगिंग अपडेट नहीं की जा सकी।",
     "updateLanguageError": "भाषा की प्राथमिकता अपडेट नहीं हो सकी।",
     "updateUsageHistoryError": "उपयोग इतिहास की संग्रहण सीमा अपडेट नहीं हो सकी।",
-    "checkUpgradeError": "रिलीज़ पेज की जाँच नहीं हो सकी।",
+    "checkUpgradeError": "अपडेट की जाँच नहीं हो सकी। खुद जाँचने के लिए रिलीज़ पेज खोलें।",
     "openUpgradeError": "रिलीज़ पेज नहीं खुल सका।",
     "kicker": "प्राथमिकताएँ",
     "title": "स्थानीय डिफ़ॉल्ट",
@@ -956,6 +956,8 @@
     "notificationsTitle": "सूचनाएँ",
     "notificationsDescription": "शांत मोड चालू होने पर स्थानीय कोटा रीसेट और खाता बदलने की सूचनाएँ रोकें।",
     "updatesTitle": "अपडेट",
+    "appVersion": "Switcher वर्शन {{version}}",
+    "upToDate": "कोई नया वर्शन उपलब्ध नहीं है।",
     "updateAvailable": "संस्करण {{version}} उपलब्ध है। इसे रिलीज़ पेज से मैन्युअल रूप से डाउनलोड करें।",
     "updateManual": "रिलीज़ मैन्युअल रूप से जाँची और डाउनलोड की जाती हैं; ऐप अपने आप अपडेट नहीं होता।"
   }

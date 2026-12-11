@@ -918,10 +918,10 @@
     "updateDetailedLoggingError": "Detailed logging could not be updated.",
     "updateLanguageError": "Language preference could not be updated.",
     "updateUsageHistoryError": "The usage-history storage limit could not be updated.",
-    "checkUpgradeError": "The release page could not be checked.",
+    "checkUpgradeError": "Couldn’t check for updates. Open the release page to check manually.",
     "openUpgradeError": "The release page could not be opened.",
     "kicker": "Preferences",
-    "title": "Local defaults",
+    "title": "Local settings",
     "launchTitle": "Launch at login",
     "launchDescription": "Start the packaged application with your macOS or Windows session.",
     "usageHistoryTitle": "Usage history storage",
@@ -956,6 +956,8 @@
     "notificationsTitle": "Notifications",
     "notificationsDescription": "Suppress local quota-reset and account-switch notifications while quiet mode is on.",
     "updatesTitle": "Updates",
+    "appVersion": "Switcher version {{version}}",
+    "upToDate": "No newer version is available.",
     "updateAvailable": "Version {{version}} is available. Download it manually from the release page.",
     "updateManual": "Releases are checked and downloaded manually; the application never self-updates."
   }

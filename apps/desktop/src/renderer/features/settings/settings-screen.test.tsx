@@ -36,7 +36,7 @@ describe("SettingsPanel", () => {
     );
     expect(markup).toContain("Port 1456");
     expect(markup).toContain("Enabled");
-    expect(markup).toContain("Manual");
+    expect(markup).toContain("Switcher version 0.1.0");
     expect(markup).toContain("Launch at login");
     expect(markup).toContain("Protocol compatibility");
     expect(markup).toContain("Diagnostics section");

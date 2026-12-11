@@ -13,6 +13,7 @@ import type {
   LocalUsageReadMessage,
   LocalUsageReadReply,
   LocalUsageReadSnapshot,
+  LocalUsageStorageSnapshot,
 } from "./usage-summary-read-worker-protocol.js";
 
 const port = parentPort;
@@ -54,9 +55,16 @@ const routing = new SqliteRoutingUsageRepository(database);
 const tokens = new SqliteTokenUsageRepository(database);
 const history = new SqliteUsageHistoryMaintenance(database);
 
-async function read(message: LocalUsageReadMessage): Promise<LocalUsageReadSnapshot> {
+async function read(
+  message: LocalUsageReadMessage,
+): Promise<LocalUsageReadSnapshot | LocalUsageStorageSnapshot> {
   connection.exec("BEGIN");
   try {
+    if (!("startAt" in message.request)) {
+      const storage = await history.inspect(message.request.budgetBytes);
+      connection.exec("COMMIT");
+      return { storage };
+    }
     const routingUsage = await routing.summarize(message.request.startAt, message.request.endAt);
     const tokenUsage = await tokens.summarize(message.request.startAt, message.request.endAt);
     const storage = await history.inspect(message.request.budgetBytes);

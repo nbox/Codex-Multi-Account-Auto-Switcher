@@ -30,6 +30,7 @@ export class GitHubLatestReleaseClient implements LatestReleaseClient {
   public constructor(private readonly request: typeof fetch = fetch) {}
 
   public async getLatest(owner: string, repository: string): Promise<LatestRelease> {
+    const signal = AbortSignal.timeout(10_000);
     const response = await this.request(
       `https://api.github.com/repos/${owner}/${repository}/releases/latest`,
       {
@@ -38,9 +39,13 @@ export class GitHubLatestReleaseClient implements LatestReleaseClient {
           "user-agent": "codex-multi-account-auto-switcher",
         },
         redirect: "error",
-        signal: AbortSignal.timeout(10_000),
+        signal,
       },
     );
+    if (response.status === 403 || response.status === 429) {
+      await response.body?.cancel();
+      return this.#getLatestFromPublicPage(owner, repository, signal);
+    }
     if (!response.ok) throw new Error(`Release check failed with HTTP ${response.status}`);
     const length = response.headers.get("content-length");
     if (length !== null && Number(length) > MAX_RESPONSE_BYTES) {
@@ -66,6 +71,28 @@ export class GitHubLatestReleaseClient implements LatestReleaseClient {
       throw new Error("Release response identity is invalid");
     }
     return { version, url: expectedUrl };
+  }
+
+  async #getLatestFromPublicPage(
+    owner: string,
+    repository: string,
+    signal: AbortSignal,
+  ): Promise<LatestRelease> {
+    const prefix = `https://github.com/${owner}/${repository}/releases/`;
+    const response = await this.request(`${prefix}latest`, { redirect: "manual", signal });
+    const location = response.headers.get("location");
+    await response.body?.cancel();
+    if (![301, 302, 307, 308].includes(response.status) || location === null) {
+      throw new Error(`Public release lookup failed with HTTP ${response.status}`);
+    }
+    // Read GitHub's canonical latest redirect; do not follow it or scrape HTML.
+    const url = new URL(location, `${prefix}latest`).href;
+    const tagPrefix = `${prefix}tag/v`;
+    if (!url.startsWith(tagPrefix)) throw new Error("Public release redirect identity is invalid");
+    const tagVersion = parsePlainSemVer(url.slice(tagPrefix.length));
+    if (tagVersion.prerelease.length !== 0 || url !== `${tagPrefix}${tagVersion.value}`)
+      throw new Error("Public release redirect tag is invalid");
+    return { version: tagVersion.value, url };
   }
 }
 

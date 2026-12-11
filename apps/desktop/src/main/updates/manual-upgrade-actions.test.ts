@@ -60,4 +60,47 @@ describe("manual upgrade actions", () => {
     });
     expect(request).toHaveBeenCalledOnce();
   });
+
+  it.each([403, 429])(
+    "uses the canonical public redirect when the API returns %d",
+    async (status) => {
+      const request = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response("throttled", { status }))
+        .mockResolvedValueOnce(
+          new Response(null, {
+            status: 302,
+            headers: { location: "/product-owner/codex-switcher/releases/tag/v1.1.0" },
+          }),
+        );
+      await expect(
+        new GitHubLatestReleaseClient(request).getLatest("product-owner", "codex-switcher"),
+      ).resolves.toEqual({
+        version: "1.1.0",
+        url: "https://github.com/product-owner/codex-switcher/releases/tag/v1.1.0",
+      });
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(request).toHaveBeenNthCalledWith(
+        2,
+        "https://github.com/product-owner/codex-switcher/releases/latest",
+        expect.objectContaining({ redirect: "manual", signal: request.mock.calls[0]?.[1]?.signal }),
+      );
+    },
+  );
+
+  it.each([
+    "https://example.test/product-owner/codex-switcher/releases/tag/v1.1.0",
+    "/another-owner/codex-switcher/releases/tag/v1.1.0",
+    "/product-owner/codex-switcher/releases/tag/v1.1.0-rc.1",
+    "/product-owner/codex-switcher/releases/tag/v1.1.0?redirect=1",
+  ])("rejects an unsafe or non-stable latest redirect: %s", async (location) => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location } }));
+    await expect(
+      new GitHubLatestReleaseClient(request).getLatest("product-owner", "codex-switcher"),
+    ).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(2);
+  });
 });

@@ -13,13 +13,19 @@ export interface LocalUsageReadSnapshot {
   readonly storage: UsageHistoryStorageStatus;
 }
 
+export interface LocalUsageStorageRequest {
+  readonly budgetBytes: number;
+}
+
+export type LocalUsageStorageSnapshot = Pick<LocalUsageReadSnapshot, "storage">;
+
 export interface LocalUsageReadMessage {
   readonly id: number;
-  readonly request: LocalUsageReadRequest;
+  readonly request: LocalUsageReadRequest | LocalUsageStorageRequest;
 }
 
 export type LocalUsageReadReply =
-  | { readonly id: number; readonly snapshot: LocalUsageReadSnapshot }
+  | { readonly id: number; readonly snapshot: LocalUsageReadSnapshot | LocalUsageStorageSnapshot }
   | { readonly id: number; readonly failed: true };
 
 export type LocalUsageReadErrorCode = "CLOSED" | "SUPERSEDED" | "FAILED";

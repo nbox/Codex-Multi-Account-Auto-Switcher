@@ -39,14 +39,17 @@ jobs:
           node-version: 22.20.0
           package-manager-cache: false
 
-      - name: Open previous public app and check for the new version
+      - name: Resolve the two published versions
+        id: versions
         shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          corepack enable
-          corepack pnpm install --frozen-lockfile
           if [[ -z "$EXPECTED_BASELINE" || -z "$EXPECTED_UPDATE" ]]; then
-            versions="$(curl -fsSL --retry 2 --max-time 10 "https://api.github.com/repos/$RELEASE_REPOSITORY/releases?per_page=30" | jq -r '
+            versions="$(curl -fsS --max-time 10 \
+              -H "Authorization: Bearer $GITHUB_TOKEN" \
+              "https://api.github.com/repos/$RELEASE_REPOSITORY/releases?per_page=30" | jq -r '
               map(select(.draft == false and .prerelease == false))
               | sort_by(.published_at)
               | reverse
@@ -62,13 +65,36 @@ jobs:
           fi
           version_pattern='^[0-9]+\.[0-9]+\.[0-9]+$'
           [[ "$EXPECTED_BASELINE" =~ $version_pattern && "$EXPECTED_UPDATE" =~ $version_pattern ]]
+          echo "baseline=$EXPECTED_BASELINE" >> "$GITHUB_OUTPUT"
+          echo "latest=$EXPECTED_UPDATE" >> "$GITHUB_OUTPUT"
+
+      - name: Open previous public app and check for the new version
+        if: steps.versions.outputs.latest != ''
+        shell: bash
+        env:
+          EXPECTED_BASELINE: ${{ steps.versions.outputs.baseline }}
+          EXPECTED_UPDATE: ${{ steps.versions.outputs.latest }}
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack pnpm install --frozen-lockfile
           echo "Checking public update $EXPECTED_BASELINE → $EXPECTED_UPDATE"
-          export EXPECTED_BASELINE EXPECTED_UPDATE
+          release_base="https://github.com/$RELEASE_REPOSITORY/releases"
+          expected_url="$release_base/tag/v$EXPECTED_UPDATE"
+          for attempt in 1 2 3 4 5; do
+            observed="$(curl -fsS --max-time 10 -o /dev/null -w '%{redirect_url}' "$release_base/latest")" || observed=''
+            if [[ "$observed" == "$expected_url" ]]; then break; fi
+            if [[ "$attempt" -lt 5 ]]; then sleep 10; fi
+          done
+          if [[ "$observed" != "$expected_url" ]]; then
+            echo "Public release page did not redirect to v$EXPECTED_UPDATE." >&2
+            exit 1
+          fi
           scratch="$(mktemp -d "$RUNNER_TEMP/previous-switcher.XXXXXX")"
           arch="$(uname -m)"
           if [[ "$arch" == x86_64 ]]; then arch=x64; fi
           image="codex-multi-account-auto-switcher-$EXPECTED_BASELINE-macos-$arch.dmg"
-          base="https://github.com/$RELEASE_REPOSITORY/releases/download/v$EXPECTED_BASELINE"
+          base="$release_base/download/v$EXPECTED_BASELINE"
           curl -fsSL --retry 2 --max-time 180 "$base/$image" -o "$scratch/$image"
           curl -fsSL --retry 2 --max-time 20 "$base/SHA256SUMS.txt" -o "$scratch/SHA256SUMS.txt"
           awk -v file="$image" '$2 == file { print; count++ } END { if (count != 1) exit 1 }' \
@@ -79,16 +105,4 @@ jobs:
           trap 'hdiutil detach "$scratch/mount"' EXIT
           export BASELINE_APP_PATH="$scratch/mount/Codex Multi-Account Auto-Switcher.app/Contents/MacOS/Codex Multi-Account Auto-Switcher"
           test -x "$BASELINE_APP_PATH"
-          for attempt in 1 2 3 4 5; do
-            observed="$(curl -fsS --max-time 10 \
-              -H 'Accept: application/vnd.github+json' \
-              -H 'User-Agent: codex-multi-account-auto-switcher' \
-              "https://api.github.com/repos/$RELEASE_REPOSITORY/releases/latest" | jq -r .tag_name)" || observed=''
-            if [[ "$observed" == "v$EXPECTED_UPDATE" ]]; then break; fi
-            sleep 10
-          done
-          if [[ "$observed" != "v$EXPECTED_UPDATE" ]]; then
-            echo "Public latest endpoint returned '$observed', expected 'v$EXPECTED_UPDATE'." >&2
-            exit 1
-          fi
           corepack pnpm test:desktop:smoke public-update.spec.ts

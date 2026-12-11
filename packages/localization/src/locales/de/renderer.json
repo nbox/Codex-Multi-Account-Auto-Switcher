@@ -918,7 +918,7 @@
     "updateDetailedLoggingError": "Die ausführliche Protokollierung konnte nicht aktualisiert werden.",
     "updateLanguageError": "Sprache konnte nicht aktualisiert werden.",
     "updateUsageHistoryError": "Das Speicherlimit für den Nutzungsverlauf konnte nicht aktualisiert werden.",
-    "checkUpgradeError": "Die Release-Seite konnte nicht geprüft werden.",
+    "checkUpgradeError": "Die Update-Prüfung ist nicht verfügbar. Öffne die Release-Seite, um manuell nachzusehen.",
     "openUpgradeError": "Die Release-Seite konnte nicht geöffnet werden.",
     "kicker": "Einstellungen",
     "title": "Lokale Standardwerte",
@@ -956,6 +956,8 @@
     "notificationsTitle": "Benachrichtigungen",
     "notificationsDescription": "Kontingent- und Kontowechselmeldungen im stillen Modus unterdrücken.",
     "updatesTitle": "Updates",
+    "appVersion": "Switcher-Version {{version}}",
+    "upToDate": "Keine neuere Version verfügbar.",
     "updateAvailable": "Version {{version}} ist verfügbar. Manuell von der Release-Seite herunterladen.",
     "updateManual": "Releases werden manuell geprüft und geladen; die Anwendung aktualisiert sich nicht selbst."
   }

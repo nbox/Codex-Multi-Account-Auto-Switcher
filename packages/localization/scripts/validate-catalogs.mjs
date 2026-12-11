@@ -11,7 +11,6 @@ const interpolationPattern = /\{\{\s*([A-Za-z0-9_.-]+)(?:\s*,[^}]*)?\s*\}\}/gu;
 const intentionalEnglishLiteralKeys = new Set([
   "common:brand.accessibleName",
   "common:brand.name",
-  "common:status.manual",
   "common:status.offline",
   "common:status.online",
   "common:status.standard",

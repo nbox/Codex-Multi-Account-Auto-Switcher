@@ -4240,7 +4240,9 @@ h1 {
   background: #151b24;
   font-size: 0.66rem;
   font-weight: 650;
-  white-space: nowrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .settings-toggle {
@@ -4250,18 +4252,22 @@ h1 {
   color: #a8b3c3;
   font-size: 0.7rem;
   font-weight: 650;
-  white-space: nowrap;
+  min-width: 0;
+  justify-self: end;
 }
 
 .settings-toggle input {
   width: 16px;
   height: 16px;
   accent-color: #4faed7;
+  flex: none;
 }
 
 .settings-mode {
   display: grid;
-  min-width: 170px;
+  width: min(100%, 220px);
+  min-width: 0;
+  justify-self: end;
   justify-items: end;
   gap: 7px;
   color: #a8b3c3;
@@ -4271,6 +4277,7 @@ h1 {
 
 .settings-mode select {
   width: 100%;
+  min-width: 0;
   min-height: 34px;
   padding: 0 32px 0 10px;
   border: 1px solid #344050;
@@ -4290,6 +4297,14 @@ h1 {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+  flex-wrap: wrap;
+  justify-self: end;
+  min-width: 0;
+}
+
+.settings-actions .button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .usage-summary-grid {
@@ -4775,16 +4790,24 @@ h1 {
 }
 
 .settings-intro {
-  display: block;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+
+.settings-intro h2 {
+  margin-bottom: 0;
 }
 
 .settings-list {
+  container-type: inline-size;
   gap: 0;
   padding: 0;
 }
 
 .settings-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 38%);
   align-items: center;
   justify-content: space-between;
   gap: 20px;
@@ -4796,9 +4819,14 @@ h1 {
   border-bottom: 0;
 }
 
-.settings-row div {
+.settings-row > div {
   display: grid;
   gap: 5px;
+  min-width: 0;
+}
+
+.settings-row > .settings-value {
+  justify-self: end;
 }
 
 .settings-row strong {
@@ -4815,6 +4843,29 @@ h1 {
 .settings-row .settings-restart {
   color: #e5b85c;
   font-weight: 650;
+}
+
+.settings-row .settings-update-error {
+  color: #f0bac2;
+}
+
+@container (max-width: 600px) {
+  .settings-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .settings-row > :is(.settings-mode, .settings-toggle, .settings-actions, .settings-value) {
+    justify-self: start;
+  }
+
+  .settings-mode {
+    justify-items: start;
+  }
+
+  .settings-actions {
+    justify-content: flex-start;
+  }
 }
 
 @container overview-accounts (max-width: 940px) {
@@ -5134,11 +5185,6 @@ h1 {
   .setup-guide__trigger,
   .setup-guide__content {
     padding-inline: 18px;
-  }
-
-  .settings-row {
-    align-items: flex-start;
-    flex-direction: column;
   }
 
   .diagnostic-log-search {

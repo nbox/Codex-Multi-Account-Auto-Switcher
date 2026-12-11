@@ -8,7 +8,7 @@ import type {
   UsageHistoryStorage,
 } from "@codex-switcher/shared-ipc";
 import type { LocalePreference } from "@codex-switcher/localization";
-import { ActivityIndicator, LoadingState } from "../../components/activity-indicator.js";
+import { ActivityIndicator } from "../../components/activity-indicator.js";
 import { useAppLocalization } from "../../localization.js";
 import {
   DIAGNOSTICS_VISIBILITY_FORCED,
@@ -38,9 +38,10 @@ export interface SettingsPanelProps {
   readonly quotaPoolOverlay?: SystemPreferencesResponse["quotaPoolOverlay"];
   readonly manualUpgrade?: ManualUpgradeStatusResponse | null;
   readonly usageHistory?: UsageHistoryStorage | null;
-  readonly loading?: boolean;
+  readonly usageHistoryLoading?: boolean;
   readonly pendingAction?: SettingsPendingAction | null;
   readonly error?: string | null;
+  readonly upgradeError?: string | null;
   readonly onQuietModeChange?: (enabled: boolean) => void;
   readonly onDiagnosticsVisibilityChange?: (visible: boolean) => void;
   readonly onDetailedLoggingChange?: (enabled: boolean) => void;
@@ -69,9 +70,10 @@ export function SettingsPanel({
   quotaPoolOverlay = { enabled: true, restartRequired: false },
   manualUpgrade = null,
   usageHistory = null,
-  loading = false,
+  usageHistoryLoading = false,
   pendingAction = null,
   error = null,
+  upgradeError = null,
   onQuietModeChange,
   onDiagnosticsVisibilityChange,
   onDetailedLoggingChange,
@@ -85,18 +87,17 @@ export function SettingsPanel({
 }: SettingsPanelProps) {
   const { locale, t } = useAppLocalization();
   const busy = pendingAction !== null;
-  if (loading) {
-    return (
-      <section className="settings-panel">
-        <LoadingState>{t("renderer:settings.loading")}</LoadingState>
-      </section>
-    );
-  }
+  const version = status?.appVersion ?? manualUpgrade?.currentVersion;
   return (
     <section className="settings-panel" aria-labelledby="settings-title">
       <div className="settings-intro">
-        <p className="section-kicker">{t("renderer:settings.kicker")}</p>
-        <h2 id="settings-title">{t("renderer:settings.title")}</h2>
+        <div>
+          <p className="section-kicker">{t("renderer:settings.kicker")}</p>
+          <h2 id="settings-title">{t("renderer:settings.title")}</h2>
+        </div>
+        {version === undefined ? null : (
+          <span className="settings-value">{t("renderer:settings.appVersion", { version })}</span>
+        )}
       </div>
       <div className="settings-list">
         <article className="settings-row">
@@ -139,7 +140,10 @@ export function SettingsPanel({
             <strong>{t("renderer:settings.usageHistoryTitle")}</strong>
             <span>{t("renderer:settings.usageHistoryDescription")}</span>
           </div>
-          <label aria-busy={pendingAction === "usage-history-budget"} className="settings-mode">
+          <label
+            aria-busy={usageHistoryLoading || pendingAction === "usage-history-budget"}
+            className="settings-mode"
+          >
             <span>{t("renderer:settings.usageHistoryLimit")}</span>
             <select
               aria-label={t("renderer:settings.usageHistoryLimit")}
@@ -155,8 +159,15 @@ export function SettingsPanel({
                   onUsageHistoryBudgetChange?.(value);
                 }
               }}
-              value={usageHistory?.budgetBytes ?? 100 * 1024 * 1024}
+              value={usageHistory?.budgetBytes ?? ""}
             >
+              {usageHistory === null ? (
+                <option value="">
+                  {usageHistoryLoading
+                    ? t("renderer:settings.loading")
+                    : t("common:status.unavailable")}
+                </option>
+              ) : null}
               {[50, 100, 250, 500].map((megabytes) => (
                 <option key={megabytes} value={megabytes * 1024 * 1024}>
                   {t("renderer:settings.usageHistoryLimitOption", {
@@ -165,19 +176,19 @@ export function SettingsPanel({
                 </option>
               ))}
             </select>
-            <span className="settings-value">
-              {pendingAction === "usage-history-budget" ? <ActivityIndicator /> : null}
-              {pendingAction === "usage-history-budget"
-                ? t("renderer:settings.saving")
-                : usageHistory === null
-                  ? t("common:status.unavailable")
+            {usageHistory === null ? null : (
+              <span className="settings-value">
+                {pendingAction === "usage-history-budget" ? <ActivityIndicator /> : null}
+                {pendingAction === "usage-history-budget"
+                  ? t("renderer:settings.saving")
                   : t("renderer:settings.usageHistoryCurrent", {
                       used: new Intl.NumberFormat(locale.formatLocale, {
                         maximumFractionDigits: 1,
                       }).format(usageHistory.usedBytes / 1024 / 1024),
                       limit: usageHistory.budgetBytes / 1024 / 1024,
                     })}
-            </span>
+              </span>
+            )}
           </label>
         </article>
         <article className="settings-row">
@@ -357,13 +368,22 @@ export function SettingsPanel({
         <article className="settings-row">
           <div>
             <strong>{t("renderer:settings.updatesTitle")}</strong>
-            <span>
-              {manualUpgrade?.updateAvailable === true
+            <span aria-live="polite">
+              {manualUpgrade?.updateAvailable === true && manualUpgrade.latestVersion !== null
                 ? t("renderer:settings.updateAvailable", {
                     version: manualUpgrade.latestVersion,
                   })
-                : t("renderer:settings.updateManual")}
+                : manualUpgrade?.checkedAt != null
+                  ? t("renderer:settings.upToDate")
+                  : manualUpgrade?.supported === false
+                    ? t("common:status.notConfigured")
+                    : t("renderer:settings.updateManual")}
             </span>
+            {upgradeError === null ? null : (
+              <span className="settings-update-error" role="alert">
+                {upgradeError}
+              </span>
+            )}
           </div>
           <span className="settings-actions">
             <button
@@ -390,11 +410,6 @@ export function SettingsPanel({
               {pendingAction === "open-upgrade" ? <ActivityIndicator /> : null}
               {t("common:actions.releasePage")}
             </button>
-            <span className="settings-value">
-              {manualUpgrade?.supported === true
-                ? t("common:status.manual")
-                : t("common:status.notConfigured")}
-            </span>
           </span>
         </article>
       </div>
@@ -412,6 +427,8 @@ export function SettingsScreen() {
   const { t } = localization;
   const [status, setStatus] = useState<AppStatusResponse | null>(null);
   const [quietMode, setQuietMode] = useState(false);
+  const [notificationsLoaded, setNotificationsLoaded] = useState(false);
+  const [systemLoaded, setSystemLoaded] = useState(false);
   const [launchAtLogin, setLaunchAtLogin] = useState<SystemPreferencesResponse["launchAtLogin"]>({
     supported: false,
     enabled: false,
@@ -431,9 +448,10 @@ export function SettingsScreen() {
   const [manualUpgrade, setManualUpgrade] = useState<ManualUpgradeStatusResponse | null>(null);
   const [usageHistory, setUsageHistory] = useState<UsageHistoryStorage | null>(null);
   const [diagnosticsVisible, setDiagnosticsVisible] = useState(readDiagnosticsVisibility);
-  const [loading, setLoading] = useState(true);
+  const [usageHistoryLoading, setUsageHistoryLoading] = useState(true);
   const [pendingAction, setPendingAction] = useState<SettingsPendingAction | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [upgradeError, setUpgradeError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -451,7 +469,10 @@ export function SettingsScreen() {
       });
     void notificationRequest
       .then((response) => {
-        if (active) setQuietMode(response.quietMode);
+        if (active) {
+          setQuietMode(response.quietMode);
+          setNotificationsLoaded(true);
+        }
       })
       .catch(() => {
         if (active) setError(t("renderer:settings.loadNotificationsError"));
@@ -463,6 +484,7 @@ export function SettingsScreen() {
           setCompatibility(response.compatibility);
           setDetailedLogging(response.detailedLogging);
           setQuotaPoolOverlay(response.quotaPoolOverlay);
+          setSystemLoaded(true);
         }
       })
       .catch(() => {
@@ -473,7 +495,7 @@ export function SettingsScreen() {
         if (active) setManualUpgrade(response);
       })
       .catch(() => {
-        if (active) setError(t("renderer:settings.loadUpgradeError"));
+        if (active) setUpgradeError(t("renderer:settings.loadUpgradeError"));
       });
     void usageHistoryRequest
       .then((response) => {
@@ -481,16 +503,10 @@ export function SettingsScreen() {
       })
       .catch(() => {
         if (active) setError(t("renderer:settings.loadUsageHistoryError"));
+      })
+      .finally(() => {
+        if (active) setUsageHistoryLoading(false);
       });
-    void Promise.allSettled([
-      appStatusRequest,
-      notificationRequest,
-      systemPreferencesRequest,
-      upgradeRequest,
-      usageHistoryRequest,
-    ]).finally(() => {
-      if (active) setLoading(false);
-    });
     return () => {
       active = false;
     };
@@ -554,20 +570,20 @@ export function SettingsScreen() {
 
   const checkManualUpgrade = () => {
     setPendingAction("check-upgrade");
-    setError(null);
+    setUpgradeError(null);
     void window.codexSwitcher
       .checkManualUpgrade()
       .then(setManualUpgrade)
-      .catch(() => setError(t("renderer:settings.checkUpgradeError")))
+      .catch(() => setUpgradeError(t("renderer:settings.checkUpgradeError")))
       .finally(() => setPendingAction(null));
   };
 
   const openManualUpgradePage = () => {
     setPendingAction("open-upgrade");
-    setError(null);
+    setUpgradeError(null);
     void window.codexSwitcher
       .openManualUpgradePage()
-      .catch(() => setError(t("renderer:settings.openUpgradeError")))
+      .catch(() => setUpgradeError(t("renderer:settings.openUpgradeError")))
       .finally(() => setPendingAction(null));
   };
 
@@ -584,21 +600,27 @@ export function SettingsScreen() {
   return (
     <SettingsPanel
       error={error}
+      upgradeError={upgradeError}
       diagnosticsVisibilityForced={DIAGNOSTICS_VISIBILITY_FORCED}
       diagnosticsVisible={diagnosticsVisible}
       detailedLogging={detailedLogging}
       compatibility={compatibility}
       launchAtLogin={launchAtLogin}
-      loading={loading}
+      usageHistoryLoading={usageHistoryLoading}
       manualUpgrade={manualUpgrade}
       onCheckManualUpgrade={checkManualUpgrade}
       onDiagnosticsVisibilityChange={(visible) => {
         writeDiagnosticsVisibility(visible);
         setDiagnosticsVisible(visible);
       }}
-      onDetailedLoggingChange={updateDetailedLogging}
-      onCompatibilityModeChange={updateCompatibilityMode}
-      onLaunchAtLoginChange={updateLaunchAtLogin}
+      {...(systemLoaded
+        ? {
+            onDetailedLoggingChange: updateDetailedLogging,
+            onCompatibilityModeChange: updateCompatibilityMode,
+            onLaunchAtLoginChange: updateLaunchAtLogin,
+            onQuotaPoolOverlayChange: updateQuotaPoolOverlay,
+          }
+        : {})}
       onLanguagePreferenceChange={(preference) => {
         setPendingAction("language");
         setError(null);
@@ -608,8 +630,7 @@ export function SettingsScreen() {
           .finally(() => setPendingAction(null));
       }}
       onOpenManualUpgradePage={openManualUpgradePage}
-      onQuietModeChange={updateQuietMode}
-      onQuotaPoolOverlayChange={updateQuotaPoolOverlay}
+      {...(notificationsLoaded ? { onQuietModeChange: updateQuietMode } : {})}
       pendingAction={pendingAction}
       quietMode={quietMode}
       quotaPoolOverlay={quotaPoolOverlay}

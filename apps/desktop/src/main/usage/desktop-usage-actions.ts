@@ -25,6 +25,7 @@ import { AccountInsightsTimeoutError } from "../accounts/account-insights-coordi
 import type {
   LocalUsageReadRequest,
   LocalUsageReadSnapshot,
+  LocalUsageStorageSnapshot,
 } from "./usage-summary-read-worker-protocol.js";
 
 const MAX_ACCOUNTS = 1_024;
@@ -110,6 +111,7 @@ export class DesktopUsageActions implements UsageActions {
     private readonly crossAccount?: CrossAccountTokenUsageOptions,
     private readonly localReader?: {
       read(request: LocalUsageReadRequest): Promise<LocalUsageReadSnapshot>;
+      readStorage(budgetBytes: number): Promise<LocalUsageStorageSnapshot>;
     },
   ) {}
 
@@ -285,9 +287,10 @@ export class DesktopUsageActions implements UsageActions {
 
   public async historyStatus(): Promise<UsageHistoryStatusResponse> {
     if (this.history === undefined) throw new Error("Usage history maintenance is unavailable");
+    const snapshot = await this.localReader?.readStorage(this.history.budgetBytes());
     return {
       apiVersion: IPC_API_VERSION,
-      storage: await this.history.inspect(),
+      storage: snapshot?.storage ?? (await this.history.inspect()),
     };
   }
 

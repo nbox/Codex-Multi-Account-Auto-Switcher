@@ -117,6 +117,9 @@ describe("Local usage read-only worker integration", () => {
         eventCount: 2,
         tokenRecordCount: 1,
       });
+      await expect(reader.readStorage(REQUEST.budgetBytes)).resolves.toEqual({
+        storage: snapshot.storage,
+      });
       // Invalid reads roll back their transaction and do not poison the next read.
       await expect(reader.read({ ...REQUEST, startAt: "invalid" })).rejects.toMatchObject({
         code: "FAILED",

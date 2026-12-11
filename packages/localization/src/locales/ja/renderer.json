@@ -904,7 +904,7 @@
     "updateDetailedLoggingError": "詳細ログを更新できませんでした。",
     "updateLanguageError": "言語設定を更新できませんでした。",
     "updateUsageHistoryError": "使用履歴の保存上限を更新できませんでした。",
-    "checkUpgradeError": "リリースページを確認できませんでした。",
+    "checkUpgradeError": "更新を確認できませんでした。リリースページを開いて確認してください。",
     "openUpgradeError": "リリースページを開けませんでした。",
     "kicker": "環境設定",
     "title": "ローカルの既定値",
@@ -942,6 +942,8 @@
     "notificationsTitle": "通知",
     "notificationsDescription": "通知オフの間は、ローカルのクォータリセット通知とアカウント切り替え通知を表示しません。",
     "updatesTitle": "更新",
+    "appVersion": "Switcher バージョン {{version}}",
+    "upToDate": "新しいバージョンはありません。",
     "updateAvailable": "バージョン {{version}} を利用できます。リリースページから手動でダウンロードしてください。",
     "updateManual": "リリースの確認とダウンロードは手動で行います。アプリが自動更新することはありません。"
   }

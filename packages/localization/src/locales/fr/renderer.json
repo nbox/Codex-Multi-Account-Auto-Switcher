@@ -932,7 +932,7 @@
     "updateDetailedLoggingError": "La journalisation détaillée n’a pas pu être mise à jour.",
     "updateLanguageError": "La préférence de langue n’a pas pu être mise à jour.",
     "updateUsageHistoryError": "La limite de stockage de l’historique d’utilisation n’a pas pu être mise à jour.",
-    "checkUpgradeError": "La page de la version n’a pas pu être vérifiée.",
+    "checkUpgradeError": "Impossible de vérifier les mises à jour. Ouvrez la page des versions pour vérifier manuellement.",
     "openUpgradeError": "La page de la version n’a pas pu être ouverte.",
     "kicker": "Préférences",
     "title": "Réglages locaux par défaut",
@@ -970,6 +970,8 @@
     "notificationsTitle": "Notifications",
     "notificationsDescription": "Masquez les notifications locales de réinitialisation de quota et de changement de compte lorsque le mode silencieux est activé.",
     "updatesTitle": "Mises à jour",
+    "appVersion": "Version de Switcher {{version}}",
+    "upToDate": "Aucune version plus récente n’est disponible.",
     "updateAvailable": "La version {{version}} est disponible. Téléchargez-la manuellement depuis la page de la version.",
     "updateManual": "Les versions sont vérifiées et téléchargées manuellement ; l’application ne se met jamais à jour automatiquement."
   }

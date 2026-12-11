@@ -17,10 +17,10 @@ const publicFiles = [
   "docs/readme/hi.md",
   "docs/readme/ja.md",
   "docs/readme/ko.md",
-  "SECURITY.md",
-  "PRIVACY.md",
-  "CONTRIBUTING.md",
-  "CODE_OF_CONDUCT.md",
+  ".github/SECURITY.md",
+  "docs/PRIVACY.md",
+  ".github/CONTRIBUTING.md",
+  ".github/CODE_OF_CONDUCT.md",
   "CHANGELOG.md",
   "docs/installation.md",
   "docs/getting-started.md",
@@ -83,11 +83,11 @@ describe("public repository entry", () => {
 
   it("documents the implemented privacy, security, update, and recovery boundaries", async () => {
     const files = await contents();
-    expect(files["PRIVACY.md"]).toMatch(/no analytics service,\s*telemetry endpoint/i);
-    expect(files["PRIVACY.md"]).toContain("auth.openai.com");
-    expect(files["PRIVACY.md"]).toContain("chatgpt.com");
-    expect(files["SECURITY.md"]).toMatch(/private security report/i);
-    expect(files["SECURITY.md"]).toMatch(/renderer IPC/i);
+    expect(files["docs/PRIVACY.md"]).toMatch(/no analytics service,\s*telemetry endpoint/i);
+    expect(files["docs/PRIVACY.md"]).toContain("auth.openai.com");
+    expect(files["docs/PRIVACY.md"]).toContain("chatgpt.com");
+    expect(files[".github/SECURITY.md"]).toMatch(/private security report/i);
+    expect(files[".github/SECURITY.md"]).toMatch(/renderer IPC/i);
     expect(files["docs/updates.md"]).toMatch(
       /(?:never downloads or installs an update|does not download or install updates) automatically/i,
     );
@@ -116,15 +116,15 @@ describe("public repository entry", () => {
     expect(files["docs/getting-started.md"]).toContain(
       "then installs the selected interface account",
     );
-    expect(files["PRIVACY.md"]).toContain("private temporary file");
-    expect(files["PRIVACY.md"]).toContain("Detailed local token totals");
-    expect(files["PRIVACY.md"]).toContain("automatic-interface sign-in");
-    expect(files["PRIVACY.md"]).toContain("persistent.oaistatic.com");
+    expect(files["docs/PRIVACY.md"]).toContain("private temporary file");
+    expect(files["docs/PRIVACY.md"]).toContain("Detailed local token totals");
+    expect(files["docs/PRIVACY.md"]).toContain("automatic-interface sign-in");
+    expect(files["docs/PRIVACY.md"]).toContain("persistent.oaistatic.com");
     expect(files["docs/uninstall-and-recovery.md"]).not.toContain(
       "restores the exact original bytes",
     );
-    expect(files["CONTRIBUTING.md"]).not.toContain("bounded to one alternate account");
-    expect(files["CONTRIBUTING.md"]).toContain("npm run audit:runtime");
+    expect(files[".github/CONTRIBUTING.md"]).not.toContain("bounded to one alternate account");
+    expect(files[".github/CONTRIBUTING.md"]).toContain("npm run audit:runtime");
   });
 
   it("keeps local maintainer plans out of the public documentation contract", async () => {
@@ -239,7 +239,7 @@ describe("public repository entry", () => {
       const text = await readFile(path.join(root, ".github/workflows", workflow), "utf8");
       expect(text).toContain("corepack pnpm check:docs");
     }
-    expect((await contents())["CONTRIBUTING.md"]).toContain("npm run check:docs");
+    expect((await contents())[".github/CONTRIBUTING.md"]).toContain("npm run check:docs");
   });
 
   it("links each guide to the canonical checksum steps instead of duplicating commands", async () => {

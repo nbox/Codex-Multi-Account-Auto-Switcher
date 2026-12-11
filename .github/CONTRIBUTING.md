@@ -72,7 +72,7 @@ keeps Switcher independent of Codex, so restarting Codex cannot terminate the ro
 Switcher from its tray menu.
 
 Use test accounts and chats for development. The default development trace can save unfiltered
-error details locally. Do not share those logs; see [Development diagnostics](docs/development-diagnostics.md).
+error details locally. Do not share those logs; see [Development diagnostics](../docs/development-diagnostics.md).
 
 Use foreground mode only when terminal output is specifically required:
 
@@ -98,7 +98,9 @@ To build installation files locally after bootstrap, run one of these commands f
 Look in `release/` for the DMGs or the Windows setup EXE. These commands do not publish anything.
 
 For a real manual session, use the compact local trace and analyzer described in
-[Development diagnostics](docs/development-diagnostics.md).
+[Development diagnostics](../docs/development-diagnostics.md).
+See [example development overrides](../docs/development.env.example) if you need to change
+the local port or renderer URL.
 
 The desktop icon source is `apps/desktop/build/icon.svg`. After editing it, run
 `node apps/desktop/scripts/build-icons.mjs` on macOS and commit the regenerated PNG, ICNS,

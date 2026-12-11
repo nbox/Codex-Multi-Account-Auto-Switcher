@@ -195,7 +195,7 @@ Gesprächsdateien. Logs und Exporte entfernen Geheimnisse; prüfe Diagnosepakete
 Halte Backups vertraulich und lösche nicht den schützenden Schlüsselbund-Eintrag des Tresors,
 um eine Zugriffsabfrage zu beseitigen.
 
-Weitere Einzelheiten stehen in [Datenschutz auf Englisch](../../PRIVACY.md) und
-[Sicherheit auf Englisch](../../SECURITY.md). Melde Sicherheitslücken über den privaten Sicherheitskanal
+Weitere Einzelheiten stehen in [Datenschutz auf Englisch](../PRIVACY.md) und
+[Sicherheit auf Englisch](../../.github/SECURITY.md). Melde Sicherheitslücken über den privaten Sicherheitskanal
 des Repositorys, niemals mit Tokens, privaten Chats oder unbereinigter Diagnose in öffentlichen Issues.
 Falls privates Melden nicht verfügbar ist, nutze den sicheren Ersatzkontakt der Sicherheitsrichtlinie.

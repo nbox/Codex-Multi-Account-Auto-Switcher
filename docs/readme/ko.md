@@ -55,7 +55,7 @@ Switcher를 열고 메시지를 다시 보내세요. 여전히 안 된다면 연
 
 Switcher는 자체 저장소의 로그인 정보를 암호화하고 텔레메트리를 수집하지 않습니다. Codex의 `auth.json`은 별도 파일로 암호화되지 않습니다. 공유하지 마세요.
 
-[Privacy (EN)](../../PRIVACY.md) · [Security (EN)](../../SECURITY.md)
+[Privacy (EN)](../PRIVACY.md) · [Security (EN)](../../.github/SECURITY.md)
 
 </details>
 

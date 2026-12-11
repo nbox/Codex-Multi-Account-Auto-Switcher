@@ -55,7 +55,7 @@ Abre Switcher y prueba a enviar el mensaje otra vez. Si sigue sin funcionar, des
 
 Switcher cifra los datos de acceso que guarda y no recoge telemetría. El archivo `auth.json` de Codex se almacena aparte, sin cifrar. No lo compartas.
 
-[Privacy (EN)](../../PRIVACY.md) · [Security (EN)](../../SECURITY.md)
+[Privacy (EN)](../PRIVACY.md) · [Security (EN)](../../.github/SECURITY.md)
 
 </details>
 

@@ -22,7 +22,7 @@ Codex handles voice and dictation. Those features depend on the account signed i
 
 ## What stays on my computer?
 
-Switcher saves account settings and encrypted sign-in data locally. Its usage history and diagnostic exports do not include prompts or replies. A chat backup you choose to create contains the selected chats. [What Switcher stores, including temporary request files](../PRIVACY.md).
+Switcher saves account settings and encrypted sign-in data locally. Its usage history and diagnostic exports do not include prompts or replies. A chat backup you choose to create contains the selected chats. [What Switcher stores, including temporary request files](PRIVACY.md).
 
 ## Which computers are supported?
 

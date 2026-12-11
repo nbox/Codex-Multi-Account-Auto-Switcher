@@ -55,7 +55,7 @@ Switcher खोलकर फिर संदेश भेजें। काम 
 
 Switcher अपने भंडार में साइन-इन डेटा एन्क्रिप्ट करता है और टेलीमेट्री नहीं लेता। Codex अपनी `auth.json` अलग रखता है और उसे एन्क्रिप्ट नहीं करता। इसे साझा न करें।
 
-[Privacy (EN)](../../PRIVACY.md) · [Security (EN)](../../SECURITY.md)
+[Privacy (EN)](../PRIVACY.md) · [Security (EN)](../../.github/SECURITY.md)
 
 </details>
 

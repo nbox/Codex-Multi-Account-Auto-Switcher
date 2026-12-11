@@ -7,6 +7,15 @@
   "engines": {
     "node": ">=22.20.0 <23"
   },
+  "prettier": {
+    "endOfLine": "lf",
+    "printWidth": 100,
+    "proseWrap": "preserve",
+    "semi": true,
+    "singleQuote": false,
+    "tabWidth": 2,
+    "trailingComma": "all"
+  },
   "scripts": {
     "audit:runtime": "node scripts/audit-runtime-dependencies.mjs",
     "bootstrap": "node scripts/bootstrap-workspace.mjs",

@@ -176,7 +176,7 @@ contain the selected conversation files. Logs and exports redact secrets; review
 bundle before sharing it. Keep backups private and do not delete a vault's protecting Keychain
 item to resolve an access prompt.
 
-Read [Privacy](../../PRIVACY.md) and [Security](../../SECURITY.md) for details. Report vulnerabilities
+Read [Privacy](../PRIVACY.md) and [Security](../../.github/SECURITY.md) for details. Report vulnerabilities
 through the repository's private security channel, never with tokens, private chats, or unredacted
 diagnostics in a public issue. Use the safe contact fallback in Security if private reporting is
 unavailable.

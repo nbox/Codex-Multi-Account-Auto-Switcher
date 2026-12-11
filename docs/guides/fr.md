@@ -203,7 +203,7 @@ journaux et exports masquent les secrets ; examinez tout ensemble de diagnostics
 partager. Gardez les sauvegardes privées et ne supprimez pas l’élément du Trousseau protégeant le
 coffre pour résoudre une demande d’accès.
 
-Consultez [Confidentialité en anglais](../../PRIVACY.md) et [Sécurité en anglais](../../SECURITY.md).
+Consultez [Confidentialité en anglais](../PRIVACY.md) et [Sécurité en anglais](../../.github/SECURITY.md).
 Signalez les vulnérabilités via le canal de sécurité privé du dépôt, jamais avec des jetons,
 chats privés ou diagnostics non expurgés dans une issue publique. Si ce canal est indisponible,
 utilisez le contact de remplacement sûr indiqué dans Sécurité.

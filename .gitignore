@@ -15,7 +15,6 @@ playwright-report/
 .DS_Store
 .env
 .env.*
-!.env.example
 
 # Local credentials and signing material. Never commit these files.
 auth.json

@@ -29,7 +29,7 @@
 
 Switcher targets macOS 26 Tahoe (Apple Silicon and Intel) and Windows 11 x64. There are no Linux or Windows ARM64 installers.
 
-Switcher runs locally: its account vault and diagnostics are on your computer, and model requests still go to OpenAI. [Privacy](../PRIVACY.md) · [Security](../SECURITY.md).
+Switcher runs locally: its account vault and diagnostics are on your computer, and model requests still go to OpenAI. [Privacy](PRIVACY.md) · [Security](../.github/SECURITY.md).
 
 ## Related documentation
 

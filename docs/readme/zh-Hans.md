@@ -55,7 +55,7 @@
 
 Switcher 会加密自己保存的登录凭据，不收集遥测数据。Codex 自己的 `auth.json` 单独保存，不加密，请勿分享。
 
-[Privacy (EN)](../../PRIVACY.md) · [Security (EN)](../../SECURITY.md)
+[Privacy (EN)](../PRIVACY.md) · [Security (EN)](../../.github/SECURITY.md)
 
 </details>
 

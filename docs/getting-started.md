@@ -71,7 +71,7 @@ Turn the setting off to remove the row and stop its updates. This does not close
 listener. Finish or pause important tasks, then use Switcher's next safe ChatGPT restart with
 the setting off so it launches without the debugging flags; the restart can close the whole
 ChatGPT application. The setting does not change routing, native audio/dictation, or quota
-displays within Switcher. See [Security](../SECURITY.md#chatgpt-pool-limit-overlay).
+displays within Switcher. See [Security](../.github/SECURITY.md#chatgpt-pool-limit-overlay).
 
 ### Priorities, ownership, and recovery
 

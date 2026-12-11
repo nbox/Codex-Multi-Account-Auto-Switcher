@@ -74,7 +74,7 @@ If Switcher will not open, [follow the recovery steps for your installer](docs/u
 
 - **Update:** go to **Settings → Updates → Check**. [Install the new version without losing your settings](docs/updates.md).
 - **Uninstall:** [disconnect Codex first, then uninstall Switcher](docs/uninstall-and-recovery.md#return-to-codex-without-switcher).
-- **More help:** [User guide](docs/guides/en.md) · [FAQ](docs/faq.md) · [Capabilities](docs/capabilities.md) · [Changelog](CHANGELOG.md) · [Build from source](CONTRIBUTING.md).
+- **More help:** [User guide](docs/guides/en.md) · [FAQ](docs/faq.md) · [Capabilities](docs/capabilities.md) · [Changelog](CHANGELOG.md) · [Build from source](.github/CONTRIBUTING.md).
 
 </details>
 
@@ -83,7 +83,7 @@ If Switcher will not open, [follow the recovery steps for your installer](docs/u
 
 Switcher encrypts the credentials it saves in its own vault and has no telemetry. Codex's own `auth.json` file is separate and is not encrypted by Codex. Keep it private.
 
-[Privacy](PRIVACY.md) · [Security and vulnerability reporting](SECURITY.md)
+[Privacy](docs/PRIVACY.md) · [Security and vulnerability reporting](.github/SECURITY.md)
 
 </details>
 

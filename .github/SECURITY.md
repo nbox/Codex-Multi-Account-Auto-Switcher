@@ -10,7 +10,7 @@ discretion, but users should upgrade after reviewing the release notes and check
 Do not open a public issue containing a vulnerability, access token, refresh token, authorization
 code, account identifier, diagnostic export, private prompt, response, or local file path.
 
-Use the repository's [private security report](../../security/advisories/new) when it is available.
+Use the repository's [private security report](https://github.com/nbox/Codex-Multi-Account-Auto-Switcher/security/advisories/new) when it is available.
 If private reporting is unavailable, open a minimal public issue asking for a private maintainer
 contact. Include no technical details or sensitive data in that issue.
 
@@ -44,7 +44,7 @@ requested and safe.
   or ambiguous recovery state.
 - Normal logs and diagnostic exports redact credential-like values and do not include prompts or
   responses. Source builds can record sensitive data in a separate
-  [local development trace](docs/development-diagnostics.md#temporary-sensitive-http-error-capture).
+  [local development trace](../docs/development-diagnostics.md#temporary-sensitive-http-error-capture).
 - No telemetry or automatic crash uploads. Updates are manual.
 
 ## ChatGPT pool-limit overlay

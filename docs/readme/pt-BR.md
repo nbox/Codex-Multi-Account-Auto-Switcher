@@ -55,7 +55,7 @@ Abra o Switcher e tente enviar a mensagem de novo. Se não resolver, desconecte 
 
 O Switcher criptografa os dados de login no cofre e não coleta telemetria. O `auth.json` do Codex é separado e não é criptografado. Não compartilhe o arquivo.
 
-[Privacy (EN)](../../PRIVACY.md) · [Security (EN)](../../SECURITY.md)
+[Privacy (EN)](../PRIVACY.md) · [Security (EN)](../../.github/SECURITY.md)
 
 </details>
 

@@ -9,7 +9,7 @@ Notable user-visible changes are recorded here.
 - A limited built-in `openai` loopback binding for investigating missing Desktop dictation,
   with exact trusted interface-bearer admission on HTTP/WebSocket and reversible configuration.
   Live audio is unverified; native client retries differ from the custom-provider path.
-  See the trial restrictions in [Contributing](CONTRIBUTING.md#native-provider-diagnostic-candidate).
+  See the trial restrictions in [Contributing](.github/CONTRIBUTING.md#native-provider-diagnostic-candidate).
 
 ## 0.1.4
 

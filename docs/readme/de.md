@@ -55,7 +55,7 @@ Starte Switcher und versuche es erneut. Wenn das nicht hilft, trenne die Integra
 
 Switcher verschlüsselt die Zugangsdaten in seinem Tresor und sammelt keine Telemetrie. Codex speichert seine eigene `auth.json` separat und unverschlüsselt. Gib sie nicht weiter.
 
-[Privacy (EN)](../../PRIVACY.md) · [Security (EN)](../../SECURITY.md)
+[Privacy (EN)](../PRIVACY.md) · [Security (EN)](../../.github/SECURITY.md)
 
 </details>
 

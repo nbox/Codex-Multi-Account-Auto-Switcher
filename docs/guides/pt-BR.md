@@ -195,7 +195,7 @@ os arquivos de conversa selecionados. Logs e exportações ocultam segredos; rev
 pacote de diagnóstico antes de compartilhar. Mantenha backups privados e não exclua o item
 do Keychain que protege o cofre para resolver uma solicitação de acesso.
 
-Leia [Privacidade em inglês](../../PRIVACY.md) e [Segurança em inglês](../../SECURITY.md).
+Leia [Privacidade em inglês](../PRIVACY.md) e [Segurança em inglês](../../.github/SECURITY.md).
 Reporte vulnerabilidades pelo canal privado de segurança do repositório, nunca com tokens,
 chats privados ou diagnósticos sem remoção de dados sensíveis em uma issue pública. Se o
 canal privado não estiver disponível, use a alternativa segura de contato indicada em

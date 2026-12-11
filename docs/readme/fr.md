@@ -55,7 +55,7 @@ Ouvrez Switcher et réessayez. Si le problème persiste, déconnectez l’intég
 
 Switcher chiffre les données de connexion dans son coffre et ne collecte pas de télémétrie. Le fichier `auth.json` de Codex est séparé et non chiffré. Ne le partagez pas.
 
-[Privacy (EN)](../../PRIVACY.md) · [Security (EN)](../../SECURITY.md)
+[Privacy (EN)](../PRIVACY.md) · [Security (EN)](../../.github/SECURITY.md)
 
 </details>
 

@@ -55,7 +55,7 @@ Switcher を開いてもう一度送信します。直らない場合は連携�
 
 Switcher は保管庫内のログイン情報を暗号化し、テレメトリーを収集しません。Codex 自身の `auth.json` は別に保存され、暗号化されません。共有しないでください。
 
-[Privacy (EN)](../../PRIVACY.md) · [Security (EN)](../../SECURITY.md)
+[Privacy (EN)](../PRIVACY.md) · [Security (EN)](../../.github/SECURITY.md)
 
 </details>
 

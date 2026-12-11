@@ -83,7 +83,7 @@ Switcher uses a separate loopback DevTools endpoint to add an aggregate pool row
 The data sent for that row contains aggregate pool counts, quota values, and display/freshness
 metadata, not account emails, credentials, prompts, or responses. The endpoint has no separate
 authentication and is not limited to the row: loopback is not per-user authentication, so other
-local processes can connect to it. See [Security](SECURITY.md#chatgpt-pool-limit-overlay).
+local processes can connect to it. See [Security](../.github/SECURITY.md#chatgpt-pool-limit-overlay).
 
 Turning the setting off removes the row and stops overlay updates, without changing routing,
 native audio/dictation, or quota displays within Switcher. An already-running DevTools listener
@@ -99,7 +99,7 @@ selected local file. Review a diagnostic file before sharing it.
 
 Source builds are different: the development trace can save unfiltered error bodies and rejected
 local WebSocket messages, which may contain private text or credentials. Public installers do not
-enable this capture. Keep those local logs private; see [Development diagnostics](docs/development-diagnostics.md).
+enable this capture. Keep those local logs private; see [Development diagnostics](development-diagnostics.md).
 
 ## Notifications
 
@@ -121,4 +121,4 @@ until the user deletes them and can therefore continue to occupy disk space.
 removing accounts, credentials, current quota snapshots, chats, or recovery snapshots. The
 usage-history disk budget can be changed under **Settings → Usage history storage**.
 
-See [Uninstall and recovery](docs/uninstall-and-recovery.md) for the safe sequence.
+See [Uninstall and recovery](uninstall-and-recovery.md) for the safe sequence.

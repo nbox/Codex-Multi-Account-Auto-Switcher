@@ -199,7 +199,7 @@ registros y las exportaciones ocultan secretos; revisa cualquier paquete de diag
 de compartirlo. Mantén privadas las copias de seguridad y no borres el elemento de Keychain que
 protege el almacén para resolver una solicitud de acceso.
 
-Consulta [Privacidad en inglés](../../PRIVACY.md) y [Seguridad en inglés](../../SECURITY.md).
+Consulta [Privacidad en inglés](../PRIVACY.md) y [Seguridad en inglés](../../.github/SECURITY.md).
 Comunica las vulnerabilidades por el canal privado de seguridad del repositorio; nunca publiques
 tokens, chats privados ni diagnósticos sin depurar en una incidencia pública. Si ese canal no está
 disponible, usa la alternativa de contacto segura indicada en Seguridad.

@@ -45,6 +45,7 @@ export interface DesktopApplicationDependencies {
   readonly router: LifecycleService & {
     readonly status: LoopbackServerStatus;
     readonly recoveries?: AppStatusResponse["recoveries"];
+    readonly lastRecoveryStop?: AppStatusResponse["lastRecoveryStop"];
   };
   readonly createTrayService: (getStatus: AppStatusProvider) => LifecycleService;
   readonly accountActions: AccountActions;
@@ -140,10 +141,12 @@ function createStatus(
   router: {
     readonly status: LoopbackServerStatus;
     readonly recoveries?: AppStatusResponse["recoveries"];
+    readonly lastRecoveryStop?: AppStatusResponse["lastRecoveryStop"];
   },
 ): AppStatusResponse {
   const routerStatus = router.status;
   const recoveries = router.recoveries;
+  const lastRecoveryStop = router.lastRecoveryStop;
   return {
     apiVersion: 1,
     appVersion,
@@ -156,5 +159,6 @@ function createStatus(
     },
     closeToTray: true,
     ...(recoveries?.length ? { recoveries } : {}),
+    ...(lastRecoveryStop === undefined ? {} : { lastRecoveryStop }),
   };
 }

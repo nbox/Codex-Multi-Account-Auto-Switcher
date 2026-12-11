@@ -130,6 +130,62 @@ afterEach(async () => {
   );
 });
 
+describe("desktop router stop diagnostics", () => {
+  it.each([
+    [503, "model_at_capacity", "capacity", "attempts"],
+    [429, "usage_limit_reached", "quota", "bound-quota"],
+  ] as const)(
+    "reports HTTP %s once without retaining provider text",
+    async (status, code, reason, stopReason) => {
+      const onRecoveryStopped = vi.fn();
+      const send = vi.fn<AccountUpstreamPort["send"]>().mockResolvedValue({
+        status,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ error: { code, message: "private fixture response" } }),
+      });
+      const router = new DesktopRouterRuntime(
+        options({
+          onRecoveryStopped,
+          upstream: { send },
+          responseAnchors: {
+            resolveOwner: () => Promise.resolve(ACCOUNT),
+            recordOwner: () => Promise.resolve(),
+          },
+          retryPolicy: () =>
+            Promise.resolve({
+              retryTransientErrors: true,
+              retryCapacityErrors: true,
+              maxAttempts: status === 503 ? 1 : 2,
+              maxAttemptsPerAccount: 1,
+            }),
+        }),
+      );
+      await router.start();
+      try {
+        const response = await fetch(`${router.connection()!.baseUrl}/responses`, {
+          method: "POST",
+          headers: { "x-codex-switcher-client-token": TOKEN, "content-type": "application/json" },
+          body: JSON.stringify({
+            model: "gpt-fixture",
+            input: "private fixture request",
+            ...(status === 429 ? { previous_response_id: "resp_fixture" } : {}),
+          }),
+        });
+        expect(response.status).toBe(status);
+        await response.text();
+        expect(send).toHaveBeenCalledOnce();
+        expect(onRecoveryStopped).toHaveBeenCalledExactlyOnceWith(router.lastRecoveryStop);
+        expect(router.lastRecoveryStop).toMatchObject({ attempt: 1, reason, stopReason });
+        expect(JSON.stringify(router.lastRecoveryStop)).not.toContain("private fixture");
+        expect(router.recoveries).toEqual([]);
+      } finally {
+        await router.stop();
+      }
+      expect(router.lastRecoveryStop).toBeUndefined();
+    },
+  );
+});
+
 describe("desktop router shutdown owner boundary", () => {
   it("advertises diagnostic binding only with native admission and keeps selected upstream credentials separate", async () => {
     const send = vi

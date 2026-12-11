@@ -2701,6 +2701,76 @@ describe("account-aware response handler", () => {
     });
   });
 
+  it("reports exhausted attempts for model capacity even with hours remaining", async () => {
+    const state = ports();
+    const traces: RouterProtocolTraceEvent[] = [];
+    const now = new Date("2026-12-11T12:00:00Z");
+    const windowMs = 8 * 60 * 60_000;
+    state.upstreamMock.mockResolvedValue({
+      status: 503,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ error: { code: "model_at_capacity" } }),
+    });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      now: () => now,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 2,
+          maxAttemptsPerAccount: 3,
+          recoveryTimeoutMs: windowMs,
+        }),
+      retryDelay: () => Promise.resolve(),
+      retryJitter: () => 0.5,
+      protocolTrace: (event) => traces.push(event),
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({ status: 503 });
+    expect(state.upstreamMock).toHaveBeenCalledTimes(2);
+    expect(traces.at(-1)).toMatchObject({
+      phase: "terminal",
+      attempt: 2,
+      maxAttempts: 2,
+      failureCode: "attempt-budget-exhausted",
+      failureCategory: "capacity",
+      recoveryRemainingMs: windowMs,
+    });
+  });
+
+  it("finalizes the accepted request if no local recovery slot is available", async () => {
+    const state = ports();
+    const traces: RouterProtocolTraceEvent[] = [];
+    const events: RoutingEvent[] = [];
+    const resume = vi.fn(() => Promise.resolve());
+    state.upstreamMock.mockResolvedValue({
+      status: 503,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ error: { code: "model_at_capacity" } }),
+    });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      events: { append: (event) => void events.push(event) },
+      protocolTrace: (event) => traces.push(event),
+    });
+
+    const response = await handler(request({ recoveryAdmission: { pause: () => false, resume } }));
+    expect(response.status).toBe(429);
+    expect(response.body).toContain("recovery_capacity");
+    expect(traces.at(-1)).toMatchObject({
+      phase: "terminal",
+      failureCode: "recovery-capacity",
+      attempt: 1,
+    });
+    expect(events.at(-1)).toMatchObject({
+      kind: "request-failed",
+      reasonCode: "recovery-capacity",
+    });
+    expect(state.upstreamMock).toHaveBeenCalledOnce();
+    expect(resume).not.toHaveBeenCalled();
+  });
+
   it.each(["model_at_capacity", "usage_limit_reached"])(
     "never replays %s after visible output",
     async (code) => {
@@ -2809,6 +2879,62 @@ describe("account-aware response handler", () => {
     expect(state.selectorMock).toHaveBeenCalledOnce();
     expect(state.upstreamMock).toHaveBeenCalledOnce();
   });
+
+  it.each([false, true])(
+    "distinguishes quota fallback from an account-bound refusal (anchored: %s)",
+    async (anchored) => {
+      const state = ports();
+      const traces: RouterProtocolTraceEvent[] = [];
+      state.selectorMock.mockImplementation((input) =>
+        Promise.resolve(
+          input.excludeAccountIds?.includes(ACCOUNT_ID) === true
+            ? { accountId: ACCOUNT_ID_B, providerAccountId: "provider-account-2" }
+            : { accountId: ACCOUNT_ID, providerAccountId: PROVIDER_ACCOUNT_ID },
+        ),
+      );
+      state.upstreamMock
+        .mockResolvedValueOnce({
+          status: 429,
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ error: { code: "usage_limit_reached" } }),
+        })
+        .mockResolvedValueOnce({ status: 200, headers: {}, body: "alternate-ready" });
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        responseAnchors: {
+          resolveOwner: () => Promise.resolve(ACCOUNT_ID),
+          recordOwner: () => Promise.resolve(),
+        },
+        protocolTrace: (event) => traces.push(event),
+      });
+
+      await expect(
+        handler(
+          request({
+            body: {
+              model: "gpt-5.6-sol",
+              input: "continue",
+              ...(anchored ? { previous_response_id: "resp_owned_by_primary" } : {}),
+            },
+          }),
+        ),
+      ).resolves.toMatchObject({ status: anchored ? 429 : 200 });
+      expect(state.upstreamMock).toHaveBeenCalledTimes(anchored ? 1 : 2);
+      if (anchored) {
+        expect(traces.at(-1)).toMatchObject({
+          phase: "terminal",
+          failureCode: "continuation-account-quota",
+          upstreamStatus: 429,
+        });
+      } else {
+        expect(traces).toContainEqual(
+          expect.objectContaining({ phase: "fallback", failureCode: "quota-exhausted" }),
+        );
+        expect(traces.at(-1)).toMatchObject({ phase: "terminal", upstreamStatus: 200 });
+        expect(traces.at(-1)?.failureCode).toBeUndefined();
+      }
+    },
+  );
 
   it("excludes an unauthorized account after refresh and selects an alternate", async () => {
     const state = ports();

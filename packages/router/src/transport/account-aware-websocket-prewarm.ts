@@ -952,6 +952,8 @@ export function createAccountAwareWebSocketPrewarmHandler(options: {
           }
           if (!(await waitForRecovery(Math.min(delayMs, remainingMs)))) {
             if (!downstream.signal.aborted) {
+              trace("terminal", { attempt, failureCode: "recovery-capacity" });
+              record("request-failed", "recovery-capacity", selected.accountId);
               await closeWithFailure(downstream, "recovery_capacity");
               return;
             }

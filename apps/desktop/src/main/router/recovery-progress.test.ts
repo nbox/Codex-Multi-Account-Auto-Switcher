@@ -76,4 +76,95 @@ describe("RecoveryProgress", () => {
     state.clear();
     expect(state.snapshot()).toEqual([]);
   });
+
+  it("ignores WebSocket keepalives before and during actual recovery", () => {
+    const state = new RecoveryProgress(() => 1000);
+    const heartbeat = {
+      ...base,
+      transport: "websocket-http",
+      phase: "recovery-heartbeat",
+      eventType: "router.recovery-heartbeat",
+    } as const;
+    state.observe({ ...base, transport: "websocket-http", phase: "accepted" });
+    state.observe(heartbeat);
+    expect(state.snapshot()).toEqual([]);
+    state.observe({ ...base, phase: "replay", attempt: 2, retryDelayMs: 5000 });
+    state.observe(heartbeat);
+    expect(state.snapshot()[0]).toMatchObject({ attempt: 2, nextRetryAt: 6000 });
+  });
+
+  it("keeps a short-lived, deduplicated stop with independent attempt and time budgets", () => {
+    let now = 1000;
+    const state = new RecoveryProgress(() => now);
+    const terminal = {
+      ...base,
+      phase: "terminal",
+      attempt: 20,
+      maxAttempts: 20,
+      failureCode: "attempt-budget-exhausted",
+      failureCategory: "capacity",
+      recoveryRemainingMs: 6 * 60 * 60_000,
+    } as const;
+    state.observe({ ...base, phase: "accepted" });
+    state.observe({ ...base, phase: "replay", attempt: 19, failureCategory: "capacity" });
+    now += 60 * 60_000;
+    const result = state.observe(terminal);
+    expect(result).toEqual({
+      requestId: base.requestId,
+      reason: "capacity",
+      stopReason: "attempts",
+      attempt: 20,
+      maxAttempts: 20,
+      remainingMs: 6 * 60 * 60_000,
+      elapsedMs: 60 * 60_000,
+      stoppedAt: now,
+    });
+    expect(state.snapshot()).toEqual([]);
+    expect(state.observe(terminal)).toBeUndefined();
+    expect(state.lastStop).toEqual(result);
+    now += 5 * 60_000;
+    expect(state.lastStop).toBeUndefined();
+  });
+
+  it("shows account-bound quota, but not a native rejection the router did not accept", () => {
+    const state = new RecoveryProgress(() => 1000);
+    const terminal = {
+      ...base,
+      phase: "terminal",
+      upstreamStatus: 429,
+      upstreamErrorCode: "usage_limit_reached",
+      failureCode: "continuation-account-quota",
+      attempt: 1,
+    } as const;
+    expect(state.observe(terminal)).toBeUndefined();
+    expect(state.lastStop).toBeUndefined();
+    state.observe({ ...base, phase: "accepted" });
+    expect(state.observe(terminal)).toMatchObject({ reason: "quota", stopReason: "bound-quota" });
+    expect(state.lastStop).toMatchObject({ attempt: 1, reason: "quota" });
+  });
+
+  it("retains the cause of an already-visible stream failure but does not warn on cancellation", () => {
+    const state = new RecoveryProgress(() => 1000);
+    state.observe({ ...base, phase: "accepted" });
+    state.observe({ ...base, phase: "upstream-event", eventType: "response.output_text.delta" });
+    state.observe({
+      ...base,
+      phase: "upstream-event",
+      eventType: "failure:sse-error",
+      upstreamErrorCode: "model_at_capacity",
+    });
+    expect(
+      state.observe({ ...base, phase: "terminal", failureCode: "stream-failed" }),
+    ).toMatchObject({
+      reason: "capacity",
+      stopReason: "unsafe-replay",
+    });
+    const cancelled = { ...base, requestId: "request-cancelled" };
+    state.observe({ ...cancelled, phase: "accepted" });
+    state.observe({ ...cancelled, phase: "replay" });
+    expect(state.stop(cancelled.requestId, "downstream-websocket-close")).toMatchObject({
+      stopReason: "cancelled",
+    });
+    expect(state.lastStop?.requestId).toBe(base.requestId);
+  });
 });

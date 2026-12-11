@@ -150,6 +150,40 @@ describe("shared IPC contract", () => {
     expect(status.router.state).toBe("stopped");
   });
 
+  it("only allows bounded stop metadata in public recovery status", () => {
+    const lastRecoveryStop = {
+      requestId: "request-fixture",
+      attempt: 20,
+      maxAttempts: 20,
+      reason: "capacity",
+      stopReason: "attempts",
+      remainingMs: 120_000,
+      elapsedMs: 60_000,
+      stoppedAt: 60_000,
+    };
+    const status = {
+      apiVersion: 1,
+      appVersion: "0.1.0",
+      platform: "darwin",
+      closeToTray: true,
+      router: { state: "running", host: "127.0.0.1", port: 4242, errorCode: null },
+      lastRecoveryStop,
+    };
+    expect(appStatusResponseSchema.parse(status).lastRecoveryStop).toEqual(lastRecoveryStop);
+    expect(
+      appStatusResponseSchema.safeParse({
+        ...status,
+        lastRecoveryStop: { ...lastRecoveryStop, upstreamMessage: "private fixture content" },
+      }).success,
+    ).toBe(false);
+    expect(
+      appStatusResponseSchema.safeParse({
+        ...status,
+        lastRecoveryStop: { ...lastRecoveryStop, stopReason: "raw-provider-code" },
+      }).success,
+    ).toBe(false);
+  });
+
   it("rejects unknown fields at every IPC boundary", () => {
     expect(() => appStatusRequestSchema.parse({ apiVersion: 1, channel: "arbitrary" })).toThrow();
     expect(() =>

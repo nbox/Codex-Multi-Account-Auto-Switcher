@@ -30,6 +30,7 @@ import {
   type ProtocolFeatureFlags,
 } from "@codex-switcher/codex-integration";
 import { requestId as routingRequestId, type RoutingEvent } from "@codex-switcher/core";
+import type { RouterRecoveryStop } from "@codex-switcher/shared-ipc";
 
 import {
   PersistedContinuationGuard,
@@ -219,6 +220,7 @@ export interface DesktopRouterRuntimeOptions {
   readonly onLocalRouteRejection?: (event: LocalRouteRejectionEvent) => void;
   readonly onLocalAdmissionRejection?: (event: LocalAdmissionRejectionEvent) => void;
   readonly protocolTrace?: RouterProtocolTraceSink;
+  readonly onRecoveryStopped?: (result: RouterRecoveryStop) => void;
   readonly onSensitiveSseFailure?: (event: UpstreamSseFailureDiagnostic) => void;
   readonly modelCatalog?: ModelCatalogProvider;
   readonly retryPolicy?: () => Promise<{
@@ -377,7 +379,9 @@ export class DesktopRouterRuntime implements LifecycleService {
           };
     const protocolTrace: RouterProtocolTraceSink = (event) => {
       if (!lifetime.accepting) return;
-      if (lifetime.requests.has(event.requestId)) this.#recovery.observe(event);
+      if (lifetime.requests.has(event.requestId)) {
+        this.#reportRecoveryStop(this.#recovery.observe(event));
+      }
       options.protocolTrace?.(event);
     };
     const onHttpAttemptHeaders = (event: HttpAttemptHeadersDiagnostic) => {
@@ -565,6 +569,10 @@ export class DesktopRouterRuntime implements LifecycleService {
 
   #cancelScope(lifetime: RouterLocalLifetime, scope: RouterRequestScope): void {
     if (lifetime.requests.get(scope.requestId) !== scope) return;
+    const reason = lifetime.accepting ? "request-cancelled" : "router-stopping";
+    if (lifetime === this.#lifetime) {
+      this.#reportRecoveryStop(this.#recovery.stop(scope.requestId, reason));
+    }
     this.#disposeScope(lifetime, scope);
     if (!scope.accepted) return;
     void this.#trackLocal(lifetime, () =>
@@ -574,9 +582,18 @@ export class DesktopRouterRuntime implements LifecycleService {
         ...(scope.accountId === undefined ? {} : { accountId: scope.accountId }),
         ...(scope.operationKind === undefined ? {} : { operationKind: scope.operationKind }),
         occurredAt: new Date().toISOString(),
-        reasonCode: lifetime.accepting ? "request-cancelled" : "router-stopping",
+        reasonCode: reason,
       }),
     ).catch(() => undefined);
+  }
+
+  #reportRecoveryStop(result: RouterRecoveryStop | undefined): void {
+    if (result === undefined) return;
+    try {
+      this.#options.onRecoveryStopped?.(result);
+    } catch {
+      // Logging must not alter request handling or cancellation.
+    }
   }
 
   #record(lifetime: RouterLocalLifetime, event: RoutingEvent): Promise<void> {
@@ -588,7 +605,16 @@ export class DesktopRouterRuntime implements LifecycleService {
       scope.operationKind = event.operationKind;
     }
     if (event.accountId !== undefined) scope.accountId = event.accountId;
-    if (TERMINAL_ROUTING_EVENTS.has(event.kind)) this.#disposeScope(lifetime, scope);
+    if (TERMINAL_ROUTING_EVENTS.has(event.kind)) {
+      if (event.kind !== "request-completed") {
+        const code =
+          event.kind === "request-cancelled"
+            ? "request-cancelled"
+            : (event.reasonCode ?? "unknown");
+        this.#reportRecoveryStop(this.#recovery.stop(event.requestId, code));
+      }
+      this.#disposeScope(lifetime, scope);
+    }
     return this.#trackLocal(lifetime, () => this.#options.events.append(event));
   }
 
@@ -636,6 +662,10 @@ export class DesktopRouterRuntime implements LifecycleService {
     return this.#recovery.snapshot();
   }
 
+  public get lastRecoveryStop() {
+    return this.#recovery.lastStop;
+  }
+
   public connection(): DesktopRouterConnection | null {
     const address = this.#server.status.address;
     if (this.#server.status.state !== "running" || address === null) return null;
@@ -659,12 +689,12 @@ export class DesktopRouterRuntime implements LifecycleService {
   }
 
   public stop(): Promise<void> {
-    this.#recovery.clear();
     if (this.#stopping !== undefined) return this.#stopping;
     const lifetime = this.#lifetime;
     lifetime.accepting = false;
     lifetime.shutdown.abort();
     for (const scope of [...lifetime.requests.values()]) this.#cancelScope(lifetime, scope);
+    this.#recovery.clear();
     const stop = (async () => {
       try {
         await this.#server.stop();

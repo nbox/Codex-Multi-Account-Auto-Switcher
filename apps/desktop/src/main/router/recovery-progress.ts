@@ -1,17 +1,132 @@
+import { classifyUpstreamFailure } from "@codex-switcher/core";
 import type { RouterProtocolTraceEvent } from "@codex-switcher/router";
-import type { RouterRecoveryStatus } from "@codex-switcher/shared-ipc";
+import {
+  ROUTER_RECOVERY_STATUS_LIMIT,
+  type RouterRecoveryStatus,
+  type RouterRecoveryStop,
+} from "@codex-switcher/shared-ipc";
+
+const NOTICE_TTL_MS = 5 * 60_000;
+
+interface ObservedRequest {
+  readonly startedAt: number;
+  readonly kind: RouterProtocolTraceEvent["requestKind"];
+  progress?: RouterRecoveryStatus;
+  released?: true;
+  streamFailure?: RouterRecoveryStatus["reason"];
+}
+
+function failureReason(
+  event: RouterProtocolTraceEvent,
+): RouterRecoveryStatus["reason"] | undefined {
+  const code = event.failureCode;
+  const providerFailure =
+    event.upstreamErrorCode === undefined
+      ? undefined
+      : classifyUpstreamFailure(event.upstreamStatus ?? 200, event.upstreamErrorCode)?.kind;
+  if (
+    code === "quota-exhausted" ||
+    code === "pool-quota-exhausted" ||
+    code === "continuation-account-quota" ||
+    providerFailure === "quota-exhausted"
+  )
+    return "quota";
+  if (
+    event.failureCategory === "capacity" ||
+    code === "model-capacity" ||
+    code === "model-capacity-retry" ||
+    providerFailure === "model-capacity"
+  )
+    return "capacity";
+  if (
+    event.failureCategory === "rate-limit" ||
+    code === "rate-limit" ||
+    providerFailure === "rate-limit"
+  )
+    return "rate-limit";
+  if (
+    event.failureCategory === "upstream-server" ||
+    code === "server" ||
+    providerFailure === "server"
+  )
+    return "server";
+  if (event.failureCategory === "transport" || code?.startsWith("transport-")) return "transport";
+  if (code === "pool-temporarily-unavailable" || code === "pool-unavailable-backoff")
+    return "unavailable";
+  return undefined;
+}
+
+function terminalReason(code: string): RouterRecoveryStop["stopReason"] {
+  if (code.startsWith("no-account-available:")) return "no-account";
+  switch (code) {
+    case "recovery-timeout":
+      return "deadline";
+    case "attempt-budget-exhausted":
+      return "attempts";
+    case "no-account-available":
+    case "no-alternate-account":
+      return "no-account";
+    case "continuation-account-quota":
+      return "bound-quota";
+    case "replay-blocked":
+    case "stale-anchor-retry-delegated":
+    case "anchor-owner-unknown":
+    case "anchor-account-mismatch":
+    case "stream-interrupted":
+    case "stream-failed":
+    case "stream-closed-before-terminal":
+      return "unsafe-replay";
+    case "reauth-required":
+      return "sign-in";
+    case "recovery-capacity":
+      return "busy";
+    case "request-cancelled":
+    case "downstream-http-request-aborted":
+    case "downstream-http-connection-closed":
+    case "downstream-websocket-close":
+    case "downstream-websocket-transport-closed":
+    case "downstream-websocket-transport-error":
+      return "cancelled";
+    case "router-websocket-shutdown":
+    case "router-stopping":
+      return "router-stopping";
+    default:
+      return "other";
+  }
+}
 
 /** Ephemeral UI projection of existing trace events. It never schedules or retries work. */
 export class RecoveryProgress {
-  readonly #requests = new Map<string, RouterRecoveryStatus>();
-  readonly #started = new Map<string, number>();
+  readonly #requests = new Map<string, ObservedRequest>();
+  #lastStop: RouterRecoveryStop | undefined;
 
   public constructor(private readonly now: () => number = Date.now) {}
 
-  public observe(event: RouterProtocolTraceEvent): void {
+  public observe(event: RouterProtocolTraceEvent): RouterRecoveryStop | undefined {
     const id = event.requestId;
+    if (event.phase === "accepted") {
+      if (this.#requests.size < 1024 && !this.#requests.has(id)) {
+        this.#requests.set(id, { startedAt: this.now(), kind: event.requestKind });
+      }
+      return;
+    }
+    const request = this.#requests.get(id);
+    if (request === undefined) return;
+    // The bridge keeps WebSockets alive even during a healthy first attempt.
+    if (event.eventType === "router.recovery-heartbeat") return;
+    if (event.phase === "terminal") {
+      if (event.eventType?.startsWith("router.downstream-error-")) return;
+      if (event.failureCode !== undefined) return this.stop(id, event.failureCode, event);
+      this.finish(id);
+      return;
+    }
+    if (event.phase === "upstream-event" && event.eventType === "failure:sse-error") {
+      const reason = failureReason(event);
+      if (reason !== undefined) request.streamFailure = reason;
+      return;
+    }
+    if (event.phase === "upstream-send") delete request.streamFailure;
     if (
-      event.phase === "terminal" ||
       event.phase === "upstream-event" ||
       (event.phase === "upstream-response" &&
         event.upstreamStatus !== undefined &&
@@ -20,68 +135,115 @@ export class RecoveryProgress {
         event.failureCategory === undefined &&
         (event.eventType === undefined || event.eventType.startsWith("previsible-release:")))
     ) {
-      this.finish(id);
+      request.released = true;
       return;
     }
-    if (event.phase === "accepted") {
-      // Bounded by active work in normal operation; also cap diagnostic-only producers.
-      if (this.#started.size >= 1024) return;
-      this.#started.set(id, this.now());
-      return;
-    }
-    const previous = this.#requests.get(id);
+    if (request.released) return;
+    const previous = request.progress;
     const recovering =
       event.phase === "replay" ||
       event.phase === "fallback" ||
       event.phase === "recovery-heartbeat";
     if (!recovering && (previous === undefined || event.phase !== "upstream-send")) return;
-    const startedAt = this.#started.get(id);
-    if (startedAt === undefined) return;
-    const reason = event.failureCode ?? "";
-    const category = event.failureCategory;
-    this.#requests.set(id, {
+    const maxAttempts = event.maxAttempts ?? previous?.maxAttempts;
+    request.progress = {
       requestId: id,
-      startedAt,
-      attempt: Math.max(1, event.attempt ?? previous?.attempt ?? 1),
+      startedAt: request.startedAt,
+      attempt: event.attempt ?? previous?.attempt ?? 0,
+      ...(maxAttempts === undefined ? {} : { maxAttempts }),
       phase: recovering ? "waiting" : "request",
-      reason:
-        category === "capacity" || reason.includes("capacity")
-          ? "capacity"
-          : category === "rate-limit" || reason === "rate-limit"
-            ? "rate-limit"
-            : category === "upstream-server" || reason === "server"
-              ? "server"
-              : category === "transport" || reason.includes("transport")
-                ? "transport"
-                : reason.includes("unavailable")
-                  ? "unavailable"
-                  : (previous?.reason ?? "unknown"),
+      reason: failureReason(event) ?? previous?.reason ?? "unknown",
       nextRetryAt:
         recovering && event.retryDelayMs !== undefined ? this.now() + event.retryDelayMs : null,
       deadlineAt:
         event.recoveryRemainingMs === undefined
           ? (previous?.deadlineAt ?? null)
           : this.now() + event.recoveryRemainingMs,
-    });
+    };
+    return undefined;
   }
 
   public receivedHeaders(id: string, attempt: number | undefined): void {
-    const current = this.#requests.get(id);
+    const request = this.#requests.get(id);
+    const current = request?.progress;
+    if (request === undefined || request.released) return;
     if (current?.phase !== "request" || current.attempt !== attempt) return;
-    this.#requests.set(id, { ...current, phase: "response" });
+    request.progress = { ...current, phase: "response" };
+  }
+
+  public stop(
+    id: string,
+    code: string,
+    event?: RouterProtocolTraceEvent,
+  ): RouterRecoveryStop | undefined {
+    const request = this.#requests.get(id);
+    if (request === undefined) return;
+    this.finish(id);
+    const progress = request.progress;
+    const reason =
+      (event && failureReason(event)) ??
+      (code === "stream-failed" ? request.streamFailure : undefined) ??
+      progress?.reason ??
+      "unknown";
+    const mappedReason = terminalReason(code);
+    const stopReason =
+      mappedReason === "other" && event?.failureCategory === "cancelled"
+        ? "cancelled"
+        : mappedReason;
+    // Include a first-attempt quota/capacity refusal, but not unrelated failures
+    // (invalid requests, auxiliary endpoints, or background socket prewarm).
+    if (
+      progress === undefined &&
+      (request.kind === "prewarm" ||
+        !(reason === "quota" || reason === "capacity" || stopReason === "busy"))
+    )
+      return;
+    const stoppedAt = this.now();
+    const result: RouterRecoveryStop = {
+      requestId: id,
+      reason,
+      stopReason,
+      attempt: event?.attempt ?? progress?.attempt ?? 0,
+      maxAttempts: event?.maxAttempts ?? progress?.maxAttempts ?? null,
+      remainingMs:
+        event?.recoveryRemainingMs ??
+        (progress?.deadlineAt == null ? null : Math.max(0, progress.deadlineAt - stoppedAt)),
+      elapsedMs: Math.max(0, stoppedAt - request.startedAt),
+      stoppedAt,
+    };
+    if (
+      stopReason !== "cancelled" &&
+      stopReason !== "router-stopping" &&
+      request.kind !== "prewarm"
+    ) {
+      this.#lastStop = result;
+    }
+    return result;
   }
 
   public finish(id: string): void {
     this.#requests.delete(id);
-    this.#started.delete(id);
   }
 
   public snapshot(): RouterRecoveryStatus[] {
-    return [...this.#requests.values()].slice(0, 16).map((entry) => ({ ...entry }));
+    const result: RouterRecoveryStatus[] = [];
+    for (const { progress, released } of this.#requests.values()) {
+      if (released || progress === undefined) continue;
+      result.push({ ...progress });
+      if (result.length === ROUTER_RECOVERY_STATUS_LIMIT) break;
+    }
+    return result;
+  }
+
+  public get lastStop(): RouterRecoveryStop | undefined {
+    const stop = this.#lastStop;
+    return stop !== undefined && this.now() - stop.stoppedAt < NOTICE_TTL_MS
+      ? { ...stop }
+      : undefined;
   }
 
   public clear(): void {
     this.#requests.clear();
-    this.#started.clear();
+    this.#lastStop = undefined;
   }
 }

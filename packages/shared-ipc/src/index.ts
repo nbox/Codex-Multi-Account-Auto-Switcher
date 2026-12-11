@@ -98,6 +98,40 @@ export const routerStatusSchema = z
 
 export const quotaRefreshChangedEventSchema = appStatusRequestSchema;
 
+export const ROUTER_RECOVERY_STATUS_LIMIT = 16;
+const recoveryReasonSchema = z.enum([
+  "server",
+  "capacity",
+  "rate-limit",
+  "quota",
+  "transport",
+  "unavailable",
+  "unknown",
+]);
+const recoveryStopSchema = z
+  .object({
+    requestId: z.string().min(1).max(128),
+    reason: recoveryReasonSchema,
+    stopReason: z.enum([
+      "deadline",
+      "attempts",
+      "no-account",
+      "bound-quota",
+      "unsafe-replay",
+      "sign-in",
+      "busy",
+      "cancelled",
+      "router-stopping",
+      "other",
+    ]),
+    attempt: z.number().int().nonnegative(),
+    maxAttempts: z.number().int().positive().nullable(),
+    remainingMs: z.number().finite().nonnegative().nullable(),
+    elapsedMs: z.number().finite().nonnegative(),
+    stoppedAt: z.number().finite().nonnegative(),
+  })
+  .strict();
+
 export const appStatusResponseSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
@@ -111,29 +145,25 @@ export const appStatusResponseSchema = z
           .object({
             requestId: z.string().min(1).max(128),
             startedAt: z.number().finite().nonnegative(),
-            attempt: z.number().int().positive(),
+            attempt: z.number().int().nonnegative(),
+            maxAttempts: z.number().int().positive().optional(),
             phase: z.enum(["waiting", "request", "response"]),
-            reason: z.enum([
-              "server",
-              "capacity",
-              "rate-limit",
-              "transport",
-              "unavailable",
-              "unknown",
-            ]),
+            reason: recoveryReasonSchema,
             nextRetryAt: z.number().finite().nonnegative().nullable(),
             deadlineAt: z.number().finite().nonnegative().nullable(),
           })
           .strict(),
       )
-      .max(16)
+      .max(ROUTER_RECOVERY_STATUS_LIMIT)
       .optional(),
+    lastRecoveryStop: recoveryStopSchema.optional(),
   })
   .strict();
 
 export type RouterRecoveryStatus = NonNullable<
   z.infer<typeof appStatusResponseSchema>["recoveries"]
 >[number];
+export type RouterRecoveryStop = z.infer<typeof recoveryStopSchema>;
 
 const accountIdSchema = z.string().uuid();
 const timestampSchema = z.string().datetime({ offset: true });

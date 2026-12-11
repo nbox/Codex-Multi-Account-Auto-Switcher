@@ -1752,6 +1752,7 @@ export function createAccountAwareResponsesHandler(options: {
   >();
   return async (request) => {
     let recoveryDeadline = Number.POSITIVE_INFINITY;
+    let maxRecoveryAttempts: number | null = null;
     const transport: RouterTraceTransport = request.transport ?? "http";
     const requestKind = request.requestKind ?? classifyRequestTraceKind(request.body);
     const trace = (
@@ -1767,6 +1768,7 @@ export function createAccountAwareResponsesHandler(options: {
         route: request.route ?? "responses",
         requestKind,
         phase,
+        ...(maxRecoveryAttempts === null ? {} : { maxAttempts: maxRecoveryAttempts }),
         ...(Number.isFinite(recoveryDeadline)
           ? { recoveryRemainingMs: Math.max(0, recoveryDeadline - now().getTime()) }
           : {}),
@@ -1845,6 +1847,7 @@ export function createAccountAwareResponsesHandler(options: {
     // turns a transient upstream outage into a user-visible failure after two
     // attempts.
     const requestRetryPolicy = retryPolicy;
+    maxRecoveryAttempts = requestRetryPolicy.maxAttempts;
     recoveryDeadline = now().getTime() + retryPolicy.recoveryTimeoutMs;
     const maxProviderRetryAfterMs =
       retryPolicy.recoveryTimeoutMs > 30 * 60_000
@@ -2104,6 +2107,8 @@ export function createAccountAwareResponsesHandler(options: {
             record("request-cancelled", reasonCode);
             return errorResponse(499, "request_cancelled");
           }
+          trace("terminal", { failureCode: "recovery-capacity" });
+          record("request-failed", "recovery-capacity");
           return errorResponse(429, "recovery_capacity");
         }
         if (request.signal.aborted) {
@@ -2944,7 +2949,11 @@ export function createAccountAwareResponsesHandler(options: {
         if (!(await waitForRecovery(Math.min(delayMs, remainingMs)))) {
           const stopped = recoveryStopResponse(attempt, currentSelection.accountId);
           if (stopped !== null) return stopped;
-          if (!request.signal.aborted) return errorResponse(429, "recovery_capacity");
+          if (!request.signal.aborted) {
+            trace("terminal", { attempt, failureCode: "recovery-capacity" });
+            record("request-failed", "recovery-capacity", currentSelection.accountId);
+            return errorResponse(429, "recovery_capacity");
+          }
           const reasonCode = cancellationReason();
           trace("terminal", { attempt, failureCode: reasonCode });
           record("request-cancelled", reasonCode, currentSelection.accountId);
@@ -3059,7 +3068,11 @@ export function createAccountAwareResponsesHandler(options: {
         if (!(await waitForRecovery(Math.min(delayMs, remainingMs)))) {
           const stopped = recoveryStopResponse(attempt, currentSelection.accountId);
           if (stopped !== null) return stopped;
-          if (!request.signal.aborted) return errorResponse(429, "recovery_capacity");
+          if (!request.signal.aborted) {
+            trace("terminal", { attempt, failureCode: "recovery-capacity" });
+            record("request-failed", "recovery-capacity", currentSelection.accountId);
+            return errorResponse(429, "recovery_capacity");
+          }
           const reasonCode = cancellationReason();
           trace("terminal", { attempt, failureCode: reasonCode });
           record("request-cancelled", reasonCode, currentSelection.accountId);
@@ -3115,7 +3128,12 @@ export function createAccountAwareResponsesHandler(options: {
 
       trace("terminal", {
         attempt,
-        failureCode: decision.reason,
+        failureCode:
+          decision.reason === "no-alternate-account" &&
+          failure.kind === "quota-exhausted" &&
+          !canReplayOnAnotherAccount
+            ? "continuation-account-quota"
+            : decision.reason,
         recoveryRemainingMs: Math.max(0, recoveryDeadline - now().getTime()),
         ...(response === null ? {} : { upstreamStatus: response.status }),
         ...(failureReasonCode === null ? {} : { upstreamErrorCode: failureReasonCode }),

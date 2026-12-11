@@ -624,6 +624,12 @@ async function startDesktopApplication(): Promise<void> {
           onSensitiveLocalMessage: (event) => logger.sensitiveLocalWebSocketMessage(event, buildId),
         }
       : {}),
+    onRecoveryStopped: (result) => {
+      logger.info("ROUTER_RECOVERY_STOPPED", "Request recovery stopped (metadata only)", {
+        buildId,
+        ...result,
+      });
+    },
     protocolTrace: (event) => {
       developmentTrace.recordRouterProtocolEvent(event);
       if (

@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = path.resolve(import.meta.dirname, "../..");
+const homebrewInstall = "brew install --cask nbox/tap/codex-multi-account-auto-switcher";
 const publicFiles = [
   "LICENSE",
   "README.md",
@@ -66,10 +67,7 @@ describe("public repository entry", () => {
       expect(next, `${marker} must appear in README.md`).toBeGreaterThan(previous);
       previous = next;
     }
-    expect(readme).toContain("(docs/installation.md#homebrew)");
-    expect(files["docs/installation.md"]).toContain(
-      "brew install --cask nbox/tap/codex-multi-account-auto-switcher",
-    );
+    expect(files["docs/installation.md"]).toContain(homebrewInstall);
     expect(files["docs/installation.md"]).not.toContain("brew trust nbox/tap");
     expect(readme).toContain("macos-arm64.dmg");
     expect(readme).toContain("macos-x64.dmg");
@@ -79,6 +77,15 @@ describe("public repository entry", () => {
     expect(readme).toMatch(/Gatekeeper/);
     expect(readme).toMatch(/SmartScreen/);
     expect(readme.match(/not affiliated with OpenAI/gi)).toHaveLength(1);
+  });
+
+  it("shows the Homebrew install command directly in every README", async () => {
+    const files = await contents();
+    for (const file of publicFiles.filter(
+      (file) => file === "README.md" || file.startsWith("docs/readme/"),
+    )) {
+      expect(files[file], file).toContain(`\n${homebrewInstall}\n`);
+    }
   });
 
   it("documents the implemented privacy, security, update, and recovery boundaries", async () => {

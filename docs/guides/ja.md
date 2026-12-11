@@ -8,35 +8,15 @@
 
 ## インストールとダウンロードの確認
 
-対応する ChatGPT/Codex アプリと Codex CLI を先にインストールします。[プロジェクト README](../readme/ja.md) からリリースページを開き、Switcher と `SHA256SUMS.txt` をダウンロードしてください。Switcher は macOS 26 と Windows 11 x64 で動作します。各リリースの互換性に関する注意事項も確認してください。
+[Codex](https://openai.com/codex/) をインストールし、開いてログインします。デスクトップアプリに CLI が含まれているため、最初に別途インストールする必要はありません。
 
-| コンピューター    | ダウンロード                                                        |
-| ----------------- | ------------------------------------------------------------------- |
-| Apple Silicon Mac | `codex-multi-account-auto-switcher-<version>-macos-arm64.dmg`       |
-| Intel Mac         | `codex-multi-account-auto-switcher-<version>-macos-x64.dmg`         |
-| Windows x64       | `codex-multi-account-auto-switcher-<version>-windows-x64-setup.exe` |
-
-ダウンロードしたファイルの SHA-256 を計算し、`SHA256SUMS.txt` の該当行と比較します。`<version>` と、Mac の場合はアーキテクチャを置き換えてください。
-
-```sh
-shasum -a 256 "codex-multi-account-auto-switcher-<version>-macos-arm64.dmg"
-```
-
-```powershell
-Get-FileHash ".\codex-multi-account-auto-switcher-<version>-windows-x64-setup.exe" -Algorithm SHA256
-```
-
-macOS バンドルには ad-hoc の整合性署名がありますが、信頼済み発行者の署名や notarization はありません。Windows インストーラーは未署名です。確認後、Mac ではアプリを `/Applications` にコピーし、Windows ではインストーラーを実行します。起動がブロックされた場合は[インストール詳細（英語）](../installation.md)の対象アプリだけに適用する Gatekeeper/SmartScreen 手順を使ってください。システム全体の保護を無効にしないでください。
-
-Homebrew を使う場合は[インストール手順（英語）](../installation.md#homebrew)に従ってください。
-
-Cask が解除するのはインストールしたバンドルの quarantine 属性だけであり、信頼済み署名を作成するわけではありません。
+Mac または Windows 用のインストーラーを選びます。[インストールとチェックサムの確認](../installation.md)、または [Homebrew の手順](../installation.md#homebrew)を参照してください（英語）。
 
 Windows で **設定して接続** が表示された場合は、ローカルファイルへの保存を確認し、ボタンを押します。Switcher がプロファイルを設定し、Codex を開き直します。管理対象の設定は変更しません。
 
 ## アカウントの追加とモードの選択
 
-**Dashboard → Add account** からシステムのブラウザーで認証し、Switcher に戻ります。OAuth のセッション資格情報は暗号化されたローカル保管庫に保存されます。Switcher はパスワードや二要素認証コードの管理アプリではありません。**Import credential file（認証ファイルをインポート）** は既存の `auth.json` を明示的に登録する操作です。このファイルは非公開にしてください。必要に応じて **Test**、**Refresh quota**、**Re-authenticate** を使います。メールアドレスが同じでも、ワークスペースや利用権限が異なるアカウントは別々に管理できます。表示言語は **Settings → Language** または **System default** で選択します。
+**ダッシュボード → アカウントを追加** からシステムのブラウザーで認証し、Switcher に戻ります。OAuth のセッション資格情報は暗号化されたローカル保管庫に保存されます。Switcher はパスワードや二要素認証コードの管理アプリではありません。**Import credential file（認証ファイルをインポート）** は既存の `auth.json` を明示的に登録する操作です。このファイルは非公開にしてください。必要に応じて **Test**、**Refresh quota**、**Re-authenticate** を使います。メールアドレスが同じでも、ワークスペースや利用権限が異なるアカウントは別々に管理できます。表示言語は **Settings → Language** または **System default** で選択します。
 
 **Integration** には 2 つのモードがあります。
 
@@ -101,7 +81,7 @@ P1–P5 の優先度で利用可能な最高の階層を選んでから、ルー
 
 ## 更新、切断、アンインストール
 
-**Settings → Updates → Check** はリリースを確認するだけで、自動ダウンロードや自動インストールはしません。ルーターを使う作業を終了し、Switcher を終了して、新しいファイルを確認し、アプリの置き換えまたはインストーラーの実行を行います。Homebrew では `brew update` の後に `brew upgrade --cask codex-multi-account-auto-switcher` を使えます。通常の更新ではローカルデータを保持します。ダウングレードはリリースノートでデータベース互換性が確認できる場合だけ行い、新しいスキーマの警告を回避するためにデータを削除しないでください。[手動更新（英語）](../updates.md)も参照できます。
+**設定 → 更新 → 確認** はリリースを確認するだけで、自動ダウンロードや自動インストールはしません。ルーターを使う作業を終了し、Switcher を終了して、新しいファイルを確認し、アプリの置き換えまたはインストーラーの実行を行います。Homebrew では `brew update` の後に `brew upgrade --cask nbox/tap/codex-multi-account-auto-switcher` を使えます。通常の更新ではローカルデータを保持します。ダウングレードはリリースノートでデータベース互換性が確認できる場合だけ行い、新しいスキーマの警告を回避するためにデータを削除しないでください。[手動更新（英語）](../updates.md)も参照できます。
 
 アンインストール前に **Codex 連携 → 切断 / 標準設定に復元** を開きます。アカウント一覧が出たら、使うアカウントを選び **使用して Codex を再起動** を押します。Switcher を削除する前に Codex でメッセージを送信します。
 

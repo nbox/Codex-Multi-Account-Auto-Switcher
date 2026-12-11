@@ -8,35 +8,15 @@
 
 ## 설치 및 다운로드 확인
 
-지원되는 ChatGPT/Codex 앱과 Codex CLI를 먼저 설치하세요. [프로젝트 README](../readme/ko.md)의 릴리스 링크에서 Switcher와 `SHA256SUMS.txt`를 다운로드합니다. Switcher는 macOS 26과 Windows 11 x64에서 동작합니다. 각 릴리스의 호환성 안내도 확인하세요.
+[Codex](https://openai.com/codex/)를 설치해 열고 로그인하세요. 데스크톱 앱에 CLI가 포함되어 있어 따로 설치하지 않아도 됩니다.
 
-| 컴퓨터            | 다운로드                                                            |
-| ----------------- | ------------------------------------------------------------------- |
-| Apple Silicon Mac | `codex-multi-account-auto-switcher-<version>-macos-arm64.dmg`       |
-| Intel Mac         | `codex-multi-account-auto-switcher-<version>-macos-x64.dmg`         |
-| Windows x64       | `codex-multi-account-auto-switcher-<version>-windows-x64-setup.exe` |
-
-파일의 SHA-256을 계산하여 `SHA256SUMS.txt`의 해당 항목과 비교하세요. `<version>`을 실제 버전으로, Mac의 경우 아키텍처도 알맞게 바꿉니다.
-
-```sh
-shasum -a 256 "codex-multi-account-auto-switcher-<version>-macos-arm64.dmg"
-```
-
-```powershell
-Get-FileHash ".\codex-multi-account-auto-switcher-<version>-windows-x64-setup.exe" -Algorithm SHA256
-```
-
-macOS 번들은 ad-hoc 무결성 서명만 포함하며 신뢰된 발행자 서명이나 공증은 없습니다. Windows 설치 파일은 서명되지 않았습니다. 확인 후 Mac 앱을 `/Applications`에 복사하거나 Windows 설치 파일을 실행하세요. 차단되면 [설치 상세 안내(영어)](../installation.md)의 해당 앱에만 적용하는 Gatekeeper/SmartScreen 절차를 따르세요. 시스템 보호를 전체적으로 끄지 마세요.
-
-Homebrew는 [설치 안내(영어)](../installation.md#homebrew)를 따르세요.
-
-Cask는 설치된 번들의 quarantine 속성만 제거하며 신뢰된 서명을 만들지 않습니다.
+Mac 또는 Windows용 설치 파일을 선택하세요. [설치 및 체크섬 확인](../installation.md)이나 [Homebrew 설치 안내](../installation.md#homebrew)를 따르세요(영어).
 
 Windows에서 **설정 및 연결**이 표시되면 로컬 파일 저장에 동의하고 버튼을 누르세요. Switcher가 프로필을 설정하고 Codex를 다시 엽니다. 관리되는 설정은 변경하지 않습니다.
 
 ## 계정 추가 및 모드 선택
 
-**Dashboard → Add account**에서 기본 브라우저로 인증한 뒤 Switcher로 돌아옵니다. OAuth 세션 자격 증명은 암호화된 로컬 저장소에 보관합니다. Switcher는 비밀번호나 2단계 인증 코드 관리자가 아닙니다. **Import credential file(인증 파일 가져오기)**은 기존 `auth.json`을 명시적으로 등록하는 기능입니다. 해당 파일은 비공개로 보관하세요. 필요할 때 **Test**, **Refresh quota**, **Re-authenticate**를 사용합니다. 이메일이 같아도 workspace나 사용 권한이 다르면 별도 계정으로 관리할 수 있습니다. 표시 언어는 **Settings → Language** 또는 **System default**에서 선택합니다.
+**대시보드 → 계정 추가**에서 기본 브라우저로 인증한 뒤 Switcher로 돌아옵니다. OAuth 세션 자격 증명은 암호화된 로컬 저장소에 보관합니다. Switcher는 비밀번호나 2단계 인증 코드 관리자가 아닙니다. **Import credential file(인증 파일 가져오기)**은 기존 `auth.json`을 명시적으로 등록하는 기능입니다. 해당 파일은 비공개로 보관하세요. 필요할 때 **Test**, **Refresh quota**, **Re-authenticate**를 사용합니다. 이메일이 같아도 workspace나 사용 권한이 다르면 별도 계정으로 관리할 수 있습니다. 표시 언어는 **Settings → Language** 또는 **System default**에서 선택합니다.
 
 **Integration**에서 모드를 선택합니다.
 
@@ -102,7 +82,7 @@ Switcher 내부의 한도 표시에 영향을 주지 않습니다.
 
 ## 업데이트, 연결 해제, 앱 제거
 
-**Settings → Updates → Check**는 릴리스를 확인할 뿐 자동 다운로드나 설치를 하지 않습니다. 라우터를 사용하는 작업을 마치고 Switcher를 종료한 뒤 새 파일을 확인하여 앱을 교체하거나 설치 파일을 실행하세요. Homebrew에서는 `brew update` 다음 `brew upgrade --cask codex-multi-account-auto-switcher`를 사용할 수 있습니다. 일반 업데이트는 로컬 데이터를 유지합니다. 다운그레이드는 릴리스 노트에서 데이터베이스 호환성을 확인한 경우에만 하며 새 스키마 경고를 피하려고 데이터를 지우지 마세요. [수동 업데이트(영어)](../updates.md)를 참고하세요.
+**설정 → 업데이트 → 확인**는 릴리스를 확인할 뿐 자동 다운로드나 설치를 하지 않습니다. 라우터를 사용하는 작업을 마치고 Switcher를 종료한 뒤 새 파일을 확인하여 앱을 교체하거나 설치 파일을 실행하세요. Homebrew에서는 `brew update` 다음 `brew upgrade --cask nbox/tap/codex-multi-account-auto-switcher`를 사용할 수 있습니다. 일반 업데이트는 로컬 데이터를 유지합니다. 다운그레이드는 릴리스 노트에서 데이터베이스 호환성을 확인한 경우에만 하며 새 스키마 경고를 피하려고 데이터를 지우지 마세요. [수동 업데이트(영어)](../updates.md)를 참고하세요.
 
 제거하기 전에 **Codex 연동 → 연결 해제 / 기본 설정 복원**을 엽니다. 계정 목록이 열리면 계정을 선택하고 **사용하고 Codex 다시 시작**를 누릅니다. Switcher를 제거하기 전에 Codex에서 메시지를 보내 보세요.
 

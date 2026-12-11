@@ -9,37 +9,9 @@ für neue Aufgaben ein Konto mit dem passenden Modell und freiem Kontingent wäh
 
 ## Installation und Überprüfung des Downloads
 
-Installiere zuerst eine unterstützte ChatGPT/Codex-Anwendung und die Codex CLI. Lade Switcher
-zusammen mit `SHA256SUMS.txt` von der Release-Seite im [Projekt-README](../readme/de.md).
-Switcher läuft unter macOS 26 und Windows 11 x64; beachte die Kompatibilitätshinweise
-des jeweiligen Releases.
+Installiere und öffne [Codex](https://openai.com/codex/) und melde dich an. Die Desktop-App enthält die CLI; du brauchst sie nicht separat zu installieren.
 
-| Computer              | Download                                                            |
-| --------------------- | ------------------------------------------------------------------- |
-| Mac mit Apple Silicon | `codex-multi-account-auto-switcher-<version>-macos-arm64.dmg`       |
-| Mac mit Intel         | `codex-multi-account-auto-switcher-<version>-macos-x64.dmg`         |
-| Windows x64           | `codex-multi-account-auto-switcher-<version>-windows-x64-setup.exe` |
-
-Berechne den SHA-256-Wert der Datei und vergleiche ihn mit ihrem Eintrag in `SHA256SUMS.txt`.
-Ersetze `<version>` und auf dem Mac bei Bedarf die Architektur:
-
-```sh
-shasum -a 256 "codex-multi-account-auto-switcher-<version>-macos-arm64.dmg"
-```
-
-```powershell
-Get-FileHash ".\codex-multi-account-auto-switcher-<version>-windows-x64-setup.exe" -Algorithm SHA256
-```
-
-macOS-Bundles tragen nur eine Ad-hoc-Integritätssignatur, keine vertrauenswürdige Herausgebersignatur
-oder Notarisierung. Windows-Installer sind unsigniert. Kopiere nach der Prüfung die Mac-Anwendung
-nach `/Applications` oder starte den Windows-Installer. Bei einer Sperre helfen die gezielten
-Gatekeeper- oder SmartScreen-Schritte in der [englischen Installationsreferenz](../installation.md).
-Deaktiviere den Systemschutz nicht global.
-
-Für Homebrew folge der [Installationsanleitung (Englisch)](../installation.md#homebrew).
-
-Das Cask entfernt die Quarantäne nur vom installierten Bundle. Es erzeugt keine vertrauenswürdige Signatur.
+Wähle die Datei für deinen Mac oder Windows-PC. Folge der [Anleitung zur Installation und Prüfsumme](../installation.md) oder verwende [Homebrew](../installation.md#homebrew) (beides auf Englisch).
 
 Wenn unter Windows **Einrichten und verbinden** angezeigt wird, bestätigen Sie die lokale Dateispeicherung und klicken Sie auf die Schaltfläche. Switcher richtet das Codex-Profil ein und öffnet Codex erneut. Verwaltete Einstellungen werden nicht geändert.
 
@@ -190,7 +162,7 @@ Anmeldedaten, Kontingente, Chats oder Wiederherstellungssnapshots.
 **Einstellungen → Updates → Prüfen** prüft Releases; Switcher lädt und installiert niemals automatisch
 Upgrades. Beende Aufgaben mit Routerzugriff, beende Switcher, prüfe die neue Datei und ersetze die
 Anwendung oder starte ihren Installer. Bei Homebrew folgen auf `brew update` der Befehl
-`brew upgrade --cask codex-multi-account-auto-switcher`. Normale Upgrades bewahren lokale Daten.
+`brew upgrade --cask nbox/tap/codex-multi-account-auto-switcher`. Normale Upgrades bewahren lokale Daten.
 Ein Downgrade ist nur sinnvoll, wenn die Release Notes Datenbankkompatibilität bestätigen. Lösche
 keine Daten, um eine Warnung vor einem neueren Schema zu umgehen. Siehe
 [manuelle Updates auf Englisch](../updates.md).

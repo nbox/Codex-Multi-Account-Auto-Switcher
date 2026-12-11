@@ -9,43 +9,15 @@ con acceso al modelo y cuota disponible para cada tarea nueva.
 
 ## Instalar y verificar la descarga
 
-Instala primero una aplicación ChatGPT/Codex compatible y la CLI de Codex. Descarga Switcher desde
-la página de versiones enlazada en el [README del proyecto](../readme/es.md#descarga-e-instalación),
-junto con `SHA256SUMS.txt`. Switcher funciona en macOS 26 y Windows 11 x64; consulta
-las notas de compatibilidad de cada versión.
+Instala y abre [Codex](https://openai.com/codex/) e inicia sesión. La aplicación de escritorio incluye la CLI; no necesitas instalarla por separado para empezar.
 
-| Equipo                | Descarga                                                            |
-| --------------------- | ------------------------------------------------------------------- |
-| Mac con Apple Silicon | `codex-multi-account-auto-switcher-<version>-macos-arm64.dmg`       |
-| Mac con Intel         | `codex-multi-account-auto-switcher-<version>-macos-x64.dmg`         |
-| Windows x64           | `codex-multi-account-auto-switcher-<version>-windows-x64-setup.exe` |
-
-Calcula el SHA-256 del archivo descargado y compáralo con su entrada en `SHA256SUMS.txt`.
-Sustituye `<version>` y, en Mac, la arquitectura según corresponda:
-
-```sh
-shasum -a 256 "codex-multi-account-auto-switcher-<version>-macos-arm64.dmg"
-```
-
-```powershell
-Get-FileHash ".\codex-multi-account-auto-switcher-<version>-windows-x64-setup.exe" -Algorithm SHA256
-```
-
-Las aplicaciones de macOS tienen una firma de integridad ad hoc, no una firma de editor de confianza
-ni notarización. Los instaladores de Windows no están firmados. Tras verificar la descarga, copia
-la aplicación Mac en `/Applications` o ejecuta el instalador de Windows. Si el sistema la bloquea,
-sigue los pasos específicos de Gatekeeper o SmartScreen de la
-[referencia de instalación en inglés](../installation.md); no desactives globalmente la protección.
-
-Para Homebrew, sigue las [instrucciones de instalación (en inglés)](../installation.md#homebrew).
-
-El Cask elimina la cuarentena únicamente de la aplicación instalada; no crea una firma de confianza.
+Elige el instalador para tu Mac o PC con Windows. Sigue los [pasos de instalación y verificación](../installation.md) o usa [Homebrew](../installation.md#homebrew) (guías en inglés).
 
 Si Windows muestra **Configurar y conectar**, confirma el almacenamiento en un archivo local y pulsa el botón. Switcher configura el perfil y vuelve a abrir Codex. No cambia la configuración administrada.
 
 ## Añadir cuentas y elegir un modo
 
-Abre **Dashboard → Add account**, autoriza el acceso en el navegador del sistema y vuelve a
+Abre **Panel → Añadir cuenta**, autoriza el acceso en el navegador del sistema y vuelve a
 Switcher. OAuth en el navegador guarda las credenciales de sesión en un almacén local cifrado;
 Switcher no es un gestor de contraseñas ni de códigos de doble factor. **Importar archivo de credenciales** añade
 explícitamente un archivo de credenciales existente. Mantén ese archivo privado. Usa **Test**,
@@ -188,10 +160,10 @@ proveedor, cuentas, credenciales, cuotas, chats ni copias de recuperación.
 
 ## Actualizar, desconectar o desinstalar
 
-**Settings → Updates → Check** comprueba las versiones; Switcher nunca descarga ni instala
+**Ajustes → Actualizaciones → Comprobar** comprueba las versiones; Switcher nunca descarga ni instala
 actualizaciones automáticamente. Termina las tareas que usan el router, cierra Switcher, verifica
 el nuevo archivo y reemplaza la aplicación o ejecuta su instalador. Con Homebrew, ejecuta
-`brew update` y después `brew upgrade --cask codex-multi-account-auto-switcher`. Las actualizaciones
+`brew update` y después `brew upgrade --cask nbox/tap/codex-multi-account-auto-switcher`. Las actualizaciones
 normales conservan los datos locales. Vuelve a una versión anterior solo si sus notas confirman
 la compatibilidad de la base de datos; no borres datos para eludir una advertencia de esquema más
 nuevo. Consulta [actualizaciones manuales en inglés](../updates.md).

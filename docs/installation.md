@@ -4,8 +4,9 @@ Switcher runs on macOS 26 Tahoe (Apple Silicon and Intel) and Windows 11 x64.
 
 ## Before installing
 
-1. Install and open ChatGPT/Codex, then sign in. If Switcher cannot find Codex CLI, install a
-   current Codex CLI release for your system.
+1. Install and open [Codex](https://openai.com/codex/), then sign in. Switcher can use the CLI
+   bundled with the desktop app. A separate CLI is not a first-use requirement. If Switcher
+   cannot find Codex, update the desktop app and open it once before trying again.
 2. Open [Latest Release](https://github.com/nbox/Codex-Multi-Account-Auto-Switcher/releases/latest).
 3. Under **Assets**, download `SHA256SUMS.txt` and the installer matching your computer:
 
@@ -24,47 +25,57 @@ Switcher runs on macOS 26 Tahoe (Apple Silicon and Intel) and Windows 11 x64.
 <details>
 <summary>How to verify the downloaded installer</summary>
 
-Save both files in your Downloads folder. If you saved them elsewhere, open that folder in
-Terminal or PowerShell instead of changing to Downloads.
+Save the installer and `SHA256SUMS.txt` from the same release in the same folder. The commands
+below check only the installer you choose, even if other versions are in that folder.
 
-On Mac, open **Terminal** from **Applications → Utilities** and run:
+On Mac, open **Terminal** from **Applications → Utilities**, paste this block, and choose your DMG:
 
 ```sh
-cd ~/Downloads
-shasum -a 256 codex-multi-account-auto-switcher-*-macos-*.dmg
-cat SHA256SUMS.txt
+(
+  set -eu
+  installer="$(osascript -e 'POSIX path of (choose file with prompt "Choose the Switcher DMG")')"
+  cd -- "${installer%/*}"
+  name="${installer##*/}"
+  row="$(awk -v name="$name" '$2 == name { print; count++ } END { if (count != 1) exit 1 }' SHA256SUMS.txt)" ||
+    { printf '%s\n' 'No unique checksum for this file. Download both files again.' >&2; exit 1; }
+  printf '%s\n' "$row" | shasum -a 256 -c
+)
 ```
 
-On Windows, open **Windows PowerShell** from the Start menu and run:
+On Windows, right-click the EXE in File Explorer and choose **Copy as path**. Open **Windows
+PowerShell** from the Start menu, paste the block below, then paste the copied path at the prompt:
 
 ```powershell
-Set-Location "$HOME\Downloads"
-Get-FileHash .\codex-multi-account-auto-switcher-*-windows-x64-setup.exe -Algorithm SHA256
-Get-Content .\SHA256SUMS.txt
+$installer = (Read-Host 'Paste the path to the Switcher installer').Trim().Trim('"')
+$file = Get-Item -LiteralPath $installer -ErrorAction Stop
+$manifest = Join-Path $file.DirectoryName 'SHA256SUMS.txt'
+$rows = @(Get-Content -LiteralPath $manifest -ErrorAction Stop | Where-Object {
+    $_ -cmatch '^([0-9a-f]{64}) {2}(.+)$' -and $Matches[2] -ceq $file.Name
+})
+if ($rows.Count -ne 1) { throw 'No unique checksum for this file. Download both files again.' }
+if ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ine $rows[0].Substring(0, 64)) {
+    throw 'Checksum mismatch. Do not run this installer.'
+}
+Write-Output "$($file.Name): OK"
 ```
 
-Compare the two hashes for the **same file name**. Uppercase and lowercase letters are
-equivalent. If they differ, do not open the installer; download both files again from the same
-release.
+Continue only if the command ends with `OK`. If it fails, do not open the installer. Download both
+files again from the same release.
 
 </details>
 
 ## Homebrew
 
+If you don't have [Homebrew](https://brew.sh/), install it first and follow its Terminal setup
+instructions. The Cask installs the same ad-hoc-signed Mac app from GitHub Releases. It removes the
+download quarantine from that bundle only; it does not add a trusted signature or notarization.
 Open **Terminal** from **Applications → Utilities** and run:
 
 ```sh
-brew tap nbox/tap
-brew trust --cask nbox/tap/codex-multi-account-auto-switcher
 brew install --cask nbox/tap/codex-multi-account-auto-switcher
 ```
 
-If your Homebrew version has no `brew trust` command, skip that line.
-
-The application bundle is ad-hoc signed during packaging. The Cask visibly removes
-`com.apple.quarantine` only from that installed bundle; it does not add a trusted certificate,
-notarize the application, or modify another application. Homebrew also exposes the bundled
-recovery command as `codex-routerctl`.
+Homebrew also makes the bundled recovery tool available as `codex-routerctl`.
 
 Open **Codex Multi-Account Auto-Switcher** from **Applications** after installation.
 

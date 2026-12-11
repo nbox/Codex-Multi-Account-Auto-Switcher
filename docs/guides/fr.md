@@ -9,43 +9,15 @@ un compte qui a accès au modèle et dispose encore de quota pour les nouvelles 
 
 ## Installer et vérifier le téléchargement
 
-Installez d’abord une application ChatGPT/Codex prise en charge et la CLI Codex. Téléchargez Switcher
-depuis la page des versions indiquée dans le [README du projet](../readme/fr.md#téléchargement-et-installation),
-ainsi que `SHA256SUMS.txt`. Switcher fonctionne sur macOS 26 et Windows 11 x64 ; consultez les notes
-de compatibilité de chaque version.
+Installez et ouvrez [Codex](https://openai.com/codex/), puis connectez-vous. L’application de bureau inclut la CLI ; inutile de l’installer séparément pour commencer.
 
-| Ordinateur        | Téléchargement                                                      |
-| ----------------- | ------------------------------------------------------------------- |
-| Mac Apple Silicon | `codex-multi-account-auto-switcher-<version>-macos-arm64.dmg`       |
-| Mac Intel         | `codex-multi-account-auto-switcher-<version>-macos-x64.dmg`         |
-| Windows x64       | `codex-multi-account-auto-switcher-<version>-windows-x64-setup.exe` |
-
-Calculez le SHA-256 du fichier téléchargé et comparez-le à son entrée dans `SHA256SUMS.txt`.
-Remplacez `<version>` et, sur Mac, l’architecture selon votre ordinateur :
-
-```sh
-shasum -a 256 "codex-multi-account-auto-switcher-<version>-macos-arm64.dmg"
-```
-
-```powershell
-Get-FileHash ".\codex-multi-account-auto-switcher-<version>-windows-x64-setup.exe" -Algorithm SHA256
-```
-
-Les applications macOS portent une signature d’intégrité ad hoc, pas une signature d’éditeur de
-confiance ni une notarisation. Les installateurs Windows ne sont pas signés. Après vérification,
-copiez l’application Mac dans `/Applications` ou exécutez l’installateur Windows. En cas de blocage,
-suivez les étapes ciblées de Gatekeeper ou SmartScreen de la
-[référence d’installation en anglais](../installation.md) ; ne désactivez pas globalement la protection.
-
-Pour Homebrew, suivez les [étapes d’installation (en anglais)](../installation.md#homebrew).
-
-Le Cask retire la quarantaine uniquement de l’application installée ; il ne crée pas de signature de confiance.
+Choisissez le fichier pour votre Mac ou votre PC Windows. Suivez les [étapes d’installation et de vérification](../installation.md) ou utilisez [Homebrew](../installation.md#homebrew) (guides en anglais).
 
 Sous Windows, si **Configurer et connecter** s’affiche, confirmez le stockage dans un fichier local et cliquez sur le bouton. Switcher configure le profil et rouvre Codex sans modifier les paramètres administrés.
 
 ## Ajouter des comptes et choisir un mode
 
-Ouvrez **Dashboard → Add account**, autorisez l’accès dans le navigateur du système, puis revenez
+Ouvrez **Tableau de bord → Ajouter un compte**, autorisez l’accès dans le navigateur du système, puis revenez
 à Switcher. OAuth dans le navigateur conserve les identifiants de session dans un coffre local
 chiffré ; Switcher n’est pas un gestionnaire de mots de passe ou de codes à deux facteurs.
 **Importer un fichier d’identifiants** ajoute explicitement un fichier d’identifiants existant. Gardez ce fichier
@@ -191,10 +163,10 @@ du fournisseur, les comptes, identifiants, quotas, chats ou instantanés de réc
 
 ## Mettre à jour, déconnecter ou désinstaller
 
-**Settings → Updates → Check** vérifie les versions ; Switcher ne télécharge ni n’installe jamais
+**Réglages → Mises à jour → Vérifier** vérifie les versions ; Switcher ne télécharge ni n’installe jamais
 automatiquement les mises à jour. Terminez les tâches utilisant le routeur, quittez Switcher,
 vérifiez le nouveau fichier et remplacez l’application ou lancez son installateur. Avec Homebrew,
-exécutez `brew update`, puis `brew upgrade --cask codex-multi-account-auto-switcher`. Les mises à
+exécutez `brew update`, puis `brew upgrade --cask nbox/tap/codex-multi-account-auto-switcher`. Les mises à
 jour normales conservent les données locales. Ne revenez à une ancienne version que si les notes
 confirment la compatibilité de la base de données ; ne supprimez pas les données pour contourner
 un avertissement de schéma plus récent. Consultez les [mises à jour manuelles en anglais](../updates.md).

@@ -27,8 +27,8 @@ Na página da versão, escolha o DMG para Apple Silicon ou Intel (**macOS 26**) 
 ## Primeiros passos
 
 1. Instale o [Codex](https://openai.com/codex/) e entre na sua conta.
-2. Abra o Switcher, adicione uma conta pelo painel e entre no navegador. Repita para as outras contas.
-3. Abra a integração com o Codex, confirme a alteração e conecte. No Windows, use **Configurar e conectar** se o Switcher precisar preparar o login em arquivo. Pause as tarefas antes de reiniciar o Codex.
+2. No Switcher, abra **Painel → Adicionar conta** e entre pelo navegador. Repita para as outras contas.
+3. Abra **Integração com o Codex**, confirme a alteração e clique em **Conectar o Codex**. Se o Windows pedir para configurar o login em arquivo local, confirme e clique em **Configurar e conectar**. Pause suas tarefas antes de reiniciar o Codex.
 4. Envie uma mensagem pelo Codex. Mantenha o Switcher aberto no modo automático. [Guia em português](../guides/pt-BR.md).
 
 ## Deixe tarefas longas rodando

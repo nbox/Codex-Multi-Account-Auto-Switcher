@@ -8,35 +8,9 @@
 
 ## 安装并验证下载文件
 
-先安装受支持的 ChatGPT/Codex 应用和 Codex CLI。通过[项目 README](../readme/zh-Hans.md)
-所指的发布页面下载 Switcher，同时下载 `SHA256SUMS.txt`。Switcher 支持 macOS 26
-和 Windows 11 x64；请查看每个版本的兼容性说明。
+安装并打开 [Codex](https://openai.com/codex/)，然后登录。桌面应用已包含 CLI，初次使用无需单独安装。
 
-| 电脑              | 下载文件                                                            |
-| ----------------- | ------------------------------------------------------------------- |
-| Apple Silicon Mac | `codex-multi-account-auto-switcher-<version>-macos-arm64.dmg`       |
-| Intel Mac         | `codex-multi-account-auto-switcher-<version>-macos-x64.dmg`         |
-| Windows x64       | `codex-multi-account-auto-switcher-<version>-windows-x64-setup.exe` |
-
-计算下载文件的 SHA-256，并与 `SHA256SUMS.txt` 中对应条目比较。将 `<version>` 替换为
-版本号；在 Mac 上还需按电脑型号调整架构：
-
-```sh
-shasum -a 256 "codex-multi-account-auto-switcher-<version>-macos-arm64.dmg"
-```
-
-```powershell
-Get-FileHash ".\codex-multi-account-auto-switcher-<version>-windows-x64-setup.exe" -Algorithm SHA256
-```
-
-macOS 应用包只有 ad-hoc 完整性签名，没有受信任的发布者签名，也未经公证；Windows
-安装程序未签名。验证后，将 Mac 应用复制到 `/Applications`，或运行 Windows 安装程序。
-如果系统阻止启动，请按[英文安装参考](../installation.md)中的定向 Gatekeeper 或
-SmartScreen 操作处理，不要全局关闭系统保护。
-
-使用 Homebrew 时，请按[安装步骤（英文）](../installation.md#homebrew)操作。
-
-Cask 只移除已安装应用包的隔离属性，不会生成受信任的签名。
+选择 Mac 或 Windows 对应的安装文件。请参阅[安装与校验步骤](../installation.md)或 [Homebrew 安装步骤](../installation.md#homebrew)（英文）。
 
 在 Windows 上，如果看到**配置并连接**，请确认保存到本地文件并点击按钮。Switcher 将配置 Codex 并重新打开应用，不会修改组织管理的设置。
 
@@ -156,7 +130,7 @@ Switcher 不会在运行过程中更换原生登录。
 
 **设置 → 更新 → 检查**用于检查发布版本；Switcher 从不自动下载安装升级。先完成使用
 路由器的任务，退出 Switcher，验证新文件，再替换应用或运行安装程序。Homebrew 用户
-可依次运行 `brew update` 和 `brew upgrade --cask codex-multi-account-auto-switcher`。
+可依次运行 `brew update` 和 `brew upgrade --cask nbox/tap/codex-multi-account-auto-switcher`。
 正常升级保留本地数据。仅当发布说明确认数据库兼容时才降级；不要删除数据来绕过
 较新数据库结构的警告。详见[英文手动更新参考](../updates.md)。
 

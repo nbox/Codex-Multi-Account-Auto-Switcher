@@ -7,22 +7,32 @@ maintainability are welcome.
 
 Requirements:
 
-- Git;
-- Node.js `22.20.0`;
+- [Git](https://git-scm.com/downloads);
+- [Node.js 22.20.0](https://nodejs.org/dist/v22.20.0/);
 - Corepack bundled with that Node.js release;
 - macOS or Windows for desktop runtime and packaging checks.
 
-On macOS or Linux with `nvm`, install and activate the pinned Node.js version:
+In Terminal or PowerShell, clone the repository and enter it:
+
+```sh
+git clone https://github.com/nbox/Codex-Multi-Account-Auto-Switcher.git
+cd Codex-Multi-Account-Auto-Switcher
+```
+
+On macOS or Linux with [nvm](https://github.com/nvm-sh/nvm), install and activate the pinned
+Node.js version from the repository directory:
 
 ```sh
 nvm install
 nvm use
 ```
 
-On Windows, install Node.js `22.20.0` directly. Verify `node --version`, then bootstrap from the
-repository root on either platform:
+On Windows x64, install the [Node.js 22.20.0 x64 MSI](https://nodejs.org/dist/v22.20.0/node-v22.20.0-x64.msi),
+then open a new PowerShell window in the repository folder. On either platform, run the following;
+the first line should print `v22.20.0`.
 
 ```sh
+node --version
 npm run bootstrap
 ```
 
@@ -67,18 +77,25 @@ error details locally. Do not share those logs; see [Development diagnostics](do
 Use foreground mode only when terminal output is specifically required:
 
 ```sh
-npm run build
 npm run dev:foreground
 ```
 
 Do not use foreground mode from a terminal owned by Codex when testing **Restart Codex**. The
 application detects that dependency and refuses the restart before terminating any process.
 
-Run the Electron smoke test on a desktop session:
+In a desktop session, build and run the Electron smoke test:
 
 ```sh
+npm run build
 npm run test:desktop:smoke
 ```
+
+To build installation files locally after bootstrap, run one of these commands from the repository root:
+
+- On a Mac: `corepack pnpm --dir apps/desktop dist:mac`
+- On Windows x64: `corepack pnpm --dir apps/desktop dist:win`
+
+Look in `release/` for the DMGs or the Windows setup EXE. These commands do not publish anything.
 
 For a real manual session, use the compact local trace and analyzer described in
 [Development diagnostics](docs/development-diagnostics.md).

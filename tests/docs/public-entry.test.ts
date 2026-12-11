@@ -70,9 +70,7 @@ describe("public repository entry", () => {
     expect(files["docs/installation.md"]).toContain(
       "brew install --cask nbox/tap/codex-multi-account-auto-switcher",
     );
-    expect(files["docs/installation.md"]).toContain(
-      "brew trust --cask nbox/tap/codex-multi-account-auto-switcher",
-    );
+    expect(files["docs/installation.md"]).not.toContain("brew trust nbox/tap");
     expect(readme).toContain("macos-arm64.dmg");
     expect(readme).toContain("macos-x64.dmg");
     expect(readme).toContain("windows-x64-setup.exe");
@@ -244,18 +242,39 @@ describe("public repository entry", () => {
     expect((await contents())["CONTRIBUTING.md"]).toContain("npm run check:docs");
   });
 
-  it("preserves canonical executable examples in every translated user guide", async () => {
+  it("links each guide to the canonical checksum steps instead of duplicating commands", async () => {
     const languages = ["en", "ru", "zh-Hans", "es", "de", "fr", "pt-BR", "hi", "ja", "ko"];
-    const blocks = (text: string): string[] =>
-      text.replace(/\r\n/gu, "\n").match(/^```[^\n]*\n[\s\S]*?^```/gmu) ?? [];
-    const canonical = blocks(await readFile(path.join(root, "docs/guides/en.md"), "utf8"));
-    expect(canonical.length).toBeGreaterThan(0);
     for (const language of languages) {
       const guide = await readFile(path.join(root, `docs/guides/${language}.md`), "utf8");
-      expect(
-        blocks(guide),
-        `${language} executable examples must match the canonical guide`,
-      ).toEqual(canonical);
+      expect(guide, language).toContain("(../installation.md)");
+      expect(guide, language).not.toMatch(/<version>|shasum -a 256|Get-FileHash/u);
+    }
+    const installation = (await contents())["docs/installation.md"];
+    expect(installation).toContain("shasum -a 256 -c");
+    expect(installation).toContain("Get-FileHash -LiteralPath");
+  });
+
+  it("uses the current app buttons in every README quick start", async () => {
+    const files = await contents();
+    for (const [file, text] of Object.entries(files)) {
+      if (file !== "README.md" && !file.startsWith("docs/readme/")) continue;
+      const locale = file === "README.md" ? "en" : path.basename(file, ".md");
+      const load = (name: string): Promise<string> =>
+        readFile(path.join(root, "packages/localization/src/locales", locale, name), "utf8");
+      const common = JSON.parse(await load("common.json")) as {
+        navigation: { dashboard: string; integration: string };
+        actions: { addAccount: string };
+      };
+      const renderer = JSON.parse(await load("renderer.json")) as {
+        integration: { connect: string };
+      };
+      for (const label of [
+        `${common.navigation.dashboard} → ${common.actions.addAccount}`,
+        common.navigation.integration,
+        renderer.integration.connect,
+      ]) {
+        expect(text, `${file}: ${label}`).toContain(label);
+      }
     }
   });
 });

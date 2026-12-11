@@ -133,7 +133,7 @@ Quit the application, then remove it from `/Applications`. A normal Homebrew uni
 application data:
 
 ```sh
-brew uninstall --cask codex-multi-account-auto-switcher
+brew uninstall --cask nbox/tap/codex-multi-account-auto-switcher
 ```
 
 Use `--zap` only when intentionally deleting local accounts, encrypted credentials, history,
@@ -222,12 +222,46 @@ Recovery may refresh a credential rather than restore its original bytes. If the
 panel reports that recovery is required, choose **Automatic switching** to run that encrypted
 rollback before attempting any manual edit.
 
-If `history-status` reports `repairRequired`, do not edit JSONL or SQLite manually. First run the
-read-only `codex-routerctl history-assess`. If it reports `adoptable: true`, fully close Codex and
-run `codex-routerctl history-adopt --yes`; this preserves chats appended after the backup. Use
-`history-restore --yes` only when safe adoption is unavailable and you accept that post-backup
-local history can be replaced. Recheck `history-status` before choosing apply or reverse again. An
-invalid journal or missing referenced backup fails closed instead of guessing another backup.
+If the chat history says repair is required, use **Check recovery options** in Switcher first.
+If Switcher won't open, run only the assessment for your installation below. It reads the
+recovery state without modifying chats. Do not edit JSONL or SQLite files by hand.
+
+<details>
+<summary>Mac — DMG</summary>
+
+Open Terminal. For the default installation in Applications, run:
+
+```sh
+"/Applications/Codex Multi-Account Auto-Switcher.app/Contents/Resources/codex-routerctl/codex-routerctl" history-assess
+```
+
+</details>
+
+<details>
+<summary>Mac — Homebrew</summary>
+
+Open Terminal and run:
+
+```sh
+codex-routerctl history-assess
+```
+
+</details>
+
+<details>
+<summary>Windows — EXE</summary>
+
+Open PowerShell in the [installed recovery tool folder](#if-switcher-wont-open), then run:
+
+```powershell
+.\codex-routerctl.cmd history-assess
+```
+
+</details>
+
+If the assessment reports `adoptable: true`, **Repair and continue** keeps newer chats. If the
+app won't open, share the assessment result through a private support channel before applying
+a command that writes history. Restoring a backup can replace chats written after that backup.
 
 When the Integration screen reports a recovery failure, keep the support code. If Switcher opens,
 go to **Diagnostics → Save diagnostic bundle** before requesting help.

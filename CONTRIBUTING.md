@@ -144,6 +144,15 @@ they do not establish live dictation, native/manual transitions, or natural quot
 Do not include account credentials, private prompts/responses, diagnostic exports, personal paths,
 or generated release artifacts in commits.
 
+## Retrying a release
+
+If a release fails before its tag is created, push the fix to `main` without changing the
+desktop version. In **Actions → Release → Run workflow**, select `main` and
+`retry-unpublished`, then enter the exact desktop version without the `v` prefix.
+The workflow reruns verification and builds every installer before creating the tag.
+If the tag already exists, use `recover-release` instead. Neither mode replaces a
+published release.
+
 ## Documentation changes
 
 Keep the README and core user guide in each supported language consistent with the implemented

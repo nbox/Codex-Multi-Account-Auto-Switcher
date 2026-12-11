@@ -13,8 +13,13 @@ on:
         type: choice
         options:
           - plan
+          - retry-unpublished
           - recover-release
           - sync-cask
+      expected_version:
+        description: Desktop version to retry (required for retry-unpublished)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -84,10 +89,16 @@ jobs:
         id: release-plan
         shell: bash
         run: |
+          if [[ "$WORKFLOW_MODE" == "retry-unpublished" ]]; then
+            if [[ "$GITHUB_REF" != "refs/heads/main" || "$EXPECTED_VERSION" != "$CURRENT_VERSION" ]]; then
+              echo "Retry must target main and name its current desktop version." >&2
+              exit 1
+            fi
+          fi
           args=(
             plan
-            --version "${{ steps.versions.outputs.current }}"
-            --workflow-mode "${{ github.event_name == 'push' && 'normal' || inputs.mode }}"
+            --version "$CURRENT_VERSION"
+            --workflow-mode "$WORKFLOW_MODE"
             --github-output "$GITHUB_OUTPUT"
             --plan-file "$RUNNER_TEMP/release-plan.json"
           )
@@ -97,6 +108,9 @@ jobs:
           node tools/release/dist/cli.js "${args[@]}"
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          CURRENT_VERSION: ${{ steps.versions.outputs.current }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          WORKFLOW_MODE: ${{ github.event_name == 'push' && 'normal' || inputs.mode }}
 
       - name: Confirm unchanged pushes stop before packaging
         if: steps.release-plan.outputs.should_build != 'true'
@@ -223,7 +237,7 @@ jobs:
           else
             app_bundle="release/mac/Codex Multi-Account Auto-Switcher.app"
           fi
-          executable="$app_bundle/Contents/MacOS/Codex Multi-Account Auto-Switcher"
+          executable="$GITHUB_WORKSPACE/$app_bundle/Contents/MacOS/Codex Multi-Account Auto-Switcher"
           test -x "$executable"
           PACKAGED_APP_PATH="$executable" corepack pnpm test:desktop:smoke
 
@@ -438,6 +452,7 @@ jobs:
           set -euo pipefail
           tag="${{ needs.plan.outputs.tag }}"
           version="${{ needs.plan.outputs.version }}"
+          mode="${{ needs.plan.outputs.workflow_mode }}"
           releases_file="$RUNNER_TEMP/releases.json"
           gh api --paginate --slurp \
             "repos/${{ needs.plan.outputs.github_repository }}/releases?per_page=100" \
@@ -454,9 +469,13 @@ jobs:
             fi
           fi
 
+          # A pre-tag retry must satisfy the same unused-tag gate as a new release.
+          if [[ "$mode" == "retry-unpublished" ]]; then
+            mode=normal
+          fi
           node tools/release/dist/cli.js plan-publication \
             --version "$version" \
-            --mode "${{ needs.plan.outputs.workflow_mode }}" \
+            --mode "$mode" \
             --releases-file "$releases_file" \
             --tag-exists "$tag_exists" \
             --tag-commit-matches "$tag_commit_matches" \

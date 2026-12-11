@@ -2,7 +2,8 @@ import { planAssets } from "./assets.js";
 import { planVersionChange } from "./version-change.js";
 import type { ReleaseMetadata } from "./types.js";
 
-export type ReleaseWorkflowMode = "normal" | "plan" | "recover-release" | "sync-cask";
+export type ReleaseWorkflowMode =
+  "normal" | "plan" | "retry-unpublished" | "recover-release" | "sync-cask";
 
 export interface ReleaseWorkflowPlan {
   readonly mode: ReleaseMetadata["mode"];
@@ -14,7 +15,13 @@ export interface ReleaseWorkflowPlan {
     readonly shouldBuild: boolean;
     readonly shouldPublish: boolean;
     readonly reason:
-      "changed" | "unchanged" | "before-unavailable" | "recovery" | "sync-cask" | "manual-plan";
+      | "changed"
+      | "unchanged"
+      | "before-unavailable"
+      | "retry-unpublished"
+      | "recovery"
+      | "sync-cask"
+      | "manual-plan";
   };
   readonly assets: ReturnType<typeof planAssets>;
   readonly remoteActions: "enabled" | "disabled";
@@ -24,6 +31,7 @@ export function parseReleaseWorkflowMode(value: string): ReleaseWorkflowMode {
   if (
     value !== "normal" &&
     value !== "plan" &&
+    value !== "retry-unpublished" &&
     value !== "recover-release" &&
     value !== "sync-cask"
   ) {
@@ -50,13 +58,13 @@ export function planReleaseWorkflow(input: {
       : {
           version: input.version,
           tag: `v${input.version}`,
-          shouldBuild: input.mode === "recover-release",
+          shouldBuild: input.mode === "recover-release" || input.mode === "retry-unpublished",
           shouldPublish: false,
           reason:
             input.mode === "recover-release"
               ? ("recovery" as const)
-              : input.mode === "sync-cask"
-                ? ("sync-cask" as const)
+              : input.mode === "sync-cask" || input.mode === "retry-unpublished"
+                ? input.mode
                 : ("manual-plan" as const),
         };
   const publicationEnabled =
@@ -65,6 +73,7 @@ export function planReleaseWorkflow(input: {
     publicationEnabled &&
     (input.mode === "sync-cask" ||
       input.mode === "recover-release" ||
+      input.mode === "retry-unpublished" ||
       (input.mode === "normal" && versionPlan.shouldBuild));
   return {
     mode: input.metadata.mode,

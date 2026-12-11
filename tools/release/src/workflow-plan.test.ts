@@ -88,6 +88,27 @@ describe("release workflow planner", () => {
   );
 
   it.each(publicationPolicies)(
+    "plans an explicit pre-tag retry for $mode/publication=$publicReleaseEnabled",
+    (input) => {
+      expect(parseReleaseWorkflowMode("retry-unpublished")).toBe("retry-unpublished");
+      expect(
+        planReleaseWorkflow({
+          metadata: metadata(input.mode, input.publicReleaseEnabled),
+          mode: "retry-unpublished",
+          version: "1.1.0",
+          previousVersion: "1.1.0",
+        }),
+      ).toMatchObject({
+        version: {
+          shouldBuild: true,
+          shouldPublish: input.shouldPublish,
+          reason: "retry-unpublished",
+        },
+      });
+    },
+  );
+
+  it.each(publicationPolicies)(
     "rejects version downgrades for $mode/publication=$publicReleaseEnabled",
     (input) => {
       expect(() =>

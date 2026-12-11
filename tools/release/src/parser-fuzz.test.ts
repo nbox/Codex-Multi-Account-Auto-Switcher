@@ -82,7 +82,7 @@ describe("release parser fuzzing", () => {
       }
 
       try {
-        expect(["normal", "plan", "recover-release", "sync-cask"]).toContain(
+        expect(["normal", "plan", "retry-unpublished", "recover-release", "sync-cask"]).toContain(
           parseReleaseWorkflowMode(text),
         );
       } catch (error) {

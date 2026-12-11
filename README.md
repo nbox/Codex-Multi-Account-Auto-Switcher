@@ -31,7 +31,7 @@ On Mac, open the DMG and drag Switcher into **Applications**. On Windows, run th
 
 ### Homebrew (macOS)
 
-If the release lists a Homebrew tap, copy the install command from that release. Otherwise, use the DMG.
+Install from [the Switcher Homebrew tap](docs/installation.md#homebrew).
 
 ## First use
 

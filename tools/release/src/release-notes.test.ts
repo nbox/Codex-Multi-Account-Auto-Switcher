@@ -35,7 +35,7 @@ const metadata = validateReleaseMetadata({
 });
 
 describe("release note renderer", () => {
-  it("renders download and install notes without advertising an unsynced Cask", () => {
+  it("links installer assets and general Homebrew instructions without claiming a Cask version", () => {
     const template = `# \${version}
 \${releaseMarker}
 \${summary}
@@ -44,6 +44,7 @@ describe("release note renderer", () => {
 \${windowsX64Url}
 \${checksumsUrl}
 \${documentationUrl}
+\${homebrewInstructionsUrl}
 Unsigned first use.
 \${changes}
 `;
@@ -56,6 +57,9 @@ Unsigned first use.
     expect(notes).toContain("/releases/download/v1.2.3/codex-switcher-1.2.3-macos-arm64.dmg");
     expect(notes).not.toContain("brew install");
     expect(notes).toContain("/blob/main/docs/getting-started.md");
+    expect(notes).toContain(
+      "/fixture-owner/homebrew-fixture-tap#codex-multi-account-auto-switcher",
+    );
     expect(notes).toContain("release-owner:com.codexswitcher.desktop");
   });
 

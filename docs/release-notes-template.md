@@ -22,6 +22,8 @@ sign-in after you consent.
 
 [Get started with Switcher](${documentationUrl}).
 
+On macOS, you can also [install from Homebrew](${homebrewInstructionsUrl}).
+
 ## Important
 
 The macOS build has an ad-hoc signature and is not notarized. The Windows installer is unsigned.

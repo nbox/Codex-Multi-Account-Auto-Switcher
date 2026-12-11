@@ -29,7 +29,15 @@ Switcher переключает аккаунты ChatGPT для Codex на macOS
 
 ### Homebrew (macOS)
 
-Скопируйте команду Homebrew со [страницы релиза](https://github.com/nbox/Codex-Multi-Account-Auto-Switcher/releases/latest) в «Терминал». Затем откройте Switcher из «Программ» и перейдите к шагу 3. Пока команды на странице нет, используйте DMG.
+Откройте «Терминал» и выполните команды ниже. Затем запустите Switcher из «Программ».
+
+```sh
+brew tap nbox/tap
+brew trust --cask nbox/tap/codex-multi-account-auto-switcher
+brew install --cask nbox/tap/codex-multi-account-auto-switcher
+```
+
+Если ваша версия Homebrew не знает команду `brew trust`, пропустите эту строку.
 
 ## Долгие задачи без ручных повторов
 

@@ -22,7 +22,7 @@ Sur la page de la version, choisissez le DMG Apple Silicon ou Intel (**macOS 26*
 
 ### Homebrew (macOS)
 
-Copiez la commande Homebrew affichée sur la page de la version. Si elle n’y figure pas, utilisez le DMG.
+[Installer avec Homebrew (guide en anglais)](../installation.md#homebrew).
 
 ## Premiers pas
 

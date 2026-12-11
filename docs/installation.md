@@ -51,8 +51,15 @@ release.
 
 ## Homebrew
 
-Only use Homebrew if the release lists a tap and an install command. Copy the full command from
-that release. If no tap is listed, use the DMG instead.
+Open **Terminal** from **Applications → Utilities** and run:
+
+```sh
+brew tap nbox/tap
+brew trust --cask nbox/tap/codex-multi-account-auto-switcher
+brew install --cask nbox/tap/codex-multi-account-auto-switcher
+```
+
+If your Homebrew version has no `brew trust` command, skip that line.
 
 The application bundle is ad-hoc signed during packaging. The Cask visibly removes
 `com.apple.quarantine` only from that installed bundle; it does not add a trusted certificate,

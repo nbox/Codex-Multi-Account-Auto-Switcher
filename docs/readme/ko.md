@@ -22,7 +22,7 @@ macOS와 Windows의 Codex에서 여러 ChatGPT 계정을 함께 사용하세요.
 
 ### Homebrew (macOS)
 
-릴리스 페이지에 있는 Homebrew 명령을 사용하세요. 명령이 없다면 DMG를 사용합니다.
+[Homebrew로 설치하기(영어)](../installation.md#homebrew).
 
 ## 처음 사용하기
 

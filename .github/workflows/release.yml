@@ -37,6 +37,7 @@ jobs:
       should_build: ${{ steps.release-plan.outputs.should_build }}
       should_publish: ${{ steps.release-plan.outputs.should_publish }}
       version: ${{ steps.release-plan.outputs.version }}
+      previous_version: ${{ steps.versions.outputs.before }}
       tag: ${{ steps.release-plan.outputs.tag }}
       reason: ${{ steps.release-plan.outputs.reason }}
       workflow_mode: ${{ steps.release-plan.outputs.workflow_mode }}
@@ -588,6 +589,69 @@ jobs:
           gh release edit "${{ needs.plan.outputs.tag }}" \
             --repo "${{ needs.plan.outputs.github_repository }}" \
             --draft=false
+
+  check-public-update:
+    name: Check that the previous public app offers the update
+    if: needs.plan.outputs.workflow_mode == 'normal' && needs.plan.outputs.previous_version != ''
+    needs: [plan, publish-release]
+    runs-on: macos-26
+    timeout-minutes: 15
+    env:
+      EXPECTED_BASELINE: ${{ needs.plan.outputs.previous_version }}
+      EXPECTED_UPDATE: ${{ needs.plan.outputs.version }}
+      RELEASE_REPOSITORY: ${{ needs.plan.outputs.github_repository }}
+    steps:
+      - name: Locate previous public macOS installer
+        id: baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://github.com/$RELEASE_REPOSITORY/releases"
+          status="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$base/tag/v$EXPECTED_BASELINE")"
+          if [[ "$status" == 404 ]]; then
+            echo "No previous public release to test."
+            exit 0
+          fi
+          test "$status" = 200
+          arch="$(uname -m)"
+          if [[ "$arch" == x86_64 ]]; then arch=x64; fi
+          echo "url=$base/download/v$EXPECTED_BASELINE/codex-multi-account-auto-switcher-$EXPECTED_BASELINE-macos-$arch.dmg" >> "$GITHUB_OUTPUT"
+
+      - name: Check out verification code
+        if: steps.baseline.outputs.url != ''
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        if: steps.baseline.outputs.url != ''
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.4.0
+        with:
+          node-version: 22.20.0
+          package-manager-cache: false
+
+      - name: Open previous public app and check for the new version
+        if: steps.baseline.outputs.url != ''
+        shell: bash
+        env:
+          BASELINE_URL: ${{ steps.baseline.outputs.url }}
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack pnpm install --frozen-lockfile
+          scratch="$(mktemp -d "$RUNNER_TEMP/previous-switcher.XXXXXX")"
+          image="${BASELINE_URL##*/}"
+          curl -fsSL --retry 2 --max-time 180 "$BASELINE_URL" -o "$scratch/$image"
+          curl -fsSL --retry 2 --max-time 20 "${BASELINE_URL%/*}/SHA256SUMS.txt" -o "$scratch/SHA256SUMS.txt"
+          awk -v file="$image" '$2 == file { print; count++ } END { if (count != 1) exit 1 }' \
+            "$scratch/SHA256SUMS.txt" | (cd "$scratch" && shasum -a 256 -c)
+          hdiutil verify "$scratch/$image"
+          mkdir "$scratch/mount"
+          hdiutil attach -readonly -nobrowse -mountpoint "$scratch/mount" "$scratch/$image"
+          trap 'hdiutil detach "$scratch/mount"' EXIT
+          export BASELINE_APP_PATH="$scratch/mount/Codex Multi-Account Auto-Switcher.app/Contents/MacOS/Codex Multi-Account Auto-Switcher"
+          test -x "$BASELINE_APP_PATH"
+          corepack pnpm test:desktop:smoke public-update.spec.ts
 
   sync-cask:
     name: Synchronize Cask from a verified published Release

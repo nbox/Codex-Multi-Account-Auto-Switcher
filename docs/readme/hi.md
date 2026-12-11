@@ -22,7 +22,7 @@ macOS और Windows पर एक ही Codex ऐप में अपने �
 
 ### Homebrew (macOS)
 
-रिलीज़ पेज पर दिया Homebrew कमांड चलाएँ। कमांड न हो तो DMG इस्तेमाल करें।
+[Homebrew से इंस्टॉल करें (अंग्रेज़ी गाइड)](../installation.md#homebrew)।
 
 ## पहली बार उपयोग
 

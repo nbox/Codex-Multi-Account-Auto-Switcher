@@ -52,7 +52,7 @@ export function renderCask(metadata: ReleaseMetadata, version: string, hashes: C
   desc "Local account routing for Codex"
   homepage "https://github.com/${metadata.github.owner}/${metadata.github.repository}"
 
-  depends_on macos: ">= :tahoe"
+  depends_on macos: :tahoe
 
   app "${metadata.product.bundleName}.app"
   binary "#{appdir}/${metadata.product.bundleName}.app/Contents/Resources/codex-routerctl/codex-routerctl"

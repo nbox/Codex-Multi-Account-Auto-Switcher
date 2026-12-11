@@ -48,6 +48,7 @@ const templateTokens = new Set([
   "windowsX64Url",
   "checksumsUrl",
   "documentationUrl",
+  "homebrewInstructionsUrl",
   "changes",
 ]);
 const templateLinkTokens = new Set([
@@ -56,6 +57,7 @@ const templateLinkTokens = new Set([
   "${windowsX64Url}",
   "${checksumsUrl}",
   "${documentationUrl}",
+  "${homebrewInstructionsUrl}",
 ]);
 const privateReference =
   /(?:\bdocs[\\/]internal(?:[\\/]|\b)|(?:^|[\s/(])\.(?:agents|aws|codex)(?:[\\/]|\b)|(?:\/Users\/|\/private\/|\/var\/folders\/|\/home\/[^\s/]+\/|[A-Z]:[\\/]Users[\\/])|\b(?:release-readiness-checklist\.md|release-hardening-plan-[\d-]+\.md|cross-account-token-usage-design\.md))/imu;

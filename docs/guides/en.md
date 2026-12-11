@@ -38,11 +38,7 @@ Windows installers are unsigned. After verification, copy the Mac application to
 or run the Windows installer. If blocked, follow the targeted Gatekeeper or SmartScreen steps in
 the [English installation reference](../installation.md); do not disable system protection globally.
 
-For Homebrew, add the tap named on the release page, then run:
-
-```sh
-brew install --cask codex-multi-account-auto-switcher
-```
+For Homebrew, follow the [installation commands](../installation.md#homebrew).
 
 The Cask removes quarantine only from the installed bundle; it does not create a trusted signature.
 

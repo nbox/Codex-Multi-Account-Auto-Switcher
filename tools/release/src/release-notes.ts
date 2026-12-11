@@ -36,6 +36,7 @@ export function renderReleaseNotes(
     windowsX64Url: assetUrl("windows-x64"),
     checksumsUrl: `${baseUrl}/${assets.checksumsName}`,
     documentationUrl,
+    homebrewInstructionsUrl: `https://github.com/${metadata.homebrew.tapOwner}/${metadata.homebrew.tapRepository}#codex-multi-account-auto-switcher`,
     changes: values.changes,
   };
   let rendered = template;

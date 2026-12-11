@@ -29,7 +29,7 @@ Only follow these steps if you already installed Switcher from the project's Hom
 
    ```sh
    brew update
-   brew upgrade --cask codex-multi-account-auto-switcher
+   brew upgrade --cask nbox/tap/codex-multi-account-auto-switcher
    ```
 
 3. Open Switcher from Applications. Check your accounts and, if you use automatic switching,

@@ -22,7 +22,7 @@
 
 ### Homebrew (macOS)
 
-使用发布页列出的 Homebrew 命令。若没有列出命令，请使用 DMG。
+[通过 Homebrew 安装（英文指南）](../installation.md#homebrew)。
 
 ## 首次使用
 

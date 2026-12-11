@@ -60,7 +60,11 @@ jobs:
               exit 0
             fi
           fi
-          version_pattern='^[0-9]+\.[0-9]+\.[0-9]+ -d "$RUNNER_TEMP/previous-switcher.XXXXXX")"
+          version_pattern='^[0-9]+\.[0-9]+\.[0-9]+$'
+          [[ "$EXPECTED_BASELINE" =~ $version_pattern && "$EXPECTED_UPDATE" =~ $version_pattern ]]
+          echo "Checking public update $EXPECTED_BASELINE → $EXPECTED_UPDATE"
+          export EXPECTED_BASELINE EXPECTED_UPDATE
+          scratch="$(mktemp -d "$RUNNER_TEMP/previous-switcher.XXXXXX")"
           arch="$(uname -m)"
           if [[ "$arch" == x86_64 ]]; then arch=x64; fi
           image="codex-multi-account-auto-switcher-$EXPECTED_BASELINE-macos-$arch.dmg"
@@ -87,23 +91,4 @@ jobs:
             echo "Public latest endpoint returned '$observed', expected 'v$EXPECTED_UPDATE'." >&2
             exit 1
           fi
-          corepack pnpm test:desktop:smoke public-update.spec.ts
-          [[ "$EXPECTED_BASELINE" =~ $version_pattern && "$EXPECTED_UPDATE" =~ $version_pattern ]]
-          echo "Checking public update $EXPECTED_BASELINE → $EXPECTED_UPDATE"
-          export EXPECTED_BASELINE EXPECTED_UPDATE
-          scratch="$(mktemp -d "$RUNNER_TEMP/previous-switcher.XXXXXX")"
-          arch="$(uname -m)"
-          if [[ "$arch" == x86_64 ]]; then arch=x64; fi
-          image="codex-multi-account-auto-switcher-$EXPECTED_BASELINE-macos-$arch.dmg"
-          base="https://github.com/$RELEASE_REPOSITORY/releases/download/v$EXPECTED_BASELINE"
-          curl -fsSL --retry 2 --max-time 180 "$base/$image" -o "$scratch/$image"
-          curl -fsSL --retry 2 --max-time 20 "$base/SHA256SUMS.txt" -o "$scratch/SHA256SUMS.txt"
-          awk -v file="$image" '$2 == file { print; count++ } END { if (count != 1) exit 1 }' \
-            "$scratch/SHA256SUMS.txt" | (cd "$scratch" && shasum -a 256 -c)
-          hdiutil verify "$scratch/$image"
-          mkdir "$scratch/mount"
-          hdiutil attach -readonly -nobrowse -mountpoint "$scratch/mount" "$scratch/$image"
-          trap 'hdiutil detach "$scratch/mount"' EXIT
-          export BASELINE_APP_PATH="$scratch/mount/Codex Multi-Account Auto-Switcher.app/Contents/MacOS/Codex Multi-Account Auto-Switcher"
-          test -x "$BASELINE_APP_PATH"
           corepack pnpm test:desktop:smoke public-update.spec.ts

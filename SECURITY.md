@@ -42,8 +42,9 @@ requested and safe.
   application-owned recovery snapshots.
 - Routing never replays a request on another account after visible output, possible side effects,
   or ambiguous recovery state.
-- Logs and diagnostic exports redact credential-like values and do not include prompts or
-  responses.
+- Normal logs and diagnostic exports redact credential-like values and do not include prompts or
+  responses. Source builds can record sensitive data in a separate
+  [local development trace](docs/development-diagnostics.md#temporary-sensitive-http-error-capture).
 - No telemetry or automatic crash uploads. Updates are manual.
 
 ## ChatGPT pool-limit overlay

@@ -61,6 +61,9 @@ This is the normal manual-testing command. It returns after the loopback router 
 keeps Switcher independent of Codex, so restarting Codex cannot terminate the router. Quit
 Switcher from its tray menu.
 
+Use test accounts and chats for development. The default development trace can save unfiltered
+error details locally. Do not share those logs; see [Development diagnostics](docs/development-diagnostics.md).
+
 Use foreground mode only when terminal output is specifically required:
 
 ```sh

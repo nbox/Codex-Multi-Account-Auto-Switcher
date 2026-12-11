@@ -50,8 +50,8 @@ if an independently created Codex session conflicts with the saved session, Swit
 sign-in to keep rather than silently replacing its saved tokens. Unexpected automatic-mode
 interface-credential changes block credential operations with guidance; they are not silently
 adopted. A previously unmanaged account is added only after the
-user explicitly chooses **Import from Codex**. Raw tokens never enter renderer IPC, application
-logs, or diagnostic exports.
+user explicitly chooses **Import from Codex**. Raw tokens are excluded from renderer IPC, normal
+application logs, and diagnostic exports.
 
 Default data locations:
 
@@ -96,6 +96,10 @@ whole ChatGPT application. Disabling the setting alone is not confirmation that 
 Crash reporting is local-only. Diagnostic preview/export is initiated by the user, excludes
 decrypted credentials and payload content, masks home-directory paths, and is saved only to the
 selected local file. Review a diagnostic file before sharing it.
+
+Source builds are different: the development trace can save unfiltered error bodies and rejected
+local WebSocket messages, which may contain private text or credentials. Public installers do not
+enable this capture. Keep those local logs private; see [Development diagnostics](docs/development-diagnostics.md).
 
 ## Notifications
 

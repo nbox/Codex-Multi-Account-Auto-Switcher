@@ -97,14 +97,14 @@ account becomes unavailable, Switcher does not silently use another account. Cho
 automatic selection** to remove the lock.
 
 Before an unanchored request produces output, Automatic applies separate finite recovery budgets:
-100 attempts across the request and 5 consecutive attempts on one account by default (configurable up to 5,000 and
+100 attempts across the request and 5 consecutive attempts on one account by default (configurable up to 10,000 and
 10). Temporary network, timeout, 5xx, and capacity recovery uses a five-second base interval;
 the setting supports 1–15 seconds. Some paths add small jitter, and a bounded provider `Retry-After`
 can extend one wait. After a 401, a supported Switcher-owned session can refresh once and retry
 safely if its access token changes; Switcher does not independently refresh a Codex-owned native
 token. Unresolved authentication, confirmed quota, and unsupported-model failures can select
 another eligible account only when replay is safe. The default recovery budget is eight hours
-(configurable from 30 seconds to 8 hours). Recovery stops at the time or attempt limit. A
+(configurable from 30 seconds to 12 hours). Recovery stops at the time or attempt limit. A
 continuation carrying an account-owned `previous_response_id` is not moved: the other account does
 not own that server context. The response-to-account owner is retained as secret-free local
 metadata across Switcher restarts; if the owner cannot be proven, the continuation fails before

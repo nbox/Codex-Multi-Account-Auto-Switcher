@@ -7,6 +7,48 @@ export interface SchemaMigration {
   down(database: DatabaseSync): void;
 }
 
+// SQLite cannot alter an existing CHECK constraint in place. Both directions
+// preserve the policy row and its account references; downgrade clamps only
+// values the previous schema cannot store.
+function rebuildRecoveryPolicyV20(database: DatabaseSync, expanding: boolean): void {
+  const maxAttempts = expanding ? 10_000 : 5_000;
+  const maxTimeoutMs = expanding ? 43_200_000 : 28_800_000;
+  database.exec(`
+    ALTER TABLE automatic_routing_policy RENAME TO automatic_routing_policy_old_bounds;
+    CREATE TABLE automatic_routing_policy (
+      singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+      strategy TEXT NOT NULL CHECK (strategy IN ('active-first', 'quota-aware', 'round-robin')),
+      active_account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+      round_robin_cursor_account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+      updated_at TEXT NOT NULL,
+      account_pool_mode TEXT NOT NULL DEFAULT 'compatible'
+        CHECK (account_pool_mode IN ('compatible', 'paid', 'free', 'free-first', 'custom')),
+      custom_account_ids_json TEXT NOT NULL DEFAULT '[]',
+      require_model_compatibility INTEGER NOT NULL DEFAULT 1 CHECK (require_model_compatibility IN (0, 1)),
+      retry_transient_errors INTEGER NOT NULL DEFAULT 1 CHECK (retry_transient_errors IN (0, 1)),
+      retry_capacity_errors INTEGER NOT NULL DEFAULT 1 CHECK (retry_capacity_errors IN (0, 1)),
+      max_retry_attempts INTEGER NOT NULL DEFAULT 100 CHECK (max_retry_attempts BETWEEN 1 AND ${maxAttempts}),
+      max_retry_attempts_per_account INTEGER NOT NULL DEFAULT 5
+        CHECK (max_retry_attempts_per_account BETWEEN 1 AND 10),
+      recovery_timeout_ms INTEGER NOT NULL DEFAULT 600000
+        CHECK (recovery_timeout_ms BETWEEN 30000 AND ${maxTimeoutMs}),
+      retry_interval_ms INTEGER NOT NULL DEFAULT 5000
+        CHECK (retry_interval_ms BETWEEN 1000 AND 15000)
+    ) STRICT;
+    INSERT INTO automatic_routing_policy
+      (singleton_id, strategy, active_account_id, round_robin_cursor_account_id, updated_at,
+       account_pool_mode, custom_account_ids_json, require_model_compatibility,
+       retry_transient_errors, retry_capacity_errors, max_retry_attempts,
+       max_retry_attempts_per_account, recovery_timeout_ms, retry_interval_ms)
+    SELECT singleton_id, strategy, active_account_id, round_robin_cursor_account_id, updated_at,
+           account_pool_mode, custom_account_ids_json, require_model_compatibility,
+           retry_transient_errors, retry_capacity_errors, MIN(max_retry_attempts, ${maxAttempts}),
+           max_retry_attempts_per_account, MIN(recovery_timeout_ms, ${maxTimeoutMs}), retry_interval_ms
+      FROM automatic_routing_policy_old_bounds;
+    DROP TABLE automatic_routing_policy_old_bounds;
+  `);
+}
+
 const INITIAL_SCHEMA = `
   CREATE TABLE accounts (
     id TEXT PRIMARY KEY,
@@ -844,6 +886,16 @@ export const metadataMigrations: readonly SchemaMigration[] = [
     down(database) {
       database.exec(`UPDATE automatic_routing_policy SET recovery_timeout_ms = 600000
         WHERE updated_at = '1970-01-01T00:00:00.000Z' AND recovery_timeout_ms = 28800000`);
+    },
+  },
+  {
+    version: 20,
+    name: "twelve-hour-recovery-bounds",
+    up(database) {
+      rebuildRecoveryPolicyV20(database, true);
+    },
+    down(database) {
+      rebuildRecoveryPolicyV20(database, false);
     },
   },
 ];

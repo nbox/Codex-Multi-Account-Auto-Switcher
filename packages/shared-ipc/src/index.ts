@@ -603,9 +603,9 @@ export const routingStatusResponseSchema = z
     requireModelCompatibility: z.boolean(),
     retryTransientErrors: z.boolean(),
     retryCapacityErrors: z.boolean(),
-    maxRetryAttempts: z.number().int().min(1).max(5000).optional(),
+    maxRetryAttempts: z.number().int().min(1).max(10_000).optional(),
     maxRetryAttemptsPerAccount: z.number().int().min(1).max(10).optional(),
-    recoveryTimeoutMs: z.number().int().min(30_000).max(28_800_000).optional(),
+    recoveryTimeoutMs: z.number().int().min(30_000).max(43_200_000).optional(),
     retryIntervalMs: z.number().int().min(1_000).max(15_000).optional(),
   })
   .strict();
@@ -627,9 +627,9 @@ export const setAutomaticRoutingPreferencesRequestSchema = z
     requireModelCompatibility: z.boolean(),
     retryTransientErrors: z.boolean(),
     retryCapacityErrors: z.boolean(),
-    maxRetryAttempts: z.number().int().min(1).max(5000).optional(),
+    maxRetryAttempts: z.number().int().min(1).max(10_000).optional(),
     maxRetryAttemptsPerAccount: z.number().int().min(1).max(10).optional(),
-    recoveryTimeoutMs: z.number().int().min(30_000).max(28_800_000).optional(),
+    recoveryTimeoutMs: z.number().int().min(30_000).max(43_200_000).optional(),
     retryIntervalMs: z.number().int().min(1_000).max(15_000).optional(),
   })
   .strict();

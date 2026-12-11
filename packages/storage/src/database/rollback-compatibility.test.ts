@@ -94,7 +94,7 @@ describe("historical rollback data compatibility", () => {
     await copyFile(originalPath, copyPath);
 
     const candidate = await open(copyPath);
-    expect(candidate.schemaVersion).toBe(19);
+    expect(candidate.schemaVersion).toBe(20);
     expect(await snapshot(candidate)).toEqual(before);
     expect(before.accounts).toHaveLength(96);
     expect(

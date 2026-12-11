@@ -55,7 +55,7 @@ describe("metadata migrations", () => {
   it("creates the complete current secret-free schema", async () => {
     const database = await open();
 
-    expect(database.schemaVersion).toBe(19);
+    expect(database.schemaVersion).toBe(20);
     expect(tableNames(database)).toEqual([
       "account_model_capabilities",
       "accounts",
@@ -180,6 +180,11 @@ describe("metadata migrations", () => {
         name: "eight-hour-default-recovery",
         applied_at: "2026-07-21T00:00:00.000Z",
       },
+      {
+        version: 20,
+        name: "twelve-hour-recovery-bounds",
+        applied_at: "2026-07-21T00:00:00.000Z",
+      },
     ]);
   });
 
@@ -286,6 +291,30 @@ describe("metadata migrations", () => {
         )
         .run(),
     ).not.toThrow();
+  });
+
+  it("preserves saved recovery settings and only clamps new values on downgrade", async () => {
+    const database = await open({ targetVersion: 19 });
+    const connection = getConnection(database);
+    const update = connection.prepare(`UPDATE automatic_routing_policy
+      SET max_retry_attempts = ?, recovery_timeout_ms = ?, retry_interval_ms = 15000,
+          account_pool_mode = 'free-first', updated_at = '2026-12-11T00:00:00.000Z'`);
+    const current = connection.prepare(
+      "SELECT * FROM automatic_routing_policy WHERE singleton_id = 1",
+    );
+    update.run(5_000, 28_800_000);
+    const before = current.get();
+    database.migrateTo(20);
+    expect(current.get()).toEqual(before);
+    update.run(10_000, 43_200_000);
+    expect(current.get()).toMatchObject({
+      max_retry_attempts: 10_000,
+      recovery_timeout_ms: 43_200_000,
+    });
+    expect(() => update.run(10_001, 43_200_000)).toThrow();
+    expect(() => update.run(10_000, 43_200_001)).toThrow();
+    database.migrateTo(19);
+    expect(current.get()).toEqual(before);
   });
 
   it("adds a normal routing priority to existing accounts", async () => {

@@ -581,11 +581,39 @@ describe("shared IPC contract", () => {
         ...automaticPreferences,
       }),
     ).toMatchObject({ maxRetryAttempts: 20, maxRetryAttemptsPerAccount: 3 });
+    const extendedPreferences = {
+      ...automaticPreferences,
+      maxRetryAttempts: 10_000,
+      recoveryTimeoutMs: 43_200_000,
+    };
+    expect(
+      setAutomaticRoutingPreferencesRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        ...extendedPreferences,
+      }),
+    ).toMatchObject(extendedPreferences);
+    expect(
+      routingStatusResponseSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        mode: "automatic",
+        globalPinAccountId: null,
+        automaticStrategy: "active-first",
+        activeAccountId: null,
+        ...extendedPreferences,
+      }),
+    ).toMatchObject(extendedPreferences);
     expect(() =>
       setAutomaticRoutingPreferencesRequestSchema.parse({
         apiVersion: IPC_API_VERSION,
         ...automaticPreferences,
-        maxRetryAttempts: 5001,
+        maxRetryAttempts: 10_001,
+      }),
+    ).toThrow();
+    expect(() =>
+      setAutomaticRoutingPreferencesRequestSchema.parse({
+        apiVersion: IPC_API_VERSION,
+        ...extendedPreferences,
+        recoveryTimeoutMs: 43_200_001,
       }),
     ).toThrow();
     expect(() =>

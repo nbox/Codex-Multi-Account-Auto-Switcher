@@ -4,15 +4,15 @@
  * persistence layer from silently drifting apart.
  */
 export const DEFAULT_MAX_RETRY_ATTEMPTS = 100;
-// An eight-hour profile at a 10s interval needs roughly 2,880 attempts.
+// A twelve-hour profile at a 5s interval needs roughly 8,640 attempts.
 // Keep a separate finite ceiling so a malformed preference cannot create an
 // unbounded retry loop; the attempt limit is independent of the time budget.
-export const MAX_RETRY_ATTEMPTS = 5_000;
+export const MAX_RETRY_ATTEMPTS = 10_000;
 export const DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT = 5;
 export const MAX_RETRY_ATTEMPTS_PER_ACCOUNT = 10;
 export const DEFAULT_RECOVERY_TIMEOUT_MS = 8 * 60 * 60_000;
 export const MIN_RECOVERY_TIMEOUT_MS = 30_000;
-export const MAX_RECOVERY_TIMEOUT_MS = 8 * 60 * 60_000;
+export const MAX_RECOVERY_TIMEOUT_MS = 12 * 60 * 60_000;
 export const DEFAULT_RETRY_INTERVAL_MS = 5_000;
 export const MIN_RETRY_INTERVAL_MS = 1_000;
 export const MAX_RETRY_INTERVAL_MS = 15_000;

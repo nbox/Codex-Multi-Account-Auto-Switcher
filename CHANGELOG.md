@@ -4,6 +4,10 @@ Notable user-visible changes are recorded here.
 
 ## Unreleased
 
+- Large requests can retry eligible accounts in a new round after temporary failures.
+- Automatic recovery supports up to 12 hours and 10,000 attempts per request. Existing settings
+  are preserved.
+
 ### Diagnostic candidate — not release-ready
 
 - A limited built-in `openai` loopback binding for investigating missing Desktop dictation,

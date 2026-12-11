@@ -2174,7 +2174,7 @@ export function createAccountAwareResponsesHandler(options: {
       record("request-failed", "anchor-account-mismatch", requiredAccountId);
       return errorResponse(409, "anchor_account_mismatch");
     }
-    const excludedAccountIds = new Map<AccountId, "quota" | "other">();
+    const excludedAccountIds = new Map<AccountId, "quota" | "transient" | "other">();
     const accountAttemptCounts = new Map<AccountId, number>();
     let retriesOnCurrentAccount = 0;
     let lastAccountId = selected.accountId;
@@ -2813,6 +2813,14 @@ export function createAccountAwareResponsesHandler(options: {
         (anchorSource === "session-injected" && freshReplayBody !== undefined);
       const allowAuthenticationReplay =
         anchorSource === "session-injected" && freshReplayBody !== undefined;
+      const poolRetryableFailure = [
+        "empty-response",
+        "network",
+        "server",
+        "timeout",
+        "model-capacity",
+        "rate-limit",
+      ].includes(failure.kind);
       if (failure.kind === "model-unsupported") {
         try {
           await options.selector.recordModelUnsupported?.({
@@ -2852,7 +2860,11 @@ export function createAccountAwareResponsesHandler(options: {
         try {
           excludedAccountIds.set(
             currentSelection.accountId,
-            failure.kind === "quota-exhausted" ? "quota" : "other",
+            failure.kind === "quota-exhausted"
+              ? "quota"
+              : poolRetryableFailure
+                ? "transient"
+                : "other",
           );
           alternate = await select(undefined, [...excludedAccountIds.keys()]);
         } catch {
@@ -2871,16 +2883,7 @@ export function createAccountAwareResponsesHandler(options: {
         attemptsUsed: attempt,
         maxAttempts: requestRetryPolicy.maxAttempts,
         hasAlternateAccount: alternate !== null,
-        allowPoolRetry:
-          canReplayOnAnotherAccount &&
-          [
-            "empty-response",
-            "network",
-            "server",
-            "timeout",
-            "model-capacity",
-            "rate-limit",
-          ].includes(failure.kind),
+        allowPoolRetry: canReplayOnAnotherAccount && poolRetryableFailure,
         allowAuthenticationReplay,
         sameAccountRetriesUsed: retriesOnCurrentAccount,
         maxSameAccountRetries: requestRetryPolicy.maxAttemptsPerAccount - 1,
@@ -3083,7 +3086,15 @@ export function createAccountAwareResponsesHandler(options: {
           record("request-failed", "recovery-timeout", currentSelection.accountId);
           return errorResponse(504, "retry_timeout");
         }
-        if (!largeReplayableRequest) excludedAccountIds.clear();
+        if (largeReplayableRequest) {
+          // Start a new transient-failure cycle, but keep quota and hard exclusions.
+          // The selector still enforces account cooldowns and model eligibility.
+          for (const [id, reason] of excludedAccountIds) {
+            if (reason === "transient") excludedAccountIds.delete(id);
+          }
+        } else {
+          excludedAccountIds.clear();
+        }
         if (anchorSource === "session-injected" && freshReplayBody !== undefined) {
           currentBody = { ...freshReplayBody };
         }
@@ -3099,7 +3110,7 @@ export function createAccountAwareResponsesHandler(options: {
           const recovery = await waitForTemporarySelection(
             takeUnavailable(),
             undefined,
-            largeReplayableRequest ? [...excludedAccountIds.keys()] : [],
+            [...excludedAccountIds.keys()],
             attempt,
           );
           available = recovery.selected;

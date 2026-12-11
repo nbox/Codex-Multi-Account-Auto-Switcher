@@ -42,7 +42,9 @@ describe("AutomaticRoutingSettings", () => {
     expect(markup).toContain("Retries run only before visible output");
     expect(markup).toContain('value="200"');
     expect(markup).toContain('value="5000"');
+    expect(markup).toContain('value="10000"');
     expect(markup).toContain('value="28800000"');
+    expect(markup).toContain('value="43200000">12h');
     expect(markup).toContain('value="600000"');
     expect(markup).toContain("Cancellation, disconnect or restart ends recovery");
     expect(markup).toContain('value="15000"');

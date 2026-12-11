@@ -1749,6 +1749,137 @@ describe("account-aware response handler", () => {
     expect(state.upstreamMock).toHaveBeenCalledTimes(3);
   });
 
+  it.each(["small", "large-materialized", "large-file"] as const)(
+    "revisits six accounts after a full capacity cycle (%s)",
+    async (bodyKind) => {
+      const state = ports();
+      const accounts = Array.from({ length: 6 }, (_, index) =>
+        accountId(`00000000-0000-4000-8000-00000000000${index + 1}`),
+      );
+      const sends: AccountId[] = [];
+      const retryWindow = 12 * 60 * 60_000;
+      const traces: RouterProtocolTraceEvent[] = [];
+      const model = "gpt-5.6-sol";
+      const input = { model, input: "synthetic full context" };
+      const bytes = 4 * 1024 * 1024;
+      const file: ReplayableJsonBody = {
+        kind: "replayable-json",
+        storage: "file",
+        byteLength: bytes,
+        metadata: { model },
+        async *open() {
+          await Promise.resolve();
+          yield new TextEncoder().encode(JSON.stringify(input));
+        },
+        readText: () => Promise.resolve(JSON.stringify(input)),
+        dispose: () => Promise.resolve(),
+      };
+      state.selectorMock.mockImplementation(({ excludeAccountIds }) => {
+        const account = accounts.find((id) => !excludeAccountIds?.includes(id));
+        return Promise.resolve(
+          account === undefined ? null : { accountId: account, providerAccountId: account },
+        );
+      });
+      state.upstreamMock.mockImplementation(({ accountId: id }) => {
+        sends.push(id);
+        return Promise.resolve(
+          sends.length > 60 && id === accounts[0]
+            ? { status: 200, body: "data: recovered\n\n" }
+            : {
+                status: 503,
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ error: { code: "model_at_capacity" } }),
+              },
+        );
+      });
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        retryPolicy: () =>
+          Promise.resolve({
+            retryTransientErrors: true,
+            retryCapacityErrors: true,
+            maxAttempts: 10_000,
+            maxAttemptsPerAccount: 10,
+            recoveryTimeoutMs: retryWindow,
+          }),
+        retryDelay: () => Promise.resolve(),
+        now: () => new Date("2026-12-11T00:00:00.000Z"),
+        protocolTrace: (event) => traces.push(event),
+      });
+
+      await expect(
+        handler(
+          request({
+            body: bodyKind === "large-file" ? file : input,
+            ...(bodyKind === "large-materialized" ? { bodyByteLength: bytes } : {}),
+          }),
+        ),
+      ).resolves.toMatchObject({ status: 200, body: "data: recovered\n\n" });
+      expect(sends).toEqual([
+        ...accounts.flatMap((id) => Array<AccountId>(10).fill(id)),
+        accounts[0],
+      ]);
+      expect(traces.filter((event) => event.failureCode === "pool-exhausted-retry")).toEqual([
+        expect.objectContaining({
+          attempt: 60,
+          maxAttempts: 10_000,
+          recoveryRemainingMs: retryWindow,
+        }),
+      ]);
+    },
+  );
+
+  it("keeps quota and unsupported-model exclusions when retrying the large-request pool", async () => {
+    const state = ports();
+    const third = accountId("00000000-0000-4000-8000-000000000096");
+    const order = [ACCOUNT_ID, ACCOUNT_ID_B, third];
+    const sends: AccountId[] = [];
+    state.selectorMock.mockImplementation(({ excludeAccountIds }) => {
+      const account = order.find((id) => !excludeAccountIds?.includes(id));
+      return Promise.resolve(
+        account === undefined ? null : { accountId: account, providerAccountId: account },
+      );
+    });
+    state.upstreamMock.mockImplementation(({ accountId: id }) => {
+      sends.push(id);
+      const result =
+        id === ACCOUNT_ID
+          ? ([429, "usage_limit_reached"] as const)
+          : id === ACCOUNT_ID_B
+            ? ([403, "model_not_available"] as const)
+            : ([503, "model_at_capacity"] as const);
+      return Promise.resolve(
+        sends.length === 4 && id === third
+          ? { status: 200, body: "data: recovered\n\n" }
+          : {
+              status: result[0],
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ error: { code: result[1] } }),
+            },
+      );
+    });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 6,
+          maxAttemptsPerAccount: 1,
+        }),
+      retryDelay: () => Promise.resolve(),
+    });
+
+    await expect(handler(request({ bodyByteLength: 4 * 1024 * 1024 }))).resolves.toMatchObject({
+      status: 200,
+    });
+    expect(sends).toEqual([ACCOUNT_ID, ACCOUNT_ID_B, third, third]);
+    expect(state.selectorMock.mock.lastCall?.[0].excludeAccountIds).toEqual([
+      ACCOUNT_ID,
+      ACCOUNT_ID_B,
+    ]);
+  });
+
   it("detects capacity inside a live SSE prefix and retries before forwarding it", async () => {
     const state = ports();
     async function* capacityStream() {

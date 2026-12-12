@@ -175,6 +175,7 @@ export interface DiagnosticSnapshotInput {
     readonly incompleteCount: number;
     readonly aggregates: readonly DiagnosticRequestAggregate[];
   };
+  readonly routingTrace?: readonly { readonly occurredAt: string; readonly details: unknown }[];
 }
 
 export interface DiagnosticRequestAggregate {
@@ -253,6 +254,10 @@ export interface DiagnosticBundle {
     readonly incompleteCount: number;
     readonly aggregates: readonly DiagnosticRequestAggregate[];
   };
+  readonly routingTrace?: readonly {
+    readonly occurredAt: string;
+    readonly details: RedactedValue;
+  }[];
 }
 
 export interface DiagnosticPreview {
@@ -401,6 +406,14 @@ export function createDiagnosticBundle(input: DiagnosticSnapshotInput): Diagnost
       message: text(error.message, home),
       ...(error.details === undefined ? {} : { details: diagnosticDetails(error.details, home) }),
     })),
+    ...(input.routingTrace === undefined
+      ? {}
+      : {
+          routingTrace: input.routingTrace.slice(-120).map(({ occurredAt, details }) => ({
+            occurredAt: text(occurredAt, home),
+            details: diagnosticDetails(details, home),
+          })),
+        }),
     requests: {
       completedCount: optionalInteger(input.requests?.completedCount) ?? 0,
       failedCount: optionalInteger(input.requests?.failedCount) ?? 0,

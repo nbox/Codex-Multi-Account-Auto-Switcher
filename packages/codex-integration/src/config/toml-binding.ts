@@ -71,11 +71,16 @@ function extractTopLevelModelProviderLine(config: string): string | null {
 }
 
 function rootLine(config: string, key: "model_provider" | "openai_base_url"): string | null {
+  const assignment = rootAssignment(key);
   for (const line of splitLines(config)) {
     if (readTomlTableName(line) !== null) break;
-    if (new RegExp(`^\\s*${key}\\s*=`, "u").test(line)) return line;
+    if (assignment.test(line)) return line;
   }
   return null;
+}
+
+function rootAssignment(key: "model_provider" | "openai_base_url"): RegExp {
+  return new RegExp(`^\\s*(?:${key}|"${key}"|'${key}')\\s*=`, "u");
 }
 
 function replaceRootLine(
@@ -86,9 +91,8 @@ function replaceRootLine(
   const lines = splitLines(config);
   const firstTable = lines.findIndex((line) => readTomlTableName(line) !== null);
   const rootEnd = firstTable === -1 ? lines.length : firstTable;
-  const index = lines.findIndex(
-    (line, position) => position < rootEnd && new RegExp(`^\\s*${key}\\s*=`, "u").test(line),
-  );
+  const assignment = rootAssignment(key);
+  const index = lines.findIndex((line, position) => position < rootEnd && assignment.test(line));
   if (index !== -1) lines.splice(index, 1, ...(replacement === null ? [] : [replacement]));
   else if (replacement !== null) lines.splice(rootEnd, 0, replacement);
   return lines.join(lineEndingOf(config));
@@ -145,6 +149,60 @@ function removeOwnedProviderTables(config: string): string {
   }
 
   return output.join(ending);
+}
+
+function nativeLegacyProviderLines(config: string): readonly string[] | null {
+  if (standardHistoryProvider(config) !== "openai") return null;
+  const nativeUrl = rootLine(config, "openai_base_url");
+  // Mirror the user's inference endpoint, not chatgpt_base_url (account/voice services).
+  const value = /^\s*("(?:\\.|[^"\\])*"|'[^']*')\s*(?:#.*)?$/u.exec(
+    (nativeUrl ?? "").replace(rootAssignment("openai_base_url"), ""),
+  )?.[1];
+  if (nativeUrl !== null && value === undefined) return null;
+  return [
+    `[${ownedProviderTable()}]`,
+    "# Codex Switcher legacy chat compatibility (native route)",
+    `name = ${tomlStringLiteral(CODEX_SWITCHER_PROVIDER_NAME)}`,
+    'wire_api = "responses"',
+    "requires_openai_auth = true",
+    ...(value === undefined ? [] : [`base_url = ${value}`]),
+  ];
+}
+
+function hasNativeLegacyProvider(config: string): boolean {
+  const block = nativeLegacyProviderLines(config);
+  if (block === null) return false;
+  const lines = splitLines(config);
+  const owned = lines.flatMap((line, index) => {
+    const table = readTomlTableName(line);
+    return table === ownedProviderTable() || table?.startsWith(`${ownedProviderTable()}.`)
+      ? [index]
+      : [];
+  });
+  if (owned.length !== 1) return false;
+  const start = owned[0]!;
+  const end = lines.findIndex((line, i) => i > start && readTomlTableName(line) !== null);
+  return (
+    trimTrailingLineEndings(lines.slice(start, end === -1 ? undefined : end).join("\n")) ===
+    block.join("\n")
+  );
+}
+
+export function withNativeLegacyProvider(config: string): string | null {
+  if (hasNativeLegacyProvider(config)) return config;
+  const block = nativeLegacyProviderLines(config);
+  if (block === null || hasCodexSwitcherBinding(config)) return null;
+  const ending = lineEndingOf(config);
+  return (
+    [trimTrailingLineEndings(config), block.join(ending)].filter(Boolean).join(ending + ending) +
+    ending
+  );
+}
+
+export function withoutNativeLegacyProvider(config: string): string {
+  if (!hasNativeLegacyProvider(config)) return config;
+  const remaining = trimTrailingLineEndings(removeOwnedProviderTables(config));
+  return remaining === "" ? "" : remaining + lineEndingOf(config);
 }
 
 function rewriteTopLevelModelProvider(config: string, providerId: string): string {
@@ -293,10 +351,10 @@ export function createBoundCodexConfig(
   validateBindingOptions(options);
   const ending = lineEndingOf(rawConfig);
   const withoutOwnedProvider = trimTrailingLineEndings(removeOwnedProviderTables(rawConfig));
-  let withProvider = rewriteTopLevelModelProvider(
-    withoutOwnedProvider,
-    options.nativeProviderDiagnostic === true ? "openai" : CODEX_SWITCHER_PROVIDER_ID,
-  );
+  let withProvider =
+    options.nativeProviderDiagnostic === true
+      ? replaceRootLine(withoutOwnedProvider, "model_provider", 'model_provider = "openai"')
+      : rewriteTopLevelModelProvider(withoutOwnedProvider, CODEX_SWITCHER_PROVIDER_ID);
   if (options.nativeProviderDiagnostic === true) {
     withProvider = replaceRootLine(
       withProvider,
@@ -404,6 +462,7 @@ export function planEmergencyCodexDetach(current: string, baseUrl: string): stri
 }
 
 export function hasCodexSwitcherBinding(rawConfig: string): boolean {
+  if (hasNativeLegacyProvider(rawConfig)) return false;
   const providerTable = ownedProviderTable();
   let inTopLevel = true;
   for (const line of splitLines(rawConfig)) {
@@ -427,6 +486,7 @@ export function hasCodexSwitcherBinding(rawConfig: string): boolean {
  */
 export function codexSwitcherBindingMaterial(rawConfig: string): string | null {
   validateConfigInput(rawConfig);
+  if (hasNativeLegacyProvider(rawConfig)) return null;
   const providerTable = ownedProviderTable();
   const nativeDiagnostic = hasNativeDiagnosticBinding(rawConfig);
   const root: string[] = [];

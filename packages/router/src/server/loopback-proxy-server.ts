@@ -5,7 +5,11 @@ import { pipeline } from "node:stream/promises";
 import { createZstdDecompress } from "node:zlib";
 
 import type { AccountId } from "@codex-switcher/core";
-import type { RouterTraceRequestKind } from "../diagnostics/protocol-trace.js";
+import {
+  emitRouterProtocolTrace,
+  type RouterProtocolTraceSink,
+  type RouterTraceRequestKind,
+} from "../diagnostics/protocol-trace.js";
 import {
   CODEX_BACKEND_BASE_PATH,
   codexStreamingRouteForLocalPath,
@@ -200,6 +204,7 @@ export interface LoopbackProxyServerOptions {
   readonly onRequestBodyEvent?: (event: RequestBodyEvent) => void;
   readonly onLocalRouteRejection?: (event: LocalRouteRejectionEvent) => void;
   readonly onLocalAdmissionRejection?: (event: LocalAdmissionRejectionEvent) => void;
+  readonly protocolTrace?: RouterProtocolTraceSink;
   readonly models?: (request: ProxyModelsRequest) => Promise<ProxyModelsResponse>;
   readonly responses?: (request: ResponsesProxyRequest) => Promise<ResponsesProxyResponse>;
   readonly unary?: (request: UnaryProxyRequest) => Promise<ResponsesProxyResponse>;
@@ -717,6 +722,7 @@ export class LoopbackProxyServer {
   readonly #onRequestBodyEvent: ((event: RequestBodyEvent) => void) | undefined;
   readonly #onLocalRouteRejection: ((event: LocalRouteRejectionEvent) => void) | undefined;
   readonly #onLocalAdmissionRejection: ((event: LocalAdmissionRejectionEvent) => void) | undefined;
+  readonly #protocolTrace: RouterProtocolTraceSink | undefined;
   readonly #models: ((request: ProxyModelsRequest) => Promise<ProxyModelsResponse>) | undefined;
   readonly #responses:
     ((request: ResponsesProxyRequest) => Promise<ResponsesProxyResponse>) | undefined;
@@ -762,6 +768,7 @@ export class LoopbackProxyServer {
     this.#onRequestBodyEvent = options.onRequestBodyEvent;
     this.#onLocalRouteRejection = options.onLocalRouteRejection;
     this.#onLocalAdmissionRejection = options.onLocalAdmissionRejection;
+    this.#protocolTrace = options.protocolTrace;
     this.#models = options.models;
     this.#responses = options.responses;
     this.#unary = options.unary;
@@ -857,6 +864,25 @@ export class LoopbackProxyServer {
     const streamingRoute = codexStreamingRouteForLocalPath(pathname);
     const unsupportedRoute = codexUnsupportedRouteForLocalPath(pathname);
     const unaryRoute = codexUnaryRouteForLocalPath(pathname);
+    const protocolTrace = this.#protocolTrace;
+    if (streamingRoute === "responses" && protocolTrace !== undefined) {
+      const identity = {
+        requestId,
+        route: "responses",
+        transport: "http",
+        requestKind: "generation",
+      } as const;
+      emitRouterProtocolTrace(protocolTrace, { ...identity, phase: "ingress" });
+      response.once("close", () => {
+        emitRouterProtocolTrace(protocolTrace, {
+          ...identity,
+          phase: "downstream",
+          eventType: response.writableFinished ? "http-finished" : "http-closed",
+          ...(response.headersSent ? { downstreamStatus: response.statusCode } : {}),
+          attemptDurationMs: Math.round(performance.now() - startedAt),
+        });
+      });
+    }
     if (pathname === "/health") {
       if (request.method !== "GET") {
         response.setHeader("allow", "GET");
@@ -910,6 +936,13 @@ export class LoopbackProxyServer {
       });
       return;
     }
+    // The built-in Codex provider retries HTTP 5xx. Give it a terminal response
+    // for ambiguous image operations rather than letting it submit a second job.
+    const preventClientReplay =
+      unaryRoute?.replayPolicy === "confirmed-rejection-only" &&
+      this.#nativeBearerVerifier !== undefined &&
+      this.#clientTokenHeader !== undefined &&
+      request.headers[this.#clientTokenHeader] === undefined;
     if (pathname === "/v1/health" || pathname === `${CODEX_BACKEND_BASE_PATH}/health`) {
       if (request.method !== "GET") {
         response.setHeader("allow", "GET");
@@ -1259,7 +1292,11 @@ export class LoopbackProxyServer {
       if (controller.signal.aborted || response.destroyed) return;
       const headers = safeResponseHeaders(upstream.headers);
       headers["x-request-id"] = requestId;
-      response.writeHead(statusCode(upstream.status), headers);
+      const downstreamStatus = statusCode(upstream.status);
+      response.writeHead(
+        preventClientReplay && downstreamStatus >= 500 ? 409 : downstreamStatus,
+        headers,
+      );
       await writeBody(response, upstream.body, controller.signal);
     } catch (error) {
       if (controller.signal.aborted || response.destroyed) return;
@@ -1291,7 +1328,9 @@ export class LoopbackProxyServer {
         return;
       }
       if (response.headersSent) response.destroy();
-      else sendError(response, 502, "upstream_error", requestId);
+      else if (preventClientReplay) {
+        sendError(response, 409, "ambiguous_upstream_result", requestId);
+      } else sendError(response, 502, "upstream_error", requestId);
     } finally {
       recoveryFinished = true;
       if (requestBody !== undefined && isReplayableJsonBody(requestBody)) {

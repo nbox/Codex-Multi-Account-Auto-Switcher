@@ -664,6 +664,42 @@ describe("LoopbackProxyServer", () => {
     ).toBe(404);
   });
 
+  it("does not invite built-in Codex to retry an ambiguous image generation", async () => {
+    const unary = vi.fn().mockResolvedValue({
+      status: 502,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ error: { code: "ambiguous_upstream_result" } }),
+    });
+    const { origin } = await start({
+      unary,
+      clientTokenHeader: "x-codex-switcher-client-token",
+      nativeBearerVerifier: { verify: (token) => Promise.resolve(token === "trusted-native") },
+    });
+    const dispatch = async (target: string) => {
+      const request = () =>
+        fetch(`${origin}/backend-api/codex/${target}`, {
+          method: "POST",
+          headers: { authorization: "Bearer trusted-native", "content-type": "application/json" },
+          body: '{"model":"test"}',
+        });
+      const response = await request();
+      if (response.status < 500) return response;
+      await response.text();
+      return request();
+    };
+    const image = await dispatch("images/generations");
+    expect(image.status).toBe(409);
+    await expect(image.json()).resolves.toMatchObject({
+      error: { code: "ambiguous_upstream_result" },
+    });
+    expect(unary).toHaveBeenCalledTimes(1);
+    unary.mockClear();
+    const compact = await dispatch("responses/compact");
+    expect(compact.status).toBe(502);
+    await compact.text();
+    expect(unary).toHaveBeenCalledTimes(2);
+  });
+
   it("reports rejected local routes without logging raw paths or query values", async () => {
     const events: Array<{
       readonly route: string;

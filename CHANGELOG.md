@@ -4,12 +4,18 @@ Notable user-visible changes are recorded here.
 
 ## Unreleased
 
-### Diagnostic candidate — not release-ready
+### Seamless provider routing
 
-- A limited built-in `openai` loopback binding for investigating missing Desktop dictation,
-  with exact trusted interface-bearer admission on HTTP/WebSocket and reversible configuration.
-  Live audio is unverified; native client retries differ from the custom-provider path.
-  See the trial restrictions in [Contributing](.github/CONTRIBUTING.md#native-provider-diagnostic-candidate).
+- Mode changes keep existing chat provider IDs and switch only the request endpoint, so old chats
+  continue through automatic or native routing without history migration or bulk backups.
+- Automatic routing changes accounts on quota exhaustion before returning a visible error. Image
+  operations stop on ambiguous upstream results instead of inviting a second submission.
+
+## 0.1.9
+
+- Seamless manual ↔ automatic routing is enabled by default for development and public builds.
+- Existing chats keep their provider IDs and history while their endpoint follows the selected mode.
+- Automatic Homebrew cask synchronization runs after a successful GitHub Release publication.
 
 ## 0.1.8
 

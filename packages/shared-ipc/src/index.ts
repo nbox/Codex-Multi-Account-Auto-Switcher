@@ -771,8 +771,12 @@ export const sessionRetagPreviewSchema = z
     requiredFreeBytes: z.number().int().nonnegative().optional(),
   })
   .strict();
+const sessionRetagThreadIdSchema = z
+  .string()
+  .regex(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u);
 export const sessionHistoryStatusRequestSchema = appStatusRequestSchema.extend({
   assessRecovery: z.literal(true).optional(),
+  threadId: sessionRetagThreadIdSchema.optional(),
 });
 export const sessionRetagStageSchema = z.enum([
   "preflight",
@@ -845,8 +849,10 @@ export const restartCodexRequestSchema = z
   .object({
     apiVersion: z.literal(IPC_API_VERSION),
     migrateChats: z.boolean(),
+    threadId: sessionRetagThreadIdSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine(({ migrateChats, threadId }) => threadId === undefined || migrateChats);
 const codexDesktopOutcomeSchema = z.enum([
   "restarted",
   "started",
@@ -1813,10 +1819,13 @@ export interface RendererApi {
   ): Promise<IntegrationMutationResponse>;
   disconnectIntegration(restoreChats?: boolean): Promise<IntegrationMutationResponse>;
   repairIntegration(strategy: IntegrationRepairStrategy): Promise<IntegrationMutationResponse>;
-  getSessionHistoryStatus(assessRecovery?: true): Promise<SessionHistoryStatusResponse>;
+  getSessionHistoryStatus(
+    assessRecovery?: true,
+    threadId?: string,
+  ): Promise<SessionHistoryStatusResponse>;
   adoptSessionHistory(): Promise<RestartCodexResponse>;
   restoreSessionHistory(): Promise<RestartCodexResponse>;
-  restartCodex(migrateChats: boolean): Promise<RestartCodexResponse>;
+  restartCodex(migrateChats: boolean, threadId?: string): Promise<RestartCodexResponse>;
   getIntegrationMode(): Promise<IntegrationModeStatusResponse>;
   getNativeSwitchGuardStatus(): Promise<NativeSwitchGuardStatusResponse>;
   onNativeSwitchGuardChanged(listener: () => void): () => void;

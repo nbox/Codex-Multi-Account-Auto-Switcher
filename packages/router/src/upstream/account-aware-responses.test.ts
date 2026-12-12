@@ -1819,6 +1819,14 @@ describe("account-aware response handler", () => {
         ...accounts.flatMap((id) => Array<AccountId>(10).fill(id)),
         accounts[0],
       ]);
+      expect(
+        traces
+          .filter(({ phase }) => phase === "upstream-send")
+          .map(({ accountSlot, accountChanged }) => [accountSlot, accountChanged]),
+      ).toEqual(
+        sends.map((id, index) => [accounts.indexOf(id) + 1, index > 0 && id !== sends[index - 1]]),
+      );
+      expect(JSON.stringify(traces)).not.toContain(accounts[0]);
       expect(traces.filter((event) => event.failureCode === "pool-exhausted-retry")).toEqual([
         expect.objectContaining({
           attempt: 60,

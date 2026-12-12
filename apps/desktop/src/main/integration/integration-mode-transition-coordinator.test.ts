@@ -67,6 +67,7 @@ function harness(
     readonly previousMode?: NativeAuthModeStatus;
     readonly repairRequired?: boolean;
     readonly routerStopped?: boolean;
+    readonly seamlessProvider?: true;
     readonly windowsFileStoreSetup?: WindowsFileStoreSetup;
   } = {},
 ) {
@@ -184,7 +185,15 @@ function harness(
   } as Pick<CodexDesktopRestarter, "restartWithCodexStopped">;
   const coordinator = new IntegrationModeTransitionCoordinator({
     service,
-    router: { connection: () => (options.routerStopped === true ? null : CONNECTION) },
+    router: {
+      connection: () =>
+        options.routerStopped === true
+          ? null
+          : options.seamlessProvider === true
+            ? { ...CONNECTION, nativeProviderDiagnostic: true }
+            : CONNECTION,
+    },
+    ...(options.seamlessProvider === true ? { seamlessProvider: true } : {}),
     desktopRestarter,
     nativeAuthMode,
     ...(options.windowsFileStoreSetup === undefined
@@ -205,6 +214,38 @@ function expectSuccess(result: IntegrationModeTransitionResult): void {
 }
 
 describe("IntegrationModeTransitionCoordinator", () => {
+  it.each(["openai", "codex-switcher"] as const)(
+    "restores the exact prior %s route when native credential installation fails",
+    async (chatHistoryTarget) => {
+      const state = harness({
+        seamlessProvider: true,
+        activationError: new NativeAuthModeError("operation-failed", "test failure"),
+      });
+      vi.mocked(state.service.inspect).mockResolvedValue({
+        ...integrationStatus,
+        chatHistoryTarget,
+      });
+      await expect(state.coordinator.activateNativeAccount(ACCOUNT)).resolves.toMatchObject({
+        outcome: "restarted",
+        errorCode: "operation-failed",
+        failurePhase: "credential",
+      });
+      const { disconnect, connect } = vi.mocked(state.service);
+      expect(disconnect).toHaveBeenCalledWith(undefined, "native-mode");
+      expect(connect).toHaveBeenCalledWith({
+        consent: true,
+        connection: { ...CONNECTION, nativeProviderDiagnostic: chatHistoryTarget === "openai" },
+      });
+      expect(state.order).toEqual([
+        "codex-stopped",
+        "disconnect",
+        "native-activate",
+        "connect",
+        "codex-launched",
+      ]);
+    },
+  );
+
   function fileStoreHarness(configure = true) {
     const undo = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
     const prepare = vi.fn<WindowsFileStoreSetup["prepare"]>().mockResolvedValue(undo);

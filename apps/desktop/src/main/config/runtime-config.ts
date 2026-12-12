@@ -87,6 +87,7 @@ export function loadRuntimeConfig(input: RuntimeConfigInput): RuntimeConfig {
       developmentTraceEnabled: false,
       devToolsEnabled: false,
       mode: "production",
+      nativeProviderDiagnostic: true,
       renderer: { kind: "file" },
       router: { host: "127.0.0.1", port: DEFAULT_ROUTER_PORT },
     };

@@ -10,6 +10,7 @@ import {
   IpcDiagnosticPreviewService,
 } from "./ipc-diagnostic-preview-service.js";
 import { RedactedLogger } from "./redacted-logger.js";
+import { ROUTING_TIMELINE_CODE, routingTimelineDetails } from "./routing-timeline.js";
 import { diagnosticPreviewResponseSchema, ipcChannels } from "@codex-switcher/shared-ipc";
 
 class Endpoint implements IpcEndpoint {
@@ -25,6 +26,33 @@ class Endpoint implements IpcEndpoint {
 describe("IpcDiagnosticPreviewService", () => {
   it("reads live integration state for every preview instead of reusing startup state", async () => {
     let code: "not-connected" | "connected-and-healthy" = "not-connected";
+    const logs = new BoundedLogStore();
+    const routingLogs = new BoundedLogStore();
+    const testLogger = new RedactedLogger(routingLogs);
+    const event = {
+      requestId: "646f5d01-1955-48ae-a107-ffeff408d7a1",
+      requestKind: "generation",
+      route: "responses",
+      transport: "http",
+    } as const;
+    for (const phase of ["ingress", "upstream-send"] as const) {
+      testLogger.debug(
+        ROUTING_TIMELINE_CODE,
+        "Milestone",
+        routingTimelineDetails({
+          ...event,
+          phase,
+          eventType: "private-unknown-value",
+          upstreamErrorCode: "private-provider-data",
+        }),
+      );
+    }
+    expect(routingTimelineDetails({ ...event, phase: "recovery-heartbeat" })).toBeNull();
+    for (let index = 0; index < 201; index++) {
+      new RedactedLogger(logs).info("QUOTA_REFRESH_COMPLETED", "Routine background work", {
+        index,
+      });
+    }
     const actions = new DesktopDiagnosticPreviewActions({
       appVersion: "0.1.0",
       platform: "darwin",
@@ -48,7 +76,8 @@ describe("IpcDiagnosticPreviewService", () => {
           restartRequired: false,
         }),
       storage: { databaseSchemaVersion: 4, vaultSchemaVersion: 1 },
-      logs: new BoundedLogStore(),
+      logs,
+      routingLogs,
       selectExportTarget: () => Promise.resolve(null),
     });
 
@@ -57,6 +86,11 @@ describe("IpcDiagnosticPreviewService", () => {
     const connected = (await actions.preview()).json;
     expect(connected).toContain('"state": "connected-and-healthy"');
     expect(connected).toContain('"providerIds": [\n      "codex-switcher"');
+    expect(connected.indexOf('"phase": "ingress"')).toBeLessThan(
+      connected.indexOf('"phase": "upstream-send"'),
+    );
+    expect(connected).toContain(event.requestId);
+    expect(connected).not.toMatch(/private-unknown-value|private-provider-data/);
   });
 
   it("returns a bounded secret-free preview and unregisters its handler", async () => {

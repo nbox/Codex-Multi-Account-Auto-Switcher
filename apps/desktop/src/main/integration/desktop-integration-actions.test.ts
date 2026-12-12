@@ -44,6 +44,7 @@ const historyStatus = {
 };
 function sessionRetag() {
   return {
+    preview: vi.fn().mockResolvedValue(emptyPreview),
     status: vi.fn().mockResolvedValue(historyStatus),
     statusNonBlocking: vi.fn().mockResolvedValue(historyStatus),
     recoveryAssessment: vi.fn().mockResolvedValue({
@@ -1128,43 +1129,58 @@ describe("DesktopIntegrationActions", () => {
     },
   );
 
-  it("migrates chat metadata only inside the confirmed stopped-Codex window", async () => {
-    const retag = sessionRetag();
-    retag.apply.mockResolvedValue({
-      ...emptyPreview,
-      changed: true,
-      jsonlFilesUpdated: 1,
-      sqliteRowsUpdated: 0,
-      backupId: "backup-id",
-    });
-    const desktopRestarter = restarter();
-    const actions = new DesktopIntegrationActions({
-      service: {
-        inspect: vi.fn().mockResolvedValue({
-          ...status,
-          code: "connected-and-healthy",
-          chatHistoryTarget: "codex-switcher",
-        }),
-        verify: vi.fn(),
-        connect: vi.fn(),
-        disconnect: vi.fn(),
-        repair: vi.fn(),
-      },
-      discover: () => ({ status: "not-found", searchedPaths: [] }),
-      router: { connection: () => null },
-      desktopRestarter,
-      sessionRetag: retag,
-    });
+  it.each([undefined, "00000000-0000-4000-8000-000000000083"])(
+    "migrates chat metadata only inside the confirmed stopped-Codex window (thread %s)",
+    async (threadId) => {
+      const retag = sessionRetag();
+      retag.apply.mockResolvedValue({
+        ...emptyPreview,
+        changed: true,
+        jsonlFilesUpdated: 1,
+        sqliteRowsUpdated: 0,
+        backupId: "backup-id",
+      });
+      const desktopRestarter = restarter();
+      const actions = new DesktopIntegrationActions({
+        service: {
+          inspect: vi.fn().mockResolvedValue({
+            ...status,
+            code: "connected-and-healthy",
+            chatHistoryTarget: "codex-switcher",
+          }),
+          verify: vi.fn(),
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+          repair: vi.fn(),
+        },
+        discover: () => ({ status: "not-found", searchedPaths: [] }),
+        router: { connection: () => null },
+        desktopRestarter,
+        sessionRetag: retag,
+      });
 
-    await expect(actions.restartCodex(true)).resolves.toEqual({
-      apiVersion: 1,
-      outcome: "restarted",
-      historyOutcome: "migrated",
-    });
-    expect(desktopRestarter.restart).not.toHaveBeenCalled();
-    expect(desktopRestarter.restartWithCodexStopped).toHaveBeenCalledOnce();
-    expect(retag.apply).toHaveBeenCalledWith({ confirmed: true, codexClosed: true });
-  });
+      if (threadId !== undefined) {
+        await expect(actions.historyStatus(true, threadId)).resolves.toMatchObject({
+          forward: emptyPreview,
+        });
+        expect(retag.preview).toHaveBeenCalledWith("openai", "codex-switcher", threadId);
+        expect(retag.status).not.toHaveBeenCalled();
+        expect(retag.apply).not.toHaveBeenCalled();
+      }
+      await expect(actions.restartCodex(true, threadId)).resolves.toEqual({
+        apiVersion: 1,
+        outcome: "restarted",
+        historyOutcome: "migrated",
+      });
+      expect(desktopRestarter.restart).not.toHaveBeenCalled();
+      expect(desktopRestarter.restartWithCodexStopped).toHaveBeenCalledOnce();
+      expect(retag.apply).toHaveBeenCalledWith({
+        confirmed: true,
+        codexClosed: true,
+        ...(threadId === undefined ? {} : { threadId }),
+      });
+    },
+  );
 
   it("does not stop Codex or migrate chats in the OpenAI diagnostic binding", async () => {
     const retag = sessionRetag();

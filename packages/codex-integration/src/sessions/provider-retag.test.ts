@@ -4,6 +4,7 @@ import {
   open,
   readFile,
   readdir,
+  realpath,
   stat,
   symlink,
   unlink,
@@ -11,6 +12,7 @@ import {
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -137,6 +139,109 @@ function service(
 }
 
 describe("CodexSessionRetagService", () => {
+  it("moves only the selected indexed chat, preserves unrelated history, and rejects unsafe paths", async () => {
+    const root = path.dirname(await fixtureRoot());
+    const canonicalHome = path.join(root, "actual", ".codex");
+    const directory = path.join(canonicalHome, "sessions", "2026");
+    await mkdir(directory, { recursive: true });
+    const alias = path.join(root, "alias");
+    if (process.platform !== "win32") await symlink(path.dirname(canonicalHome), alias, "dir");
+    const codexHome = process.platform === "win32" ? canonicalHome : path.join(alias, ".codex");
+    const ids = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
+    const files = ids.map((id) => path.join(directory, `rollout-2026-01-01T00-00-00-${id}.jsonl`));
+    const userRecord =
+      '{"type":"response_item","payload":{"role":"user","content":"keep this exact line"}}\n';
+    const originals = ids.map(
+      (id) =>
+        `{"type":"session_meta","payload":{"id":"${id}","model_provider":"openai"}}\n${userRecord}`,
+    );
+    await Promise.all(files.map((file, i) => writeFile(file, originals[i]!)));
+    const sqlitePath = path.join(canonicalHome, "state_5.sqlite");
+    const database = new DatabaseSync(sqlitePath);
+    database.exec(
+      "CREATE TABLE threads (id TEXT PRIMARY KEY, model_provider TEXT NOT NULL, rollout_path TEXT NOT NULL)",
+    );
+    for (let i = 0; i < ids.length; i++)
+      database
+        .prepare("INSERT INTO threads VALUES (?, 'openai', ?)")
+        .run(ids[i]!, await realpath(files[i]!));
+    database.close();
+    let availableBytes = 0;
+    const service = new CodexSessionRetagService({
+      codexHome,
+      leaseManager: leaseManager(),
+      availableStorageBytes: () => Promise.resolve(availableBytes),
+    });
+    const threadId = ids[0]!;
+    if (process.platform !== "win32") {
+      const aliasedHome = path.join(root, "linked-codex-home");
+      await symlink(canonicalHome, aliasedHome, "dir");
+      await expect(
+        new CodexSessionRetagService({
+          codexHome: aliasedHome,
+          leaseManager: leaseManager(),
+        }).apply({ confirmed: true, codexClosed: true, threadId }),
+      ).rejects.toMatchObject({ code: "invalid-path" });
+    }
+    const preview = await service.preview("openai", "codex-switcher", threadId);
+    expect(preview).toMatchObject({ jsonlFilesScanned: 1, sqliteRowsMatched: 1 });
+    await expect(
+      service.apply({ confirmed: true, codexClosed: true, threadId }),
+    ).rejects.toMatchObject({ causeCode: "insufficient-storage" });
+    expect(await readFile(files[0]!, "utf8")).toBe(originals[0]);
+    expect((await service.statusNonBlocking()).backupAvailable).toBe(false);
+    availableBytes = Number.MAX_SAFE_INTEGER;
+
+    const failingDatabase = new DatabaseSync(sqlitePath);
+    try {
+      failingDatabase.exec(`CREATE TRIGGER reject_provider_update
+        BEFORE UPDATE OF model_provider ON threads
+        BEGIN SELECT RAISE(ABORT, 'test write failure'); END`);
+    } finally {
+      failingDatabase.close();
+    }
+    await expect(
+      service.apply({ confirmed: true, codexClosed: true, threadId }),
+    ).rejects.toMatchObject({ stage: "write-sqlite" });
+    expect(await Promise.all(files.map((file) => readFile(file, "utf8")))).toEqual(originals);
+    expect(await service.statusNonBlocking()).toMatchObject({
+      repairRequired: false,
+      backupAvailable: false,
+    });
+    const restoredDatabase = new DatabaseSync(sqlitePath);
+    try {
+      restoredDatabase.exec("DROP TRIGGER reject_provider_update");
+    } finally {
+      restoredDatabase.close();
+    }
+
+    await expect(
+      service.apply({ confirmed: true, codexClosed: true, threadId }),
+    ).resolves.toMatchObject({
+      changed: true,
+      jsonlFilesUpdated: 1,
+      sqliteRowsUpdated: 1,
+      backupId: null,
+    });
+    expect(await readFile(files[0]!, "utf8")).toBe(
+      originals[0]!.replace('"model_provider":"openai"', '"model_provider":"codex-switcher"'),
+    );
+    expect(await readFile(files[1]!, "utf8")).toBe(originals[1]);
+    const verified = new DatabaseSync(sqlitePath);
+    try {
+      expect(
+        verified.prepare("SELECT model_provider AS provider FROM threads ORDER BY id").all(),
+      ).toEqual([{ provider: "codex-switcher" }, { provider: "openai" }]);
+      verified.prepare("UPDATE threads SET rollout_path = ? WHERE id = ?").run(files[0]!, ids[1]!);
+    } finally {
+      verified.close();
+    }
+    await expect(
+      service.apply({ confirmed: true, codexClosed: true, threadId: ids[1]! }),
+    ).rejects.toMatchObject({ code: "invalid-path" });
+    expect(await readFile(files[1]!, "utf8")).toBe(originals[1]);
+  });
+
   it("previews JSONL and SQLite counts without creating a backup or journal", async () => {
     const codexHome = await fixtureRoot();
     await writeSession(codexHome, [

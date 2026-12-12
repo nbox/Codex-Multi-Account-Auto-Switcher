@@ -1,7 +1,7 @@
 {
   "name": "codex-multi-account-auto-switcher",
   "productName": "Codex Switcher",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "Local multi-account routing and switching for Codex.",
   "author": "Codex Switcher Contributors",
   "license": "GPL-3.0-or-later",

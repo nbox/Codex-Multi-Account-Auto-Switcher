@@ -949,6 +949,23 @@ h1 {
   margin: 8px 0;
 }
 
+.integration-history__chat-link {
+  display: grid;
+  gap: 6px;
+  width: min(100%, 34rem);
+  margin: 12px 0;
+}
+
+.integration-history__chat-link input {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
 .integration-history--warning {
   border-color: rgb(196 152 75 / 45%);
   background: rgb(91 66 26 / 24%);

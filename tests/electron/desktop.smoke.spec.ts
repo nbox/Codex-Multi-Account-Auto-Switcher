@@ -178,6 +178,29 @@ test("opens the desktop shell, keeps the service alive when hidden, and shuts do
     expect(healthResponse.status).toBe(200);
     await expect(healthResponse.json()).resolves.toEqual({ status: "ok" });
 
+    const rejectFixture = () => fetch(`${healthOrigin}/v1/responses`, { method: "POST" });
+    const readRoutingTrace = () =>
+      page.evaluate(async () => {
+        const { json } = await window.codexSwitcher.getDiagnosticPreview();
+        return (JSON.parse(json) as { routingTrace: unknown[] }).routingTrace;
+      });
+    const untraced = await rejectFixture();
+    expect(untraced.status).toBe(401);
+    await untraced.text();
+    expect(await readRoutingTrace()).toEqual([]);
+    await page.evaluate(() => window.codexSwitcher.setDetailedLogging(true));
+    const traced = await rejectFixture();
+    expect(traced.status).toBe(401);
+    await traced.text();
+    const requestId = traced.headers.get("x-request-id");
+    await expect
+      .poll(readRoutingTrace)
+      .toMatchObject([
+        { details: { requestId, phase: "ingress", route: "responses" } },
+        { details: { requestId, phase: "downstream", downstreamStatus: 401 } },
+      ]);
+    await page.evaluate(() => window.codexSwitcher.setDetailedLogging(false));
+
     await electronApplication.evaluate(({ BrowserWindow }) => {
       BrowserWindow.getAllWindows()[0]?.close();
     });

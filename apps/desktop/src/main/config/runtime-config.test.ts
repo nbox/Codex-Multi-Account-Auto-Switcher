@@ -53,6 +53,7 @@ describe("loadRuntimeConfig", () => {
       environment: {
         CODEX_SWITCHER_DATA_DIRECTORY: "/tmp/must-be-ignored",
         CODEX_SWITCHER_DEV_TRACE: "1",
+        CODEX_SWITCHER_EXPERIMENTAL_NATIVE_PROVIDER: "1",
         CODEX_SWITCHER_ROUTER_PORT: "7777",
         DESKTOP_RENDERER_URL: "http://127.0.0.1:5173",
       },
@@ -63,6 +64,7 @@ describe("loadRuntimeConfig", () => {
       developmentTraceEnabled: false,
       devToolsEnabled: false,
       mode: "production",
+      nativeProviderDiagnostic: true,
       renderer: { kind: "file" },
       router: { host: "127.0.0.1", port: 1456 },
     });
@@ -84,6 +86,18 @@ describe("loadRuntimeConfig", () => {
     expect(config.developmentTraceEnabled).toBe(true);
     expect(config.renderer).toEqual({ kind: "url", url: "http://localhost:5173/" });
     expect(config.router).toEqual({ host: "127.0.0.1", port: 4242 });
+  });
+
+  it("keeps the normal dev and production provider equal", () => {
+    for (const mode of ["development", "production"] as const) {
+      expect(loadRuntimeConfig({ mode, environment: {} }).nativeProviderDiagnostic).toBe(true);
+      expect(
+        loadRuntimeConfig({
+          mode,
+          environment: { CODEX_SWITCHER_EXPERIMENTAL_NATIVE_PROVIDER: "1" },
+        }).nativeProviderDiagnostic,
+      ).toBe(true);
+    }
   });
 
   it("allows the development trace to be disabled explicitly", () => {

@@ -29,6 +29,7 @@ import type { IpcEndpoint } from "../bootstrap/ipc-endpoint.js";
 import type { LifecycleService } from "../bootstrap/service-lifecycle.js";
 import type { BoundedLogStore } from "./bounded-log-store.js";
 import { exportDiagnosticPreview } from "./diagnostic-export.js";
+import { ROUTING_TIMELINE_LIMIT } from "./routing-timeline.js";
 
 export interface DiagnosticPreviewActions {
   preview(): Promise<DiagnosticPreviewResponse>;
@@ -47,6 +48,7 @@ export interface DesktopDiagnosticPreviewActionsOptions {
     readonly vaultSchemaVersion: number;
   };
   readonly logs: BoundedLogStore;
+  readonly routingLogs?: BoundedLogStore;
   readonly selectExportTarget: () => Promise<string | null>;
   readonly now?: () => Date;
   readonly compatibility?: {
@@ -261,6 +263,15 @@ export class DesktopDiagnosticPreviewActions implements DiagnosticPreviewActions
           ...(details === undefined ? {} : { details }),
         })),
       requests: requestDiagnostics(this.options.logs),
+      ...(this.options.routingLogs === undefined
+        ? {}
+        : {
+            routingTrace: [
+              ...this.options.routingLogs.search({ query: "", limit: ROUTING_TIMELINE_LIMIT }),
+            ]
+              .reverse()
+              .map(({ timestamp, details }) => ({ occurredAt: timestamp, details })),
+          }),
     });
   }
 

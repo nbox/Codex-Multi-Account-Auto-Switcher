@@ -64,16 +64,19 @@ export type RouterTraceRequestKind =
   | "prewarm"
   | "unknown";
 export type RouterTracePhase =
+  | "ingress"
   | "accepted"
   | "account-selection"
   | "upstream-connect"
   | "upstream-send"
+  | "upstream-headers"
   | "upstream-response"
   | "upstream-event"
   | "recovery-heartbeat"
   | "fallback"
   | "replay"
-  | "terminal";
+  | "terminal"
+  | "downstream";
 
 /**
  * Secret-free protocol telemetry. Producers must never attach request/response
@@ -88,6 +91,9 @@ export interface RouterProtocolTraceEvent {
   readonly attempt?: number;
   /** Attempt ordinal within the selected account. */
   readonly accountAttempt?: number;
+  /** Request-local ordinal; not derived from the account ID. */
+  readonly accountSlot?: number;
+  readonly sendOrdinal?: number;
   readonly maxAttemptsPerAccount?: number;
   readonly maxAttempts?: number;
   /** Automatic account priority tier. It contains no account identity. */
@@ -101,6 +107,7 @@ export interface RouterProtocolTraceEvent {
   readonly eventType?: string;
   readonly sequenceNumber?: number;
   readonly upstreamStatus?: number;
+  readonly downstreamStatus?: number;
   readonly upstreamErrorCode?: string;
   /** Recognized parameter name only; never the parameter's value. */
   readonly upstreamErrorParam?: string;

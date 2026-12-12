@@ -208,12 +208,12 @@ The application adds a managed local provider binding to the Codex configuration
 unrelated TOML settings. A recovery backup is kept in the application-data directory. The official
 Codex binary and operating-system shortcuts are never changed.
 
-Codex can hide chats indexed under a different model provider; this does not mean the chat files
-were deleted. Ordinary connection and **Native manual** ↔ **Automatic switching** transitions do
-not rewrite chat history or create a chat snapshot. Changing chat visibility is a separate,
-explicit Integration action. It runs only while Codex Desktop and CLI are fully closed and
-creates a verified private recovery snapshot before changing provider metadata. Do not restore
-an old snapshot just to change integration mode.
+Switching between **Automatic switching** and **Native manual** is seamless. Switcher changes
+the endpoint used by Codex while keeping each chat's provider ID, history, and local files intact.
+The next request in the same chat follows the newly selected mode; no chat transfer or bulk history
+backup is required. Existing chats created by an older Switcher release remain supported through a
+passive native compatibility entry. If a chat is still unavailable, use **Codex integration → Use
+Switcher in older chats** as a recovery-only diagnostic; it is not part of normal mode switching.
 
 Start a new Codex session after connecting. The application must remain
 running so its loopback router can serve requests. Closing the window keeps the service available

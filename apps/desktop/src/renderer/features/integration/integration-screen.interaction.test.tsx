@@ -273,10 +273,12 @@ describe("IntegrationPanel interactions", () => {
     expect(status.closest('[role="note"]')?.textContent).toBe("Codex is running.");
   });
 
-  it.each(["forward", "reverse"] as const)(
+  it.each(["forward", "single", "reverse"] as const)(
     "requires a separate preview and explicit action for a %s chat move",
-    async (direction) => {
-      const reverse = direction === "reverse";
+    async (scenario) => {
+      const reverse = scenario === "reverse";
+      const direction = reverse ? "reverse" : "forward";
+      const single = scenario === "single";
       const matches = historyWithMatches(direction);
       const readHistory = vi
         .fn<RendererApi["getSessionHistoryStatus"]>()
@@ -329,12 +331,27 @@ describe("IntegrationPanel interactions", () => {
       });
       render(<IntegrationScreen />);
       const user = userEvent.setup();
-      const help = await screen.findByText("Can't see older chats?");
+      const help = await screen.findByText(
+        reverse ? "Can't see older chats?" : "Use Switcher in older chats",
+      );
       expect(help.closest("details")?.open).toBe(false);
       await user.click(help);
       expect(readHistory.mock.calls).toEqual([[]]);
-      await user.click(screen.getByRole("button", { name: "Check for chats to move" }));
-      expect(readHistory.mock.calls).toEqual([[], [true]]);
+      if (single) {
+        const input = screen.getByRole("textbox", { name: "Codex chat link" });
+        await user.type(input, "bad link");
+        expect(
+          screen.getByRole<HTMLButtonElement>("button", { name: "Check this chat" }).disabled,
+        ).toBe(true);
+        await user.clear(input);
+        await user.type(input, `codex://threads/${SECOND_ACCOUNT_ID}`);
+      }
+      await user.click(
+        screen.getByRole("button", {
+          name: single ? "Check this chat" : "Check for chats to move",
+        }),
+      );
+      expect(readHistory.mock.calls).toEqual([[], single ? [true, SECOND_ACCOUNT_ID] : [true]]);
       expect((await screen.findByText(/1\.24 (GB|gigabytes)/u)).textContent).toContain(
         "temporary rollback copy",
       );
@@ -342,14 +359,18 @@ describe("IntegrationPanel interactions", () => {
       expect(disconnectIntegration).not.toHaveBeenCalled();
       await user.click(
         screen.getByRole("button", {
-          name: reverse ? "Return chats to standard mode" : "Migrate chats and restart",
+          name: reverse
+            ? "Return chats to standard mode"
+            : single
+              ? "Move this chat and restart"
+              : "Migrate chats and restart",
         }),
       );
       if (reverse) {
         expect(disconnectIntegration).toHaveBeenCalledWith(true);
         expect(restartCodex).not.toHaveBeenCalled();
       } else {
-        expect(restartCodex).toHaveBeenCalledWith(true);
+        expect(restartCodex).toHaveBeenCalledWith(true, ...(single ? [SECOND_ACCOUNT_ID] : []));
         expect(disconnectIntegration).not.toHaveBeenCalled();
       }
     },

@@ -54,11 +54,17 @@ runtime does not enable the forensic callback.
 ## Detailed logging for a failed transition
 
 The **Detailed logging** switch in Settings is separate from the **Diagnostics section** switch.
-It is off by default and enables extra integration-transition tracing for 24 hours. The trace
+It is off by default and enables extra integration and request tracing for 24 hours. The trace
 records a correlation `transitionId`, step start/completion/failure, safe error names/messages and
 durations for preflight, background-work pause, `auth.json` read/decrypt/write, binding changes,
 history migration, compensation, and Codex restart. The expiry is persisted in the local
 application data directory and is checked by the main process, so it also applies after a restart.
+
+For generation requests, the trace records local receipt, account selection and real account
+changes, upstream headers, stream release, retries and final delivery or cancellation. The export
+has a separate bounded `routingTrace` section with local request IDs, timings and status codes,
+without account identities, credentials, or message bodies. It cannot observe requests that
+never reach the local router. Pair it with Codex timestamps when checking a new and a resumed chat.
 
 Enable it immediately before reproducing a failure, then open **Diagnostics** and export the
 redacted bundle or copy the matching log entries. Disable it after the session; it expires

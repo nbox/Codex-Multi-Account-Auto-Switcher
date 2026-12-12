@@ -356,10 +356,11 @@ const rendererApi: RendererApi = Object.freeze({
     const response: unknown = await ipcRenderer.invoke(ipcChannels.repairIntegration, request);
     return integrationMutationResponseSchema.parse(response);
   },
-  async getSessionHistoryStatus(assessRecovery?: true) {
+  async getSessionHistoryStatus(assessRecovery?: true, threadId?: string) {
     const request = sessionHistoryStatusRequestSchema.parse({
       apiVersion: IPC_API_VERSION,
       ...(assessRecovery === undefined ? {} : { assessRecovery }),
+      ...(threadId === undefined ? {} : { threadId }),
     });
     const response: unknown = await ipcRenderer.invoke(
       ipcChannels.getSessionHistoryStatus,
@@ -381,10 +382,11 @@ const rendererApi: RendererApi = Object.freeze({
     const response: unknown = await ipcRenderer.invoke(ipcChannels.restoreSessionHistory, request);
     return restartCodexResponseSchema.parse(response);
   },
-  async restartCodex(migrateChats: boolean) {
+  async restartCodex(migrateChats: boolean, threadId?: string) {
     const request = restartCodexRequestSchema.parse({
       apiVersion: IPC_API_VERSION,
       migrateChats,
+      ...(threadId === undefined ? {} : { threadId }),
     });
     const response: unknown = await ipcRenderer.invoke(ipcChannels.restartCodex, request);
     return restartCodexResponseSchema.parse(response);

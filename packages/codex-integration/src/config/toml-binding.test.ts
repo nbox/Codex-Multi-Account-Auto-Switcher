@@ -11,6 +11,7 @@ import {
   restoreCodexConfig,
   standardHistoryProvider,
   tomlStringLiteral,
+  withNativeLegacyProvider,
 } from "./toml-binding.js";
 
 const options = {
@@ -19,6 +20,21 @@ const options = {
 } as const;
 
 describe("Codex config TOML binding", () => {
+  it("exempts only the exact passive compatibility section from ownership checks", () => {
+    const compatible = withNativeLegacyProvider('model_provider = "openai"\n')!;
+    expect(compatible).not.toContain("base_url");
+    expect(hasCodexSwitcherBinding(compatible)).toBe(false);
+    expect(codexSwitcherBindingMaterial(compatible)).toBeNull();
+    expect(withNativeLegacyProvider(compatible)).toBe(compatible);
+    for (const edited of [
+      `${compatible}base_url = "http://127.0.0.1:32123"\n`,
+      `${compatible}[model_providers.codex-switcher.http_headers]\nfoo = "bar"\n`,
+      compatible.replace('model_provider = "openai"', 'model_provider = "codex-switcher"'),
+    ]) {
+      expect(hasCodexSwitcherBinding(edited)).toBe(true);
+      expect(withNativeLegacyProvider(edited)).toBeNull();
+    }
+  });
   it.each([
     ["", "openai"],
     ['model_provider = "openai" # built-in', "openai"],
@@ -33,6 +49,7 @@ describe("Codex config TOML binding", () => {
   it.each([
     "",
     'model_provider = "openai"\n',
+    `"model_provider" = 'openai'\n'openai_base_url' = 'https://native.example/v1' # native\n`,
     'model_provider = "other"\nopenai_base_url = "https://example.com/v1"\n[mcp_servers.local]\ncommand = "server"\n',
   ])(
     "binds and restores the diagnostic native provider without losing original keys: %s",
@@ -43,6 +60,8 @@ describe("Codex config TOML binding", () => {
       });
       expect(bound).toContain('model_provider = "openai"');
       expect(bound).toContain(`openai_base_url = "${options.baseUrl}"`);
+      expect(bound).not.toContain('"model_provider" =');
+      expect(bound).not.toContain("'openai_base_url' =");
       expect(hasCodexSwitcherBinding(bound)).toBe(true);
       expect(createBoundCodexConfig(bound, { ...options, nativeProviderDiagnostic: true })).toBe(
         bound,

@@ -36,7 +36,7 @@ describe("release planner CLI", () => {
     expect(workflow).toContain("--draft=false");
   });
 
-  it("publishes installers independently of manual Homebrew synchronization", async () => {
+  it("synchronizes Homebrew only after successful publication or a verified manual retry", async () => {
     const workflow = await readFile(
       path.resolve(import.meta.dirname, "../../../.github/workflows/release.yml"),
       "utf8",
@@ -46,12 +46,18 @@ describe("release planner CLI", () => {
     expect(publication).not.toMatch(/HOMEBREW_TAP_TOKEN|\n\s+- (?:sync|update)-cask/u);
     const [normal, sync] = workflow.split("\n  sync-cask:\n");
     expect(normal).not.toContain("--include-cask");
-    expect(normal).not.toContain("  update-cask:");
-    expect(normal).toMatch(
-      /Preflight narrowly scoped Homebrew tap access\n\s+if: needs\.plan\.outputs\.workflow_mode == 'sync-cask'/u,
+    expect(normal).not.toContain("HOMEBREW_TAP_TOKEN");
+    expect(sync).toMatch(/needs:\s+- plan\s+- remote-preflight\s+- publish-release/u);
+    expect(sync).toContain("!cancelled() && github.ref == 'refs/heads/main'");
+    expect(sync).toContain("needs.plan.outputs.should_publish == 'true'");
+    expect(sync).toContain("needs.remote-preflight.result == 'success'");
+    expect(sync).toMatch(
+      /needs\.publish-release\.result == 'success' \|\|\s*\(needs\.plan\.outputs\.workflow_mode == 'sync-cask' && needs\.publish-release\.result == 'skipped'\)/u,
     );
-    expect(sync).toContain("workflow_mode == 'sync-cask'");
-    expect(sync).toContain("--include-cask");
-    expect(sync).toContain("HOMEBREW_TAP_TOKEN");
+    expect(sync).toMatch(
+      /Preflight narrowly scoped Homebrew tap access[\s\S]*\.permissions\.push/u,
+    );
+    expect(sync).toMatch(/gh release download[^\n]+needs\.plan\.outputs\.tag/u);
+    expect(sync).toMatch(/--include-cask[\s\S]*plan-cask-update[\s\S]*git -C tap push/u);
   });
 });

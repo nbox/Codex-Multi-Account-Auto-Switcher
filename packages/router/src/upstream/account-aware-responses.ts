@@ -1818,7 +1818,7 @@ export function createAccountAwareResponsesHandler(options: {
       record("request-cancelled", reasonCode);
       return errorResponse(499, "request_cancelled");
     }
-    trace("accepted");
+    trace("accepted", { previousResponseIdPresent: clientAnchor.kind !== "none" });
     record("request-accepted", "accepted", undefined, routingOperationKind(requestKind));
     const configuredRetryPolicy = await options.retryPolicy?.().catch(() => undefined);
     const retryPolicy = {
@@ -2175,7 +2175,7 @@ export function createAccountAwareResponsesHandler(options: {
       return errorResponse(409, "anchor_account_mismatch");
     }
     const excludedAccountIds = new Map<AccountId, "quota" | "transient" | "other">();
-    const accountAttemptCounts = new Map<AccountId, number>();
+    const accountAttempts = new Map<AccountId, { slot: number; count: number }>();
     let retriesOnCurrentAccount = 0;
     let lastAccountId = selected.accountId;
     let sendOrdinal = 0;
@@ -2187,11 +2187,17 @@ export function createAccountAwareResponsesHandler(options: {
       const currentSelection: SelectedAccount = selected;
       lastAccountId = currentSelection.accountId;
       const attemptBody = currentBody;
-      const accountAttempt = (accountAttemptCounts.get(currentSelection.accountId) ?? 0) + 1;
-      accountAttemptCounts.set(currentSelection.accountId, accountAttempt);
+      const account = accountAttempts.get(currentSelection.accountId) ?? {
+        slot: accountAttempts.size + 1,
+        count: 0,
+      };
+      account.count += 1;
+      const accountAttempt = account.count;
+      accountAttempts.set(currentSelection.accountId, account);
       trace("account-selection", {
         attempt,
         accountAttempt,
+        accountSlot: account.slot,
         maxAttempts: requestRetryPolicy.maxAttempts,
         maxAttemptsPerAccount: requestRetryPolicy.maxAttemptsPerAccount,
         fallback: attempt > 1 && staleRecoveryAttempts === 0,
@@ -2298,6 +2304,8 @@ export function createAccountAwareResponsesHandler(options: {
           lastSentAccountId = currentSelection.accountId;
           trace("upstream-send", {
             attempt,
+            accountSlot: account.slot,
+            sendOrdinal,
             accountChanged: switchedAccount,
             turnStateDropped:
               Object.keys(request.headers).some(
@@ -2312,7 +2320,8 @@ export function createAccountAwareResponsesHandler(options: {
             authRecovery ? "auth-refresh-retry-started" : "started",
             currentSelection.accountId,
           );
-          return options.upstream.send({
+          const sendStartedAt = now().getTime();
+          const result = await options.upstream.send({
             requestId: request.requestId,
             accountId: currentSelection.accountId,
             providerAccountId: selectedCredential.providerAccountId,
@@ -2327,6 +2336,14 @@ export function createAccountAwareResponsesHandler(options: {
             remainingRecoveryMs,
             signal: request.signal,
           });
+          trace("upstream-headers", {
+            attempt,
+            accountSlot: account.slot,
+            sendOrdinal,
+            upstreamStatus: result.status,
+            attemptDurationMs: Math.max(0, now().getTime() - sendStartedAt),
+          });
+          return result;
         };
         const inspect = async (failedResponse: ResponsesProxyResponse) => {
           const inspected = await materializeFailureResponse(failedResponse, {

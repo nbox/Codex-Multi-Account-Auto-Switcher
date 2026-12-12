@@ -146,22 +146,22 @@ moving to the next task. If a fix needs a new client fork, storage layer, recove
 entrypoint, or test environment, explain the dependency and obtain agreement before expanding
 the task. Source checks alone do not establish that a live integration works.
 
-### Native-provider diagnostic candidate
+### Seamless provider routing
 
-Development builds can test the built-in `openai` provider against the existing loopback
-router. Public installers use the managed custom provider. In the diagnostic build, the
-custom-provider table remains an ownership marker and control-plane capability, not an
-override of built-in provider retries. Only the current trusted interface account bearer
-is admitted; pool credentials and selection rules are unchanged.
+Development builds and public installers use the seamless provider route. A mode change
+switches the endpoint, not the chat's provider ID.
+The legacy `codex-switcher` ID remains routable in both modes. In manual mode its
+configuration has no Switcher address or token. Mode changes do not scan, rewrite, or
+copy chat history. Startup and ordinary restart do not upgrade an existing binding.
 
-This is not a production-ready audio fix. Built-in Codex retries differ from the custom
-provider's `request_max_retries = 0`. Any separately approved live trial must use dictation into
-editable text, then a plain-text request, without tools, images, or parallel tasks. Starting this
-candidate can reconcile an existing managed binding; building it alone does not change the live
-profile. Do not simply switch back to older code after activation: restore/rebind the owned
-configuration using this candidate's existing integration service first. Synthetic checks cover
-custom → native diagnostic → custom, disconnect, and preservation of unrelated settings/history;
-they do not establish live dictation, native/manual transitions, or natural quota failover.
+Only the current trusted interface account bearer is admitted; pool selection remains
+unchanged. The built-in client's retries are not controlled by the legacy provider table.
+For generation/editing images, a received ambiguous downstream error is terminal instead
+of a retryable 5xx. This does not claim exactly-once delivery after losing the local
+connection. Before publication, verify live microphone dictation and the next
+plain-text request from isolated test chats in both modes. Do not use a working profile
+or conflate composer dictation with realtime voice calls. Before reverting to a build
+without this route, fully detach its binding through the current integration service.
 
 Do not include account credentials, private prompts/responses, diagnostic exports, personal paths,
 or generated release artifacts in commits.

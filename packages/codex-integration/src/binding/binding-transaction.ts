@@ -20,6 +20,8 @@ import {
   recoverCodexConfigWithoutBackup,
   restoreCodexConfig,
   standardHistoryProvider,
+  withNativeLegacyProvider,
+  withoutNativeLegacyProvider,
   type CodexConfigBindingOptions,
 } from "../config/toml-binding.js";
 
@@ -148,7 +150,10 @@ export interface ConnectCodexOptions {
   readonly consent: true;
   readonly connection: CodexRouterConnection;
   readonly signal?: AbortSignal;
+  readonly preserveProvider?: true;
 }
+
+type DisconnectPurpose = "detach" | "native-mode" | "rollback";
 
 export interface VerifyCodexOptions {
   readonly baseUrl?: string;
@@ -625,12 +630,17 @@ export class CodexIntegrationService {
       throw new CodexIntegrationError("consent-required", "Explicit consent is required");
     }
     return this.runWithLease("connect", options.signal, (lease) =>
-      this.connectLocked(lease, options.connection, options.signal),
+      this.connectLocked(lease, options.connection, options.signal, options.preserveProvider),
     );
   }
 
-  public async disconnect(signal?: AbortSignal): Promise<CodexIntegrationResult> {
-    return this.runWithLease("disconnect", signal, (lease) => this.disconnectLocked(lease, signal));
+  public async disconnect(
+    signal?: AbortSignal,
+    purpose: DisconnectPurpose = "detach",
+  ): Promise<CodexIntegrationResult> {
+    return this.runWithLease("disconnect", signal, (lease) =>
+      this.disconnectLocked(lease, signal, purpose),
+    );
   }
 
   /** Called by the desktop only after consent and after Codex has stopped. */
@@ -875,7 +885,7 @@ export class CodexIntegrationService {
             "Reconnect repair requires explicit consent and a router connection",
           );
         }
-        return await this.connectLocked(lease, options.connection, options.signal);
+        return await this.connectLocked(lease, options.connection, options.signal, true);
       }
       return await this.disconnectLocked(lease, options.signal);
     });
@@ -941,6 +951,7 @@ export class CodexIntegrationService {
     lease: ConfigurationMutationLease,
     connection: CodexRouterConnection,
     signal?: AbortSignal,
+    preserveProvider?: true,
   ): Promise<CodexIntegrationResult> {
     createCodexConfigBindingPlan("", connection);
     const healthy = await this.routerVerifier.verify(connection, signal);
@@ -971,7 +982,33 @@ export class CodexIntegrationService {
     const sourceConfig = existingPair
       ? restoreCodexConfig(before.config.content, backup.content)
       : before.config.content;
-    const plan = createCodexConfigBindingPlan(sourceConfig, connection);
+    let binding = connection;
+    if (
+      preserveProvider === true &&
+      connection.nativeProviderDiagnostic === true &&
+      before.state !== null
+    ) {
+      if (!matchesManagedBinding(before.config.content, before.state)) {
+        throw new CodexIntegrationError(
+          "configuration-conflict",
+          "Cannot identify the previous managed provider safely",
+        );
+      }
+      binding = {
+        ...connection,
+        nativeProviderDiagnostic: standardHistoryProvider(before.config.content) === "openai",
+      };
+    }
+    if (
+      binding.nativeProviderDiagnostic === true &&
+      standardHistoryProvider(sourceConfig) !== "openai"
+    ) {
+      throw new CodexIntegrationError(
+        "configuration-conflict",
+        "Seamless switching requires the standard OpenAI provider",
+      );
+    }
+    const plan = createCodexConfigBindingPlan(sourceConfig, binding);
     const createdAt = before.state?.createdAt ?? this.now();
     const state: CodexBindingState = {
       version: STATE_VERSION,
@@ -1062,6 +1099,7 @@ export class CodexIntegrationService {
   private async disconnectLocked(
     lease: ConfigurationMutationLease,
     signal?: AbortSignal,
+    purpose: DisconnectPurpose = "detach",
   ): Promise<CodexIntegrationResult> {
     await lease.assertOwned();
     const before = await this.readArtifacts();
@@ -1074,7 +1112,9 @@ export class CodexIntegrationService {
     if (
       before.state === null &&
       before.backup === null &&
-      !hasCodexSwitcherBinding(before.config.content)
+      !hasCodexSwitcherBinding(before.config.content) &&
+      (purpose !== "detach" ||
+        withoutNativeLegacyProvider(before.config.content) === before.config.content)
     ) {
       return { changed: false, status: this.notConnectedStatus(false) };
     }
@@ -1093,6 +1133,34 @@ export class CodexIntegrationService {
     } else if (before.config.exists && hasCodexSwitcherBinding(before.config.content)) {
       restoredConfig = recoverCodexConfigWithoutBackup(before.config.content);
       configShouldExist = true;
+    }
+
+    if (purpose === "native-mode") {
+      const compatible = withNativeLegacyProvider(restoredConfig);
+      if (compatible === null) {
+        throw new CodexIntegrationError(
+          "configuration-conflict",
+          "Cannot preserve the native route for legacy chats safely",
+        );
+      }
+      restoredConfig = compatible;
+      configShouldExist = true;
+    } else if (
+      purpose === "rollback" &&
+      before.backup !== null &&
+      withoutNativeLegacyProvider(before.backup.content) !== before.backup.content
+    ) {
+      const compatible = withNativeLegacyProvider(restoredConfig);
+      if (compatible === null) {
+        throw new CodexIntegrationError(
+          "configuration-conflict",
+          "Cannot restore the prior native compatibility provider safely",
+        );
+      }
+      restoredConfig = compatible;
+      configShouldExist = true;
+    } else if (purpose === "detach") {
+      restoredConfig = withoutNativeLegacyProvider(restoredConfig);
     }
 
     const configChanges =

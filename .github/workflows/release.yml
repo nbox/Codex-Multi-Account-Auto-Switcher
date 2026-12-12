@@ -494,19 +494,6 @@ jobs:
             --tag-commit-matches "$tag_commit_matches" \
             --github-output "$GITHUB_OUTPUT"
 
-      - name: Preflight narrowly scoped Homebrew tap access
-        if: needs.plan.outputs.workflow_mode == 'sync-cask'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        run: |
-          test -n "$GH_TOKEN"
-          can_push="$(gh api "repos/${{ needs.plan.outputs.tap_repository }}" --jq .permissions.push)"
-          test "$can_push" = "true"
-          gh api \
-            "repos/${{ needs.plan.outputs.tap_repository }}/branches/${{ needs.plan.outputs.tap_branch }}" \
-            > /dev/null
-
   create-or-recover-draft:
     name: Create or reconcile draft Release
     if: needs.plan.outputs.should_publish == 'true' && needs.plan.outputs.workflow_mode != 'sync-cask'
@@ -613,13 +600,38 @@ jobs:
 
   sync-cask:
     name: Synchronize Cask from a verified published Release
-    if: needs.plan.outputs.should_publish == 'true' && needs.plan.outputs.workflow_mode == 'sync-cask'
+    # Manual repair verifies an already-public release and intentionally skips publication.
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      needs.plan.outputs.should_publish == 'true' && needs.remote-preflight.result == 'success' &&
+      (needs.publish-release.result == 'success' ||
+        (needs.plan.outputs.workflow_mode == 'sync-cask' && needs.publish-release.result == 'skipped'))
     needs:
       - plan
       - remote-preflight
+      - publish-release
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Preflight narrowly scoped Homebrew tap access
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAP_REPOSITORY: ${{ needs.plan.outputs.tap_repository }}
+          TAP_BRANCH: ${{ needs.plan.outputs.tap_branch }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::Configure the HOMEBREW_TAP_TOKEN repository secret to synchronize Homebrew."
+            exit 1
+          fi
+          can_push="$(gh api "repos/$TAP_REPOSITORY" --jq .permissions.push)"
+          if [[ "$can_push" != 'true' ]]; then
+            echo "::error::HOMEBREW_TAP_TOKEN needs contents write access to the Homebrew tap."
+            exit 1
+          fi
+          gh api "repos/$TAP_REPOSITORY/branches/$TAP_BRANCH" > /dev/null
+
       - name: Check out application source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
         with:

@@ -38,6 +38,7 @@ import type {
 } from "./integration-mode-transition-coordinator.js";
 
 export interface DesktopIntegrationActionsOptions {
+  readonly seamlessProvider?: true;
   readonly service: Pick<
     CodexIntegrationService,
     "inspect" | "verify" | "connect" | "disconnect" | "repair"
@@ -53,6 +54,7 @@ export interface DesktopIntegrationActionsOptions {
   readonly sessionRetag: Pick<
     CodexSessionRetagService,
     | "status"
+    | "preview"
     | "apply"
     | "reverse"
     | "restoreLatest"
@@ -181,6 +183,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
         : new IntegrationModeTransitionCoordinator({
             service: options.service,
             router: options.router,
+            ...(options.seamlessProvider === true ? { seamlessProvider: true } : {}),
             desktopRestarter: options.desktopRestarter,
             nativeAuthMode: options.nativeAuthMode,
             ...(options.windowsFileStoreSetup === undefined
@@ -334,9 +337,9 @@ export class DesktopIntegrationActions implements IntegrationActions {
     );
   }
 
-  public restartCodex(migrateChats: boolean): Promise<RestartCodexResponse> {
+  public restartCodex(migrateChats: boolean, threadId?: string): Promise<RestartCodexResponse> {
     return this.#runMutation(
-      () => this.#restartCodex(migrateChats),
+      () => this.#restartCodex(migrateChats, threadId),
       () => this.#busyRestartResult(),
     );
   }
@@ -385,7 +388,11 @@ export class DesktopIntegrationActions implements IntegrationActions {
     if (!status.managed) return "not-managed";
     const connection = this.options.router.connection();
     if (connection === null) return "router-unavailable";
-    const result = await this.options.service.connect({ consent: true, connection });
+    const result = await this.options.service.connect({
+      consent: true,
+      connection,
+      ...(connection.nativeProviderDiagnostic === true ? { preserveProvider: true } : {}),
+    });
     return result.changed ? "updated" : "unchanged";
   }
 
@@ -1033,7 +1040,11 @@ export class DesktopIntegrationActions implements IntegrationActions {
           throw workflowError;
         }
         try {
-          const result = await this.options.service.connect({ consent: true, connection });
+          const result = await this.options.service.connect({
+            consent: true,
+            connection,
+            ...(connection.nativeProviderDiagnostic === true ? { preserveProvider: true } : {}),
+          });
           if (result.status.code !== "connected-and-healthy") {
             throw new CodexIntegrationError(
               "router-unavailable",
@@ -1090,9 +1101,20 @@ export class DesktopIntegrationActions implements IntegrationActions {
     };
   }
 
-  public async historyStatus(assessRecovery?: true): Promise<SessionHistoryStatusResponse> {
+  public async historyStatus(
+    assessRecovery?: true,
+    threadId?: string,
+  ): Promise<SessionHistoryStatusResponse> {
     const status = await this.options.sessionRetag.statusNonBlocking();
     if (assessRecovery && !status.repairRequired) {
+      if (threadId !== undefined) {
+        const forward = await this.options.sessionRetag.preview(
+          "openai",
+          "codex-switcher",
+          threadId,
+        );
+        return historyStatusDto({ ...status, forward }, null);
+      }
       return historyStatusDto(await this.options.sessionRetag.status(), null);
     }
     let recovery: CodexSessionRecoveryAssessment | null = null;
@@ -1182,9 +1204,9 @@ export class DesktopIntegrationActions implements IntegrationActions {
     };
   }
 
-  async #restartCodex(migrateChats: boolean): Promise<RestartCodexResponse> {
+  async #restartCodex(migrateChats: boolean, threadId?: string): Promise<RestartCodexResponse> {
     // History-only actions never update the interface account or router binding.
-    if (migrateChats) return this.#moveChatsToSwitcher();
+    if (migrateChats) return this.#moveChatsToSwitcher(threadId);
     let outcome: CodexDesktopRestartOutcome;
     const historyOutcome = "not-requested";
     let operationError: unknown;
@@ -1225,7 +1247,11 @@ export class DesktopIntegrationActions implements IntegrationActions {
                   "The automatic router is unavailable",
                 );
               }
-              const result = await this.options.service.connect({ consent: true, connection });
+              const result = await this.options.service.connect({
+                consent: true,
+                connection,
+                ...(connection.nativeProviderDiagnostic === true ? { preserveProvider: true } : {}),
+              });
               if (result.status.code !== "connected-and-healthy") {
                 throw new CodexIntegrationError(
                   "router-unavailable",
@@ -1268,7 +1294,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
     };
   }
 
-  async #moveChatsToSwitcher(): Promise<RestartCodexResponse> {
+  async #moveChatsToSwitcher(threadId?: string): Promise<RestartCodexResponse> {
     const assertTarget = async () => {
       const current = await this.status();
       if (
@@ -1293,6 +1319,7 @@ export class DesktopIntegrationActions implements IntegrationActions {
           const result = await this.options.sessionRetag.apply({
             confirmed: true,
             codexClosed: true,
+            ...(threadId === undefined ? {} : { threadId }),
           });
           historyOutcome = result.changed ? "migrated" : "unchanged";
         } catch (error) {

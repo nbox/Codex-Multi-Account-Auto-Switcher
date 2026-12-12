@@ -66,6 +66,14 @@ describe("IpcIntegrationService", () => {
         replacementAccountId: "00000000-0000-4000-8000-000000000082",
       });
     const importNativeAccount = vi.fn<IntegrationActions["importNativeAccount"]>();
+    const readHistory = vi
+      .fn<IntegrationActions["historyStatus"]>()
+      .mockResolvedValue(historyStatus);
+    const restartCodex = vi.fn<IntegrationActions["restartCodex"]>().mockResolvedValue({
+      apiVersion: 1,
+      outcome: "restarted",
+      historyOutcome: "not-requested",
+    });
     const resolveNativeCredentialConflict =
       vi.fn<IntegrationActions["resolveNativeCredentialConflict"]>();
     const activateAutomaticIntegration =
@@ -78,7 +86,7 @@ describe("IpcIntegrationService", () => {
         .fn()
         .mockResolvedValue({ apiVersion: 1, changed: false, status, errorCode: null }),
       repair,
-      historyStatus: vi.fn().mockResolvedValue(historyStatus),
+      historyStatus: readHistory,
       adoptSessionHistory: vi.fn().mockResolvedValue({
         apiVersion: 1,
         outcome: "restarted",
@@ -89,11 +97,7 @@ describe("IpcIntegrationService", () => {
         outcome: "restarted",
         historyOutcome: "restored",
       }),
-      restartCodex: vi.fn().mockResolvedValue({
-        apiVersion: 1,
-        outcome: "restarted",
-        historyOutcome: "not-requested",
-      }),
+      restartCodex,
       modeStatus: vi.fn().mockResolvedValue({
         apiVersion: 1,
         mode: "automatic-router",
@@ -208,6 +212,21 @@ describe("IpcIntegrationService", () => {
       outcome: "restarted",
       historyOutcome: "not-requested",
     });
+    const threadId = "00000000-0000-4000-8000-000000000083";
+    const request = { apiVersion: 1, threadId };
+    const getHistory = endpoint.handlers.get(ipcChannels.getSessionHistoryStatus)!;
+    const restart = endpoint.handlers.get(ipcChannels.restartCodex)!;
+    await expect(getHistory(request)).resolves.toEqual(historyStatus);
+    expect(readHistory).toHaveBeenLastCalledWith(true, threadId);
+    await expect(restart({ ...request, migrateChats: false })).rejects.toThrow();
+    await expect(
+      restart({ ...request, migrateChats: true, threadId: "../other" }),
+    ).rejects.toThrow();
+    expect(restartCodex).toHaveBeenCalledTimes(1);
+    await expect(restart({ ...request, migrateChats: true })).resolves.toMatchObject({
+      outcome: "restarted",
+    });
+    expect(restartCodex).toHaveBeenLastCalledWith(true, threadId);
     await expect(
       endpoint.handlers.get(ipcChannels.adoptSessionHistory)?.({ apiVersion: 1 }),
     ).resolves.toEqual({

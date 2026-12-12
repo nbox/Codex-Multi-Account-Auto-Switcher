@@ -40,6 +40,11 @@ import {
 import { DesktopLogActions } from "./diagnostics/ipc-log-service.js";
 import { DesktopDiagnosticPreviewActions } from "./diagnostics/ipc-diagnostic-preview-service.js";
 import { DetailedLoggingController } from "./diagnostics/detailed-logging-controller.js";
+import {
+  ROUTING_TIMELINE_CODE,
+  ROUTING_TIMELINE_LIMIT,
+  routingTimelineDetails,
+} from "./diagnostics/routing-timeline.js";
 import { safeErrorMessage } from "./diagnostics/redaction.js";
 import { installDefaultDenyPermissionPolicy } from "./session-security.js";
 import { ElectronTrayService } from "./tray/electron-tray-service.js";
@@ -111,9 +116,15 @@ const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
 const fallbackLocalization = createLocalizationInstance("en");
 let activeLocalization: DesktopLocalizationService | undefined;
 const logStore = new BoundedLogStore();
+const routingTimeline = new BoundedLogStore(ROUTING_TIMELINE_LIMIT);
 const logSinks = new CompositeLogSink([
   new JsonLineLogSink((line) => process.stderr.write(line)),
   logStore,
+  {
+    write: (entry) => {
+      if (entry.eventCode === ROUTING_TIMELINE_CODE) routingTimeline.write(entry);
+    },
+  },
 ]);
 const logger = new RedactedLogger(logSinks);
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
@@ -597,6 +608,24 @@ async function startDesktopApplication(): Promise<void> {
     onHttpAttemptFailure: (event) => {
       logger.info("ROUTER_HTTP_ATTEMPT_FAILED", "HTTP attempt failed (metadata only)", event);
       developmentTrace.recordHttpAttemptFailure(event);
+      if (
+        event.transport === "http" &&
+        event.sendOrdinal !== undefined &&
+        detailedLogging.isEnabled()
+      ) {
+        logger.debug(ROUTING_TIMELINE_CODE, "Generation transport stopped", {
+          phase: "transport-failure",
+          requestId: event.requestId,
+          attempt: event.attempt,
+          sendOrdinal: event.sendOrdinal,
+          stage: event.stage,
+          abortSource: event.abortSource,
+          timeoutReason: event.timeoutReason,
+          elapsedMs: event.elapsedMs,
+          errorCode: event.errorCode,
+          causeCode: event.causeCode,
+        });
+      }
     },
     onHttpAttemptHeaders: (event) => {
       logger.info("ROUTER_HTTP_ATTEMPT_HEADERS", "HTTP attempt received response headers", event);
@@ -631,6 +660,10 @@ async function startDesktopApplication(): Promise<void> {
       });
     },
     protocolTrace: (event) => {
+      const timeline = routingTimelineDetails(event);
+      if (timeline !== null && detailedLogging.isEnabled()) {
+        logger.debug(ROUTING_TIMELINE_CODE, "Generation request milestone", timeline);
+      }
       developmentTrace.recordRouterProtocolEvent(event);
       if (
         event.eventType === "router.downstream-error-written" ||
@@ -836,6 +869,7 @@ async function startDesktopApplication(): Promise<void> {
   };
   const integrationActions = new DesktopIntegrationActions({
     service: integration,
+    ...(runtimeConfig.nativeProviderDiagnostic === true ? { seamlessProvider: true } : {}),
     discover: discoverInstalledCodex,
     router,
     sessionRetag,
@@ -1032,6 +1066,7 @@ async function startDesktopApplication(): Promise<void> {
       integrationModeStatus: () => integrationActions.modeStatus(),
       storage: accounts.storageDiagnostics,
       logs: logStore,
+      routingLogs: routingTimeline,
       selectExportTarget: async () => {
         const result = await dialog.showSaveDialog({
           title: localization.t("main:dialogs.exportTitle"),

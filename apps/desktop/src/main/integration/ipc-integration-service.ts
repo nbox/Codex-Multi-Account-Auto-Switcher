@@ -43,10 +43,10 @@ export interface IntegrationActions {
   connect(allowFileStoreSetup?: true): Promise<IntegrationMutationResponse>;
   disconnect(restoreChats: boolean): Promise<IntegrationMutationResponse>;
   repair(strategy: IntegrationRepairStrategy): Promise<IntegrationMutationResponse>;
-  historyStatus(assessRecovery?: true): Promise<SessionHistoryStatusResponse>;
+  historyStatus(assessRecovery?: true, threadId?: string): Promise<SessionHistoryStatusResponse>;
   adoptSessionHistory(): Promise<RestartCodexResponse>;
   restoreSessionHistory(): Promise<RestartCodexResponse>;
-  restartCodex(migrateChats: boolean): Promise<RestartCodexResponse>;
+  restartCodex(migrateChats: boolean, threadId?: string): Promise<RestartCodexResponse>;
   modeStatus(): Promise<IntegrationModeStatusResponse>;
   nativeSwitchGuardStatus(): Promise<NativeSwitchGuardStatusResponse>;
   importNativeAccount(): Promise<IntegrationModeMutationResponse>;
@@ -100,9 +100,13 @@ export class IpcIntegrationService implements LifecycleService {
       return integrationMutationResponseSchema.parse(await this.actions.repair(parsed.strategy));
     });
     this.endpoint.register(ipcChannels.getSessionHistoryStatus, async (request) => {
-      const { assessRecovery } = sessionHistoryStatusRequestSchema.parse(request);
+      const { assessRecovery, threadId } = sessionHistoryStatusRequestSchema.parse(request);
       return sessionHistoryStatusResponseSchema.parse(
-        await (assessRecovery ? this.actions.historyStatus(true) : this.actions.historyStatus()),
+        await (threadId !== undefined
+          ? this.actions.historyStatus(true, threadId)
+          : assessRecovery
+            ? this.actions.historyStatus(true)
+            : this.actions.historyStatus()),
       );
     });
     this.endpoint.register(ipcChannels.adoptSessionHistory, async (request) => {
@@ -115,7 +119,12 @@ export class IpcIntegrationService implements LifecycleService {
     });
     this.endpoint.register(ipcChannels.restartCodex, async (request) => {
       const parsed = restartCodexRequestSchema.parse(request);
-      return restartCodexResponseSchema.parse(await this.actions.restartCodex(parsed.migrateChats));
+      return restartCodexResponseSchema.parse(
+        await this.actions.restartCodex(
+          parsed.migrateChats,
+          ...(parsed.threadId === undefined ? [] : ([parsed.threadId] as const)),
+        ),
+      );
     });
     this.endpoint.register(ipcChannels.getIntegrationMode, async (request) => {
       integrationModeStatusRequestSchema.parse(request);

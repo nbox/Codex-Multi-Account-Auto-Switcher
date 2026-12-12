@@ -280,6 +280,48 @@ describe("profile ownership boundary", () => {
 });
 
 describe("CodexIntegrationService transaction contract", () => {
+  it("keeps both providers reachable across stopped mode changes and restores the native endpoint", async () => {
+    const f = await fixture();
+    await mkdir(join(f.root, "codex-home"), { recursive: true });
+    const original =
+      'model_provider = "openai"\nopenai_base_url = "https://native.example/v1" # user URL\nchatgpt_base_url = "https://account.example/backend-api"\n';
+    await writeFile(f.paths.configPath, original);
+    const integration = service(f.paths);
+    const seamless = { ...CONNECTION, nativeProviderDiagnostic: true } as const;
+    await integration.connect({ consent: true, connection: CONNECTION });
+    const legacy = await readFile(f.paths.configPath, "utf8");
+    await expect(
+      integration.connect({ consent: true, connection: seamless, preserveProvider: true }),
+    ).resolves.toMatchObject({ changed: false });
+    expect(await readFile(f.paths.configPath, "utf8")).toBe(legacy);
+    await integration.disconnect(undefined, "native-mode");
+    const native = await readFile(f.paths.configPath, "utf8");
+    expect(native).toContain(original);
+    expect(native).toContain("[model_providers.codex-switcher]");
+    expect(native).toContain('base_url = "https://native.example/v1"');
+    expect(native).not.toContain(CONNECTION.baseUrl);
+    expect(native).not.toContain(CONNECTION.bearerToken);
+    await expect(integration.inspect()).resolves.toMatchObject({
+      code: "not-connected",
+      chatHistoryTarget: "openai",
+    });
+
+    await integration.connect({ consent: true, connection: seamless });
+    const bound = await readFile(f.paths.configPath, "utf8");
+    expect(bound).toContain('model_provider = "openai"');
+    expect(bound).toContain(`openai_base_url = "${CONNECTION.baseUrl}"`);
+    expect(bound).toContain(`base_url = "${CONNECTION.baseUrl}"`);
+    expect(bound).toContain('chatgpt_base_url = "https://account.example/backend-api"');
+    await integration.disconnect(undefined, "rollback");
+    expect(await readFile(f.paths.configPath, "utf8")).toBe(native);
+
+    await integration.connect({ consent: true, connection: seamless });
+    await integration.disconnect(undefined, "native-mode");
+    expect(await readFile(f.paths.configPath, "utf8")).toBe(native);
+    await integration.disconnect();
+    expect(await readFile(f.paths.configPath, "utf8")).toBe(original);
+  });
+
   it("rebinds custom → native diagnostic → custom and restores original config without touching history", async () => {
     const f = await fixture();
     await mkdir(join(f.root, "codex-home", "sessions"), { recursive: true });

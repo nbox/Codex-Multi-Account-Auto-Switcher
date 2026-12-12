@@ -30,6 +30,7 @@ const MAX_STATUS_CACHE_TTL_MS = 5 * 60_000;
 const SQLITE_SIDECAR_SUFFIXES = ["-wal", "-shm"] as const;
 const SESSION_PROVIDERS = ["openai", CODEX_SWITCHER_PROVIDER_ID] as const;
 const MODEL_PROVIDER_FIELD = Buffer.from('"model_provider"');
+const THREAD_ID_PATTERN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 
 export type CodexSessionProvider = "openai" | typeof CODEX_SWITCHER_PROVIDER_ID;
 export type CodexSessionRetagErrorCode =
@@ -149,6 +150,7 @@ export interface CodexSessionRetagMutationOptions {
   readonly codexClosed: true;
   readonly keepBackup?: true;
   readonly signal?: AbortSignal;
+  readonly threadId?: string;
 }
 
 type RestoreOptions = CodexSessionRetagMutationOptions & {
@@ -156,11 +158,17 @@ type RestoreOptions = CodexSessionRetagMutationOptions & {
 };
 
 export interface CodexSessionSqliteAdapter {
-  countProviderRows(databasePath: string, provider: CodexSessionProvider): Promise<number>;
+  findThreadRollout?(databasePath: string, threadId: string): Promise<string | null>;
+  countProviderRows(
+    databasePath: string,
+    provider: CodexSessionProvider,
+    threadId?: string,
+  ): Promise<number>;
   updateProviderRows(
     databasePath: string,
     sourceProvider: CodexSessionProvider,
     targetProvider: CodexSessionProvider,
+    threadId?: string,
   ): Promise<number>;
   integrityCheck(databasePath: string): Promise<boolean>;
 }
@@ -254,6 +262,7 @@ interface TransactionJournal {
   readonly stage: "prepared" | "writing" | "verifying" | "rollback-required";
   readonly failureStage?: CodexSessionRetagStage;
   readonly failureCause?: CodexSessionRetagFailureCause;
+  readonly threadId?: string;
 }
 
 interface SqliteDatabase {
@@ -358,33 +367,62 @@ function defaultSqliteAdapter(): CodexSessionSqliteAdapter {
       .get() as { readonly present?: unknown } | undefined;
     return column?.present === 1 || column?.present === 1n;
   };
-  const count = (database: SqliteDatabase, provider: CodexSessionProvider): number => {
+  const count = (
+    database: SqliteDatabase,
+    provider: CodexSessionProvider,
+    threadId?: string,
+  ): number => {
     if (!supportsThreads(database)) return 0;
-    const row = database
-      .prepare("SELECT COUNT(*) AS count FROM threads WHERE model_provider = ?")
-      .get(provider) as { readonly count?: unknown } | undefined;
+    const row = (
+      threadId === undefined
+        ? database
+            .prepare("SELECT COUNT(*) AS count FROM threads WHERE model_provider = ?")
+            .get(provider)
+        : database
+            .prepare("SELECT COUNT(*) AS count FROM threads WHERE id = ? AND model_provider = ?")
+            .get(threadId, provider)
+    ) as { readonly count?: unknown } | undefined;
     const value = row?.count;
     if (typeof value === "bigint") return Number(value);
     return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
   };
   return {
-    async countProviderRows(databasePath, provider) {
+    async findThreadRollout(databasePath, threadId) {
       const database = await open(databasePath, true);
       try {
-        return count(database, provider);
+        if (!supportsThreads(database)) return null;
+        const row = database
+          .prepare("SELECT rollout_path FROM threads WHERE id = ?")
+          .get(threadId) as { readonly rollout_path?: unknown } | undefined;
+        return typeof row?.rollout_path === "string" ? row.rollout_path : null;
       } finally {
         database.close();
       }
     },
-    async updateProviderRows(databasePath, sourceProvider, targetProvider) {
+    async countProviderRows(databasePath, provider, threadId) {
+      const database = await open(databasePath, true);
+      try {
+        return count(database, provider, threadId);
+      } finally {
+        database.close();
+      }
+    },
+    async updateProviderRows(databasePath, sourceProvider, targetProvider, threadId) {
       const database = await open(databasePath, false);
       try {
         if (!supportsThreads(database)) return 0;
         database.exec("BEGIN IMMEDIATE");
         try {
-          const result = database
-            .prepare("UPDATE threads SET model_provider = ? WHERE model_provider = ?")
-            .run(targetProvider, sourceProvider);
+          const result =
+            threadId === undefined
+              ? database
+                  .prepare("UPDATE threads SET model_provider = ? WHERE model_provider = ?")
+                  .run(targetProvider, sourceProvider)
+              : database
+                  .prepare(
+                    "UPDATE threads SET model_provider = ? WHERE id = ? AND model_provider = ?",
+                  )
+                  .run(targetProvider, threadId, sourceProvider);
           database.exec("COMMIT");
           return Number(result.changes);
         } catch (error) {
@@ -691,6 +729,9 @@ function parseJournal(raw: string): TransactionJournal | null {
   }
   const failureStage = record["failureStage"];
   const failureCause = record["failureCause"];
+  const threadId = record["threadId"];
+  if (threadId !== undefined && (typeof threadId !== "string" || !THREAD_ID_PATTERN.test(threadId)))
+    return null;
   const validStages = new Set<CodexSessionRetagStage>([
     "preflight",
     "scan",
@@ -738,6 +779,7 @@ function parseJournal(raw: string): TransactionJournal | null {
     sourceProvider: record["sourceProvider"],
     targetProvider: record["targetProvider"],
     stage: record["stage"],
+    ...(threadId === undefined ? {} : { threadId }),
     ...(failureStage === undefined ? {} : { failureStage: failureStage as CodexSessionRetagStage }),
     ...(failureCause === undefined
       ? {}
@@ -811,8 +853,9 @@ export class CodexSessionRetagService {
   public async preview(
     sourceProvider: CodexSessionProvider,
     targetProvider: CodexSessionProvider,
+    threadId?: string,
   ): Promise<CodexSessionRetagPreview> {
-    const scan = await this.#scan(sourceProvider, targetProvider);
+    const scan = await this.#scan(sourceProvider, targetProvider, threadId);
     return { ...scan.preview, requiredFreeBytes: await this.#requiredFreeBytes(scan) };
   }
 
@@ -1100,7 +1143,10 @@ export class CodexSessionRetagService {
     }
 
     try {
-      const inventory = await this.#inventory();
+      const inventory = await this.#inventory(journal.threadId);
+      if (journal.threadId !== undefined && inventory.jsonl.length !== 1) {
+        throw new CodexSessionRetagError("invalid-path", "The selected chat is no longer indexed");
+      }
       const source = this.#scanFromInventory(
         inventory,
         journal.sourceProvider,
@@ -1302,7 +1348,9 @@ export class CodexSessionRetagService {
         );
       }
       stage = "scan";
-      const scan = await this.#scan(sourceProvider, targetProvider);
+      const { threadId } = options;
+      const scope = threadId === undefined ? {} : { threadId };
+      const scan = await this.#scan(sourceProvider, targetProvider, threadId);
       if (scan.preview.jsonlRecordsMatched === 0 && scan.preview.sqliteRowsMatched === 0) {
         return {
           ...scan.preview,
@@ -1340,6 +1388,7 @@ export class CodexSessionRetagService {
         sourceProvider,
         targetProvider,
         stage: "prepared",
+        ...scope,
       });
       await this.#writeJournal({
         schemaVersion: 1,
@@ -1348,6 +1397,7 @@ export class CodexSessionRetagService {
         sourceProvider,
         targetProvider,
         stage: "writing",
+        ...scope,
       });
 
       let jsonlFilesUpdated = 0;
@@ -1367,6 +1417,7 @@ export class CodexSessionRetagService {
           database.path,
           sourceProvider,
           targetProvider,
+          ...(threadId === undefined ? [] : ([threadId] as const)),
         );
         if (updated !== database.matchedRows) {
           throw new CodexSessionRetagError(
@@ -1386,9 +1437,16 @@ export class CodexSessionRetagService {
         sourceProvider,
         targetProvider,
         stage: "verifying",
+        ...scope,
       });
-      const verified = await this.#scan(sourceProvider, targetProvider);
-      if (verified.preview.jsonlRecordsMatched !== 0 || verified.preview.sqliteRowsMatched !== 0) {
+      const verified = await this.#scan(sourceProvider, targetProvider, threadId);
+      if (
+        verified.preview.jsonlRecordsMatched !== 0 ||
+        verified.preview.sqliteRowsMatched !== 0 ||
+        (threadId !== undefined &&
+          (verified.preview.jsonlFilesScanned !== 1 ||
+            verified.preview.sqliteDatabasesScanned !== 1))
+      ) {
         throw new CodexSessionRetagError(
           "operation-failed",
           "Session retag verification found remaining source-provider records",
@@ -1445,6 +1503,7 @@ export class CodexSessionRetagService {
             sourceProvider,
             targetProvider,
             stage: "rollback-required",
+            ...(options.threadId === undefined ? {} : { threadId: options.threadId }),
             failureStage: primary.stage,
             failureCause: primary.causeCode,
           }).catch(() => undefined);
@@ -1497,11 +1556,12 @@ export class CodexSessionRetagService {
   async #scan(
     sourceProvider: CodexSessionProvider,
     targetProvider: CodexSessionProvider,
+    threadId?: string,
   ): Promise<ScanResult> {
     assertProvider(sourceProvider);
     assertProvider(targetProvider);
     if (sourceProvider === targetProvider) throw new TypeError("Retag providers must differ");
-    return this.#scanFromInventory(await this.#inventory(), sourceProvider, targetProvider);
+    return this.#scanFromInventory(await this.#inventory(threadId), sourceProvider, targetProvider);
   }
 
   #scanFromInventory(
@@ -1549,9 +1609,57 @@ export class CodexSessionRetagService {
     };
   }
 
-  async #inventory(): Promise<SessionInventory> {
-    const jsonlPaths = await this.#findJsonlFiles();
-    const sqlitePaths = await this.#findSqliteDatabases();
+  async #findThreadFiles(
+    threadId: string,
+  ): Promise<{ jsonlPaths: readonly string[]; sqlitePaths: readonly string[] }> {
+    if (!THREAD_ID_PATTERN.test(threadId)) {
+      throw new CodexSessionRetagError("invalid-path", "Invalid local chat ID");
+    }
+    const matches: { database: string; rollout: string }[] = [];
+    for (const database of await this.#findSqliteDatabases()) {
+      await this.#assertSafeFile(database);
+      const rollout = await this.#sqlite.findThreadRollout?.(database, threadId);
+      if (rollout) matches.push({ database, rollout });
+    }
+    if (matches.length === 0) return { jsonlPaths: [], sqlitePaths: [] };
+    const { database, rollout } = matches[0]!;
+    if (!(await fs.lstat(this.#codexHome)).isDirectory()) {
+      throw new CodexSessionRetagError("invalid-path", "Unsafe Codex home for chat rollback");
+    }
+    // Codex can store the canonical path even when CODEX_HOME was given through an alias.
+    const realHome = await fs.realpath(this.#codexHome);
+    const configuredRelative = this.#pathApi.relative(this.#codexHome, rollout);
+    const relative = safeRelativePath(configuredRelative, this.#pathApi)
+      ? configuredRelative
+      : this.#pathApi.relative(realHome, rollout);
+    if (
+      matches.length !== 1 ||
+      !this.#pathApi.isAbsolute(rollout) ||
+      !safeRelativePath(relative, this.#pathApi) ||
+      !relative.startsWith(`sessions${this.#pathApi.sep}`) ||
+      !this.#pathApi.basename(rollout).endsWith(`-${threadId}.jsonl`)
+    ) {
+      throw new CodexSessionRetagError(
+        "invalid-path",
+        "The selected chat has no unique supported local history file",
+      );
+    }
+    const selectedFile = this.#resolveRelative(relative);
+    await this.#assertSafeFile(selectedFile);
+    if ((await fs.realpath(selectedFile)) !== this.#pathApi.join(realHome, relative)) {
+      throw new CodexSessionRetagError("invalid-path", "Unsafe selected chat path");
+    }
+    return { jsonlPaths: [selectedFile], sqlitePaths: [database] };
+  }
+
+  async #inventory(threadId?: string): Promise<SessionInventory> {
+    const { jsonlPaths, sqlitePaths } =
+      threadId === undefined
+        ? {
+            jsonlPaths: await this.#findJsonlFiles(),
+            sqlitePaths: await this.#findSqliteDatabases(),
+          }
+        : await this.#findThreadFiles(threadId);
     const fingerprint = await this.#fingerprintForPaths(jsonlPaths, sqlitePaths);
     const jsonl: JsonlInventoryEntry[] = [];
     for (const sessionPath of jsonlPaths) {
@@ -1561,14 +1669,34 @@ export class CodexSessionRetagService {
         openai: 0,
         [CODEX_SWITCHER_PROVIDER_ID]: 0,
       };
+      let verifiedThread = threadId === undefined;
       for await (const rawLine of readJsonlLines(sessionPath)) {
         hash.update(rawLine);
         const parsed = parseJsonlRecord(rawLine);
         if (parsed === null) continue;
+        if (threadId !== undefined && parsed.record["type"] === "session_meta") {
+          const meta = parsed.record["payload"] as {
+            readonly id?: unknown;
+            readonly model_provider?: unknown;
+          } | null;
+          if (
+            verifiedThread ||
+            meta?.id !== threadId ||
+            !SESSION_PROVIDERS.some((provider) => provider === meta?.model_provider)
+          ) {
+            throw new CodexSessionRetagError(
+              "invalid-path",
+              "The session file does not match the selected chat",
+            );
+          }
+          verifiedThread = true;
+        }
         for (const provider of recordProviders(parsed.record)) {
           matchedRecords[provider] += 1;
         }
       }
+      if (!verifiedThread)
+        throw new CodexSessionRetagError("invalid-path", "The selected chat metadata is missing");
       const currentStat = await this.#assertSafeFile(sessionPath);
       if (
         currentStat.dev !== initialStat.dev ||
@@ -1599,8 +1727,20 @@ export class CodexSessionRetagService {
     for (const databasePath of sqlitePaths) {
       await this.#assertSafeFile(databasePath);
       const [openai, switcher] = await Promise.all(
-        SESSION_PROVIDERS.map((provider) => this.#sqlite.countProviderRows(databasePath, provider)),
+        SESSION_PROVIDERS.map((provider) =>
+          this.#sqlite.countProviderRows(
+            databasePath,
+            provider,
+            ...(threadId === undefined ? [] : ([threadId] as const)),
+          ),
+        ),
       );
+      if (threadId !== undefined && (openai ?? 0) + (switcher ?? 0) !== 1) {
+        throw new CodexSessionRetagError(
+          "invalid-path",
+          "The selected chat's index has no supported provider",
+        );
+      }
       sqlite.push({
         path: databasePath,
         relativePath: this.#relativeToCodexHome(databasePath),

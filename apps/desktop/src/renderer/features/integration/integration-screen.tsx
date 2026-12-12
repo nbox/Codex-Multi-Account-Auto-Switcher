@@ -595,9 +595,15 @@ export function IntegrationScreen() {
   const [history, setHistory] = useState<SessionHistoryStatusResponse | null>(null);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [historyError, setHistoryError] = useState<string | null>(null);
-  const [checkedHistoryDirection, setCheckedHistoryDirection] = useState<
-    "forward" | "reverse" | null
-  >(null);
+  const [checkedHistory, setCheckedHistory] = useState<{
+    direction: "forward" | "reverse";
+    threadId?: string;
+  } | null>(null);
+  const [chatLink, setChatLink] = useState("");
+  const requestedThread =
+    /^(?:codex:\/\/threads\/)?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/iu
+      .exec(chatLink.trim())?.[1]
+      ?.toLowerCase();
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [recoveryFailure, setRecoveryFailure] = useState<IntegrationRecoveryFailure | null>(() =>
@@ -681,6 +687,7 @@ export function IntegrationScreen() {
     async (
       assessRecovery?: true,
       direction?: "forward" | "reverse",
+      threadId?: string,
     ): Promise<SessionHistoryStatusResponse | null> => {
       if (historyAssessmentRunning.current) return null;
       if (assessRecovery) historyAssessmentRunning.current = true;
@@ -691,12 +698,17 @@ export function IntegrationScreen() {
       try {
         // Assessing the actual backup can take minutes. Keep the known incident visible while waiting.
         const nextHistory = await (assessRecovery
-          ? window.codexSwitcher.getSessionHistoryStatus(true)
+          ? window.codexSwitcher.getSessionHistoryStatus(
+              true,
+              ...(threadId === undefined ? [] : ([threadId] as const)),
+            )
           : withTimeout(window.codexSwitcher.getSessionHistoryStatus(), HISTORY_STATUS_TIMEOUT_MS));
         if (!mounted.current || revision !== historyRevision.current) return null;
         setHistory(nextHistory);
-        setCheckedHistoryDirection(
-          previewRevision === historyPreviewRevision.current ? (direction ?? null) : null,
+        setCheckedHistory(
+          previewRevision === historyPreviewRevision.current && direction !== undefined
+            ? { direction, ...(threadId === undefined ? {} : { threadId }) }
+            : null,
         );
         return nextHistory;
       } catch {
@@ -796,14 +808,17 @@ export function IntegrationScreen() {
     }
   };
 
-  const restartCodex = async (migrateChats: boolean) => {
+  const restartCodex = async (migrateChats: boolean, threadId?: string) => {
     actionInProgress.current = true;
     summaryRevision.current += 1;
     setPending("restart-codex");
     setError(null);
     setMessage(null);
     try {
-      const result = await window.codexSwitcher.restartCodex(migrateChats);
+      const result = await window.codexSwitcher.restartCodex(
+        migrateChats,
+        ...(threadId === undefined ? [] : ([threadId] as const)),
+      );
       const outcome = restartOutcomeMessage(result.outcome, t);
       if (
         outcome.kind === "success" &&
@@ -956,7 +971,7 @@ export function IntegrationScreen() {
     actionInProgress.current = true;
     summaryRevision.current += 1;
     historyPreviewRevision.current += 1;
-    setCheckedHistoryDirection(null);
+    setCheckedHistory(null);
     setPending(key);
     setError(null);
     setMessage(null);
@@ -1233,7 +1248,8 @@ export function IntegrationScreen() {
         : null;
   const historyPreview =
     moveDirection !== null &&
-    checkedHistoryDirection === moveDirection &&
+    checkedHistory?.direction === moveDirection &&
+    (moveDirection === "reverse" || checkedHistory.threadId === requestedThread) &&
     history?.repairRequired === false
       ? history[moveDirection]
       : null;
@@ -1259,10 +1275,40 @@ export function IntegrationScreen() {
   const historyHelp =
     history?.repairRequired === true ? null : (
       <details className="integration-history integration-history--help">
-        <summary>{t("renderer:integration.historyTitle")}</summary>
-        <p>{t("renderer:integration.historyVisibility")}</p>
+        <summary>
+          {t(
+            moveDirection === "forward"
+              ? "renderer:integration.historyRoutingTitle"
+              : "renderer:integration.historyTitle",
+          )}
+        </summary>
+        <p>
+          {t(
+            moveDirection === "forward"
+              ? "renderer:integration.historyRoutingHelp"
+              : "renderer:integration.historyVisibility",
+          )}
+        </p>
         {moveDirection === null ? null : (
           <>
+            {moveDirection === "forward" ? (
+              <label className="integration-history__chat-link">
+                {t("renderer:integration.historyChatLink")}
+                <input
+                  type="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={chatLink}
+                  disabled={pending !== null || historyLoading}
+                  onChange={(event) => {
+                    historyPreviewRevision.current += 1;
+                    setCheckedHistory(null);
+                    setHistoryError(null);
+                    setChatLink(event.target.value);
+                  }}
+                />
+              </label>
+            ) : null}
             {historyLoading ? (
               <LoadingState compact>{t("renderer:integration.historyLoading")}</LoadingState>
             ) : null}
@@ -1285,6 +1331,11 @@ export function IntegrationScreen() {
                   })}
                 </p>
                 <p>{t("renderer:integration.mode.chatVisibilityPreservedHelp")}</p>
+                {status.desktopState !== "not-running" ? (
+                  <p className="integration-restart__warning">
+                    {t("renderer:integration.restartWarning")}
+                  </p>
+                ) : null}
                 <button
                   className="button"
                   type="button"
@@ -1292,13 +1343,17 @@ export function IntegrationScreen() {
                     pending !== null || processBlocked || status.operationInProgress === true
                   }
                   onClick={() =>
-                    moveDirection === "reverse" ? returnNativeChats() : void restartCodex(true)
+                    moveDirection === "reverse"
+                      ? returnNativeChats()
+                      : void restartCodex(true, checkedHistory?.threadId)
                   }
                 >
                   {t(
                     moveDirection === "reverse"
                       ? "renderer:integration.restoreChats"
-                      : "renderer:integration.migrateHistory",
+                      : checkedHistory?.threadId === undefined
+                        ? "renderer:integration.migrateHistory"
+                        : "renderer:integration.historyMoveChat",
                   )}
                 </button>
               </>
@@ -1306,10 +1361,26 @@ export function IntegrationScreen() {
               <button
                 type="button"
                 className="button"
-                disabled={historyLoading || pending !== null}
-                onClick={() => void refreshHistory(true, moveDirection)}
+                disabled={
+                  historyLoading ||
+                  pending !== null ||
+                  (moveDirection === "forward" &&
+                    chatLink.trim() !== "" &&
+                    requestedThread === undefined)
+                }
+                onClick={() =>
+                  void refreshHistory(
+                    true,
+                    moveDirection,
+                    moveDirection === "forward" ? requestedThread : undefined,
+                  )
+                }
               >
-                {t("renderer:integration.checkHistory")}
+                {t(
+                  moveDirection === "forward" && chatLink.trim() !== ""
+                    ? "renderer:integration.historyCheckChat"
+                    : "renderer:integration.checkHistory",
+                )}
               </button>
             )}
           </>

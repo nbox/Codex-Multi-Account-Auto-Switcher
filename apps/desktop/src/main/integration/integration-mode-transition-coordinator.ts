@@ -145,6 +145,7 @@ export class IntegrationModeTransitionCoordinator {
       readonly service: Pick<CodexIntegrationService, "inspect" | "connect" | "disconnect"> &
         Partial<Pick<CodexIntegrationService, "adoptUnverifiedProfile">>;
       readonly router: { connection(): CodexRouterConnection | null };
+      readonly seamlessProvider?: true;
       readonly desktopRestarter: Pick<CodexDesktopRestarter, "restartWithCodexStopped">;
       readonly windowsFileStoreSetup?: WindowsFileStoreSetup;
       readonly nativeAuthMode: Pick<
@@ -361,6 +362,7 @@ export class IntegrationModeTransitionCoordinator {
 
     const workflowFailure: { current: TransitionFailureError | null } = { current: null };
     let bindingDisconnected = false;
+    let previousProvider = integration.chatHistoryTarget;
     const outcome = await this.#step(transitionId, operation, "restart-codex", () =>
       this.options.desktopRestarter.restartWithCodexStopped(async () => {
         try {
@@ -385,8 +387,19 @@ export class IntegrationModeTransitionCoordinator {
           }
           if (integration.managed || integration.bound || integration.code === "repair-required") {
             try {
+              if (this.options.seamlessProvider === true && previousProvider === undefined) {
+                previousProvider = (await this.options.service.inspect()).chatHistoryTarget;
+                if (previousProvider === undefined && connection !== null) {
+                  throw new CodexIntegrationError(
+                    "configuration-conflict",
+                    "Cannot identify the previous managed provider safely",
+                  );
+                }
+              }
               await this.#step(transitionId, operation, "binding-disconnect", () =>
-                this.options.service.disconnect(),
+                this.options.seamlessProvider === true
+                  ? this.options.service.disconnect(undefined, "native-mode")
+                  : this.options.service.disconnect(),
               );
               bindingDisconnected = true;
             } catch (error) {
@@ -421,7 +434,13 @@ export class IntegrationModeTransitionCoordinator {
             }
             if (bindingDisconnected && connection !== null) {
               await this.#step(transitionId, operation, "compensation-binding-connect", () =>
-                this.options.service.connect({ consent: true, connection }),
+                this.options.service.connect({
+                  consent: true,
+                  connection:
+                    this.options.seamlessProvider === true
+                      ? { ...connection, nativeProviderDiagnostic: previousProvider === "openai" }
+                      : connection,
+                }),
               );
             }
           } catch (error) {
@@ -529,7 +548,9 @@ export class IntegrationModeTransitionCoordinator {
     let rollbackFileStore: (() => Promise<void>) | undefined;
     const rollbackSetup = async () => {
       if (bindingConnected) {
-        await this.options.service.disconnect();
+        await (this.options.seamlessProvider === true
+          ? this.options.service.disconnect(undefined, "rollback")
+          : this.options.service.disconnect());
         bindingConnected = false;
       }
       if (interfaceInstalled) {
@@ -643,7 +664,9 @@ export class IntegrationModeTransitionCoordinator {
               }
               if (bindingConnected) {
                 await this.#step(transitionId, operation, "compensation-binding-disconnect", () =>
-                  this.options.service.disconnect(),
+                  this.options.seamlessProvider === true
+                    ? this.options.service.disconnect(undefined, "rollback")
+                    : this.options.service.disconnect(),
                 );
               }
               if (interfaceInstalled && previousMode.mode === "automatic-router") {

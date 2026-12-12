@@ -12,7 +12,7 @@ import {
   SqliteAccountRepository,
   SqliteRoutingHistoryRepository,
 } from "@codex-switcher/storage";
-import type { AccountUpstreamPort } from "@codex-switcher/router";
+import type { AccountUpstreamPort, RouterProtocolTraceEvent } from "@codex-switcher/router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FreshAccountCredentialPort } from "../accounts/fresh-account-credential-port.js";
@@ -131,6 +131,81 @@ afterEach(async () => {
 });
 
 describe("desktop router stop diagnostics", () => {
+  it("correlates new and anchored HTTP turns from local ingress through delivery", async () => {
+    const traces: RouterProtocolTraceEvent[] = [];
+    const secretAnchor = "resp_fixture-not-for-logs";
+    const router = new DesktopRouterRuntime(
+      options({
+        features: { quotaProbes: true, webSocketResponses: false },
+        protocolTrace: (event) => traces.push(event),
+        responseAnchors: {
+          resolveOwner: () => Promise.resolve(ACCOUNT),
+          recordOwner: () => Promise.resolve(),
+        },
+      }),
+    );
+    await router.start();
+    try {
+      const base = router.connection()!.baseUrl;
+      expect(
+        (await fetch(`${base}/health`, { headers: { "x-codex-switcher-client-token": TOKEN } }))
+          .status,
+      ).toBe(200);
+      expect(traces).toEqual([]);
+      for (const anchored of [false, true]) {
+        const response = await fetch(`${base}/responses`, {
+          method: "POST",
+          headers: { "x-codex-switcher-client-token": TOKEN, "content-type": "application/json" },
+          body: JSON.stringify({
+            model: "gpt-fixture",
+            input: "private fixture input",
+            ...(anchored ? { previous_response_id: secretAnchor } : {}),
+          }),
+        });
+        expect(response.status).toBe(200);
+        await response.text();
+        const id = response.headers.get("x-request-id");
+        const forTurn = () => traces.filter((event) => event.requestId === id);
+        await vi.waitFor(() =>
+          expect(forTurn().at(-1)).toMatchObject({ phase: "downstream", downstreamStatus: 200 }),
+        );
+        expect(forTurn().map((event) => event.phase)).toEqual(
+          expect.arrayContaining([
+            "ingress",
+            "accepted",
+            "account-selection",
+            "upstream-send",
+            "upstream-headers",
+            "terminal",
+            "downstream",
+          ]),
+        );
+        expect(forTurn().find((event) => event.phase === "upstream-send")).toMatchObject({
+          accountSlot: 1,
+          sendOrdinal: 1,
+          accountChanged: false,
+        });
+        expect(forTurn().find((event) => event.phase === "accepted")).toMatchObject({
+          previousResponseIdPresent: anchored,
+        });
+      }
+      const rejected = await fetch(`${base}/responses`, { method: "POST" });
+      expect(rejected.status).toBe(401);
+      await rejected.text();
+      const rejectionTrace = () =>
+        traces.filter((event) => event.requestId === rejected.headers.get("x-request-id"));
+      await vi.waitFor(() =>
+        expect(rejectionTrace().map((event) => event.phase)).toEqual(["ingress", "downstream"]),
+      );
+      expect(rejectionTrace().at(-1)?.downstreamStatus).toBe(401);
+      expect(JSON.stringify(traces)).not.toMatch(
+        /fixture-secret|private fixture input|resp_fixture-not-for-logs/,
+      );
+    } finally {
+      await router.stop();
+    }
+  });
+
   it.each([
     [503, "model_at_capacity", "capacity", "attempts"],
     [429, "usage_limit_reached", "quota", "bound-quota"],

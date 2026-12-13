@@ -613,6 +613,38 @@ function retryAfterMilliseconds(
   return Number.isFinite(timestamp) ? Math.max(0, timestamp - now.getTime()) : null;
 }
 
+/** Reads only the provider's documented nested error.headers retry hints. */
+function nestedRetryAfterMilliseconds(root: Readonly<Record<string, unknown>>): number | null {
+  const error = root["error"];
+  if (typeof error !== "object" || error === null || Array.isArray(error)) return null;
+  const headers = (error as Record<string, unknown>)["headers"];
+  if (typeof headers !== "object" || headers === null || Array.isArray(headers)) return null;
+  const values = headers as Record<string, unknown>;
+  const milliseconds = values["retry-after-ms"];
+  const parsedMilliseconds =
+    typeof milliseconds === "number"
+      ? milliseconds
+      : typeof milliseconds === "string" && milliseconds.trim().length > 0
+        ? Number(milliseconds.trim())
+        : NaN;
+  if (Number.isFinite(parsedMilliseconds) && parsedMilliseconds >= 0) {
+    return Math.min(MAX_LONG_RECOVERY_RETRY_AFTER_MS, Math.round(parsedMilliseconds));
+  }
+  const seconds = values["retry-after"];
+  const parsedSeconds =
+    typeof seconds === "number"
+      ? seconds
+      : typeof seconds === "string" && seconds.trim().length > 0
+        ? Number(seconds.trim())
+        : NaN;
+  if (Number.isFinite(parsedSeconds) && parsedSeconds >= 0) {
+    return Math.min(MAX_LONG_RECOVERY_RETRY_AFTER_MS, Math.round(parsedSeconds * 1_000));
+  }
+  // Nested provider hints are durations, not HTTP-date headers. Do not parse
+  // arbitrary strings or walk user-controlled response fields.
+  return null;
+}
+
 function abortableDelay(milliseconds: number, signal: AbortSignal): Promise<void> {
   if (milliseconds <= 0 || signal.aborted) return Promise.resolve();
   return new Promise((resolve, reject) => {
@@ -720,6 +752,7 @@ interface MaterializedFailureResponse {
     readonly requiresClientFreshInput?: true;
   } | null;
   readonly failureCode: string | null;
+  readonly retryAfterMs?: number;
   readonly failureParameter?: string;
   readonly failureShape: string | null;
   readonly failureEnvelope:
@@ -740,6 +773,8 @@ interface TypedUpstreamFailure {
   readonly type?: string;
   readonly parameter?: string;
   readonly reasonCode: string;
+  /** Provider not-before hint from the bounded error.headers envelope. */
+  readonly retryAfterMs?: number;
 }
 
 const FAILURE_NESTED_OBJECT_FIELDS = new Set([
@@ -873,6 +908,7 @@ function typedUpstreamFailure(text: string): TypedUpstreamFailure | null {
     boundedCode ??
     boundedType;
   if (reasonCode === null || reasonCode === undefined) return null;
+  const retryAfterMs = nestedRetryAfterMilliseconds(root);
   return {
     ...(invalidPreviousResponseId
       ? { code: "previous_response_not_found" }
@@ -889,6 +925,7 @@ function typedUpstreamFailure(text: string): TypedUpstreamFailure | null {
         ? { parameter }
         : {}),
     reasonCode,
+    ...(retryAfterMs === null ? {} : { retryAfterMs }),
   };
 }
 
@@ -984,6 +1021,7 @@ interface PrevisibleStreamInspection {
   readonly response: ResponsesProxyResponse;
   readonly failureData?: string;
   readonly failureCode: string | null;
+  readonly retryAfterMs?: number;
   readonly failureParameter?: string;
   readonly failureShape: string | null;
   readonly failureEnvelope: MaterializedFailureResponse["failureEnvelope"] | null;
@@ -1113,6 +1151,7 @@ async function inspectPrevisibleStream(
     return {
       response,
       failureCode: inspection?.failureCode ?? null,
+      ...(inspection?.retryAfterMs === undefined ? {} : { retryAfterMs: inspection.retryAfterMs }),
       ...(inspection?.failureParameter === undefined
         ? {}
         : { failureParameter: inspection.failureParameter }),
@@ -1296,7 +1335,12 @@ function jsonFailureInspection(
   httpStatus?: number,
 ): Pick<
   MaterializedFailureResponse,
-  "staleAnchorFailure" | "failureCode" | "failureParameter" | "failureShape" | "failureEnvelope"
+  | "staleAnchorFailure"
+  | "failureCode"
+  | "retryAfterMs"
+  | "failureParameter"
+  | "failureShape"
+  | "failureEnvelope"
 > {
   const failure = typedUpstreamFailure(text);
   let message: unknown;
@@ -1350,6 +1394,7 @@ function jsonFailureInspection(
   return {
     staleAnchorFailure: typedStaleAnchorFailure(failure, message),
     failureCode: failure?.reasonCode ?? null,
+    ...(failure?.retryAfterMs === undefined ? {} : { retryAfterMs: failure.retryAfterMs }),
     ...(failure?.parameter === undefined
       ? {}
       : { failureParameter: safeFailureParameter(failure.parameter) }),
@@ -1368,7 +1413,12 @@ function failureInspection(
   response: ResponsesProxyResponse,
 ): Pick<
   MaterializedFailureResponse,
-  "staleAnchorFailure" | "failureCode" | "failureParameter" | "failureShape" | "failureEnvelope"
+  | "staleAnchorFailure"
+  | "failureCode"
+  | "retryAfterMs"
+  | "failureParameter"
+  | "failureShape"
+  | "failureEnvelope"
 > {
   if (text.trim().length === 0) {
     return {
@@ -2254,6 +2304,7 @@ export function createAccountAwareResponsesHandler(options: {
             attempt,
             fallback: staleRecoveryAttempts === 0,
             replay: staleRecoveryAttempts > 0,
+            accountChanged: alternate.accountId !== currentSelection.accountId,
             failureCode: "credential-unavailable",
           });
           if (anchorSource === "session-injected" && freshReplayBody !== undefined) {
@@ -2278,6 +2329,7 @@ export function createAccountAwareResponsesHandler(options: {
 
       let response: ResponsesProxyResponse | null = null;
       let failureReasonCode: string | null = null;
+      let providerRetryAfterMs: number | null = null;
       let failure: HttpFailure | null = null;
       const attemptStartedAt = now().getTime();
       try {
@@ -2410,6 +2462,7 @@ export function createAccountAwareResponsesHandler(options: {
           if (inspected !== null) {
             response = inspected.response;
             failureReasonCode = inspected.failureCode;
+            providerRetryAfterMs = inspected.retryAfterMs ?? null;
           }
           if (
             inspected !== null &&
@@ -2500,7 +2553,7 @@ export function createAccountAwareResponsesHandler(options: {
         const classified = classifyUpstreamFailure(
           response.status,
           failureReasonCode,
-          retryAfterMilliseconds(response.headers ?? {}, now()),
+          retryAfterMilliseconds(response.headers ?? {}, now()) ?? providerRetryAfterMs,
         );
         if (classified === null && response.status >= 200 && response.status < 300) {
           const previsible = await inspectPrevisibleStream(response, {
@@ -2529,7 +2582,9 @@ export function createAccountAwareResponsesHandler(options: {
               : classifyUpstreamFailure(
                   response.status,
                   previsible.failureCode,
-                  retryAfterMilliseconds(response.headers ?? {}, now()),
+                  retryAfterMilliseconds(response.headers ?? {}, now()) ??
+                    previsible.retryAfterMs ??
+                    null,
                 );
           if (previsibleClassification !== null) {
             failure = previsibleClassification;
@@ -2551,7 +2606,9 @@ export function createAccountAwareResponsesHandler(options: {
               : classifyUpstreamFailure(
                   response.status,
                   applicationFailure.failureCode,
-                  retryAfterMilliseconds(response.headers ?? {}, now()),
+                  retryAfterMilliseconds(response.headers ?? {}, now()) ??
+                    previsible.retryAfterMs ??
+                    null,
                 );
           if (applicationFailureClassification !== null) {
             failure = applicationFailureClassification;
@@ -2838,6 +2895,21 @@ export function createAccountAwareResponsesHandler(options: {
         "model-capacity",
         "rate-limit",
       ].includes(failure.kind);
+      // A typed pre-visible overload is account-local in practice. If the
+      // provider supplied a positive not-before hint, fail over immediately
+      // when a replay-safe alternate exists; the circuit records the hint as
+      // the failed account's cooldown. If no hint exists, allow one retry on
+      // the current account before asking the selector for another account.
+      // Generic server retries, quota handling and replay barriers are unchanged.
+      const overloadFailure =
+        failureReasonCode === "server_is_overloaded" &&
+        request.oneRunAccountId === undefined &&
+        canReplayOnAnotherAccount;
+      const overloadSameAccountRetries = overloadFailure
+        ? failure.retryAfterMs !== null && failure.retryAfterMs > 0
+          ? 0
+          : Math.min(1, requestRetryPolicy.maxAttemptsPerAccount - 1)
+        : requestRetryPolicy.maxAttemptsPerAccount - 1;
       if (failure.kind === "model-unsupported") {
         try {
           await options.selector.recordModelUnsupported?.({
@@ -2864,7 +2936,7 @@ export function createAccountAwareResponsesHandler(options: {
         hasAlternateAccount: true,
         allowAuthenticationReplay,
         sameAccountRetriesUsed: retriesOnCurrentAccount,
-        maxSameAccountRetries: requestRetryPolicy.maxAttemptsPerAccount - 1,
+        maxSameAccountRetries: overloadSameAccountRetries,
         retryTransientErrors: requestRetryPolicy.retryTransientErrors,
         retryCapacityErrors: requestRetryPolicy.retryCapacityErrors,
         retryTransientOnSameAccount: true,
@@ -2903,7 +2975,7 @@ export function createAccountAwareResponsesHandler(options: {
         allowPoolRetry: canReplayOnAnotherAccount && poolRetryableFailure,
         allowAuthenticationReplay,
         sameAccountRetriesUsed: retriesOnCurrentAccount,
-        maxSameAccountRetries: requestRetryPolicy.maxAttemptsPerAccount - 1,
+        maxSameAccountRetries: overloadSameAccountRetries,
         retryTransientErrors: requestRetryPolicy.retryTransientErrors,
         retryCapacityErrors: requestRetryPolicy.retryCapacityErrors,
         retryTransientOnSameAccount: true,

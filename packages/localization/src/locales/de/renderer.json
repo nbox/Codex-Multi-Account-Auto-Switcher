@@ -1,6 +1,7 @@
 {
   "app": {
     "recovery": {
+      "accountSwitches": "Kontowechsel: {{switches}}",
       "awaitingEvent": "Antwort begonnen · erstes Ereignis ausstehend",
       "title": "Automatische Wiederholungsversuche",
       "request": "Anfrage {{id}}",
@@ -27,6 +28,7 @@
       },
       "reason": {
         "quota": "Nutzungslimit des Kontos erreicht",
+        "overload": "Die OpenAI-Server sind überlastet",
         "server": "Vorübergehender Serverfehler",
         "capacity": "Modell vorübergehend ausgelastet",
         "rate-limit": "Anfragelimit erreicht",

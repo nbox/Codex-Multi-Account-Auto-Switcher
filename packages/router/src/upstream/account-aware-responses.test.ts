@@ -133,6 +133,94 @@ describe("account-aware response handler", () => {
     },
   );
 
+  it("moves immediately to the next eligible account when overload has retry-after", async () => {
+    const state = ports();
+    const sends: AccountId[] = [];
+    const delays: number[] = [];
+    const overload =
+      'data: {"type":"error","error":{"code":"server_is_overloaded","headers":{"retry-after":"371","retry-after-ms":"371000"}}}\n\n';
+    state.selectorMock
+      .mockReset()
+      .mockResolvedValueOnce({ accountId: ACCOUNT_ID, providerAccountId: PROVIDER_ACCOUNT_ID })
+      .mockResolvedValueOnce({ accountId: ACCOUNT_ID_B, providerAccountId: "provider-account-2" });
+    state.upstreamMock.mockImplementation(({ accountId }) => {
+      sends.push(accountId);
+      if (sends.length < 2) {
+        return Promise.resolve({
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+          body: overload,
+        });
+      }
+      return Promise.resolve({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: "data: ok\n\n",
+      });
+    });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 4,
+          maxAttemptsPerAccount: 10,
+          retryIntervalMs: 1_000,
+        }),
+      retryDelay: (milliseconds) => {
+        delays.push(milliseconds);
+        return Promise.resolve();
+      },
+      retryJitter: () => 0,
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({ status: 200, body: "data: ok\n\n" });
+    expect(sends).toEqual([ACCOUNT_ID, ACCOUNT_ID_B]);
+    expect(delays).toEqual([]);
+  });
+
+  it("waits for retry-after when overload has no eligible alternate", async () => {
+    const state = ports();
+    const delays: number[] = [];
+    const overload =
+      'data: {"type":"error","error":{"code":"server_is_overloaded","headers":{"retry-after":"371","retry-after-ms":"371000"}}}\n\n';
+    state.selectorMock.mockReset().mockResolvedValue({
+      accountId: ACCOUNT_ID,
+      providerAccountId: PROVIDER_ACCOUNT_ID,
+    });
+    state.upstreamMock
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: overload,
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: "data: ok\n\n",
+      });
+    const handler = createAccountAwareResponsesHandler({
+      ...state,
+      retryPolicy: () =>
+        Promise.resolve({
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+          maxAttempts: 3,
+          maxAttemptsPerAccount: 10,
+          retryIntervalMs: 1_000,
+        }),
+      retryDelay: (milliseconds) => {
+        delays.push(milliseconds);
+        return Promise.resolve();
+      },
+      retryJitter: () => 0,
+    });
+
+    await expect(handler(request())).resolves.toMatchObject({ status: 200, body: "data: ok\n\n" });
+    expect(delays).toEqual([371_000]);
+  });
+
   it.each(["buffered", "streamed"] as const)(
     "does not record incomplete output as success (%s)",
     async (kind) => {

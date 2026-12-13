@@ -93,6 +93,36 @@ describe("RecoveryProgress", () => {
     expect(state.snapshot()[0]).toMatchObject({ attempt: 2, nextRetryAt: 6000 });
   });
 
+  it("exposes overload cause and counts only actual account fallbacks", () => {
+    const state = new RecoveryProgress(() => 1000);
+    state.observe({ ...base, phase: "accepted" });
+    state.observe({
+      ...base,
+      phase: "upstream-response",
+      upstreamStatus: 200,
+      upstreamErrorCode: "server_is_overloaded",
+      failureCategory: "upstream-server",
+      eventType: "failure:sse-error",
+    });
+    state.observe({
+      ...base,
+      phase: "replay",
+      attempt: 1,
+      retryDelayMs: 1_000,
+      failureCode: "transient-retry",
+      upstreamErrorCode: "server_is_overloaded",
+      failureCategory: "upstream-server",
+    });
+    state.observe({
+      ...base,
+      phase: "fallback",
+      attempt: 2,
+      accountChanged: true,
+      failureCode: "server",
+    });
+    expect(state.snapshot()[0]).toMatchObject({ reason: "overload", accountSwitches: 1 });
+  });
+
   it("keeps a short-lived, deduplicated stop with independent attempt and time budgets", () => {
     let now = 1000;
     const state = new RecoveryProgress(() => now);

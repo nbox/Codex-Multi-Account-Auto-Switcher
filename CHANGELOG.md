@@ -11,6 +11,14 @@ Notable user-visible changes are recorded here.
 - Automatic routing changes accounts on quota exhaustion before returning a visible error. Image
   operations stop on ambiguous upstream results instead of inviting a second submission.
 
+## 0.1.10
+
+- Automatic recovery switches to another eligible account immediately when a pre-visible
+  server overload includes a provider retry-after hint, while retaining the failed account's
+  cooldown and the existing long-lived pool recovery window.
+- Recovery diagnostics show the overload cause, current phase, attempt details, and actual
+  account switches without changing chat history or adding backups.
+
 ## 0.1.9
 
 - Seamless manual ↔ automatic routing is enabled by default for development and public builds.

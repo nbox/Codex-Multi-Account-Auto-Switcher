@@ -13,6 +13,7 @@ const REASON_KEYS = {
   capacity: "renderer:app.recovery.reason.capacity",
   "rate-limit": "renderer:app.recovery.reason.rate-limit",
   quota: "renderer:app.recovery.reason.quota",
+  overload: "renderer:app.recovery.reason.overload",
   server: "renderer:app.recovery.reason.server",
   transport: "renderer:app.recovery.reason.transport",
   unavailable: "renderer:app.recovery.reason.unavailable",
@@ -116,31 +117,42 @@ export function RecoveryStatus() {
               {recoveries.map((entry) => {
                 const seconds =
                   entry.nextRetryAt === null ? 0 : Math.ceil((entry.nextRetryAt - now) / 1_000);
+                const phase =
+                  entry.phase === "request"
+                    ? t("renderer:app.recovery.requesting")
+                    : entry.phase === "response"
+                      ? t("renderer:app.recovery.awaitingEvent")
+                      : seconds > 0
+                        ? t("renderer:app.recovery.next", { seconds })
+                        : t("renderer:app.recovery.waiting");
                 return (
                   <li key={entry.requestId}>
-                    {requestDetails(entry)}
-                    <span>{t(REASON_KEYS[entry.reason])}</span>
-                    <span>
-                      {t("renderer:app.recovery.elapsed", {
-                        minutes: Math.floor(Math.max(0, now - entry.startedAt) / 60_000),
-                      })}
-                    </span>
-                    <span>
-                      {entry.phase === "request"
-                        ? t("renderer:app.recovery.requesting")
-                        : entry.phase === "response"
-                          ? t("renderer:app.recovery.awaitingEvent")
-                          : seconds > 0
-                            ? t("renderer:app.recovery.next", { seconds })
-                            : t("renderer:app.recovery.waiting")}
-                    </span>
-                    {entry.deadlineAt === null || entry.deadlineAt <= now ? null : (
+                    <div className="recovery-status__row">
+                      <strong>{phase}</strong>
+                      <span>{t(REASON_KEYS[entry.reason])}</span>
+                    </div>
+                    <div className="recovery-status__row recovery-status__meta">
+                      {requestDetails(entry)}
+                      {(entry.accountSwitches ?? 0) > 0 ? (
+                        <span>
+                          {t("renderer:app.recovery.accountSwitches", {
+                            switches: entry.accountSwitches,
+                          })}
+                        </span>
+                      ) : null}
                       <span>
-                        {t("renderer:app.recovery.remaining", {
-                          minutes: Math.ceil((entry.deadlineAt - now) / 60_000),
+                        {t("renderer:app.recovery.elapsed", {
+                          minutes: Math.floor(Math.max(0, now - entry.startedAt) / 60_000),
                         })}
                       </span>
-                    )}
+                      {entry.deadlineAt === null || entry.deadlineAt <= now ? null : (
+                        <span>
+                          {t("renderer:app.recovery.remaining", {
+                            minutes: Math.ceil((entry.deadlineAt - now) / 60_000),
+                          })}
+                        </span>
+                      )}
+                    </div>
                   </li>
                 );
               })}
@@ -161,7 +173,7 @@ export function RecoveryStatus() {
           <details>
             <summary>{t("renderer:app.recovery.details")}</summary>
             <ul>
-              <li>{requestDetails(stop)}</li>
+              <li className="recovery-status__row recovery-status__meta">{requestDetails(stop)}</li>
             </ul>
           </details>
         </section>

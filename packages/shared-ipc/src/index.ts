@@ -100,6 +100,7 @@ export const quotaRefreshChangedEventSchema = appStatusRequestSchema;
 
 export const ROUTER_RECOVERY_STATUS_LIMIT = 16;
 const recoveryReasonSchema = z.enum([
+  "overload",
   "server",
   "capacity",
   "rate-limit",
@@ -149,6 +150,7 @@ export const appStatusResponseSchema = z
             maxAttempts: z.number().int().positive().optional(),
             phase: z.enum(["waiting", "request", "response"]),
             reason: recoveryReasonSchema,
+            accountSwitches: z.number().int().nonnegative().optional(),
             nextRetryAt: z.number().finite().nonnegative().nullable(),
             deadlineAt: z.number().finite().nonnegative().nullable(),
           })

@@ -1,6 +1,7 @@
 {
   "app": {
     "recovery": {
+      "accountSwitches": "계정 전환: {{switches}}회",
       "awaitingEvent": "응답 시작 · 첫 이벤트 대기 중",
       "title": "자동 재시도 중",
       "request": "요청 {{id}}",
@@ -27,6 +28,7 @@
       },
       "reason": {
         "quota": "계정 사용 한도에 도달함",
+        "overload": "OpenAI 서버가 과부하 상태입니다",
         "server": "일시적인 서버 오류",
         "capacity": "모델이 일시적으로 혼잡함",
         "rate-limit": "요청 빈도 제한",

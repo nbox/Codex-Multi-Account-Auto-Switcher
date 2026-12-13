@@ -1,6 +1,7 @@
 {
   "app": {
     "recovery": {
+      "accountSwitches": "Changements de compte : {{switches}}",
       "awaitingEvent": "Réponse commencée · en attente du premier événement",
       "title": "Nouvelles tentatives automatiques",
       "request": "Requête {{id}}",
@@ -27,6 +28,7 @@
       },
       "reason": {
         "quota": "Limite d’utilisation du compte atteinte",
+        "overload": "Les serveurs d’OpenAI sont surchargés",
         "server": "Erreur temporaire du serveur",
         "capacity": "Modèle temporairement saturé",
         "rate-limit": "Limite de fréquence des requêtes",

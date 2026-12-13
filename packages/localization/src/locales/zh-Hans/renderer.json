@@ -1,6 +1,7 @@
 {
   "app": {
     "recovery": {
+      "accountSwitches": "账号切换次数：{{switches}}",
       "awaitingEvent": "服务器已响应 · 正在等待首个事件",
       "title": "正在自动重试",
       "request": "请求 {{id}}",
@@ -27,6 +28,7 @@
       },
       "reason": {
         "quota": "已达到账号使用上限",
+        "overload": "OpenAI 服务器过载",
         "server": "服务器暂时出错",
         "capacity": "模型暂时繁忙",
         "rate-limit": "请求频率限制",

@@ -50,6 +50,50 @@ describe("RecoveryStatus", () => {
     expect(details?.textContent).not.toContain("Next attempt in 0 s");
   });
 
+  it("shows overload separately from other server errors and only counts actual account switches", async () => {
+    const now = Date.now();
+    const status: AppStatusResponse = {
+      ...baseStatus,
+      recoveries: [
+        {
+          requestId: "12345678-overload",
+          startedAt: now,
+          attempt: 3,
+          maxAttempts: 20,
+          phase: "response",
+          reason: "overload",
+          accountSwitches: 1,
+          nextRetryAt: null,
+          deadlineAt: null,
+        },
+        {
+          requestId: "87654321-server",
+          startedAt: now,
+          attempt: 2,
+          maxAttempts: 20,
+          phase: "waiting",
+          reason: "server",
+          nextRetryAt: now + 15_000,
+          deadlineAt: null,
+        },
+      ],
+    };
+    installRendererApi({ getAppStatus: vi.fn().mockResolvedValue(status) });
+    render(<RecoveryStatus />);
+
+    const summary = await screen.findByRole("status");
+    expect(summary.textContent).toContain("Requests: 2");
+    expect(summary.textContent).not.toContain("Account switches");
+    const disclosure = screen.getByText("Details");
+    fireEvent.click(disclosure);
+    const rows = screen.getAllByRole("listitem");
+    expect(rows[0]?.textContent).toContain("OpenAI servers are overloaded");
+    expect(rows[0]?.textContent).toContain("Account switches: 1");
+    expect(rows[1]?.textContent).toContain("Temporary server error");
+    expect(rows[1]?.textContent).toContain("Next attempt in");
+    expect(rows[1]?.textContent).not.toContain("Account switches");
+  });
+
   it.each([
     ["attempts", "capacity", "All retry attempts were used"],
     ["bound-quota", "quota", "This request must stay on the original account"],

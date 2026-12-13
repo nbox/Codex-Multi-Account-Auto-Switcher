@@ -1,6 +1,7 @@
 {
   "app": {
     "recovery": {
+      "accountSwitches": "アカウントの切り替え: {{switches}} 回",
       "awaitingEvent": "応答開始 · 最初のイベントを待機中",
       "title": "自動再試行中",
       "request": "リクエスト {{id}}",
@@ -27,6 +28,7 @@
       },
       "reason": {
         "quota": "アカウントの利用上限に達しました",
+        "overload": "OpenAI のサーバーが混雑しています",
         "server": "一時的なサーバーエラー",
         "capacity": "モデルが一時的に混雑しています",
         "rate-limit": "リクエスト頻度の制限",

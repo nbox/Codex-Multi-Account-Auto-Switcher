@@ -14,12 +14,14 @@ interface ObservedRequest {
   progress?: RouterRecoveryStatus;
   released?: true;
   streamFailure?: RouterRecoveryStatus["reason"];
+  accountSwitches?: number;
 }
 
 function failureReason(
   event: RouterProtocolTraceEvent,
 ): RouterRecoveryStatus["reason"] | undefined {
   const code = event.failureCode;
+  if (event.upstreamErrorCode === "server_is_overloaded") return "overload";
   const providerFailure =
     event.upstreamErrorCode === undefined
       ? undefined
@@ -145,14 +147,25 @@ export class RecoveryProgress {
       event.phase === "fallback" ||
       event.phase === "recovery-heartbeat";
     if (!recovering && (previous === undefined || event.phase !== "upstream-send")) return;
+    if (event.phase === "fallback" && event.accountChanged === true) {
+      request.accountSwitches = (request.accountSwitches ?? 0) + 1;
+    }
     const maxAttempts = event.maxAttempts ?? previous?.maxAttempts;
+    const observedReason = failureReason(event);
+    const reason =
+      event.phase === "fallback" && previous?.reason === "overload" && observedReason === "server"
+        ? previous.reason
+        : (observedReason ?? previous?.reason ?? "unknown");
     request.progress = {
       requestId: id,
       startedAt: request.startedAt,
       attempt: event.attempt ?? previous?.attempt ?? 0,
       ...(maxAttempts === undefined ? {} : { maxAttempts }),
       phase: recovering ? "waiting" : "request",
-      reason: failureReason(event) ?? previous?.reason ?? "unknown",
+      reason,
+      ...(request.accountSwitches === undefined
+        ? {}
+        : { accountSwitches: request.accountSwitches }),
       nextRetryAt:
         recovering && event.retryDelayMs !== undefined ? this.now() + event.retryDelayMs : null,
       deadlineAt:

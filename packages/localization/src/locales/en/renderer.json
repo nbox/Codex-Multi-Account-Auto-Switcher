@@ -1,6 +1,7 @@
 {
   "app": {
     "recovery": {
+      "accountSwitches": "Account switches: {{switches}}",
       "awaitingEvent": "Response started · waiting for the first event",
       "title": "Retrying automatically",
       "request": "Request {{id}}",
@@ -27,6 +28,7 @@
       },
       "reason": {
         "quota": "Account usage limit reached",
+        "overload": "OpenAI servers are overloaded",
         "server": "Temporary server error",
         "capacity": "Model temporarily at capacity",
         "rate-limit": "Request rate limit",

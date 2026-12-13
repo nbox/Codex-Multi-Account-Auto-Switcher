@@ -180,6 +180,77 @@ describe("account-aware response handler", () => {
     expect(delays).toEqual([]);
   });
 
+  it.each(["buffered", "streamed"] as const)(
+    "reads retry-after from response.failed error headers (%s)",
+    async (kind) => {
+      const state = ports();
+      const sends: AccountId[] = [];
+      const delays: number[] = [];
+      const failed = `data: ${JSON.stringify({
+        type: "response.failed",
+        response: {
+          status: "failed",
+          error: {
+            code: "server_is_overloaded",
+            headers: { "retry-after": "371", "retry-after-ms": "371000" },
+          },
+        },
+      })}\n\n`;
+      state.selectorMock
+        .mockReset()
+        .mockResolvedValueOnce({ accountId: ACCOUNT_ID, providerAccountId: PROVIDER_ACCOUNT_ID })
+        .mockResolvedValueOnce({
+          accountId: ACCOUNT_ID_B,
+          providerAccountId: "provider-account-2",
+        });
+      state.upstreamMock.mockImplementation(({ accountId }) => {
+        sends.push(accountId);
+        return Promise.resolve(
+          sends.length === 1
+            ? {
+                status: 200,
+                headers: { "content-type": "text/event-stream" },
+                body:
+                  kind === "buffered"
+                    ? failed
+                    : (async function* () {
+                        await Promise.resolve();
+                        yield failed;
+                      })(),
+              }
+            : {
+                status: 200,
+                headers: { "content-type": "text/event-stream" },
+                body: "data: ok\n\n",
+              },
+        );
+      });
+      const handler = createAccountAwareResponsesHandler({
+        ...state,
+        retryPolicy: () =>
+          Promise.resolve({
+            retryTransientErrors: true,
+            retryCapacityErrors: true,
+            maxAttempts: 3,
+            maxAttemptsPerAccount: 10,
+            retryIntervalMs: 1_000,
+          }),
+        retryDelay: (milliseconds) => {
+          delays.push(milliseconds);
+          return Promise.resolve();
+        },
+        retryJitter: () => 0,
+      });
+
+      await expect(handler(request())).resolves.toMatchObject({
+        status: 200,
+        body: "data: ok\n\n",
+      });
+      expect(sends).toEqual([ACCOUNT_ID, ACCOUNT_ID_B]);
+      expect(delays).toEqual([]);
+    },
+  );
+
   it("waits for retry-after when overload has no eligible alternate", async () => {
     const state = ports();
     const delays: number[] = [];

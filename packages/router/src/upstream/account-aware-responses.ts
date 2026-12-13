@@ -615,30 +615,36 @@ function retryAfterMilliseconds(
 
 /** Reads only the provider's documented nested error.headers retry hints. */
 function nestedRetryAfterMilliseconds(root: Readonly<Record<string, unknown>>): number | null {
-  const error = root["error"];
-  if (typeof error !== "object" || error === null || Array.isArray(error)) return null;
-  const headers = (error as Record<string, unknown>)["headers"];
-  if (typeof headers !== "object" || headers === null || Array.isArray(headers)) return null;
-  const values = headers as Record<string, unknown>;
-  const milliseconds = values["retry-after-ms"];
-  const parsedMilliseconds =
-    typeof milliseconds === "number"
-      ? milliseconds
-      : typeof milliseconds === "string" && milliseconds.trim().length > 0
-        ? Number(milliseconds.trim())
-        : NaN;
-  if (Number.isFinite(parsedMilliseconds) && parsedMilliseconds >= 0) {
-    return Math.min(MAX_LONG_RECOVERY_RETRY_AFTER_MS, Math.round(parsedMilliseconds));
+  const errors: unknown[] = [root["error"]];
+  const response = root["response"];
+  if (typeof response === "object" && response !== null && !Array.isArray(response)) {
+    errors.push((response as Record<string, unknown>)["error"]);
   }
-  const seconds = values["retry-after"];
-  const parsedSeconds =
-    typeof seconds === "number"
-      ? seconds
-      : typeof seconds === "string" && seconds.trim().length > 0
-        ? Number(seconds.trim())
-        : NaN;
-  if (Number.isFinite(parsedSeconds) && parsedSeconds >= 0) {
-    return Math.min(MAX_LONG_RECOVERY_RETRY_AFTER_MS, Math.round(parsedSeconds * 1_000));
+  for (const error of errors) {
+    if (typeof error !== "object" || error === null || Array.isArray(error)) continue;
+    const headers = (error as Record<string, unknown>)["headers"];
+    if (typeof headers !== "object" || headers === null || Array.isArray(headers)) continue;
+    const values = headers as Record<string, unknown>;
+    const milliseconds = values["retry-after-ms"];
+    const parsedMilliseconds =
+      typeof milliseconds === "number"
+        ? milliseconds
+        : typeof milliseconds === "string" && milliseconds.trim().length > 0
+          ? Number(milliseconds.trim())
+          : NaN;
+    if (Number.isFinite(parsedMilliseconds) && parsedMilliseconds >= 0) {
+      return Math.min(MAX_LONG_RECOVERY_RETRY_AFTER_MS, Math.round(parsedMilliseconds));
+    }
+    const seconds = values["retry-after"];
+    const parsedSeconds =
+      typeof seconds === "number"
+        ? seconds
+        : typeof seconds === "string" && seconds.trim().length > 0
+          ? Number(seconds.trim())
+          : NaN;
+    if (Number.isFinite(parsedSeconds) && parsedSeconds >= 0) {
+      return Math.min(MAX_LONG_RECOVERY_RETRY_AFTER_MS, Math.round(parsedSeconds * 1_000));
+    }
   }
   // Nested provider hints are durations, not HTTP-date headers. Do not parse
   // arbitrary strings or walk user-controlled response fields.

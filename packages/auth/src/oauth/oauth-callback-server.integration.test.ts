@@ -58,6 +58,21 @@ describe("OAuth callback server", () => {
     await expect(fetch(listener.callbackUrl)).rejects.toThrow();
   });
 
+  it("uses the development callback scheme when requested", async () => {
+    const listener = await startOAuthCallbackServer("fixture-state", testBinding(), {
+      protocolScheme: "codex-switcher-dev",
+    });
+    activeListeners.push(listener);
+    const response = await fetch(
+      `${listener.callbackUrl}?code=fixture-authorization-code&state=fixture-state`,
+    );
+    const body = await response.text();
+    expect(response.status).toBe(200);
+    expect(body).toContain("codex-switcher-dev://open");
+    expect(body).not.toContain("codex-switcher://open");
+    await expect(listener.result).resolves.toMatchObject({ type: "authorization-code" });
+  });
+
   it("returns a typed failure, writes no secret to the response and closes on invalid state", async () => {
     const listener = await startOAuthCallbackServer("expected-state", testBinding());
     activeListeners.push(listener);

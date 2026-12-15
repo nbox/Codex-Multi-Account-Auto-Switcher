@@ -158,6 +158,9 @@ describe("desktop packaging configuration", () => {
       pathToFileURL(path.join(projectRoot, "apps/desktop/electron-builder.config.mjs")).href
     )) as { readonly default: unknown };
     expect(configuration).toMatchObject({
+      appId: "com.codexswitcher.desktop",
+      productName: "Codex Switcher",
+      protocols: [{ name: "Codex Switcher", schemes: ["codex-switcher"] }],
       mac: { icon: "build/icon.icns" },
       dmg: { icon: "build/icon.icns" },
       win: { icon: "build/icon.ico" },
@@ -180,6 +183,13 @@ describe("desktop packaging configuration", () => {
     expect(desktopManifest.scripts?.["build"]).toContain("build:licenses");
     expect(desktopManifest.scripts?.["build"]).toContain("build:development-main");
     expect(desktopManifest.productName).toBe("Codex Switcher");
+    const product = metadata["product"] as Record<string, unknown>;
+    expect(product).toMatchObject({
+      productName: "Codex Switcher",
+      applicationId: "com.codexswitcher.desktop",
+      bundleName: "Codex Multi-Account Auto-Switcher",
+      executableName: "codex-multi-account-auto-switcher",
+    });
     expect(desktopBootstrapSource).toContain("app.setName(SAFE_STORAGE_APPLICATION_NAME)");
     expect(desktopBootstrapSource).toContain('"Codex Switcher"');
     expect(desktopBootstrapSource).toContain('electron.app.setPath(\n    "userData"');
@@ -193,7 +203,10 @@ describe("desktop packaging configuration", () => {
     expect(developmentLauncherSource).toContain("registerWithLaunchServices !== false");
     expect(developmentLauncherSource).toContain("launcher-metadata.json");
     expect(developmentLauncherSource).toContain("lsregister");
-    expect(developmentLauncherSource).toContain("codex-switcher");
+    expect(developmentLauncherSource).toContain('schemes: ["codex-switcher-dev"]');
+    expect(developmentLauncherSource).toContain(
+      'CODEX_SWITCHER_PROTOCOL_SCHEME = "codex-switcher-dev"',
+    );
     expect(developmentLauncherSource).toContain("afterPack:");
     expect(developmentLauncherSource).toContain("development-runtime.json");
     expect(developmentLauncherSource).toContain('["--verify", "--deep", "--strict"');
@@ -201,6 +214,7 @@ describe("desktop packaging configuration", () => {
     expect(developmentRuntimeSource).toContain('"Library", "Caches", "Codex Switcher"');
     expect(developmentRuntimeSource).toContain('"build", "development-runtime", "main"');
     expect(developmentStartSource).toContain("macosRuntime?.applicationDirectory");
+    expect(developmentStartSource).toContain('CODEX_SWITCHER_PROTOCOL_SCHEME = "codex-switcher-dev"');
     expect(developmentStartSource).toContain('spawnSync("/usr/bin/open"');
     expect(developmentStartSource).toContain('"/usr/bin/pkill"');
     expect(developmentStartSource).toContain("the stalled development process was stopped");

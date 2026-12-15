@@ -15,7 +15,7 @@ export default {
   electronVersion,
   asar: true,
   npmRebuild: false,
-  protocols: [{ name: "Codex Switcher", schemes: ["codex-switcher"] }],
+  protocols: [{ name: "Codex Switcher Development", schemes: ["codex-switcher-dev"] }],
   afterPack: path.resolve(import.meta.dirname, "../scripts/after-pack.cjs"),
   directories: { output },
   files: ["main.cjs", "package.json"],

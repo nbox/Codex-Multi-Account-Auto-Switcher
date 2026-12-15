@@ -84,6 +84,9 @@ const launchArguments = [desktopDirectory];
 const environment = { ...process.env };
 delete environment.ELECTRON_RUN_AS_NODE;
 environment.CODEX_SWITCHER_DEV_TRACE ??= "1";
+// Development callbacks must never resolve to an installed production app,
+// regardless of whether the platform uses the macOS launcher or raw Electron.
+environment.CODEX_SWITCHER_PROTOCOL_SCHEME = "codex-switcher-dev";
 environment.CODEX_SWITCHER_DEVELOPMENT_APP_PATH =
   macosRuntime?.applicationDirectory ?? desktopDirectory;
 

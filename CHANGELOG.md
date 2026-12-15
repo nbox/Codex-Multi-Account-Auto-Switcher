@@ -11,6 +11,13 @@ Notable user-visible changes are recorded here.
 - Automatic routing changes accounts on quota exhaustion before returning a visible error. Image
   operations stop on ambiguous upstream results instead of inviting a second submission.
 
+## 0.1.11
+
+- Unified the released macOS display identity as Codex Switcher while preserving the legacy bundle
+  path, artifact names, and data locations for in-place upgrades.
+- Isolated development OAuth callbacks on `codex-switcher-dev` so they cannot launch an installed
+  release application; release and Homebrew packaging checks now validate both identities.
+
 ## 0.1.10
 
 - Automatic recovery switches to another eligible account immediately when a pre-visible

@@ -9,6 +9,9 @@ const SOCKET_TIMEOUT_MS = 5_000;
 const DEFAULT_CALLBACK_TIMEOUT_MS = 5 * 60 * 1_000;
 const MAX_CALLBACK_TIMEOUT_MS = 15 * 60 * 1_000;
 
+export type OAuthProtocolScheme = "codex-switcher" | "codex-switcher-dev";
+const DEFAULT_OAUTH_PROTOCOL_SCHEME: OAuthProtocolScheme = "codex-switcher";
+
 export interface OAuthCallbackBinding {
   readonly listenHost: string;
   readonly port: number;
@@ -26,6 +29,7 @@ export type OAuthCallbackDispatcher = (requestTarget: string) => OAuthCallbackDi
 export interface OAuthCallbackServerOptions {
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
+  readonly protocolScheme?: OAuthProtocolScheme;
 }
 
 export interface OAuthCallbackServer {
@@ -47,7 +51,7 @@ function responseHeaders(contentType: string): Record<string, string> {
   };
 }
 
-function callbackPage(outcome: "success" | "failure"): string {
+function callbackPage(outcome: "success" | "failure", protocolScheme: OAuthProtocolScheme): string {
   const success = outcome === "success";
   const title = success ? "Authorization complete" : "Authorization could not be completed";
   const heading = success ? "Account connected" : "Please return to Codex Switcher";
@@ -60,7 +64,7 @@ function callbackPage(outcome: "success" | "failure"): string {
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    ${success ? '<meta http-equiv="refresh" content="0;url=codex-switcher://open">' : ""}
+    ${success ? `<meta http-equiv="refresh" content="0;url=${protocolScheme}://open">` : ""}
     <title>${title}</title>
     <style>
       :root { color-scheme: dark; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
@@ -79,7 +83,7 @@ function callbackPage(outcome: "success" | "failure"): string {
       <div class="icon" aria-hidden="true">${icon}</div>
       <h1>${heading}</h1>
       <p>${description}</p>
-      <a href="codex-switcher://open">Open Codex Switcher</a>
+      <a href="${protocolScheme}://open">Open Codex Switcher</a>
       <small>You can close this tab after returning to the app.</small>
     </main>
   </body>
@@ -161,6 +165,7 @@ export async function startOAuthCallbackRouterServer(
 ): Promise<OAuthCallbackServer> {
   validateBinding(binding);
   const timeoutMs = validateTimeout(options.timeoutMs ?? DEFAULT_CALLBACK_TIMEOUT_MS);
+  const protocolScheme = options.protocolScheme ?? DEFAULT_OAUTH_PROTOCOL_SCHEME;
   if (options.signal?.aborted) {
     throw new OAuthProtocolError("CALLBACK_CANCELLED", "OAuth callback was cancelled");
   }
@@ -215,12 +220,12 @@ export async function startOAuthCallbackRouterServer(
       }
       if (dispatchResult.callback.type === "authorization-code") {
         response.writeHead(200, responseHeaders("text/html; charset=utf-8"));
-        response.end(callbackPage("success"), () => {
+        response.end(callbackPage("success", protocolScheme), () => {
           if (dispatchResult.terminal) settle(dispatchResult.callback);
         });
       } else {
         response.writeHead(400, responseHeaders("text/html; charset=utf-8"));
-        response.end(callbackPage("failure"), () => {
+        response.end(callbackPage("failure", protocolScheme), () => {
           if (dispatchResult.terminal) settle(dispatchResult.callback);
         });
       }

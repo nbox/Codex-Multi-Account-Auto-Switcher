@@ -985,6 +985,11 @@ export async function createAccountRuntime(
   const authorization = new AccountAuthorizationService({
     browser: createElectronOAuthBrowser(),
     enrollment,
+    protocolScheme:
+      process.env["CODEX_SWITCHER_DEVELOPMENT_APP_PATH"] !== undefined &&
+      process.env["CODEX_SWITCHER_PROTOCOL_SCHEME"] === "codex-switcher-dev"
+        ? "codex-switcher-dev"
+        : "codex-switcher",
   });
   const nativeAuthModeRef: { current?: NativeAuthModeManager } = {};
   const refresh = new RefreshCoordinator({

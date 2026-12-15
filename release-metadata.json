@@ -13,7 +13,7 @@
     "caskSlug": "codex-multi-account-auto-switcher"
   },
   "product": {
-    "productName": "Codex Multi-Account Auto-Switcher",
+    "productName": "Codex Switcher",
     "applicationId": "com.codexswitcher.desktop",
     "bundleName": "Codex Multi-Account Auto-Switcher",
     "executableName": "codex-multi-account-auto-switcher"

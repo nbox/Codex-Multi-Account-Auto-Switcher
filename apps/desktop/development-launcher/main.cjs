@@ -4,6 +4,9 @@ const { pathToFileURL } = require("node:url");
 const electron = require("electron");
 
 electron.app.setName("Codex Switcher");
+// Keep OAuth callbacks from selecting an installed production app while the
+// development launcher is running.
+process.env.CODEX_SWITCHER_PROTOCOL_SCHEME = "codex-switcher-dev";
 
 const applicationDirectory = process.env.CODEX_SWITCHER_DEVELOPMENT_APP_PATH;
 if (

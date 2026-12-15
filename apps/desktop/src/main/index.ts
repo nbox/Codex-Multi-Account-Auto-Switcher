@@ -97,7 +97,7 @@ import {
 import { readManualUpgradeSource } from "./updates/release-source.js";
 import { FileLocalePreferenceStore } from "./localization/locale-preference-store.js";
 import { DesktopLocalizationService } from "./localization/desktop-localization-service.js";
-import { isTrustedDeepLink } from "./deep-link.js";
+import { isTrustedDeepLink, type CodexSwitcherProtocol } from "./deep-link.js";
 import { startupErrorPresentation } from "./startup-error-message.js";
 import { UsageChangeRoutingEventSink } from "./usage/usage-change-routing-event-sink.js";
 import { DesktopStorageActions } from "./storage/desktop-storage-actions.js";
@@ -128,11 +128,16 @@ const logSinks = new CompositeLogSink([
 ]);
 const logger = new RedactedLogger(logSinks);
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
+const protocolScheme: CodexSwitcherProtocol =
+  process.env["CODEX_SWITCHER_DEVELOPMENT_APP_PATH"] !== undefined &&
+  process.env["CODEX_SWITCHER_PROTOCOL_SCHEME"] === "codex-switcher-dev"
+    ? "codex-switcher-dev"
+    : "codex-switcher";
 let openWindowFromDeepLink: (() => void) | undefined;
 let pendingDeepLink = false;
 
 function handleDeepLink(value: string): void {
-  if (!isTrustedDeepLink(value)) return;
+  if (!isTrustedDeepLink(value, protocolScheme)) return;
   if (openWindowFromDeepLink === undefined) {
     pendingDeepLink = true;
     return;
@@ -153,14 +158,15 @@ function registerProtocolClient(): void {
     : [process.execPath, developmentApplicationPath];
   try {
     const registered = app.isPackaged
-      ? app.setAsDefaultProtocolClient("codex-switcher")
+      ? app.setAsDefaultProtocolClient(protocolScheme)
       : app.setAsDefaultProtocolClient(
-          "codex-switcher",
+          protocolScheme,
           registrationArguments[0],
           registrationArguments.slice(1),
         );
     logger.info("DEEP_LINK_PROTOCOL_REGISTERED", "OAuth callback protocol handler registered", {
       packaged: app.isPackaged,
+      protocolScheme,
       registered,
       ...(app.isPackaged
         ? {}
@@ -175,7 +181,7 @@ function registerProtocolClient(): void {
     logger.warn(
       "DEEP_LINK_PROTOCOL_REGISTRATION_FAILED",
       "OAuth callback protocol handler could not be registered",
-      { packaged: app.isPackaged, error },
+      { packaged: app.isPackaged, protocolScheme, error },
     );
   }
 }
@@ -184,7 +190,7 @@ if (!hasSingleInstanceLock) {
   app.quit();
 } else {
   app.on("second-instance", (_event, commandLine) => {
-    const deepLink = commandLine.find((argument) => isTrustedDeepLink(argument));
+    const deepLink = commandLine.find((argument) => isTrustedDeepLink(argument, protocolScheme));
     if (deepLink !== undefined) handleDeepLink(deepLink);
   });
   app.on("open-url", (event, url) => {
@@ -1271,7 +1277,9 @@ async function startDesktopApplication(): Promise<void> {
   });
   openWindow();
   if (process.platform === "win32") {
-    const startupDeepLink = process.argv.find((argument) => isTrustedDeepLink(argument));
+    const startupDeepLink = process.argv.find((argument) =>
+      isTrustedDeepLink(argument, protocolScheme),
+    );
     if (startupDeepLink !== undefined) pendingDeepLink = true;
   }
   if (pendingDeepLink) {

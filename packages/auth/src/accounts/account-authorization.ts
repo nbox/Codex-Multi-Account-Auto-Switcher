@@ -13,6 +13,7 @@ import {
   type OAuthCallbackDispatch,
   type OAuthCallbackDispatcher,
   type OAuthCallbackServer,
+  type OAuthProtocolScheme,
 } from "../oauth/node-callback-server.js";
 import { MANAGED_OAUTH_CALLBACK } from "../oauth/oauth-constants.js";
 import {
@@ -57,6 +58,7 @@ export interface AccountAuthorizationServiceOptions {
   readonly enrollment: AccountEnrollmentService;
   readonly registry?: OAuthFlowRegistry;
   readonly binding?: OAuthCallbackBinding;
+  readonly protocolScheme?: OAuthProtocolScheme;
   readonly startCallbackServer?: (
     dispatch: OAuthCallbackDispatcher,
     binding: OAuthCallbackBinding,
@@ -127,9 +129,15 @@ export class AccountAuthorizationService {
     this.#enrollment = options.enrollment;
     this.#registry = options.registry ?? new OAuthFlowRegistry();
     this.#binding = options.binding ?? MANAGED_OAUTH_CALLBACK;
+    const protocolScheme = options.protocolScheme;
     this.#startCallbackServer =
       options.startCallbackServer ??
-      ((dispatch, binding) => startOAuthCallbackRouterServer(dispatch, binding));
+      ((dispatch, binding) =>
+        startOAuthCallbackRouterServer(
+          dispatch,
+          binding,
+          protocolScheme === undefined ? {} : { protocolScheme },
+        ));
     this.#exchange =
       options.exchange ??
       ((input) =>

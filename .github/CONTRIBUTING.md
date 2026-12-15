@@ -150,7 +150,9 @@ the task. Source checks alone do not establish that a live integration works.
 
 Development builds and public installers use the seamless provider route. A mode change
 switches the endpoint, not the chat's provider ID.
-The legacy `codex-switcher` ID remains routable in both modes. In manual mode its
+The production `codex-switcher` ID remains stable for released builds. The development launcher
+uses a separate `codex-switcher-dev` scheme so OAuth callbacks cannot select an installed release.
+In manual mode its
 configuration has no Switcher address or token. Mode changes do not scan, rewrite, or
 copy chat history. Startup and ordinary restart do not upgrade an existing binding.
 

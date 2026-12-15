@@ -46,6 +46,8 @@ describe("Homebrew Cask renderer", () => {
       "/releases/download/v#{version}/codex-switcher-#{version}-macos-#{arch}.dmg",
     );
     expect(cask).toContain("com.apple.quarantine");
+    expect(cask).toContain("~/Library/Application Support/Codex Multi-Account Auto-Switcher");
+    expect(cask).toContain("~/Library/Logs/Codex Multi-Account Auto-Switcher");
     expect(cask).toContain("depends_on macos: :tahoe");
     expect(cask).toContain(
       'binary "#{appdir}/Codex Switcher.app/Contents/Resources/codex-routerctl/codex-routerctl"',

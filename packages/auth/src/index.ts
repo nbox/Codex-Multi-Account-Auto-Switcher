@@ -47,6 +47,7 @@ export {
   type OAuthCallbackBinding,
   type OAuthCallbackServer,
   type OAuthCallbackServerOptions,
+  type OAuthProtocolScheme,
 } from "./oauth/node-callback-server.js";
 export {
   createOAuthAuthorizationRequest,

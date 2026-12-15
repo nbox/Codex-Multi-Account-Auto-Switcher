@@ -213,6 +213,14 @@ jobs:
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$x64_app/Contents/Info.plist" |
             grep -Fx "com.codexswitcher.desktop"
           for app_bundle in "$arm_app" "$x64_app"; do
+            /usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" "$app_bundle/Contents/Info.plist" |
+              grep -Fx "Codex Switcher"
+            /usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$app_bundle/Contents/Info.plist" |
+              grep -Fx "Codex Multi-Account Auto-Switcher"
+            /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes:0" "$app_bundle/Contents/Info.plist" |
+              grep -Fx "codex-switcher"
+          done
+          for app_bundle in "$arm_app" "$x64_app"; do
             cli_directory="$app_bundle/Contents/Resources/codex-routerctl"
             test -x "$cli_directory/codex-routerctl"
             test -s "$cli_directory/codex-routerctl.mjs"

@@ -67,7 +67,7 @@ export function renderCask(metadata: ReleaseMetadata, version: string, hashes: C
 
   zap trash: [
     "~/Library/Application Support/${metadata.product.productName}",
-    // Keep cleanup compatible with releases that used the legacy display name.
+    # Keep cleanup compatible with releases that used the legacy display name.
     "~/Library/Application Support/Codex Multi-Account Auto-Switcher",
     "~/Library/Preferences/${metadata.product.applicationId}.plist",
     "~/Library/Saved Application State/${metadata.product.applicationId}.savedState",

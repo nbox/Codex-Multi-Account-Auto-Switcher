@@ -11,6 +11,11 @@ Notable user-visible changes are recorded here.
 - Automatic routing changes accounts on quota exhaustion before returning a visible error. Image
   operations stop on ambiguous upstream results instead of inviting a second submission.
 
+## 0.1.12
+
+- Rebuilt the release after the identity/protocol correction so GitHub Actions publishes the
+  updated installers and release metadata.
+
 ## 0.1.11
 
 - Unified the released macOS display identity as Codex Switcher while preserving the legacy bundle

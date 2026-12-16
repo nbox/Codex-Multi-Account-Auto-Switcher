@@ -52,18 +52,18 @@ describe("public repository entry", () => {
   it("keeps download, Homebrew, first-use, signing, and non-affiliation guidance visible", async () => {
     const files = await contents();
     const readme = files["README.md"];
-    const orderedMarkers = [
+    const orderedMarkers: readonly (string | RegExp)[] = [
       "[Latest Release]",
       "## What you can do",
       "## Download and install",
-      "### Homebrew",
+      /^###\s+(?:\p{Extended_Pictographic}\uFE0F?\s*)?Homebrew\b/mu,
       "## First use",
       "## Keep long tasks running",
       "## Recovery",
     ];
     let previous = -1;
     for (const marker of orderedMarkers) {
-      const next = readme.indexOf(marker);
+      const next = typeof marker === "string" ? readme.indexOf(marker) : readme.search(marker);
       expect(next, `${marker} must appear in README.md`).toBeGreaterThan(previous);
       previous = next;
     }

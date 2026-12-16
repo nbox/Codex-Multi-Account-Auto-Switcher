@@ -50,7 +50,7 @@ test("opens the desktop shell, keeps the service alive when hidden, and shuts do
     await expect(
       access(path.join(actualUserDataDirectory, "metadata.sqlite3")),
     ).resolves.toBeUndefined();
-    await expect(page).toHaveTitle("Codex Multi-Account Auto-Switcher");
+    await expect(page).toHaveTitle("Codex Switcher");
     await expect(page.getByRole("region", { name: "Current status" })).toBeVisible();
     await expect(page.locator("#accounts-list-title")).toBeVisible();
     await expect(page.locator(".account-list, .accounts-empty")).toBeVisible();

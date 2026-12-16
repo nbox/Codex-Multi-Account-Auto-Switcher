@@ -214,7 +214,9 @@ describe("desktop packaging configuration", () => {
     expect(developmentRuntimeSource).toContain('"Library", "Caches", "Codex Switcher"');
     expect(developmentRuntimeSource).toContain('"build", "development-runtime", "main"');
     expect(developmentStartSource).toContain("macosRuntime?.applicationDirectory");
-    expect(developmentStartSource).toContain('CODEX_SWITCHER_PROTOCOL_SCHEME = "codex-switcher-dev"');
+    expect(developmentStartSource).toContain(
+      'CODEX_SWITCHER_PROTOCOL_SCHEME = "codex-switcher-dev"',
+    );
     expect(developmentStartSource).toContain('spawnSync("/usr/bin/open"');
     expect(developmentStartSource).toContain('"/usr/bin/pkill"');
     expect(developmentStartSource).toContain("the stalled development process was stopped");

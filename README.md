@@ -29,7 +29,7 @@ Open the [latest release](https://github.com/nbox/Codex-Multi-Account-Auto-Switc
 
 On Mac, open the DMG and drag Switcher into **Applications**. On Windows, run the EXE. The installers lack a trusted publisher signature. [Verify the checksum before running the installer and see what to do if Gatekeeper or SmartScreen blocks it](docs/installation.md).
 
-### Homebrew (macOS)
+### 🍺 Homebrew (macOS)
 
 If [Homebrew](https://brew.sh/) is installed, run this in Terminal, then open Switcher from **Applications**:
 

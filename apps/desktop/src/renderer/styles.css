@@ -3067,6 +3067,61 @@ h1 {
   border: 0;
 }
 
+.update-dialog-backdrop {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(4 8 13 / 76%);
+  backdrop-filter: blur(5px);
+}
+
+.update-dialog {
+  display: grid;
+  width: min(520px, 100%);
+  gap: 16px;
+  padding: 26px;
+  border: 1px solid #3b4655;
+  border-radius: 18px;
+  background: #151b24;
+  box-shadow: 0 24px 80px rgb(0 0 0 / 55%);
+}
+
+.update-dialog h2,
+.update-dialog p {
+  margin: 0;
+}
+
+.update-dialog h2 {
+  color: #f1f5fb;
+  font-size: 1.35rem;
+}
+
+.update-dialog > p:not(.section-kicker) {
+  color: #97a4b6;
+  line-height: 1.55;
+}
+
+.update-dialog__options {
+  display: grid;
+  gap: 10px;
+}
+
+.update-dialog__options label {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  color: #d7dfeb;
+}
+
+.update-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
 .confirmation-dialog__automatic-selection p {
   margin: 8px 0 0;
   color: #97a4b6;

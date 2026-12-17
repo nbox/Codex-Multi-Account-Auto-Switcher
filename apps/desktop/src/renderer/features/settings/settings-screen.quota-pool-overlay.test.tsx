@@ -62,10 +62,15 @@ function apiFixture(initialEnabled: boolean) {
       currentVersion: "0.1.0",
       latestVersion: null,
       updateAvailable: false,
+      downloadUrl: null,
+      skippedVersion: null,
+      updatesDisabled: false,
       checkedAt: null,
     }),
     checkManualUpgrade: vi.fn<RendererApi["checkManualUpgrade"]>(),
     openManualUpgradePage: vi.fn<RendererApi["openManualUpgradePage"]>(),
+    setManualUpgradePreferences: vi.fn<RendererApi["setManualUpgradePreferences"]>(),
+    openManualUpgradeDownload: vi.fn<RendererApi["openManualUpgradeDownload"]>(),
     getUsageHistoryStatus: vi.fn<RendererApi["getUsageHistoryStatus"]>().mockResolvedValue({
       apiVersion: 1,
       storage: {
@@ -138,6 +143,9 @@ describe("SettingsScreen quota-pool overlay preference", () => {
       currentVersion: "0.1.0",
       latestVersion: null,
       updateAvailable: false,
+      downloadUrl: null,
+      skippedVersion: null,
+      updatesDisabled: false,
       checkedAt: null,
     } as const;
     api.getManualUpgradeStatus.mockResolvedValue(upgrade);

@@ -6,6 +6,7 @@ import {
 } from "@codex-switcher/shared-ipc";
 
 import type { ManualUpgradeSource } from "./release-source.js";
+import type { UpdatePreferenceStore, UpdatePreferences } from "./update-preference-store.js";
 
 const MAX_RESPONSE_BYTES = 64 * 1024;
 
@@ -23,6 +24,9 @@ export interface ManualUpgradeActionsOptions {
   readonly source: ManualUpgradeSource;
   readonly latestReleaseClient: LatestReleaseClient;
   readonly openExternal: (url: string) => Promise<void>;
+  readonly platform?: NodeJS.Platform;
+  readonly architecture?: string;
+  readonly preferences?: UpdatePreferenceStore;
   readonly now?: () => Date;
 }
 
@@ -101,6 +105,9 @@ export class ManualUpgradeActions {
   readonly #source;
   readonly #latestReleaseClient;
   readonly #openExternal;
+  readonly #platform;
+  readonly #architecture;
+  readonly #preferences;
   readonly #now;
   #status: ManualUpgradeStatusResponse;
 
@@ -109,13 +116,20 @@ export class ManualUpgradeActions {
     this.#source = options.source;
     this.#latestReleaseClient = options.latestReleaseClient;
     this.#openExternal = options.openExternal;
+    this.#platform = options.platform ?? process.platform;
+    this.#architecture = options.architecture ?? process.arch;
+    this.#preferences = options.preferences;
     this.#now = options.now ?? (() => new Date());
+    const preferences = this.#readPreferences();
     this.#status = {
       apiVersion: IPC_API_VERSION,
       supported: options.source.enabled,
       currentVersion: this.#currentVersion.value,
       latestVersion: null,
       updateAvailable: false,
+      downloadUrl: null,
+      skippedVersion: preferences.skippedVersion,
+      updatesDisabled: preferences.updatesDisabled,
       checkedAt: null,
     };
   }
@@ -131,13 +145,45 @@ export class ManualUpgradeActions {
       this.#source.repository,
     );
     const latestVersion = parsePlainSemVer(latest.version);
+    const preferences = this.#readPreferences();
+    const updateAvailable =
+      compareSemVer(latestVersion, this.#currentVersion) > 0 &&
+      !preferences.updatesDisabled &&
+      preferences.skippedVersion !== latestVersion.value;
     this.#status = {
       apiVersion: IPC_API_VERSION,
       supported: true,
       currentVersion: this.#currentVersion.value,
       latestVersion: latestVersion.value,
-      updateAvailable: compareSemVer(latestVersion, this.#currentVersion) > 0,
+      updateAvailable,
+      downloadUrl: this.#downloadUrl(latestVersion.value),
+      skippedVersion: preferences.skippedVersion,
+      updatesDisabled: preferences.updatesDisabled,
       checkedAt: this.#now().toISOString(),
+    };
+    return this.#status;
+  }
+
+  public async setPreferences(input: {
+    readonly version: string;
+    readonly skipVersion: boolean;
+    readonly disableUpdates: boolean;
+  }): Promise<ManualUpgradeStatusResponse> {
+    const version = parsePlainSemVer(input.version).value;
+    const preferences: UpdatePreferences = {
+      skippedVersion: input.skipVersion ? version : null,
+      updatesDisabled: input.disableUpdates,
+    };
+    if (this.#preferences !== undefined) await this.#preferences.write(preferences);
+    this.#status = {
+      ...this.#status,
+      skippedVersion: preferences.skippedVersion,
+      updatesDisabled: preferences.updatesDisabled,
+      updateAvailable:
+        this.#status.latestVersion !== null &&
+        this.#status.latestVersion !== preferences.skippedVersion &&
+        !preferences.updatesDisabled &&
+        compareSemVer(parsePlainSemVer(this.#status.latestVersion), this.#currentVersion) > 0,
     };
     return this.#status;
   }
@@ -148,5 +194,40 @@ export class ManualUpgradeActions {
       `https://github.com/${this.#source.owner}/${this.#source.repository}/releases/latest`,
     );
     return { apiVersion: IPC_API_VERSION, opened: true };
+  }
+
+  public async openDownload(): Promise<OpenManualUpgradePageResponse> {
+    if (this.#status.downloadUrl === null) {
+      throw new Error("No compatible installer is available");
+    }
+    await this.#openExternal(this.#status.downloadUrl);
+    return { apiVersion: IPC_API_VERSION, opened: true };
+  }
+
+  #readPreferences(): UpdatePreferences {
+    return this.#preferences?.read() ?? { skippedVersion: null, updatesDisabled: false };
+  }
+
+  #downloadUrl(version: string): string | null {
+    const artifacts = this.#source.artifacts;
+    if (artifacts === undefined) return null;
+    const template =
+      this.#platform === "darwin" && this.#architecture === "arm64"
+        ? artifacts.macosArm64Dmg
+        : this.#platform === "darwin" && this.#architecture === "x64"
+          ? artifacts.macosX64Dmg
+          : this.#platform === "win32" && this.#architecture === "x64"
+            ? artifacts.windowsX64Installer
+            : null;
+    return template === null
+      ? null
+      : "https://github.com/" +
+          this.#source.owner +
+          "/" +
+          this.#source.repository +
+          "/releases/download/v" +
+          version +
+          "/" +
+          template.replaceAll("$" + "{version}", version);
   }
 }

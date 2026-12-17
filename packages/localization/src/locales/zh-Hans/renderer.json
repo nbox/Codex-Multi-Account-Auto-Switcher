@@ -955,5 +955,14 @@
     "upToDate": "没有更新的版本。",
     "updateAvailable": "版本 {{version}} 可用。请从发布页面手动下载。",
     "updateManual": "应用只手动检查和下载版本，不会自动更新。"
+  },
+  "updates": {
+    "kicker": "有可用更新",
+    "title": "版本 {{version}} 已就绪",
+    "description": "下载适用于此电脑的安装程序。应用不会自动安装它。",
+    "skipVersion": "跳过此版本",
+    "disableUpdates": "不再显示更新",
+    "close": "关闭",
+    "download": "下载"
   }
 }

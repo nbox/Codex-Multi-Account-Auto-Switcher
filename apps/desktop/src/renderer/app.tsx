@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { effectiveQuotaRemainingPercent } from "@codex-switcher/core";
 
 import { ActivityIndicator } from "./components/activity-indicator.js";
+import { UpdateAvailableDialog } from "./components/update-available-dialog.js";
 import { RecoveryStatus } from "./components/recovery-status.js";
 import { NativeSwitchGuardStatus } from "./components/native-switch-guard-banner.js";
 import { navigationItems, readRouteFromHash, routeToHash, type AppRoute } from "./navigation.js";
@@ -238,6 +239,10 @@ export function App() {
     readRouteFromHash(window.location.hash),
   );
   const [diagnosticsVisible, setDiagnosticsVisible] = useState(readDiagnosticsVisibility);
+  const [manualUpgrade, setManualUpgrade] = useState<Awaited<
+    ReturnType<typeof window.codexSwitcher.getManualUpgradeStatus>
+  > | null>(null);
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null);
   const [setupGuideFirstLaunch] = useState(readSetupGuideFirstLaunch);
   const [setupGuideExpanded, setSetupGuideExpanded] = useState(setupGuideFirstLaunch);
   const pageTitle = useRef<HTMLHeadingElement>(null);
@@ -252,6 +257,37 @@ export function App() {
       window.removeEventListener("hashchange", handleHashChange);
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    void window.codexSwitcher
+      .checkManualUpgrade()
+      .then((status) => {
+        if (active) setManualUpgrade(status);
+      })
+      .catch(() => {
+        // Update checks are best-effort and must not block startup.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const saveUpdatePreferences = async (skipVersion: boolean, disableUpdates: boolean) => {
+    if (manualUpgrade?.latestVersion === null || manualUpgrade?.latestVersion === undefined) return;
+    const status = await window.codexSwitcher.setManualUpgradePreferences(
+      manualUpgrade.latestVersion,
+      skipVersion,
+      disableUpdates,
+    );
+    setManualUpgrade(status);
+    setDismissedUpdateVersion(manualUpgrade.latestVersion);
+  };
+
+  const downloadUpdate = async (skipVersion: boolean, disableUpdates: boolean) => {
+    await saveUpdatePreferences(skipVersion, disableUpdates);
+    await window.codexSwitcher.openManualUpgradeDownload();
+  };
 
   useEffect(() => {
     const handleVisibilityChange = (event: Event) => {
@@ -323,6 +359,17 @@ export function App() {
           <SettingsScreen />
         )}
       </main>
+      {manualUpgrade?.updateAvailable === true &&
+      manualUpgrade.latestVersion !== null &&
+      manualUpgrade.downloadUrl !== null &&
+      manualUpgrade.latestVersion !== dismissedUpdateVersion ? (
+        <UpdateAvailableDialog
+          onClose={() => setDismissedUpdateVersion(manualUpgrade.latestVersion)}
+          onDownload={downloadUpdate}
+          onPreferences={saveUpdatePreferences}
+          status={manualUpgrade}
+        />
+      ) : null}
     </div>
   );
 }

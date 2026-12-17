@@ -95,6 +95,7 @@ import {
   ManualUpgradeActions,
 } from "./updates/manual-upgrade-actions.js";
 import { readManualUpgradeSource } from "./updates/release-source.js";
+import { FileUpdatePreferenceStore } from "./updates/update-preference-store.js";
 import { FileLocalePreferenceStore } from "./localization/locale-preference-store.js";
 import { DesktopLocalizationService } from "./localization/desktop-localization-service.js";
 import { isTrustedDeepLink, type CodexSwitcherProtocol } from "./deep-link.js";
@@ -1050,6 +1051,12 @@ async function startDesktopApplication(): Promise<void> {
       source: manualUpgradeSource,
       latestReleaseClient: new GitHubLatestReleaseClient(),
       openExternal: (url) => shell.openExternal(url),
+      platform: process.platform,
+      architecture: process.arch,
+      preferences: new FileUpdatePreferenceStore(
+        path.join(applicationDataDirectory, "update-preferences.json"),
+        process.platform,
+      ),
     }),
     codexVersionActions: new CodexVersionActions({
       platform: process.platform,

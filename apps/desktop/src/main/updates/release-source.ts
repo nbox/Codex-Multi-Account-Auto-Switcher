@@ -7,6 +7,11 @@ export interface ManualUpgradeSource {
   readonly enabled: boolean;
   readonly owner: string;
   readonly repository: string;
+  readonly artifacts?: {
+    readonly macosArm64Dmg: string;
+    readonly macosX64Dmg: string;
+    readonly windowsX64Installer: string;
+  };
 }
 
 function record(value: unknown, name: string): Record<string, unknown> {
@@ -25,6 +30,7 @@ export async function readManualUpgradeSource(filePath: string): Promise<ManualU
   const repository = github["repository"];
   const mode = root["mode"];
   const publicReleaseEnabled = distribution["publicReleaseEnabled"];
+  const artifacts = record(root["artifacts"] ?? {}, "release metadata artifacts");
   if (typeof owner !== "string" || !GITHUB_LOGIN.test(owner)) {
     throw new Error("Release metadata GitHub owner is invalid");
   }
@@ -41,5 +47,16 @@ export async function readManualUpgradeSource(filePath: string): Promise<ManualU
     enabled: mode === "production" && publicReleaseEnabled,
     owner,
     repository,
+    ...(typeof artifacts["macosArm64Dmg"] === "string" &&
+    typeof artifacts["macosX64Dmg"] === "string" &&
+    typeof artifacts["windowsX64Installer"] === "string"
+      ? {
+          artifacts: {
+            macosArm64Dmg: artifacts["macosArm64Dmg"],
+            macosX64Dmg: artifacts["macosX64Dmg"],
+            windowsX64Installer: artifacts["windowsX64Installer"],
+          },
+        }
+      : {}),
   };
 }

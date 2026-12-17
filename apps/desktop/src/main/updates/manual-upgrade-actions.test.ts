@@ -3,11 +3,24 @@ import { describe, expect, it, vi } from "vitest";
 import { GitHubLatestReleaseClient, ManualUpgradeActions } from "./manual-upgrade-actions.js";
 
 describe("manual upgrade actions", () => {
-  it("detects a newer release but never downloads an installer", async () => {
+  it("detects a newer release and opens the platform installer", async () => {
     const openExternal = vi.fn().mockResolvedValue(undefined);
+    const preferences = {
+      read: vi.fn().mockReturnValue({ skippedVersion: null, updatesDisabled: false }),
+      write: vi.fn().mockResolvedValue(undefined),
+    };
     const actions = new ManualUpgradeActions({
       currentVersion: "1.0.0",
-      source: { enabled: true, owner: "product-owner", repository: "codex-switcher" },
+      source: {
+        enabled: true,
+        owner: "product-owner",
+        repository: "codex-switcher",
+        artifacts: {
+          macosArm64Dmg: "codex-switcher-\${version}-macos-arm64.dmg",
+          macosX64Dmg: "codex-switcher-\${version}-macos-x64.dmg",
+          windowsX64Installer: "codex-switcher-\${version}-windows-x64-setup.exe",
+        },
+      },
       latestReleaseClient: {
         getLatest: vi.fn().mockResolvedValue({
           version: "1.1.0",
@@ -16,17 +29,63 @@ describe("manual upgrade actions", () => {
       },
       openExternal,
       now: () => new Date("2026-07-23T10:00:00.000Z"),
+      platform: "darwin",
+      architecture: "arm64",
+      preferences,
     });
 
     await expect(actions.check()).resolves.toMatchObject({
       currentVersion: "1.0.0",
       latestVersion: "1.1.0",
       updateAvailable: true,
+      downloadUrl:
+        "https://github.com/product-owner/codex-switcher/releases/download/v1.1.0/codex-switcher-1.1.0-macos-arm64.dmg",
+    });
+    await actions.openDownload();
+    expect(openExternal).toHaveBeenCalledWith(
+      "https://github.com/product-owner/codex-switcher/releases/download/v1.1.0/codex-switcher-1.1.0-macos-arm64.dmg",
+    );
+    await actions.setPreferences({ version: "1.1.0", skipVersion: true, disableUpdates: false });
+    expect(preferences.write).toHaveBeenCalledWith({
+      skippedVersion: "1.1.0",
+      updatesDisabled: false,
     });
     await expect(actions.openReleasePage()).resolves.toEqual({ apiVersion: 1, opened: true });
     expect(openExternal).toHaveBeenCalledWith(
       "https://github.com/product-owner/codex-switcher/releases/latest",
     );
+  });
+
+  it.each([
+    ["darwin", "x64", "codex-switcher-1.1.0-macos-x64.dmg"],
+    ["win32", "x64", "codex-switcher-1.1.0-windows-x64-setup.exe"],
+  ] as const)("selects the %s/%s installer", async (platform, architecture, artifact) => {
+    const actions = new ManualUpgradeActions({
+      currentVersion: "1.0.0",
+      source: {
+        enabled: true,
+        owner: "product-owner",
+        repository: "codex-switcher",
+        artifacts: {
+          macosArm64Dmg: "codex-switcher-\${version}-macos-arm64.dmg",
+          macosX64Dmg: "codex-switcher-\${version}-macos-x64.dmg",
+          windowsX64Installer: "codex-switcher-\${version}-windows-x64-setup.exe",
+        },
+      },
+      latestReleaseClient: {
+        getLatest: vi.fn().mockResolvedValue({
+          version: "1.1.0",
+          url: "https://github.com/product-owner/codex-switcher/releases/tag/v1.1.0",
+        }),
+      },
+      openExternal: vi.fn().mockResolvedValue(undefined),
+      platform,
+      architecture,
+    });
+
+    await expect(actions.check()).resolves.toMatchObject({
+      downloadUrl: `https://github.com/product-owner/codex-switcher/releases/download/v1.1.0/${artifact}`,
+    });
   });
 
   it("remains disabled for fixture metadata", async () => {

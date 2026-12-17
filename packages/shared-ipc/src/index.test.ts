@@ -1192,17 +1192,20 @@ describe("shared IPC contract", () => {
     }
   });
 
-  it("defines a manual-only upgrade boundary without an installer payload", () => {
+  it("defines a manual-only upgrade boundary with a validated installer URL", () => {
     const response = manualUpgradeStatusResponseSchema.parse({
       apiVersion: IPC_API_VERSION,
       supported: true,
       currentVersion: "1.0.0",
       latestVersion: "1.1.0",
       updateAvailable: true,
+      downloadUrl: "https://example.invalid/setup.exe",
+      skippedVersion: null,
+      updatesDisabled: false,
       checkedAt: "2026-07-23T10:00:00.000Z",
     });
     expect(response.updateAvailable).toBe(true);
-    expect(JSON.stringify(response)).not.toMatch(/download|installer|token|credential/i);
+    expect(response.downloadUrl).toContain("setup.exe");
     expect(() =>
       manualUpgradeStatusResponseSchema.parse({
         ...response,

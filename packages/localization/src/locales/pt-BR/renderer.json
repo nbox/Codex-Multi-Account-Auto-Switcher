@@ -983,5 +983,14 @@
     "upToDate": "Não há uma versão mais recente.",
     "updateAvailable": "A versão {{version}} está disponível. Baixe-a manualmente na página da versão.",
     "updateManual": "As versões são verificadas e baixadas manualmente; o aplicativo nunca se atualiza sozinho."
+  },
+  "updates": {
+    "kicker": "Atualização disponível",
+    "title": "A versão {{version}} está pronta",
+    "description": "Baixe o instalador adequado para este computador. O aplicativo não o instalará automaticamente.",
+    "skipVersion": "Ignorar esta versão",
+    "disableUpdates": "Não mostrar atualizações futuras",
+    "close": "Fechar",
+    "download": "Baixar"
   }
 }

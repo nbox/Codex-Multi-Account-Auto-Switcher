@@ -3,6 +3,7 @@ import {
   manualUpgradeRequestSchema,
   manualUpgradeStatusResponseSchema,
   openManualUpgradePageResponseSchema,
+  setManualUpgradePreferencesRequestSchema,
   type ManualUpgradeStatusResponse,
   type OpenManualUpgradePageResponse,
 } from "@codex-switcher/shared-ipc";
@@ -14,6 +15,12 @@ export interface ManualUpgradeActionPort {
   get(): ManualUpgradeStatusResponse;
   check(): Promise<ManualUpgradeStatusResponse>;
   openReleasePage(): Promise<OpenManualUpgradePageResponse>;
+  setPreferences(input: {
+    readonly version: string;
+    readonly skipVersion: boolean;
+    readonly disableUpdates: boolean;
+  }): Promise<ManualUpgradeStatusResponse>;
+  openDownload(): Promise<OpenManualUpgradePageResponse>;
 }
 
 export class IpcManualUpgradeService implements LifecycleService {
@@ -37,11 +44,27 @@ export class IpcManualUpgradeService implements LifecycleService {
       manualUpgradeRequestSchema.parse(request);
       return openManualUpgradePageResponseSchema.parse(await this.actions.openReleasePage());
     });
+    this.endpoint.register(ipcChannels.setManualUpgradePreferences, async (request) => {
+      const parsed = setManualUpgradePreferencesRequestSchema.parse(request);
+      return manualUpgradeStatusResponseSchema.parse(
+        await this.actions.setPreferences({
+          version: parsed.version,
+          skipVersion: parsed.skipVersion,
+          disableUpdates: parsed.disableUpdates,
+        }),
+      );
+    });
+    this.endpoint.register(ipcChannels.openManualUpgradeDownload, async (request) => {
+      manualUpgradeRequestSchema.parse(request);
+      return openManualUpgradePageResponseSchema.parse(await this.actions.openDownload());
+    });
   }
 
   public stop(): void {
     this.endpoint.unregister(ipcChannels.getManualUpgradeStatus);
     this.endpoint.unregister(ipcChannels.checkManualUpgrade);
     this.endpoint.unregister(ipcChannels.openManualUpgradePage);
+    this.endpoint.unregister(ipcChannels.setManualUpgradePreferences);
+    this.endpoint.unregister(ipcChannels.openManualUpgradeDownload);
   }
 }

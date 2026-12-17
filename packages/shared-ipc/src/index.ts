@@ -73,6 +73,8 @@ export const ipcChannels = {
   getManualUpgradeStatus: "codex-switcher:manual-upgrade:status:get",
   checkManualUpgrade: "codex-switcher:manual-upgrade:check",
   openManualUpgradePage: "codex-switcher:manual-upgrade:open",
+  setManualUpgradePreferences: "codex-switcher:manual-upgrade:preferences:set",
+  openManualUpgradeDownload: "codex-switcher:manual-upgrade:download:open",
   listCodexVersions: "codex-switcher:codex-versions:list",
   openCodexVersionDownload: "codex-switcher:codex-versions:download",
   searchLogs: "codex-switcher:diagnostics:logs:search",
@@ -1656,7 +1658,18 @@ export const manualUpgradeStatusResponseSchema = z
     currentVersion: z.string().min(1).max(128),
     latestVersion: z.string().min(1).max(128).nullable(),
     updateAvailable: z.boolean(),
+    downloadUrl: z.string().url().nullable(),
+    skippedVersion: z.string().min(1).max(128).nullable(),
+    updatesDisabled: z.boolean(),
     checkedAt: timestampSchema.nullable(),
+  })
+  .strict();
+export const setManualUpgradePreferencesRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    version: z.string().min(1).max(128),
+    skipVersion: z.boolean(),
+    disableUpdates: z.boolean(),
   })
   .strict();
 export const openManualUpgradePageResponseSchema = z
@@ -1904,6 +1917,12 @@ export interface RendererApi {
   getManualUpgradeStatus(): Promise<ManualUpgradeStatusResponse>;
   checkManualUpgrade(): Promise<ManualUpgradeStatusResponse>;
   openManualUpgradePage(): Promise<OpenManualUpgradePageResponse>;
+  setManualUpgradePreferences(
+    version: string,
+    skipVersion: boolean,
+    disableUpdates: boolean,
+  ): Promise<ManualUpgradeStatusResponse>;
+  openManualUpgradeDownload(): Promise<OpenManualUpgradePageResponse>;
   listCodexVersions(forceRefresh?: boolean): Promise<CodexVersionsResponse>;
   openCodexVersionDownload(version: string): Promise<OpenCodexVersionDownloadResponse>;
   searchLogs(query: string): Promise<SearchLogsResponse>;

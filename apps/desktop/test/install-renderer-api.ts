@@ -49,6 +49,8 @@ const defaultApi: RendererApi = {
   onQuotaRefreshChanged: () => () => undefined,
   onNativeSwitchGuardChanged: () => () => undefined,
   openManualUpgradePage: unavailable,
+  setManualUpgradePreferences: unavailable,
+  openManualUpgradeDownload: unavailable,
   openCodexVersionDownload: unavailable,
   previewStorageCleanup: unavailable,
   recordRendererTrace: unavailable,

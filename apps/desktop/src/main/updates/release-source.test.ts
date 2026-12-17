@@ -32,6 +32,11 @@ describe("manual-upgrade release source", () => {
       JSON.stringify({
         mode: "production",
         github: { owner: "nbox", repository: "Codex-Multi-Account-Auto-Switcher" },
+        artifacts: {
+          macosArm64Dmg: "app-\${version}-macos-arm64.dmg",
+          macosX64Dmg: "app-\${version}-macos-x64.dmg",
+          windowsX64Installer: "app-\${version}-windows-x64.exe",
+        },
         distribution: { publicReleaseEnabled: true },
       }),
     );
@@ -39,6 +44,11 @@ describe("manual-upgrade release source", () => {
       enabled: true,
       owner: "nbox",
       repository: "Codex-Multi-Account-Auto-Switcher",
+      artifacts: {
+        macosArm64Dmg: "app-\${version}-macos-arm64.dmg",
+        macosX64Dmg: "app-\${version}-macos-x64.dmg",
+        windowsX64Installer: "app-\${version}-windows-x64.exe",
+      },
     });
   });
 });

@@ -969,5 +969,14 @@
     "upToDate": "Keine neuere Version verfügbar.",
     "updateAvailable": "Version {{version}} ist verfügbar. Manuell von der Release-Seite herunterladen.",
     "updateManual": "Releases werden manuell geprüft und geladen; die Anwendung aktualisiert sich nicht selbst."
+  },
+  "updates": {
+    "kicker": "Update verfügbar",
+    "title": "Version {{version}} ist verfügbar",
+    "description": "Laden Sie den passenden Installer für diesen Computer herunter. Die Anwendung installiert ihn nicht automatisch.",
+    "skipVersion": "Diese Version überspringen",
+    "disableUpdates": "Keine zukünftigen Updates anzeigen",
+    "close": "Schließen",
+    "download": "Herunterladen"
   }
 }

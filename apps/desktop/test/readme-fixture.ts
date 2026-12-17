@@ -158,6 +158,9 @@ const api: Partial<RendererApi> = {
       currentVersion: "0.1.0",
       latestVersion: "0.1.0",
       updateAvailable: false,
+      downloadUrl: null,
+      skippedVersion: null,
+      updatesDisabled: false,
       checkedAt: capturedAt,
     }),
   getUsageHistoryStatus: () =>

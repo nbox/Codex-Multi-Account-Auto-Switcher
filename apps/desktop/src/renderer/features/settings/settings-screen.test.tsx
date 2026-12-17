@@ -28,6 +28,9 @@ describe("SettingsPanel", () => {
           currentVersion: "0.1.0",
           latestVersion: "0.2.0",
           updateAvailable: true,
+          downloadUrl: "https://example.test/installer.dmg",
+          skippedVersion: null,
+          updatesDisabled: false,
           checkedAt: "2026-07-23T10:00:00.000Z",
         }}
         diagnosticsVisibilityForced={false}

@@ -11,6 +11,11 @@ Notable user-visible changes are recorded here.
 - Automatic routing changes accounts on quota exhaustion before returning a visible error. Image
   operations stop on ambiguous upstream results instead of inviting a second submission.
 
+## 0.1.16
+
+- Added a startup update prompt with platform-specific installer links and persistent options to
+  skip a release or disable future update notifications.
+
 ## 0.1.15
 
 - Automatic overload and model-capacity recovery now uses the configured retry and pool-round

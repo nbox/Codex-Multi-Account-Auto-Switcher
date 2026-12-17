@@ -13,6 +13,7 @@ const AUTOMATIC_POLICY_STATUS = {
   retryCapacityErrors: true,
   maxRetryAttempts: 20,
   maxRetryAttemptsPerAccount: 3,
+  poolRetryIntervalMs: 60_000,
 };
 
 class TestEndpoint implements IpcEndpoint {
@@ -107,6 +108,7 @@ describe("IpcRoutingService", () => {
         maxRetryAttemptsPerAccount: 3,
         recoveryTimeoutMs: 600_000,
         retryIntervalMs: 5_000,
+        poolRetryIntervalMs: 120_000,
       }),
     ).resolves.toMatchObject({ mode: "automatic" });
     await expect(
@@ -122,6 +124,7 @@ describe("IpcRoutingService", () => {
         maxRetryAttemptsPerAccount: 3,
         recoveryTimeoutMs: 600_000,
         retryIntervalMs: 5_000,
+        poolRetryIntervalMs: 120_000,
       }),
     );
 

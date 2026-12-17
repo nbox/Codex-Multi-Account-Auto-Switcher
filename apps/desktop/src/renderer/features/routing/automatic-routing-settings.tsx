@@ -7,6 +7,7 @@ import type { TranslationKey } from "@codex-switcher/localization";
 import {
   DEFAULT_RECOVERY_TIMEOUT_MS,
   DEFAULT_RETRY_INTERVAL_MS,
+  DEFAULT_POOL_RETRY_INTERVAL_MS,
   MAX_RECOVERY_TIMEOUT_MS,
   MAX_RETRY_ATTEMPTS,
 } from "@codex-switcher/core";
@@ -32,6 +33,16 @@ const RETRY_INTERVAL_OPTIONS = [
   [7_000, "7s"],
   [10_000, "10s"],
   [15_000, "15s"],
+] as const;
+const POOL_RETRY_INTERVAL_OPTIONS = [
+  [20_000, "20s"],
+  [30_000, "30s"],
+  [45_000, "45s"],
+  [60_000, "1m"],
+  [90_000, "1m 30s"],
+  [120_000, "2m"],
+  [180_000, "3m"],
+  [300_000, "5m"],
 ] as const;
 
 export interface AutomaticRoutingSettingsProps {
@@ -77,6 +88,7 @@ export function AutomaticRoutingSettings({
       maxRetryAttemptsPerAccount: routing.maxRetryAttemptsPerAccount ?? 3,
       recoveryTimeoutMs: routing.recoveryTimeoutMs ?? DEFAULT_RECOVERY_TIMEOUT_MS,
       retryIntervalMs: routing.retryIntervalMs ?? DEFAULT_RETRY_INTERVAL_MS,
+      poolRetryIntervalMs: routing.poolRetryIntervalMs ?? DEFAULT_POOL_RETRY_INTERVAL_MS,
       ...patch,
     });
 
@@ -267,7 +279,7 @@ export function AutomaticRoutingSettings({
           </select>
         </label>
         <label className="routing-attempt-limit">
-          <span>{t("renderer:integration.routing.retryInterval")}</span>
+          <span>{t("renderer:integration.routing.baseRetryInterval")}</span>
           <select
             onChange={(event) =>
               preferences({ retryIntervalMs: Number(event.currentTarget.value) })
@@ -280,13 +292,27 @@ export function AutomaticRoutingSettings({
               </option>
             ))}
           </select>
+          <small>{t("renderer:integration.routing.baseRetryIntervalHint")}</small>
         </label>
-        <small className="routing-policy-note">
-          {t("renderer:integration.routing.noSilentModelFallback")}
-        </small>
-        <small className="routing-policy-note">
-          {t("renderer:integration.routing.recoverySafetyNote")}
-        </small>
+        <label className="routing-attempt-limit">
+          <span>{t("renderer:integration.routing.poolRetryInterval")}</span>
+          <select
+            onChange={(event) =>
+              preferences({ poolRetryIntervalMs: Number(event.currentTarget.value) })
+            }
+            value={routing.poolRetryIntervalMs ?? DEFAULT_POOL_RETRY_INTERVAL_MS}
+          >
+            {POOL_RETRY_INTERVAL_OPTIONS.map(([milliseconds, label]) => (
+              <option key={milliseconds} value={milliseconds}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <small>
+            {t("renderer:integration.routing.poolRetryIntervalHint")}{" "}
+            {t("renderer:integration.routing.providerCooldownHint")}
+          </small>
+        </label>
       </fieldset>
 
       {saving ? (

@@ -40,6 +40,7 @@ describe("routing policy and token usage repositories", () => {
       maxRetryAttemptsPerAccount: 5,
       recoveryTimeoutMs: 28_800_000,
       retryIntervalMs: 5_000,
+      poolRetryIntervalMs: 60_000,
     });
     await repository.save({
       strategy: "round-robin",
@@ -54,6 +55,7 @@ describe("routing policy and token usage repositories", () => {
       maxRetryAttemptsPerAccount: 2,
       recoveryTimeoutMs: 600_000,
       retryIntervalMs: 5_000,
+      poolRetryIntervalMs: 60_000,
       updatedAt: TIMESTAMP,
     });
     await expect(repository.get()).resolves.toEqual({
@@ -69,6 +71,7 @@ describe("routing policy and token usage repositories", () => {
       maxRetryAttemptsPerAccount: 2,
       recoveryTimeoutMs: 600_000,
       retryIntervalMs: 5_000,
+      poolRetryIntervalMs: 60_000,
       updatedAt: TIMESTAMP,
     });
     await repository.save({

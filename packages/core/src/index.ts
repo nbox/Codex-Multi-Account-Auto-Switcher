@@ -176,6 +176,7 @@ export {
   classifyHttpFailure,
   classifyUpstreamFailure,
   classifyTransportFailure,
+  isProviderRetryAfterDiagnosticOnly,
   evaluateHttpFailover,
   type HttpFailure,
   type HttpFailureKind,
@@ -192,11 +193,15 @@ export {
   DEFAULT_RETRY_INTERVAL_MS,
   MIN_RETRY_INTERVAL_MS,
   MAX_RETRY_INTERVAL_MS,
+  DEFAULT_POOL_RETRY_INTERVAL_MS,
+  MIN_POOL_RETRY_INTERVAL_MS,
+  MAX_POOL_RETRY_INTERVAL_MS,
   MAX_PROVIDER_RETRY_AFTER_MS,
   MAX_LONG_RECOVERY_RETRY_AFTER_MS,
   boundedRetrySetting,
   boundedRecoveryTimeout,
   boundedRetryInterval,
+  boundedPoolRetryInterval,
 } from "./routing/retry-policy.js";
 export {
   evaluateReplaySafety,

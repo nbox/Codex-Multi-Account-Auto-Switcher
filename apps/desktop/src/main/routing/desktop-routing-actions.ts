@@ -10,6 +10,7 @@ import {
   DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
   DEFAULT_RECOVERY_TIMEOUT_MS,
   DEFAULT_RETRY_INTERVAL_MS,
+  DEFAULT_POOL_RETRY_INTERVAL_MS,
 } from "@codex-switcher/core";
 import {
   IPC_API_VERSION,
@@ -45,6 +46,7 @@ export class DesktopRoutingActions implements RoutingActions {
           maxRetryAttemptsPerAccount: DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
           recoveryTimeoutMs: DEFAULT_RECOVERY_TIMEOUT_MS,
           retryIntervalMs: DEFAULT_RETRY_INTERVAL_MS,
+          poolRetryIntervalMs: DEFAULT_POOL_RETRY_INTERVAL_MS,
           updatedAt: "1970-01-01T00:00:00.000Z",
         }),
     ]);
@@ -64,6 +66,7 @@ export class DesktopRoutingActions implements RoutingActions {
         automaticPolicy.maxRetryAttemptsPerAccount ?? DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
       recoveryTimeoutMs: automaticPolicy.recoveryTimeoutMs ?? DEFAULT_RECOVERY_TIMEOUT_MS,
       retryIntervalMs: automaticPolicy.retryIntervalMs ?? DEFAULT_RETRY_INTERVAL_MS,
+      poolRetryIntervalMs: automaticPolicy.poolRetryIntervalMs ?? DEFAULT_POOL_RETRY_INTERVAL_MS,
     };
   }
 
@@ -100,6 +103,7 @@ export class DesktopRoutingActions implements RoutingActions {
         current.maxRetryAttemptsPerAccount ?? DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
       recoveryTimeoutMs: current.recoveryTimeoutMs ?? DEFAULT_RECOVERY_TIMEOUT_MS,
       retryIntervalMs: current.retryIntervalMs ?? DEFAULT_RETRY_INTERVAL_MS,
+      poolRetryIntervalMs: current.poolRetryIntervalMs ?? DEFAULT_POOL_RETRY_INTERVAL_MS,
       strategy,
       roundRobinCursorAccountId:
         strategy === "round-robin" ? current.roundRobinCursorAccountId : null,
@@ -134,6 +138,7 @@ export class DesktopRoutingActions implements RoutingActions {
         preferences.maxRetryAttemptsPerAccount ?? DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
       recoveryTimeoutMs: preferences.recoveryTimeoutMs ?? DEFAULT_RECOVERY_TIMEOUT_MS,
       retryIntervalMs: preferences.retryIntervalMs ?? DEFAULT_RETRY_INTERVAL_MS,
+      poolRetryIntervalMs: preferences.poolRetryIntervalMs ?? DEFAULT_POOL_RETRY_INTERVAL_MS,
       updatedAt: this.options.clock.now().toISOString(),
     });
     return this.status();

@@ -8,6 +8,8 @@ import {
   type AsyncMutex,
   DEFAULT_RECOVERY_TIMEOUT_MS,
   DEFAULT_RETRY_INTERVAL_MS,
+  DEFAULT_POOL_RETRY_INTERVAL_MS,
+  boundedPoolRetryInterval,
   MAX_RECOVERY_TIMEOUT_MS,
   MAX_RETRY_ATTEMPTS,
   MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
@@ -68,6 +70,7 @@ function decode(row: Record<string, unknown> | undefined): AutomaticRoutingPolic
   const maxRetryAttemptsPerAccount = row["max_retry_attempts_per_account"];
   const recoveryTimeoutMs = row["recovery_timeout_ms"];
   const retryIntervalMs = row["retry_interval_ms"];
+  const poolRetryIntervalMs = row["pool_retry_interval_ms"] ?? DEFAULT_POOL_RETRY_INTERVAL_MS;
   if (
     typeof strategy !== "string" ||
     !STRATEGIES.has(strategy as AutomaticRoutingStrategy) ||
@@ -95,6 +98,10 @@ function decode(row: Record<string, unknown> | undefined): AutomaticRoutingPolic
     !Number.isSafeInteger(retryIntervalMs) ||
     retryIntervalMs < 1_000 ||
     retryIntervalMs > 15_000 ||
+    typeof poolRetryIntervalMs !== "number" ||
+    !Number.isSafeInteger(poolRetryIntervalMs) ||
+    poolRetryIntervalMs < 20_000 ||
+    poolRetryIntervalMs > 300_000 ||
     !canonicalTimestamp(updatedAt)
   ) {
     throw new TypeError("Automatic routing policy is invalid");
@@ -112,6 +119,7 @@ function decode(row: Record<string, unknown> | undefined): AutomaticRoutingPolic
     maxRetryAttemptsPerAccount,
     recoveryTimeoutMs,
     retryIntervalMs,
+    poolRetryIntervalMs,
     updatedAt,
   };
 }
@@ -124,6 +132,7 @@ function validate(policy: AutomaticRoutingPolicy): Required<AutomaticRoutingPoli
     policy.maxRetryAttemptsPerAccount ?? DEFAULT_RETRY_ATTEMPTS_PER_ACCOUNT;
   const recoveryTimeoutMs = policy.recoveryTimeoutMs ?? DEFAULT_RECOVERY_TIMEOUT_MS;
   const retryIntervalMs = policy.retryIntervalMs ?? DEFAULT_RETRY_INTERVAL_MS;
+  const poolRetryIntervalMs = boundedPoolRetryInterval(policy.poolRetryIntervalMs);
   if (
     !STRATEGIES.has(policy.strategy) ||
     !canonicalTimestamp(policy.updatedAt) ||
@@ -160,18 +169,24 @@ function validate(policy: AutomaticRoutingPolicy): Required<AutomaticRoutingPoli
     maxRetryAttemptsPerAccount,
     recoveryTimeoutMs,
     retryIntervalMs,
+    poolRetryIntervalMs,
     updatedAt: policy.updatedAt,
   };
 }
 
 export class SqliteAutomaticRoutingPolicyRepository implements AutomaticRoutingPolicyRepository {
   readonly #connection: DatabaseSync;
+  readonly #hasPoolRetryInterval: boolean;
 
   public constructor(
     database: MetadataDatabase,
     private readonly mutex: AsyncMutex = createAsyncMutex(),
   ) {
     this.#connection = getConnection(database);
+    this.#hasPoolRetryInterval = this.#connection
+      .prepare("PRAGMA table_info(automatic_routing_policy)")
+      .all()
+      .some((column) => column["name"] === "pool_retry_interval_ms");
   }
 
   public get(): Promise<AutomaticRoutingPolicy> {
@@ -185,7 +200,7 @@ export class SqliteAutomaticRoutingPolicyRepository implements AutomaticRoutingP
                       require_model_compatibility, retry_transient_errors,
                       retry_capacity_errors, max_retry_attempts,
                       max_retry_attempts_per_account, recovery_timeout_ms,
-                      retry_interval_ms, updated_at
+                      retry_interval_ms${this.#hasPoolRetryInterval ? ", pool_retry_interval_ms" : ""}, updated_at
                  FROM automatic_routing_policy WHERE singleton_id = 1`,
             )
             .get(),
@@ -201,32 +216,33 @@ export class SqliteAutomaticRoutingPolicyRepository implements AutomaticRoutingP
   public save(policy: AutomaticRoutingPolicy): Promise<void> {
     return this.mutex.runExclusive(() => {
       const value = validate(policy);
-      this.#connection
-        .prepare(
-          `UPDATE automatic_routing_policy
+      const poolColumn = this.#hasPoolRetryInterval ? ", pool_retry_interval_ms = ?" : "";
+      const statement = this.#connection.prepare(
+        `UPDATE automatic_routing_policy
               SET strategy = ?, active_account_id = ?,
                   round_robin_cursor_account_id = ?, account_pool_mode = ?,
                   custom_account_ids_json = ?, require_model_compatibility = ?,
                   retry_transient_errors = ?, retry_capacity_errors = ?,
                   max_retry_attempts = ?, max_retry_attempts_per_account = ?,
-                  recovery_timeout_ms = ?, retry_interval_ms = ?, updated_at = ?
+                  recovery_timeout_ms = ?, retry_interval_ms = ?${poolColumn}, updated_at = ?
             WHERE singleton_id = 1`,
-        )
-        .run(
-          value.strategy,
-          value.activeAccountId,
-          value.roundRobinCursorAccountId,
-          value.accountPoolMode,
-          JSON.stringify(value.customAccountIds),
-          value.requireModelCompatibility ? 1 : 0,
-          value.retryTransientErrors ? 1 : 0,
-          value.retryCapacityErrors ? 1 : 0,
-          value.maxRetryAttempts,
-          value.maxRetryAttemptsPerAccount,
-          value.recoveryTimeoutMs,
-          value.retryIntervalMs,
-          value.updatedAt,
-        );
+      );
+      statement.run(
+        value.strategy,
+        value.activeAccountId,
+        value.roundRobinCursorAccountId,
+        value.accountPoolMode,
+        JSON.stringify(value.customAccountIds),
+        value.requireModelCompatibility ? 1 : 0,
+        value.retryTransientErrors ? 1 : 0,
+        value.retryCapacityErrors ? 1 : 0,
+        value.maxRetryAttempts,
+        value.maxRetryAttemptsPerAccount,
+        value.recoveryTimeoutMs,
+        value.retryIntervalMs,
+        ...(this.#hasPoolRetryInterval ? [value.poolRetryIntervalMs] : []),
+        value.updatedAt,
+      );
     });
   }
 }

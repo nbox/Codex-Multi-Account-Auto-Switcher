@@ -46,6 +46,7 @@ import {
   DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
   DEFAULT_RECOVERY_TIMEOUT_MS,
   DEFAULT_RETRY_INTERVAL_MS,
+  DEFAULT_POOL_RETRY_INTERVAL_MS,
   type ModelAccessState,
   type QuotaSnapshotRepository,
   type TokenUsageRepository,
@@ -410,6 +411,7 @@ export interface AccountRuntime {
       readonly maxAttemptsPerAccount: number;
       readonly recoveryTimeoutMs?: number;
       readonly retryIntervalMs?: number;
+      readonly poolRetryIntervalMs?: number;
     }>;
   };
   readonly dataDirectory: string;
@@ -1246,6 +1248,7 @@ export async function createAccountRuntime(
             policy.maxRetryAttemptsPerAccount ?? DEFAULT_MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
           recoveryTimeoutMs: policy.recoveryTimeoutMs ?? DEFAULT_RECOVERY_TIMEOUT_MS,
           retryIntervalMs: policy.retryIntervalMs ?? DEFAULT_RETRY_INTERVAL_MS,
+          poolRetryIntervalMs: policy.poolRetryIntervalMs ?? DEFAULT_POOL_RETRY_INTERVAL_MS,
         };
       },
       responseAnchors: new DesktopResponseAnchorOwnership(runtimeSessions, clock),

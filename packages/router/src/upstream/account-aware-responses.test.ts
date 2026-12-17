@@ -172,7 +172,6 @@ describe("account-aware response handler", () => {
         delays.push(milliseconds);
         return Promise.resolve();
       },
-      retryJitter: () => 0,
     });
 
     await expect(handler(request())).resolves.toMatchObject({ status: 200, body: "data: ok\n\n" });
@@ -251,9 +250,10 @@ describe("account-aware response handler", () => {
     },
   );
 
-  it("waits for retry-after when overload has no eligible alternate", async () => {
+  it("uses the configured pool delay when overload has no eligible alternate", async () => {
     const state = ports();
     const delays: number[] = [];
+    const traces: RouterProtocolTraceEvent[] = [];
     const overload =
       'data: {"type":"error","error":{"code":"server_is_overloaded","headers":{"retry-after":"371","retry-after-ms":"371000"}}}\n\n';
     state.selectorMock.mockReset().mockResolvedValue({
@@ -273,6 +273,8 @@ describe("account-aware response handler", () => {
       });
     const handler = createAccountAwareResponsesHandler({
       ...state,
+      protocolTrace: (event) => traces.push(event),
+      retryJitter: () => 0.5,
       retryPolicy: () =>
         Promise.resolve({
           retryTransientErrors: true,
@@ -280,16 +282,23 @@ describe("account-aware response handler", () => {
           maxAttempts: 3,
           maxAttemptsPerAccount: 10,
           retryIntervalMs: 1_000,
+          poolRetryIntervalMs: 20_000,
         }),
       retryDelay: (milliseconds) => {
         delays.push(milliseconds);
         return Promise.resolve();
       },
-      retryJitter: () => 0,
     });
 
     await expect(handler(request())).resolves.toMatchObject({ status: 200, body: "data: ok\n\n" });
-    expect(delays).toEqual([371_000]);
+    expect(delays).toEqual([20_000]);
+    expect(traces).toContainEqual(
+      expect.objectContaining({
+        phase: "replay",
+        providerRetryAfterMs: 371_000,
+        retryDelayMs: 20_000,
+      }),
+    );
   });
 
   it.each(["buffered", "streamed"] as const)(
@@ -1297,6 +1306,7 @@ describe("account-aware response handler", () => {
           maxAttemptsPerAccount: 1,
           recoveryTimeoutMs: 10_000,
           retryIntervalMs: 1_000,
+          poolRetryIntervalMs: 20_000,
         }),
     });
 
@@ -1307,7 +1317,7 @@ describe("account-aware response handler", () => {
       ACCOUNT_ID,
       ACCOUNT_ID_B,
     ]);
-    expect(retryDelay.mock.calls.map(([milliseconds]) => milliseconds)).toEqual([2_000, 1_000]);
+    expect(retryDelay.mock.calls.map(([milliseconds]) => milliseconds)).toEqual([20_000, 1_000]);
     expect(state.selectorMock.mock.calls[1]?.[0].excludeAccountIds).toEqual([ACCOUNT_ID]);
     expect(state.selectorMock.mock.calls[2]?.[0].excludeAccountIds).toBeUndefined();
   });
@@ -1571,6 +1581,7 @@ describe("account-aware response handler", () => {
     };
     const handler = createAccountAwareResponsesHandler({
       ...state,
+      retryJitter: () => 0.5,
       retryPolicy: () =>
         Promise.resolve({
           retryTransientErrors: true,
@@ -1587,12 +1598,12 @@ describe("account-aware response handler", () => {
     });
     expect(state.upstreamMock).toHaveBeenCalledTimes(2);
     expect(state.selectorMock).toHaveBeenCalledOnce();
-    expect(retryDelay).toHaveBeenCalledWith(3_600_000, expect.any(AbortSignal));
+    expect(retryDelay).toHaveBeenCalledWith(5_000, expect.any(AbortSignal));
     expect(recoveryAdmission.pause).toHaveBeenCalledOnce();
     expect(recoveryAdmission.resume).toHaveBeenCalledOnce();
   });
 
-  it("keeps an explicitly selected short profile's provider wait cap", async () => {
+  it("uses the base delay instead of a provider capacity wait", async () => {
     const state = ports();
     state.upstreamMock
       .mockResolvedValueOnce({
@@ -1619,6 +1630,7 @@ describe("account-aware response handler", () => {
     const retryDelay = vi.fn().mockResolvedValue(undefined);
     const handler = createAccountAwareResponsesHandler({
       ...state,
+      retryJitter: () => 0.5,
       retryPolicy: () =>
         Promise.resolve({
           retryTransientErrors: true,
@@ -1630,7 +1642,7 @@ describe("account-aware response handler", () => {
     });
 
     await expect(handler(request())).resolves.toMatchObject({ status: 200 });
-    expect(retryDelay).toHaveBeenCalledWith(60_000, expect.any(AbortSignal));
+    expect(retryDelay).toHaveBeenCalledWith(5_000, expect.any(AbortSignal));
   });
 
   it("allows a late pre-visible success inside the opt-in eight-hour deadline", async () => {
@@ -1669,6 +1681,7 @@ describe("account-aware response handler", () => {
     const handler = createAccountAwareResponsesHandler({
       ...state,
       now: () => new Date(time),
+      retryJitter: () => 0.5,
       retryDelay,
       retryPolicy: () =>
         Promise.resolve({
@@ -1677,6 +1690,7 @@ describe("account-aware response handler", () => {
           maxAttempts: 2,
           recoveryTimeoutMs: 8 * 60 * 60_000,
           retryIntervalMs: 10_000,
+          poolRetryIntervalMs: 20_000,
         }),
     });
 
@@ -1684,7 +1698,7 @@ describe("account-aware response handler", () => {
       status: 200,
       body: "data: recovered-near-deadline\n\n",
     });
-    expect(retryDelay).toHaveBeenCalledWith(28_799_000, expect.any(AbortSignal));
+    expect(retryDelay).toHaveBeenCalledWith(10_000, expect.any(AbortSignal));
     expect(recoveryAdmission.pause).toHaveBeenCalledOnce();
     expect(recoveryAdmission.resume).toHaveBeenCalledOnce();
     expect(state.upstreamMock).toHaveBeenCalledTimes(2);
@@ -1697,7 +1711,7 @@ describe("account-aware response handler", () => {
     let attempts = 0;
     state.upstreamMock.mockImplementation(() => {
       attempts += 1;
-      if (attempts < 2_880) return Promise.reject(new TypeError("temporary network failure"));
+      if (attempts < 288) return Promise.reject(new TypeError("temporary network failure"));
       return Promise.resolve({
         status: 200,
         headers: { "content-type": "text/event-stream" },
@@ -1705,7 +1719,7 @@ describe("account-aware response handler", () => {
       });
     });
     const retryDelay = vi.fn((milliseconds: number) => {
-      expect(milliseconds).toBe(10_000);
+      expect([10_000, 20_000]).toContain(milliseconds);
       time += milliseconds;
       return Promise.resolve();
     });
@@ -1716,8 +1730,8 @@ describe("account-aware response handler", () => {
     const handler = createAccountAwareResponsesHandler({
       ...state,
       now: () => new Date(time),
-      retryDelay,
       retryJitter: () => 0.5,
+      retryDelay,
       retryPolicy: () =>
         Promise.resolve({
           retryTransientErrors: true,
@@ -1726,6 +1740,7 @@ describe("account-aware response handler", () => {
           maxAttemptsPerAccount: 10,
           recoveryTimeoutMs: 8 * 60 * 60_000,
           retryIntervalMs: 10_000,
+          poolRetryIntervalMs: 20_000,
         }),
     });
 
@@ -1733,14 +1748,15 @@ describe("account-aware response handler", () => {
       status: 200,
       body: "data: recovered-once\n\n",
     });
-    expect(attempts).toBe(2_880);
-    expect(time - startedAt).toBe(28_790_000);
-    expect(retryDelay).toHaveBeenCalledTimes(2_879);
-    expect(recoveryAdmission.pause).toHaveBeenCalledTimes(2_879);
-    expect(recoveryAdmission.resume).toHaveBeenCalledTimes(2_879);
+    expect(attempts).toBe(288);
+    expect(time - startedAt).toBeGreaterThan(2_870_000);
+    expect(time - startedAt).toBeLessThan(8 * 60 * 60_000);
+    expect(retryDelay).toHaveBeenCalledTimes(287);
+    expect(recoveryAdmission.pause).toHaveBeenCalledTimes(287);
+    expect(recoveryAdmission.resume).toHaveBeenCalledTimes(287);
   });
 
-  it("does not send again when a provider wait reaches the eight-hour deadline", async () => {
+  it("does not turn a long provider capacity hint into an eight-hour wait", async () => {
     const state = ports();
     let time = Date.parse("2026-09-23T00:00:00.000Z");
     state.upstreamMock.mockResolvedValue({
@@ -1766,19 +1782,23 @@ describe("account-aware response handler", () => {
     const handler = createAccountAwareResponsesHandler({
       ...state,
       now: () => new Date(time),
+      retryJitter: () => 0.5,
       retryDelay,
       retryPolicy: () =>
         Promise.resolve({
           retryTransientErrors: true,
           retryCapacityErrors: true,
-          maxAttempts: 5_000,
+          maxAttempts: 2,
+          maxAttemptsPerAccount: 2,
           recoveryTimeoutMs: 8 * 60 * 60_000,
+          retryIntervalMs: 10_000,
+          poolRetryIntervalMs: 20_000,
         }),
     });
 
-    await expect(handler(request())).resolves.toMatchObject({ status: 504 });
-    expect(retryDelay).toHaveBeenCalledWith(28_800_000, expect.any(AbortSignal));
-    expect(state.upstreamMock).toHaveBeenCalledOnce();
+    await expect(handler(request())).resolves.toMatchObject({ status: 200 });
+    expect(retryDelay).toHaveBeenCalledWith(10_000, expect.any(AbortSignal));
+    expect(state.upstreamMock).toHaveBeenCalledTimes(2);
   });
 
   it("retries a structured server error delivered by an HTTP-200 failed event", async () => {

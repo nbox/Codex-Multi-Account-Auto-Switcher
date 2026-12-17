@@ -517,6 +517,53 @@ describe("createAccountAwareUnaryHandler", () => {
     expect(retryDelay).not.toHaveBeenCalled();
   });
 
+  it("uses the configured unary delay instead of a provider capacity wait", async () => {
+    const traces: RouterProtocolTraceEvent[] = [];
+    const upstream = {
+      send: vi
+        .fn<AccountUnaryUpstreamPort["send"]>()
+        .mockResolvedValueOnce({
+          status: 503,
+          headers: { "content-type": "application/json", "retry-after": "3600" },
+          body: JSON.stringify({ error: { code: "model_at_capacity" } }),
+        })
+        .mockResolvedValueOnce({
+          status: 200,
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ data: [] }),
+        }),
+    };
+    const retryDelay = vi.fn().mockResolvedValue(undefined);
+    const handler = createAccountAwareUnaryHandler({
+      selector: selectorFor([FIRST_ACCOUNT]),
+      credentials: credentials(),
+      upstream,
+      protocolTrace: (event) => traces.push(event),
+      retryPolicy: () =>
+        Promise.resolve({
+          maxAttempts: 2,
+          retryIntervalMs: 1_000,
+          retryTransientErrors: true,
+          retryCapacityErrors: true,
+        }),
+      retryDelay,
+    });
+
+    const response = await handler(
+      request({
+        route: "responses-compact",
+        requestKind: "remote-compaction",
+        body: { model: "gpt-5.6-sol", input: [] },
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(retryDelay).toHaveBeenCalledWith(1_000, expect.any(AbortSignal));
+    expect(traces).toContainEqual(
+      expect.objectContaining({ phase: "replay", providerRetryAfterMs: 3_600_000 }),
+    );
+  });
+
   it("stops replay-safe unary retries when the request is cancelled", async () => {
     const controller = new AbortController();
     const upstream = {

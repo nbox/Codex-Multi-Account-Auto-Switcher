@@ -99,6 +99,8 @@ export interface RouterProtocolTraceEvent {
   /** Automatic account priority tier. It contains no account identity. */
   readonly routingPriority?: 1 | 2 | 3 | 4 | 5;
   readonly retryDelayMs?: number;
+  /** Provider Retry-After hint retained for diagnostics; never a secret. */
+  readonly providerRetryAfterMs?: number;
   readonly attemptDurationMs?: number;
   readonly recoveryRemainingMs?: number;
   readonly retryReason?: string;

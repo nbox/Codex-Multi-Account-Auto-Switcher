@@ -11,6 +11,7 @@ import {
   MAX_RETRY_ATTEMPTS_PER_ACCOUNT,
   MAX_PROVIDER_RETRY_AFTER_MS,
   MAX_LONG_RECOVERY_RETRY_AFTER_MS,
+  boundedPoolRetryInterval,
   requestId,
   type AccountId,
   type AccountRoutingPriority,
@@ -1792,6 +1793,7 @@ export function createAccountAwareResponsesHandler(options: {
     readonly maxAttemptsPerAccount?: number;
     readonly recoveryTimeoutMs?: number;
     readonly retryIntervalMs?: number;
+    readonly poolRetryIntervalMs?: number;
   }>;
   readonly retryDelay?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   readonly retryJitter?: () => number;
@@ -1892,6 +1894,7 @@ export function createAccountAwareResponsesHandler(options: {
       ),
       recoveryTimeoutMs: boundedRecoveryTimeout(configuredRetryPolicy?.recoveryTimeoutMs),
       retryIntervalMs: boundedRetryInterval(configuredRetryPolicy?.retryIntervalMs),
+      poolRetryIntervalMs: boundedPoolRetryInterval(configuredRetryPolicy?.poolRetryIntervalMs),
     };
     const largeReplayableRequest =
       requestKind === "ordinary-generation" &&
@@ -2628,6 +2631,9 @@ export function createAccountAwareResponsesHandler(options: {
               ...(failureReasonCode === null ? {} : { upstreamErrorCode: failureReasonCode }),
               eventType: `failure:${previsible.failureEnvelope ?? "sse-error"}`,
               failureCategory: upstreamFailureCategory(response.status, failureReasonCode),
+              ...(failure.retryAfterMs === null
+                ? {}
+                : { providerRetryAfterMs: failure.retryAfterMs }),
               ...(previsible.failureShape === null
                 ? {}
                 : { upstreamFailureShape: previsible.failureShape }),
@@ -2901,12 +2907,10 @@ export function createAccountAwareResponsesHandler(options: {
         "model-capacity",
         "rate-limit",
       ].includes(failure.kind);
-      // A typed pre-visible overload is account-local in practice. If the
-      // provider supplied a positive not-before hint, fail over immediately
-      // when a replay-safe alternate exists; the circuit records the hint as
-      // the failed account's cooldown. If no hint exists, allow one retry on
-      // the current account before asking the selector for another account.
-      // Generic server retries, quota handling and replay barriers are unchanged.
+      // A typed pre-visible overload is account-local in practice. A replay-safe
+      // alternate is selected immediately; when no alternate exists, the
+      // configured retry/pool intervals control the next replay. Provider
+      // Retry-After remains diagnostic metadata only for overload/capacity.
       const overloadFailure =
         failureReasonCode === "server_is_overloaded" &&
         request.oneRunAccountId === undefined &&
@@ -2946,6 +2950,7 @@ export function createAccountAwareResponsesHandler(options: {
         retryTransientErrors: requestRetryPolicy.retryTransientErrors,
         retryCapacityErrors: requestRetryPolicy.retryCapacityErrors,
         retryTransientOnSameAccount: true,
+        providerCode: failureReasonCode,
       });
       if (
         attempt < requestRetryPolicy.maxAttempts &&
@@ -2985,6 +2990,7 @@ export function createAccountAwareResponsesHandler(options: {
         retryTransientErrors: requestRetryPolicy.retryTransientErrors,
         retryCapacityErrors: requestRetryPolicy.retryCapacityErrors,
         retryTransientOnSameAccount: true,
+        providerCode: failureReasonCode,
       });
       const quotaFeedback = recordSelectionFailure(
         options.selector,
@@ -3015,6 +3021,7 @@ export function createAccountAwareResponsesHandler(options: {
           ? { failureCategory: "transport" as const }
           : { upstreamStatus: response.status }),
         ...(failureReasonCode === null ? {} : { upstreamErrorCode: failureReasonCode }),
+        ...(failure.retryAfterMs === null ? {} : { providerRetryAfterMs: failure.retryAfterMs }),
         retryReason: decision.reason,
       };
       if (decision.action === "retry-same-account") {
@@ -3143,7 +3150,7 @@ export function createAccountAwareResponsesHandler(options: {
         const delayMs = retryDelayMilliseconds(
           Math.max(1, retriesOnCurrentAccount + 1),
           decision.cooldownMs,
-          requestRetryPolicy.retryIntervalMs,
+          requestRetryPolicy.poolRetryIntervalMs,
           options.retryJitter ?? Math.random,
           maxProviderRetryAfterMs,
         );

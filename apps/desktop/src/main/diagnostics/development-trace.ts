@@ -342,6 +342,9 @@ export function safeRouterProtocolTraceDetails(
       ? {}
       : { attemptDurationMs: event.attemptDurationMs }),
     ...(event.retryDelayMs === undefined ? {} : { retryDelayMs: event.retryDelayMs }),
+    ...(event.providerRetryAfterMs === undefined
+      ? {}
+      : { providerRetryAfterMs: event.providerRetryAfterMs }),
     ...(event.recoveryRemainingMs === undefined
       ? {}
       : { recoveryRemainingMs: event.recoveryRemainingMs }),

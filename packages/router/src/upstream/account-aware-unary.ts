@@ -3,6 +3,7 @@ import {
   boundedRetryInterval,
   boundedRetrySetting,
   classifyUpstreamFailure,
+  isProviderRetryAfterDiagnosticOnly,
   DEFAULT_MAX_RETRY_ATTEMPTS,
   MAX_RETRY_ATTEMPTS,
   MAX_PROVIDER_RETRY_AFTER_MS,
@@ -353,6 +354,7 @@ export function createAccountAwareUnaryHandler(options: {
     readonly maxAttempts: number;
     readonly recoveryTimeoutMs?: number;
     readonly retryIntervalMs?: number;
+    readonly poolRetryIntervalMs?: number;
     readonly retryTransientErrors?: boolean;
     readonly retryCapacityErrors?: boolean;
   }>;
@@ -479,6 +481,7 @@ export function createAccountAwareUnaryHandler(options: {
       attempt: number,
       selected: SelectedAccount,
       failure: HttpFailure | null,
+      providerCode: string | null = null,
     ): Promise<boolean> => {
       if (route.replayPolicy !== "bounded-transient" || attempt >= maxAttempts) return false;
       if (
@@ -490,7 +493,11 @@ export function createAccountAwareUnaryHandler(options: {
       }
       const remainingMs = recoveryDeadline - Date.now();
       if (remainingMs <= 0) return false;
-      const retryAfterMs = failure?.retryAfterMs ?? 0;
+      const providerRetryAfterMs = failure?.retryAfterMs ?? 0;
+      const retryAfterMs =
+        failure !== null && isProviderRetryAfterDiagnosticOnly(failure, providerCode)
+          ? 0
+          : providerRetryAfterMs;
       const delayMs = Math.min(
         remainingMs,
         maxProviderRetryAfterMs,
@@ -500,6 +507,7 @@ export function createAccountAwareUnaryHandler(options: {
         attempt,
         maxAttempts,
         retryDelayMs: delayMs,
+        ...(providerRetryAfterMs > 0 ? { providerRetryAfterMs } : {}),
         retryReason: failure === null ? "transient-transport" : `transient-${failure.kind}`,
         replay: true,
         failureCode: failure === null ? "transient-transport" : failure.kind,
@@ -669,7 +677,7 @@ export function createAccountAwareUnaryHandler(options: {
         // Response metadata is best-effort.
       }
       if (transientReplayEligible(inspected.failure)) {
-        if (await replayTransient(attempt, selected, inspected.failure)) {
+        if (await replayTransient(attempt, selected, inspected.failure, inspected.providerCode)) {
           retrySelection = selected;
           continue;
         }

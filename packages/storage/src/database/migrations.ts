@@ -898,4 +898,17 @@ export const metadataMigrations: readonly SchemaMigration[] = [
       rebuildRecoveryPolicyV20(database, false);
     },
   },
+  {
+    version: 21,
+    name: "pool-retry-interval",
+    up(database) {
+      database.exec(`
+        ALTER TABLE automatic_routing_policy ADD COLUMN pool_retry_interval_ms INTEGER NOT NULL
+          DEFAULT 60000 CHECK (pool_retry_interval_ms BETWEEN 20000 AND 300000)
+      `);
+    },
+    down(database) {
+      database.exec("ALTER TABLE automatic_routing_policy DROP COLUMN pool_retry_interval_ms");
+    },
+  },
 ];

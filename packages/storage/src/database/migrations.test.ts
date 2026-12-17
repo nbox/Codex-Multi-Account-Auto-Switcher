@@ -55,7 +55,7 @@ describe("metadata migrations", () => {
   it("creates the complete current secret-free schema", async () => {
     const database = await open();
 
-    expect(database.schemaVersion).toBe(20);
+    expect(database.schemaVersion).toBe(21);
     expect(tableNames(database)).toEqual([
       "account_model_capabilities",
       "accounts",
@@ -183,6 +183,11 @@ describe("metadata migrations", () => {
       {
         version: 20,
         name: "twelve-hour-recovery-bounds",
+        applied_at: "2026-07-21T00:00:00.000Z",
+      },
+      {
+        version: 21,
+        name: "pool-retry-interval",
         applied_at: "2026-07-21T00:00:00.000Z",
       },
     ]);

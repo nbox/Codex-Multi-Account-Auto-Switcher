@@ -230,6 +230,7 @@ export interface DesktopRouterRuntimeOptions {
     readonly maxAttemptsPerAccount: number;
     readonly recoveryTimeoutMs?: number;
     readonly retryIntervalMs?: number;
+    readonly poolRetryIntervalMs?: number;
   }>;
 }
 

@@ -609,6 +609,7 @@ export const routingStatusResponseSchema = z
     maxRetryAttemptsPerAccount: z.number().int().min(1).max(10).optional(),
     recoveryTimeoutMs: z.number().int().min(30_000).max(43_200_000).optional(),
     retryIntervalMs: z.number().int().min(1_000).max(15_000).optional(),
+    poolRetryIntervalMs: z.number().int().min(20_000).max(300_000).optional(),
   })
   .strict();
 export const setGlobalPinRequestSchema = z
@@ -633,6 +634,7 @@ export const setAutomaticRoutingPreferencesRequestSchema = z
     maxRetryAttemptsPerAccount: z.number().int().min(1).max(10).optional(),
     recoveryTimeoutMs: z.number().int().min(30_000).max(43_200_000).optional(),
     retryIntervalMs: z.number().int().min(1_000).max(15_000).optional(),
+    poolRetryIntervalMs: z.number().int().min(20_000).max(300_000).optional(),
   })
   .strict();
 

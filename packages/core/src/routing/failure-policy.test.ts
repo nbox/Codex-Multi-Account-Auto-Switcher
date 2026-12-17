@@ -5,6 +5,7 @@ import {
   classifyUpstreamFailure,
   classifyTransportFailure,
   evaluateHttpFailover,
+  isProviderRetryAfterDiagnosticOnly,
 } from "./failure-policy.js";
 
 describe("HTTP failure policy", () => {
@@ -62,6 +63,38 @@ describe("HTTP failure policy", () => {
       status: 400,
       retryAfterMs: null,
     });
+  });
+
+  it("keeps overload and capacity Retry-After values diagnostic-only", () => {
+    const capacity = classifyUpstreamFailure(200, "model_at_capacity", 300_000)!;
+    expect(isProviderRetryAfterDiagnosticOnly(capacity)).toBe(true);
+    expect(
+      evaluateHttpFailover({
+        failure: capacity,
+        lifecycle: "upstream-pending",
+        replayBarriers: [],
+        attemptsUsed: 1,
+        maxAttempts: 3,
+        hasAlternateAccount: false,
+        sameAccountRetriesUsed: 2,
+        maxSameAccountRetries: 2,
+        allowPoolRetry: true,
+      }),
+    ).toMatchObject({ action: "retry-pool", cooldownMs: null });
+
+    const overloaded = classifyUpstreamFailure(200, "server_is_overloaded", 300_000)!;
+    expect(isProviderRetryAfterDiagnosticOnly(overloaded, "server_is_overloaded")).toBe(true);
+    expect(
+      evaluateHttpFailover({
+        failure: overloaded,
+        providerCode: "server_is_overloaded",
+        lifecycle: "upstream-pending",
+        replayBarriers: [],
+        attemptsUsed: 1,
+        maxAttempts: 3,
+        hasAlternateAccount: true,
+      }),
+    ).toMatchObject({ action: "retry-next-account", cooldownMs: null });
   });
 
   it("retries capacity on the same account before allowing compatible-account failover", () => {

@@ -41,6 +41,8 @@ export interface AutomaticRoutingPolicy {
   readonly recoveryTimeoutMs?: number;
   /** Fixed delay between recovery attempts (provider Retry-After may increase it). */
   readonly retryIntervalMs?: number;
+  /** Delay before starting another pool round (provider Retry-After may increase it). */
+  readonly poolRetryIntervalMs?: number;
   readonly updatedAt: string;
 }
 

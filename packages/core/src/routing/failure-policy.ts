@@ -24,6 +24,21 @@ export interface HttpFailure {
   readonly retryAfterMs: number | null;
 }
 
+/**
+ * Capacity/overload hints are advisory for automatic recovery. The desktop
+ * retry policy controls when to send the next safe replay; keep the provider
+ * value available for diagnostics without turning it into a hidden cooldown.
+ */
+export function isProviderRetryAfterDiagnosticOnly(
+  failure: HttpFailure,
+  providerCode?: string | null,
+): boolean {
+  return (
+    failure.kind === "model-capacity" ||
+    providerCode?.trim().toLowerCase() === "server_is_overloaded"
+  );
+}
+
 const CAPACITY_CODES = new Set([
   "model_at_capacity",
   "model_capacity",
@@ -177,11 +192,15 @@ export function evaluateHttpFailover(input: {
   readonly retryCapacityErrors?: boolean;
   /** When enabled, transient failures consume the current account budget first. */
   readonly retryTransientOnSameAccount?: boolean;
+  /** Structured provider code used to distinguish advisory overload hints. */
+  readonly providerCode?: string | null;
 }): HttpFailoverDecision {
   const markRateLimited =
     input.failure.kind === "rate-limit" || input.failure.kind === "quota-exhausted";
   const recordCircuitFailure = ["network", "server", "timeout"].includes(input.failure.kind);
-  const cooldownMs = input.failure.retryAfterMs;
+  const cooldownMs = isProviderRetryAfterDiagnosticOnly(input.failure, input.providerCode)
+    ? null
+    : input.failure.retryAfterMs;
   const stop = (
     reason: Extract<HttpFailoverDecision, { action: "stop" }>["reason"],
   ): HttpFailoverDecision => ({

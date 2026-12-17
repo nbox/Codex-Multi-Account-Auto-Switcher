@@ -38,16 +38,21 @@ describe("AutomaticRoutingSettings", () => {
     expect(markup).toContain("Maximum attempts per request");
     expect(markup).toContain("Maximum attempts per account");
     expect(markup).toContain("Recovery time limit");
-    expect(markup).toContain("Delay between retries");
-    expect(markup).toContain("Retries run only before visible output");
+    expect(markup).toContain("Base delay between retries");
+    expect(markup).toContain("Wait before trying the same account again.");
+    expect(markup).toContain("Delay between pool rounds");
+    expect(markup).toContain("Wait before checking the full account pool again.");
+    expect(markup).toContain(
+      "OpenAI suggestion is kept in diagnostics; automatic retries use your selected delay.",
+    );
     expect(markup).toContain('value="200"');
     expect(markup).toContain('value="5000"');
     expect(markup).toContain('value="10000"');
     expect(markup).toContain('value="28800000"');
     expect(markup).toContain('value="43200000">12h');
     expect(markup).toContain('value="600000"');
-    expect(markup).toContain("Cancellation, disconnect or restart ends recovery");
     expect(markup).toContain('value="15000"');
+    expect(markup).toContain('value="20000"');
     expect(markup).toMatch(/<fieldset[^>]*disabled=""/u);
   });
 

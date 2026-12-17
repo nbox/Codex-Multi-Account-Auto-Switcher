@@ -100,6 +100,7 @@ describe("DesktopRoutingActions", () => {
       maxRetryAttemptsPerAccount: 5,
       recoveryTimeoutMs: 28_800_000,
       retryIntervalMs: 5_000,
+      poolRetryIntervalMs: 60_000,
     });
     await expect(actions.setGlobalPin(ID)).resolves.toMatchObject({
       mode: "manual",
@@ -153,6 +154,7 @@ describe("DesktopRoutingActions", () => {
       maxRetryAttemptsPerAccount: 5,
       recoveryTimeoutMs: 28_800_000,
       retryIntervalMs: 5_000,
+      poolRetryIntervalMs: 60_000,
       updatedAt: "2026-07-22T00:05:00.000Z",
     });
     expect(pins.pin).toBe(ID);
@@ -177,6 +179,7 @@ describe("DesktopRoutingActions", () => {
       maxRetryAttemptsPerAccount: 10,
       recoveryTimeoutMs: 28_800_000,
       retryIntervalMs: 15_000,
+      poolRetryIntervalMs: 60_000,
     });
 
     await expect(actions.status()).resolves.toMatchObject({

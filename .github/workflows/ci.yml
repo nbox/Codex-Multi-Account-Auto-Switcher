@@ -2,7 +2,12 @@ name: CI
 
 on:
   pull_request:
+  # Release performs the complete verification and packaged macOS/Windows smoke tests on main.
+  # Keep CI on pull requests and non-main branches so one main push has one authoritative check.
   push:
+    branches-ignore:
+      - main
+  workflow_dispatch:
 
 permissions:
   contents: read

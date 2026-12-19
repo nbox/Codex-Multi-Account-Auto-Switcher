@@ -54,6 +54,13 @@ test("opens the desktop shell, keeps the service alive when hidden, and shuts do
     await expect(page.getByRole("region", { name: "Current status" })).toBeVisible();
     await expect(page.locator("#accounts-list-title")).toBeVisible();
     await expect(page.locator(".account-list, .accounts-empty")).toBeVisible();
+    await page.keyboard.press(`${process.platform === "darwin" ? "Meta" : "Control"}+F`);
+    const findBar = page.getByRole("search");
+    await expect(findBar).toBeVisible();
+    await page.getByRole("searchbox").fill("Accounts");
+    await expect(findBar).not.toContainText("No matches");
+    await page.keyboard.press("Escape");
+    await expect(findBar).toBeHidden();
     const accountsToolbar = page.locator(".accounts-toolbar");
     // Hosted runners can open a narrower window than a local desktop.
     // Verify both layouts at explicit widths rather than assuming one height.

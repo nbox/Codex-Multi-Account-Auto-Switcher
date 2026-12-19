@@ -8,6 +8,10 @@ import {
   appStatusRequestSchema,
   appStatusResponseSchema,
   quotaRefreshChangedEventSchema,
+  findInPageRequestSchema,
+  findInPageResponseSchema,
+  findInPageResultEventSchema,
+  stopFindInPageRequestSchema,
   authorizeAccountRequestSchema,
   authorizeAccountResponseSchema,
   authorizationStatusRequestSchema,
@@ -134,6 +138,19 @@ import {
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 
 const rendererApi: RendererApi = Object.freeze({
+  onFindInPageResult(listener: Parameters<RendererApi["onFindInPageResult"]>[0]) {
+    const handler = (_event: IpcRendererEvent, payload: unknown) => {
+      const parsed = findInPageResultEventSchema.safeParse(payload);
+      if (!parsed.success) return;
+      try {
+        listener(parsed.data);
+      } catch {
+        // A search observer must not affect renderer IPC handling.
+      }
+    };
+    ipcRenderer.on(ipcChannels.findInPageResult, handler);
+    return () => ipcRenderer.removeListener(ipcChannels.findInPageResult, handler);
+  },
   onQuotaRefreshChanged(listener: () => void) {
     const handler = (_event: IpcRendererEvent, payload: unknown) => {
       if (!quotaRefreshChangedEventSchema.safeParse(payload).success) return;
@@ -755,6 +772,20 @@ const rendererApi: RendererApi = Object.freeze({
       request,
     );
     return openManualUpgradePageResponseSchema.parse(response);
+  },
+  async findInPage(text: string, forward = true, findNext = true) {
+    const request = findInPageRequestSchema.parse({
+      apiVersion: IPC_API_VERSION,
+      text,
+      forward,
+      findNext,
+    });
+    const response: unknown = await ipcRenderer.invoke(ipcChannels.findInPage, request);
+    return findInPageResponseSchema.parse(response);
+  },
+  async stopFindInPage() {
+    const request = stopFindInPageRequestSchema.parse({ apiVersion: IPC_API_VERSION });
+    await ipcRenderer.invoke(ipcChannels.stopFindInPage, request);
   },
   async listCodexVersions(forceRefresh = false) {
     const request = listCodexVersionsRequestSchema.parse({

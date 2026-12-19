@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { effectiveQuotaRemainingPercent } from "@codex-switcher/core";
 
 import { ActivityIndicator } from "./components/activity-indicator.js";
+import { FindInPageBar } from "./components/find-in-page-bar.js";
 import { UpdateAvailableDialog } from "./components/update-available-dialog.js";
 import { RecoveryStatus } from "./components/recovery-status.js";
 import { NativeSwitchGuardStatus } from "./components/native-switch-guard-banner.js";
@@ -243,6 +244,7 @@ export function App() {
     ReturnType<typeof window.codexSwitcher.getManualUpgradeStatus>
   > | null>(null);
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null);
+  const [findInPageOpen, setFindInPageOpen] = useState(false);
   const [setupGuideFirstLaunch] = useState(readSetupGuideFirstLaunch);
   const [setupGuideExpanded, setSetupGuideExpanded] = useState(setupGuideFirstLaunch);
   const pageTitle = useRef<HTMLHeadingElement>(null);
@@ -251,12 +253,33 @@ export function App() {
   useEffect(() => {
     const handleHashChange = () => {
       setActiveRoute(readRouteFromHash(window.location.hash));
+      setFindInPageOpen(false);
+      void window.codexSwitcher.stopFindInPage();
     };
     window.addEventListener("hashchange", handleHashChange);
     return () => {
       window.removeEventListener("hashchange", handleHashChange);
     };
   }, []);
+
+  useEffect(() => {
+    const handleFindShortcut = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && findInPageOpen) {
+        event.preventDefault();
+        setFindInPageOpen(false);
+        void window.codexSwitcher.stopFindInPage();
+        return;
+      }
+      if (event.key.toLowerCase() !== "f" || (!event.metaKey && !event.ctrlKey) || event.altKey) {
+        return;
+      }
+      if (manualUpgrade?.updateAvailable === true) return;
+      event.preventDefault();
+      setFindInPageOpen(true);
+    };
+    window.addEventListener("keydown", handleFindShortcut);
+    return () => window.removeEventListener("keydown", handleFindShortcut);
+  }, [findInPageOpen, manualUpgrade?.updateAvailable]);
 
   useEffect(() => {
     let active = true;
@@ -359,6 +382,7 @@ export function App() {
           <SettingsScreen />
         )}
       </main>
+      {findInPageOpen ? <FindInPageBar onClose={() => setFindInPageOpen(false)} /> : null}
       {manualUpgrade?.updateAvailable === true &&
       manualUpgrade.latestVersion !== null &&
       manualUpgrade.downloadUrl !== null &&

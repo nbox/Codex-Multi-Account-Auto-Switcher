@@ -39,6 +39,7 @@ function composition(
     manualUpgradeActions: unusedActions(),
     codexVersionActions: unusedActions(),
     storageActions: unusedActions(),
+    findInPageActions: unusedActions(),
     logActions: unusedActions(),
     diagnosticPreviewActions: unusedActions(),
     integrationActions: unusedActions(),

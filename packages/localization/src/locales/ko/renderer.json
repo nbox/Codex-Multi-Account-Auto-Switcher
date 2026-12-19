@@ -956,6 +956,15 @@
     "updateAvailable": "버전 {{version}}을 사용할 수 있습니다. 릴리스 페이지에서 직접 다운로드하세요.",
     "updateManual": "릴리스 확인과 다운로드는 직접 수행합니다. 앱은 자동으로 업데이트되지 않습니다."
   },
+  "find": {
+    "label": "페이지에서 찾기",
+    "placeholder": "이 페이지 검색",
+    "previous": "이전 일치 항목",
+    "next": "다음 일치 항목",
+    "close": "검색 닫기",
+    "matchCount": "{{active}} / {{total}}",
+    "noMatches": "일치 항목 없음"
+  },
   "updates": {
     "kicker": "업데이트 가능",
     "title": "버전 {{version}}을 사용할 수 있습니다",

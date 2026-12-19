@@ -984,6 +984,15 @@
     "updateAvailable": "La versión {{version}} está disponible. Descárgala manualmente desde la página de la versión.",
     "updateManual": "Las versiones se comprueban y descargan manualmente; la aplicación no se actualiza sola."
   },
+  "find": {
+    "label": "Buscar en la página",
+    "placeholder": "Buscar en esta página",
+    "previous": "Coincidencia anterior",
+    "next": "Siguiente coincidencia",
+    "close": "Cerrar búsqueda",
+    "matchCount": "{{active}} de {{total}}",
+    "noMatches": "Sin coincidencias"
+  },
   "updates": {
     "kicker": "Actualización disponible",
     "title": "La versión {{version}} está lista",

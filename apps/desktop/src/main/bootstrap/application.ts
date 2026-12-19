@@ -31,6 +31,10 @@ import {
   type CodexVersionActionPort,
 } from "../updates/ipc-codex-version-service.js";
 import { IpcStorageService, type StorageActions } from "../storage/ipc-storage-service.js";
+import {
+  IpcFindInPageService,
+  type FindInPageActions,
+} from "../search/ipc-find-in-page-service.js";
 import type { IpcEndpoint } from "./ipc-endpoint.js";
 import { ServiceLifecycle, type LifecycleService } from "./service-lifecycle.js";
 
@@ -58,6 +62,7 @@ export interface DesktopApplicationDependencies {
   readonly manualUpgradeActions: ManualUpgradeActionPort;
   readonly codexVersionActions: CodexVersionActionPort;
   readonly storageActions: StorageActions;
+  readonly findInPageActions: FindInPageActions;
   readonly logActions: LogActions;
   readonly diagnosticPreviewActions: DiagnosticPreviewActions;
   readonly developmentTrace: LifecycleService;
@@ -105,6 +110,10 @@ export function createDesktopApplication(
     dependencies.ipcEndpoint,
     dependencies.storageActions,
   );
+  const findInPageService = new IpcFindInPageService(
+    dependencies.ipcEndpoint,
+    dependencies.findInPageActions,
+  );
   const logService = new IpcLogService(dependencies.ipcEndpoint, dependencies.logActions);
   const diagnosticPreviewService = new IpcDiagnosticPreviewService(
     dependencies.ipcEndpoint,
@@ -123,6 +132,7 @@ export function createDesktopApplication(
     manualUpgradeService,
     codexVersionService,
     storageService,
+    findInPageService,
     logService,
     diagnosticPreviewService,
     statusService,

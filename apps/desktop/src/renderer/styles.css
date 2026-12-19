@@ -3122,6 +3122,59 @@ h1 {
   gap: 10px;
 }
 
+.find-in-page {
+  position: fixed;
+  z-index: 120;
+  top: 16px;
+  right: 20px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 40px);
+  padding: 7px;
+  border: 1px solid #3b4655;
+  border-radius: 12px;
+  background: #151b24;
+  box-shadow: 0 16px 40px rgb(0 0 0 / 40%);
+}
+
+.find-in-page__input {
+  width: min(280px, 42vw);
+  min-width: 120px;
+  padding: 7px 9px;
+  border: 1px solid #445164;
+  border-radius: 7px;
+  color: #e7edf5;
+  background: #0e141d;
+}
+
+.find-in-page__count {
+  min-width: 62px;
+  color: #98a6b8;
+  font-size: 0.74rem;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.find-in-page__button {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid #3b4655;
+  border-radius: 7px;
+  color: #d7dfeb;
+  background: #1b2430;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.find-in-page__button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
 .confirmation-dialog__automatic-selection p {
   margin: 8px 0 0;
   color: #97a4b6;

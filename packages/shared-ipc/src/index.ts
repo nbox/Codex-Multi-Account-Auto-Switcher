@@ -75,6 +75,9 @@ export const ipcChannels = {
   openManualUpgradePage: "codex-switcher:manual-upgrade:open",
   setManualUpgradePreferences: "codex-switcher:manual-upgrade:preferences:set",
   openManualUpgradeDownload: "codex-switcher:manual-upgrade:download:open",
+  findInPage: "codex-switcher:find-in-page",
+  stopFindInPage: "codex-switcher:find-in-page:stop",
+  findInPageResult: "codex-switcher:find-in-page:result",
   listCodexVersions: "codex-switcher:codex-versions:list",
   openCodexVersionDownload: "codex-switcher:codex-versions:download",
   searchLogs: "codex-switcher:diagnostics:logs:search",
@@ -99,6 +102,30 @@ export const routerStatusSchema = z
   .strict();
 
 export const quotaRefreshChangedEventSchema = appStatusRequestSchema;
+
+export const findInPageRequestSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    text: z.string().min(1).max(512),
+    forward: z.boolean(),
+    findNext: z.boolean(),
+  })
+  .strict();
+export const stopFindInPageRequestSchema = appStatusRequestSchema;
+export const findInPageResponseSchema = z
+  .object({ apiVersion: z.literal(IPC_API_VERSION), requestId: z.number().int().nonnegative() })
+  .strict();
+export const findInPageResultEventSchema = z
+  .object({
+    apiVersion: z.literal(IPC_API_VERSION),
+    requestId: z.number().int().nonnegative(),
+    activeMatchOrdinal: z.number().int().nonnegative(),
+    matches: z.number().int().nonnegative(),
+    finalUpdate: z.boolean(),
+  })
+  .strict();
+export type FindInPageResponse = z.infer<typeof findInPageResponseSchema>;
+export type FindInPageResultEvent = z.infer<typeof findInPageResultEventSchema>;
 
 export const ROUTER_RECOVERY_STATUS_LIMIT = 16;
 const recoveryReasonSchema = z.enum([
@@ -1923,6 +1950,9 @@ export interface RendererApi {
     disableUpdates: boolean,
   ): Promise<ManualUpgradeStatusResponse>;
   openManualUpgradeDownload(): Promise<OpenManualUpgradePageResponse>;
+  findInPage(text: string, forward?: boolean, findNext?: boolean): Promise<FindInPageResponse>;
+  stopFindInPage(): Promise<void>;
+  onFindInPageResult(listener: (result: FindInPageResultEvent) => void): () => void;
   listCodexVersions(forceRefresh?: boolean): Promise<CodexVersionsResponse>;
   openCodexVersionDownload(version: string): Promise<OpenCodexVersionDownloadResponse>;
   searchLogs(query: string): Promise<SearchLogsResponse>;

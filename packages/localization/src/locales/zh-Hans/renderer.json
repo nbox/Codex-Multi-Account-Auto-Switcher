@@ -956,6 +956,15 @@
     "updateAvailable": "版本 {{version}} 可用。请从发布页面手动下载。",
     "updateManual": "应用只手动检查和下载版本，不会自动更新。"
   },
+  "find": {
+    "label": "在页面中查找",
+    "placeholder": "搜索此页面",
+    "previous": "上一个匹配项",
+    "next": "下一个匹配项",
+    "close": "关闭搜索",
+    "matchCount": "{{active}} / {{total}}",
+    "noMatches": "无匹配项"
+  },
   "updates": {
     "kicker": "有可用更新",
     "title": "版本 {{version}} 已就绪",

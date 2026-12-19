@@ -970,6 +970,15 @@
     "updateAvailable": "Version {{version}} ist verfügbar. Manuell von der Release-Seite herunterladen.",
     "updateManual": "Releases werden manuell geprüft und geladen; die Anwendung aktualisiert sich nicht selbst."
   },
+  "find": {
+    "label": "Auf der Seite suchen",
+    "placeholder": "Diese Seite durchsuchen",
+    "previous": "Vorheriges Ergebnis",
+    "next": "Nächstes Ergebnis",
+    "close": "Suche schließen",
+    "matchCount": "{{active}} von {{total}}",
+    "noMatches": "Keine Treffer"
+  },
   "updates": {
     "kicker": "Update verfügbar",
     "title": "Version {{version}} ist verfügbar",

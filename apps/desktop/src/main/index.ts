@@ -96,6 +96,7 @@ import {
 } from "./updates/manual-upgrade-actions.js";
 import { readManualUpgradeSource } from "./updates/release-source.js";
 import { FileUpdatePreferenceStore } from "./updates/update-preference-store.js";
+import { serializeFindInPageResult } from "./search/ipc-find-in-page-service.js";
 import { FileLocalePreferenceStore } from "./localization/locale-preference-store.js";
 import { DesktopLocalizationService } from "./localization/desktop-localization-service.js";
 import { isTrustedDeepLink, type CodexSwitcherProtocol } from "./deep-link.js";
@@ -253,6 +254,18 @@ function createWindow(
     }
   });
   window.webContents.on("will-attach-webview", (event) => event.preventDefault());
+  window.webContents.on("found-in-page", (_event, result) => {
+    if (window.isDestroyed()) return;
+    window.webContents.send(
+      ipcChannels.findInPageResult,
+      serializeFindInPageResult({
+        requestId: result.requestId,
+        activeMatchOrdinal: result.activeMatchOrdinal,
+        matches: result.matches,
+        finalUpdate: result.finalUpdate,
+      }),
+    );
+  });
   window.webContents.on("render-process-gone", (_event, details) => {
     logger.error("RENDER_PROCESS_GONE", "The renderer process exited unexpectedly", {
       reason: details.reason,
@@ -1069,6 +1082,24 @@ async function startDesktopApplication(): Promise<void> {
       openExternal: (url) => shell.openExternal(url),
     }),
     storageActions,
+    findInPageActions: {
+      find: ({ text, forward, findNext }) => {
+        const target = window?.webContents;
+        if (target === undefined || target.isDestroyed()) {
+          return { apiVersion: IPC_API_VERSION, requestId: 0 };
+        }
+        return {
+          apiVersion: IPC_API_VERSION,
+          requestId: target.findInPage(text, { forward, findNext }),
+        };
+      },
+      stop: () => {
+        const target = window?.webContents;
+        if (target !== undefined && !target.isDestroyed()) {
+          target.stopFindInPage("clearSelection");
+        }
+      },
+    },
     logActions: new DesktopLogActions(logStore),
     diagnosticPreviewActions: new DesktopDiagnosticPreviewActions({
       appVersion: app.getVersion(),

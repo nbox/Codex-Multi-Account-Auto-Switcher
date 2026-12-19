@@ -956,6 +956,15 @@
     "updateAvailable": "バージョン {{version}} を利用できます。リリースページから手動でダウンロードしてください。",
     "updateManual": "リリースの確認とダウンロードは手動で行います。アプリが自動更新することはありません。"
   },
+  "find": {
+    "label": "ページ内検索",
+    "placeholder": "このページを検索",
+    "previous": "前の一致",
+    "next": "次の一致",
+    "close": "検索を閉じる",
+    "matchCount": "{{active}} / {{total}}",
+    "noMatches": "一致なし"
+  },
   "updates": {
     "kicker": "更新があります",
     "title": "バージョン {{version}} を利用できます",

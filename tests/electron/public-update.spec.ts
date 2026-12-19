@@ -24,6 +24,11 @@ test("the previous public app offers the newly published download", async () => 
     try {
       expect(await app.evaluate(({ app }) => app.getVersion())).toBe(baseline);
       const page = await app.firstWindow();
+      const updateDialog = page.getByRole("dialog");
+      await expect(updateDialog).toBeVisible({ timeout: 14_000 });
+      await expect(updateDialog).toContainText(`Version ${update} is ready`);
+      await updateDialog.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(updateDialog).toBeHidden();
       await page.locator('nav a[href="#/settings"]').click();
       const updates = page.locator(".settings-row").filter({
         has: page.getByText("Updates", { exact: true }),

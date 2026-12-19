@@ -15,6 +15,7 @@ Nutze deine ChatGPT-Konten gemeinsam in Codex auf macOS und Windows. Switcher ze
 - **Konten hinzufügen.** Melde dich im Browser an oder importiere eine vorhandene `auth.json`.
 - **Speicherplatz freigeben.** Entferne abgeschlossene Subagent-Sitzungen und alten Plugin-Katalog-Cache. Nicht archivierte Hauptchats bleiben erhalten.
 - **Offizielle Codex-Versionen finden.** Die App zeigt deine installierte Version und öffnet die offiziellen Downloads für deinen Computer.
+- **Konten schnell finden.** Drücke unter Windows/Linux **Ctrl+F** oder unter macOS **Cmd+F**, um die aktuelle Seite zu durchsuchen. Mit Enter/Shift+Enter wechselst du zwischen Treffern, mit Esc schließt du die Suche.
 
 ## Download und Installation
 

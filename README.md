@@ -16,6 +16,7 @@ Use your ChatGPT accounts together in Codex on macOS and Windows. Switcher shows
 - **Leave a long task running.** Switcher [retries temporary failures](#keep-long-tasks-running) without asking you to click Retry.
 - **Free up disk space.** Remove completed subagent sessions and stale plugin catalog cache without deleting unarchived main chats. [Review what gets deleted](docs/storage-cleanup.md).
 - **Find official Codex downloads.** **Codex versions** shows the installed version and opens the official downloads available for your computer.
+- **Find accounts quickly.** Press **Ctrl+F** on Windows/Linux or **Cmd+F** on macOS to search the current page; Enter/Shift+Enter moves through matches and Esc closes search.
 
 ## Download and install
 

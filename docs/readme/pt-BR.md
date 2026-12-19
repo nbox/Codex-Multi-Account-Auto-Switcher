@@ -15,6 +15,7 @@ Use suas contas do ChatGPT no Codex para macOS e Windows. O Switcher mostra os l
 - **Adicione contas.** Entre pelo navegador ou importe um arquivo `auth.json`.
 - **Libere espaço.** Remova sessões de subagentes concluídos e o cache antigo do catálogo de plugins. Chats principais não arquivados são mantidos.
 - **Encontre downloads oficiais do Codex.** Veja a versão instalada e abra os arquivos disponíveis para seu computador.
+- **Encontre contas rapidamente.** Pressione **Ctrl+F** no Windows/Linux ou **Cmd+F** no macOS para pesquisar a página atual; Enter/Shift+Enter percorre os resultados e Esc fecha a pesquisa.
 
 ## Download e instalação
 

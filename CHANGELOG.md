@@ -11,6 +11,11 @@ Notable user-visible changes are recorded here.
 - Automatic routing changes accounts on quota exhaustion before returning a visible error. Image
   operations stop on ambiguous upstream results instead of inviting a second submission.
 
+## 0.1.18
+
+- Added page search with Ctrl+F on Windows/Linux and Cmd+F on macOS. Search results can be moved
+  with Enter or Shift+Enter and cleared with Escape.
+
 ## 0.1.17
 
 - Main-branch releases now use one authoritative workflow; CI remains available for pull requests

@@ -11,6 +11,10 @@ Notable user-visible changes are recorded here.
 - Automatic routing changes accounts on quota exhaustion before returning a visible error. Image
   operations stop on ambiguous upstream results instead of inviting a second submission.
 
+## 0.1.21
+
+- Corrected the search regression test typing used by the GitHub release verification workflow.
+
 ## 0.1.20
 
 - Fixed page search so the search field is not counted as a page result and remains focused while

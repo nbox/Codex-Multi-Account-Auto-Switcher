@@ -28,7 +28,7 @@ describe("FindInPageBar", () => {
     });
 
     render(<FindInPageBar onClose={vi.fn()} />);
-    const input = screen.getByRole("searchbox");
+    const input = screen.getByRole<HTMLInputElement>("searchbox");
     fireEvent.change(input, { target: { value: "alice" } });
     await waitFor(() => expect(findInPage).toHaveBeenCalledWith("alice", true, true));
 
@@ -96,7 +96,7 @@ describe("FindInPageBar", () => {
     });
 
     render(<FindInPageBar onClose={vi.fn()} />);
-    const input = screen.getByRole("searchbox");
+    const input = screen.getByRole<HTMLInputElement>("searchbox");
     fireEvent.change(input, { target: { value: "alice" } });
     await waitFor(() => expect(findInPage).toHaveBeenCalledWith("alice", true, true));
     input.focus();
@@ -131,7 +131,7 @@ describe("FindInPageBar", () => {
     });
 
     render(<FindInPageBar onClose={vi.fn()} />);
-    const input = screen.getByRole("searchbox");
+    const input = screen.getByRole<HTMLInputElement>("searchbox");
     fireEvent.change(input, { target: { value: "alice" } });
     input.focus();
     Object.defineProperties(input, {

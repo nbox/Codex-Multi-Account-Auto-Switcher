@@ -11,6 +11,12 @@ Notable user-visible changes are recorded here.
 - Automatic routing changes accounts on quota exhaustion before returning a visible error. Image
   operations stop on ambiguous upstream results instead of inviting a second submission.
 
+## 0.1.19
+
+- Improved startup responsiveness by moving history housekeeping and recovery inspection after the
+  first window is shown, while keeping Codex binding reconciliation on the safe startup path.
+- Added startup phase timings to local diagnostics for measuring future launch improvements.
+
 ## 0.1.18
 
 - Added page search with Ctrl+F on Windows/Linux and Cmd+F on macOS. Search results can be moved

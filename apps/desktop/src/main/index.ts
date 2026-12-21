@@ -214,6 +214,7 @@ function createWindow(
   shouldHideOnClose: () => boolean,
   title: string,
   onFocus: () => void,
+  onReadyToShow?: () => void,
 ): BrowserWindow {
   const workArea = screen.getPrimaryDisplay().workAreaSize;
   const preferredWidth = 1_280;
@@ -276,6 +277,10 @@ function createWindow(
 
   window.once("ready-to-show", () => {
     window.show();
+    onReadyToShow?.();
+    logger.info("APP_STARTUP_PHASE", "Desktop window is ready to show", {
+      phase: "window-ready-to-show",
+    });
   });
 
   window.on("close", (event) => {
@@ -295,6 +300,13 @@ function createWindow(
 }
 
 async function startDesktopApplication(): Promise<void> {
+  const startupStartedAt = performance.now();
+  const markStartupPhase = (phase: string) => {
+    logger.info("APP_STARTUP_PHASE", "Desktop startup phase completed", {
+      phase,
+      elapsedMs: Math.max(0, Math.round(performance.now() - startupStartedAt)),
+    });
+  };
   let developmentMarkerPresent = false;
   if (app.isPackaged && process.platform === "darwin") {
     try {
@@ -326,6 +338,13 @@ async function startDesktopApplication(): Promise<void> {
             ? { roamingAppDataDirectory: app.getPath("appData") }
             : {}),
         }));
+  logSinks.add(
+    new ConsecutiveCoalescingLogSink(
+      new RotatingJsonFileLogSink(path.join(applicationDataDirectory, "logs", "application.jsonl")),
+    ),
+  );
+  markStartupPhase("logging-ready");
+  markStartupPhase("runtime-config-ready");
   await assertNoPendingNativeProfileRepair(path.join(applicationDataDirectory, "integration"));
   const localization = new DesktopLocalizationService(
     new FileLocalePreferenceStore(
@@ -351,6 +370,7 @@ async function startDesktopApplication(): Promise<void> {
   activeLocalization = localization;
   let quitRequested = false;
   let window: BrowserWindow | undefined;
+  let startPostWindowStartupWork: () => void = () => undefined;
 
   const openWindow = () => {
     if (!window || window.isDestroyed()) {
@@ -370,6 +390,9 @@ async function startDesktopApplication(): Promise<void> {
               error,
             });
           });
+        },
+        () => {
+          startPostWindowStartupWork();
         },
       );
       window.once("closed", () => {
@@ -435,6 +458,7 @@ async function startDesktopApplication(): Promise<void> {
     path.join(applicationDataDirectory, "codex-ui", "cdp-session.json"),
   );
   await cdpLaunchSession.load();
+  markStartupPhase("cdp-session-ready");
   const accountRuntimeForLaunch: { current?: AccountRuntime } = {};
   const desktopRestarter = new CodexDesktopRestarter({
     discover: discoverInstalledCodex,
@@ -557,12 +581,8 @@ async function startDesktopApplication(): Promise<void> {
     },
   );
   accountRuntimeForLaunch.current = accounts;
+  markStartupPhase("account-runtime-ready");
   const trayQuotaAttemptAt = new Map<string, number>();
-  logSinks.add(
-    new ConsecutiveCoalescingLogSink(
-      new RotatingJsonFileLogSink(path.join(accounts.dataDirectory, "logs", "application.jsonl")),
-    ),
-  );
   const developmentTrace = new DevelopmentTrace({
     enabled: runtimeConfig.developmentTraceEnabled,
     logger,
@@ -1265,6 +1285,8 @@ async function startDesktopApplication(): Promise<void> {
       }),
   });
   await application.lifecycle.start();
+  // Binding reconciliation is safety-critical: showing a usable window before
+  // fixing a stale Codex endpoint could race the first user request.
   try {
     const modeBeforeReconciliation = await integrationActions.modeStatus();
     const reconciliation = await integrationActions.reconcileManagedBinding();
@@ -1288,19 +1310,7 @@ async function startDesktopApplication(): Promise<void> {
       { compatibilityMode: activeCompatibilityMode, error },
     );
   }
-  try {
-    const recoveryState = await sessionRetag.recoveryState();
-    logger.info("SESSION_HISTORY_RECOVERY_RECONCILED", "Session recovery state was inspected", {
-      repairRequired: recoveryState.repairRequired,
-      backupAvailable: recoveryState.backupAvailable,
-    });
-  } catch (error) {
-    logger.error(
-      "SESSION_HISTORY_RECOVERY_RECONCILIATION_FAILED",
-      "Session recovery state could not be inspected",
-      { error },
-    );
-  }
+  markStartupPhase("lifecycle-ready");
   logger.info("APP_SERVICES_STARTED", "Application services started");
   const shutdown = new ShutdownCoordinator({
     stopServices: () => application.lifecycle.stop(),
@@ -1313,7 +1323,29 @@ async function startDesktopApplication(): Promise<void> {
       dialog.showErrorBox(localization.t("main:dialogs.shutdownTitle"), message);
     },
   });
+  let postWindowStartupWorkStarted = false;
+  startPostWindowStartupWork = () => {
+    if (postWindowStartupWorkStarted || quitRequested) return;
+    postWindowStartupWorkStarted = true;
+    accountRuntimeForLaunch.current?.startBackgroundMaintenance();
+    void sessionRetag
+      .recoveryState()
+      .then((recoveryState) => {
+        logger.info("SESSION_HISTORY_RECOVERY_RECONCILED", "Session recovery state was inspected", {
+          repairRequired: recoveryState.repairRequired,
+          backupAvailable: recoveryState.backupAvailable,
+        });
+      })
+      .catch((error: unknown) => {
+        logger.error(
+          "SESSION_HISTORY_RECOVERY_RECONCILIATION_FAILED",
+          "Session recovery state could not be inspected",
+          { error },
+        );
+      });
+  };
   openWindow();
+  markStartupPhase("window-created");
   if (process.platform === "win32") {
     const startupDeepLink = process.argv.find((argument) =>
       isTrustedDeepLink(argument, protocolScheme),

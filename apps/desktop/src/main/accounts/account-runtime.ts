@@ -175,7 +175,6 @@ class AccountRuntimeLifecycle implements LifecycleService {
   ) {}
 
   public async start(): Promise<void> {
-    this.usageHistory.startAutomaticMaintenance();
     await this.metadata.reconcileAll();
     if (this.nativeAuthMode.isNativeManual()) this.background.resumeQuota();
     else this.background.resume();
@@ -387,6 +386,7 @@ export function createQuotaRefreshProbe(clock: Clock, enabled = true): QuotaRefr
 
 export interface AccountRuntime {
   readonly refreshQuotasOnFocus: () => Promise<void>;
+  readonly startBackgroundMaintenance: () => void;
   readonly actions: AccountActions;
   readonly routingActions: RoutingActions;
   readonly usageActions: UsageActions;
@@ -1200,9 +1200,15 @@ export async function createAccountRuntime(
     },
     fallback: automaticSelector,
   });
+  let backgroundMaintenanceStarted = false;
   return {
     refreshQuotasOnFocus: async () => {
       await quotaRefresh.refreshOnFocus();
+    },
+    startBackgroundMaintenance: () => {
+      if (backgroundMaintenanceStarted) return;
+      backgroundMaintenanceStarted = true;
+      usageHistory.startAutomaticMaintenance();
     },
     actions,
     routingActions,

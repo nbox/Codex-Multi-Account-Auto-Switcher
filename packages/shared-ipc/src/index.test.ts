@@ -1200,6 +1200,7 @@ describe("shared IPC contract", () => {
       latestVersion: "1.1.0",
       updateAvailable: true,
       downloadUrl: "https://example.invalid/setup.exe",
+      homebrewUpgradeCommand: null,
       skippedVersion: null,
       updatesDisabled: false,
       checkedAt: "2026-07-23T10:00:00.000Z",

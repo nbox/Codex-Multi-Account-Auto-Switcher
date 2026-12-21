@@ -1686,6 +1686,7 @@ export const manualUpgradeStatusResponseSchema = z
     latestVersion: z.string().min(1).max(128).nullable(),
     updateAvailable: z.boolean(),
     downloadUrl: z.string().url().nullable(),
+    homebrewUpgradeCommand: z.string().min(1).nullable().optional(),
     skippedVersion: z.string().min(1).max(128).nullable(),
     updatesDisabled: z.boolean(),
     checkedAt: timestampSchema.nullable(),

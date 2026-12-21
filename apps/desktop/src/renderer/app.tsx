@@ -249,6 +249,11 @@ export function App() {
   const [setupGuideExpanded, setSetupGuideExpanded] = useState(setupGuideFirstLaunch);
   const pageTitle = useRef<HTMLHeadingElement>(null);
   const previousRoute = useRef(activeRoute);
+  const updatesDisabledRef = useRef(false);
+
+  useEffect(() => {
+    updatesDisabledRef.current = manualUpgrade?.updatesDisabled === true;
+  }, [manualUpgrade?.updatesDisabled]);
 
   useEffect(() => {
     const handleHashChange = () => {
@@ -283,16 +288,27 @@ export function App() {
 
   useEffect(() => {
     let active = true;
-    void window.codexSwitcher
-      .checkManualUpgrade()
-      .then((status) => {
-        if (active) setManualUpgrade(status);
-      })
-      .catch(() => {
-        // Update checks are best-effort and must not block startup.
-      });
+    let checking = false;
+    const checkForUpdates = () => {
+      if (!active || checking || updatesDisabledRef.current) return;
+      checking = true;
+      void window.codexSwitcher
+        .checkManualUpgrade()
+        .then((status) => {
+          if (active) setManualUpgrade(status);
+        })
+        .catch(() => {
+          // Update checks are best-effort and must not block startup.
+        })
+        .finally(() => {
+          checking = false;
+        });
+    };
+    checkForUpdates();
+    const timer = window.setInterval(checkForUpdates, 60 * 60 * 1_000);
     return () => {
       active = false;
+      window.clearInterval(timer);
     };
   }, []);
 

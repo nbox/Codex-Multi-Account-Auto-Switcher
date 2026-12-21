@@ -32,6 +32,11 @@ describe("manual-upgrade release source", () => {
       JSON.stringify({
         mode: "production",
         github: { owner: "nbox", repository: "Codex-Multi-Account-Auto-Switcher" },
+        homebrew: {
+          tapOwner: "nbox",
+          tapRepository: "homebrew-tap",
+          caskSlug: "codex-multi-account-auto-switcher",
+        },
         artifacts: {
           macosArm64Dmg: "app-\${version}-macos-arm64.dmg",
           macosX64Dmg: "app-\${version}-macos-x64.dmg",
@@ -48,6 +53,11 @@ describe("manual-upgrade release source", () => {
         macosArm64Dmg: "app-\${version}-macos-arm64.dmg",
         macosX64Dmg: "app-\${version}-macos-x64.dmg",
         windowsX64Installer: "app-\${version}-windows-x64.exe",
+      },
+      homebrew: {
+        tapOwner: "nbox",
+        tapRepository: "homebrew-tap",
+        caskSlug: "codex-multi-account-auto-switcher",
       },
     });
   });

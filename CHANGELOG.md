@@ -11,6 +11,12 @@ Notable user-visible changes are recorded here.
 - Automatic routing changes accounts on quota exhaustion before returning a visible error. Image
   operations stop on ambiguous upstream results instead of inviting a second submission.
 
+## 0.1.22
+
+- Check for new releases at startup and once per hour while the app is running.
+- On macOS with Homebrew installed, the update dialog offers a copyable command for upgrading the
+  cask; other platforms keep the direct installer action.
+
 ## 0.1.21
 
 - Corrected the search regression test typing used by the GitHub release verification workflow.

@@ -19,6 +19,7 @@ export function UpdateAvailableDialog({
   const [skipVersion, setSkipVersion] = useState(false);
   const [disableUpdates, setDisableUpdates] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const savePreferences = async () => {
     if (!status.latestVersion) return;
@@ -42,6 +43,19 @@ export function UpdateAvailableDialog({
     }
   };
 
+  const copyHomebrewCommand = async () => {
+    if (status.homebrewUpgradeCommand === null || status.homebrewUpgradeCommand === undefined)
+      return;
+    if (navigator.clipboard?.writeText === undefined) return;
+    try {
+      await navigator.clipboard.writeText(status.homebrewUpgradeCommand);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1_500);
+    } catch {
+      // Clipboard access is best-effort; the command remains visible for manual copying.
+    }
+  };
+
   return (
     <div className="update-dialog-backdrop" role="presentation">
       <section
@@ -55,6 +69,23 @@ export function UpdateAvailableDialog({
           {t("renderer:updates.title", { version: status.latestVersion ?? "" })}
         </h2>
         <p>{t("renderer:updates.description")}</p>
+        {status.homebrewUpgradeCommand === null ||
+        status.homebrewUpgradeCommand === undefined ? null : (
+          <div className="update-dialog__homebrew">
+            <span>{t("renderer:updates.homebrewTitle")}</span>
+            <div className="update-dialog__homebrew-command">
+              <code>{status.homebrewUpgradeCommand}</code>
+              <button
+                className="button"
+                disabled={busy}
+                onClick={() => void copyHomebrewCommand()}
+                type="button"
+              >
+                {copied ? t("renderer:updates.homebrewCopied") : t("renderer:updates.homebrewCopy")}
+              </button>
+            </div>
+          </div>
+        )}
         <div className="update-dialog__options">
           <label>
             <input

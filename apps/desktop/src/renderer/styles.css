@@ -3104,6 +3104,33 @@ h1 {
   line-height: 1.55;
 }
 
+.update-dialog__homebrew {
+  display: grid;
+  gap: 8px;
+  color: #b7c3d3;
+  font-size: 0.82rem;
+}
+
+.update-dialog__homebrew-command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.update-dialog__homebrew-command code {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid #303b4b;
+  border-radius: 8px;
+  background: #0e141c;
+  color: #e7edf5;
+  font-size: 0.74rem;
+  white-space: nowrap;
+}
+
 .update-dialog__options {
   display: grid;
   gap: 10px;

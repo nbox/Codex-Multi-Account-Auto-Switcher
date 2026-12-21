@@ -20,6 +20,11 @@ describe("manual upgrade actions", () => {
           macosX64Dmg: "codex-switcher-\${version}-macos-x64.dmg",
           windowsX64Installer: "codex-switcher-\${version}-windows-x64-setup.exe",
         },
+        homebrew: {
+          tapOwner: "product-owner",
+          tapRepository: "homebrew-tap",
+          caskSlug: "codex-switcher",
+        },
       },
       latestReleaseClient: {
         getLatest: vi.fn().mockResolvedValue({
@@ -32,6 +37,7 @@ describe("manual upgrade actions", () => {
       platform: "darwin",
       architecture: "arm64",
       preferences,
+      homebrewAvailable: () => Promise.resolve(true),
     });
 
     await expect(actions.check()).resolves.toMatchObject({
@@ -40,6 +46,7 @@ describe("manual upgrade actions", () => {
       updateAvailable: true,
       downloadUrl:
         "https://github.com/product-owner/codex-switcher/releases/download/v1.1.0/codex-switcher-1.1.0-macos-arm64.dmg",
+      homebrewUpgradeCommand: "brew upgrade --cask product-owner/homebrew-tap/codex-switcher",
     });
     await actions.openDownload();
     expect(openExternal).toHaveBeenCalledWith(

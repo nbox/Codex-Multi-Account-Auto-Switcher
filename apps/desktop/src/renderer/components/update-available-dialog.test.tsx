@@ -19,6 +19,7 @@ describe("UpdateAvailableDialog", () => {
           updateAvailable: true,
           downloadUrl:
             "https://github.com/nbox/Codex-Multi-Account-Auto-Switcher/releases/download/v0.1.16/codex-switcher.dmg",
+          homebrewUpgradeCommand: "brew upgrade --cask nbox/tap/codex-multi-account-auto-switcher",
           skippedVersion: null,
           updatesDisabled: false,
           checkedAt: "2026-12-17T00:00:00.000Z",
@@ -29,6 +30,8 @@ describe("UpdateAvailableDialog", () => {
     expect(markup).toContain("Skip this version");
     expect(markup).toContain("Do not show future updates");
     expect(markup).toContain("Download");
+    expect(markup).toContain("brew upgrade --cask nbox/tap/codex-multi-account-auto-switcher");
+    expect(markup).toContain("Copy command");
     expect(markup).toMatch(/type="checkbox"/gu);
     expect(markup).not.toContain('checked=""');
   });

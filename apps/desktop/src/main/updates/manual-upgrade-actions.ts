@@ -27,6 +27,7 @@ export interface ManualUpgradeActionsOptions {
   readonly platform?: NodeJS.Platform;
   readonly architecture?: string;
   readonly preferences?: UpdatePreferenceStore;
+  readonly homebrewAvailable?: () => Promise<boolean>;
   readonly now?: () => Date;
 }
 
@@ -109,6 +110,7 @@ export class ManualUpgradeActions {
   readonly #architecture;
   readonly #preferences;
   readonly #now;
+  readonly #homebrewAvailable;
   #status: ManualUpgradeStatusResponse;
 
   public constructor(options: ManualUpgradeActionsOptions) {
@@ -119,6 +121,7 @@ export class ManualUpgradeActions {
     this.#platform = options.platform ?? process.platform;
     this.#architecture = options.architecture ?? process.arch;
     this.#preferences = options.preferences;
+    this.#homebrewAvailable = options.homebrewAvailable ?? (() => Promise.resolve(false));
     this.#now = options.now ?? (() => new Date());
     const preferences = this.#readPreferences();
     this.#status = {
@@ -128,6 +131,7 @@ export class ManualUpgradeActions {
       latestVersion: null,
       updateAvailable: false,
       downloadUrl: null,
+      homebrewUpgradeCommand: null,
       skippedVersion: preferences.skippedVersion,
       updatesDisabled: preferences.updatesDisabled,
       checkedAt: null,
@@ -140,10 +144,12 @@ export class ManualUpgradeActions {
 
   public async check(): Promise<ManualUpgradeStatusResponse> {
     if (!this.#source.enabled) return this.#status;
-    const latest = await this.#latestReleaseClient.getLatest(
-      this.#source.owner,
-      this.#source.repository,
-    );
+    const [latest, homebrewAvailable] = await Promise.all([
+      this.#latestReleaseClient.getLatest(this.#source.owner, this.#source.repository),
+      this.#platform === "darwin" && this.#source.homebrew !== undefined
+        ? this.#homebrewAvailable().catch(() => false)
+        : Promise.resolve(false),
+    ]);
     const latestVersion = parsePlainSemVer(latest.version);
     const preferences = this.#readPreferences();
     const updateAvailable =
@@ -157,6 +163,7 @@ export class ManualUpgradeActions {
       latestVersion: latestVersion.value,
       updateAvailable,
       downloadUrl: this.#downloadUrl(latestVersion.value),
+      homebrewUpgradeCommand: this.#homebrewCommand(homebrewAvailable),
       skippedVersion: preferences.skippedVersion,
       updatesDisabled: preferences.updatesDisabled,
       checkedAt: this.#now().toISOString(),
@@ -229,5 +236,11 @@ export class ManualUpgradeActions {
           version +
           "/" +
           template.replaceAll("$" + "{version}", version);
+  }
+
+  #homebrewCommand(available: boolean): string | null {
+    const homebrew = this.#source.homebrew;
+    if (!available || this.#platform !== "darwin" || homebrew === undefined) return null;
+    return `brew upgrade --cask ${homebrew.tapOwner}/${homebrew.tapRepository}/${homebrew.caskSlug}`;
   }
 }

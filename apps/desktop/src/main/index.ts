@@ -95,6 +95,7 @@ import {
   ManualUpgradeActions,
 } from "./updates/manual-upgrade-actions.js";
 import { readManualUpgradeSource } from "./updates/release-source.js";
+import { detectHomebrew } from "./updates/homebrew-detection.js";
 import { FileUpdatePreferenceStore } from "./updates/update-preference-store.js";
 import { serializeFindInPageResult } from "./search/ipc-find-in-page-service.js";
 import { FileLocalePreferenceStore } from "./localization/locale-preference-store.js";
@@ -1090,6 +1091,7 @@ async function startDesktopApplication(): Promise<void> {
         path.join(applicationDataDirectory, "update-preferences.json"),
         process.platform,
       ),
+      homebrewAvailable: () => detectHomebrew(process.platform),
     }),
     codexVersionActions: new CodexVersionActions({
       platform: process.platform,
